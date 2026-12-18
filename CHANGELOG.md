@@ -2,6 +2,18 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.12] - 2026-12-18
+
+Design refinements: larger logo and wordmark across the app.
+
+### Changed
+
+- **Logo/text sizing:** `.side-logo .logo-mark` 25 → **36 px**, `.side-logo .logo-word` 20 → **27 px**, `.side-logo .logo` gap 9 → 11 px; `.login-brand .logo-mark` 27 → **36 px**, `.login-brand .logo-word` 22 → **27 px**, gap 10 → 12 px. `Logo` default wordmark ratio 0.6 → 0.75; Onboarding uses `size={36}`, Settings footer uses `size={34}`, Shell and Login pass 36.
+
+### Tests
+
+- Screenshots at 1200×740 reviewed for layout balance; `smoke-09.mjs` 74/74; `shots.mjs` 19 screenshots; real update **0.11.11 → 0.11.12** kept Spanish and data.
+
 ## [0.11.11] - 2026-12-18
 
 New brand logo: transparent emblem inside the app and complete icon for Windows.
@@ -575,6 +587,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.12]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.12
 [0.11.11]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.11
 [0.11.10]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.10
 [0.11.9]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.9

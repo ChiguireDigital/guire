@@ -49,7 +49,7 @@ export default function Login() {
       <div className="access-drag" data-tauri-drag-region="" aria-hidden="true" />
       <WindowControls className="win-controls-float" />
       <section className="login-left">
-        <div className="login-brand"><Logo size={27} withText /></div>
+        <div className="login-brand"><Logo size={36} withText /></div>
 
         <div className="login-art" aria-hidden="true">
           <div className="login-stage-head"><span>{t('login.shelfHead')}</span><span>{t('login.shelfPreview')}</span></div>

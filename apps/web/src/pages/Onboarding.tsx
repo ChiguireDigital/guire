@@ -91,7 +91,7 @@ export default function Onboarding() {
     <div className="onboarding-page">
       <div className="ob-panel">
         <div className="ob-top">
-          <Logo size={30} withText />
+          <Logo size={36} withText />
           <span className="tag">{t('onboarding.tag')}</span>
         </div>
 

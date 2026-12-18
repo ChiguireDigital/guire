@@ -18,7 +18,7 @@ export function Logo({ size = 32, withText = false }: { size?: number; withText?
         aria-hidden="true"
         draggable={false}
       />
-      {withText && <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.6)) }}>Güire</span>}
+      {withText && <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.75)) }}>Güire</span>}
     </div>
   );
 }

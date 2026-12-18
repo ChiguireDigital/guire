@@ -347,7 +347,7 @@ export default function SettingsPage() {
         </section>
 
         <footer className="settings-about">
-          <Logo size={28} withText />
+          <Logo size={34} withText />
           <div>
             <p className="set-text">{t('settings.aboutText', { version: APP_VERSION })}</p>
             <p className="fineprint">

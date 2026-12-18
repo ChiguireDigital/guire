@@ -110,7 +110,7 @@ export default function Shell() {
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label={t('shell.sidebarAria')}>
         <button className="icon-btn side-close" onClick={() => setMenuOpen(false)} aria-label={t('shell.closeMenu')}><X size={17} /></button>
         <Link to="/" className="side-logo" onClick={() => setMenuOpen(false)}>
-          <Logo size={26} withText />
+          <Logo size={36} withText />
         </Link>
 
         <nav className="side-nav">
