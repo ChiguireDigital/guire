@@ -1,0 +1,247 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { DB_PATH, TZ } from './env.ts';
+
+fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
+
+export const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA foreign_keys = ON;');
+
+db.exec(`
+CREATE TABLE IF NOT EXISTS users (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  steamid64 TEXT UNIQUE NOT NULL,
+  persona_name TEXT,
+  avatar_url TEXT,
+  profile_url TEXT,
+  country TEXT,
+  account_created INTEGER,
+  visibility_state INTEGER,
+  is_private INTEGER DEFAULT 0,
+  plus INTEGER DEFAULT 0,
+  plus_since INTEGER,
+  plus_plan TEXT,
+  supporter INTEGER DEFAULT 0,
+  is_demo INTEGER DEFAULT 0,
+  steam_level INTEGER,
+  steam_xp INTEGER,
+  created_at INTEGER NOT NULL,
+  last_sync_at INTEGER,
+  sync_status TEXT DEFAULT 'idle',
+  sync_progress INTEGER DEFAULT 0,
+  sync_message TEXT,
+  sync_error TEXT
+);
+CREATE TABLE IF NOT EXISTS auth_sessions (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS games (
+  appid INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  icon_url TEXT,
+  header_image TEXT,
+  genres TEXT,
+  categories TEXT,
+  price_cents INTEGER,
+  price_currency TEXT DEFAULT 'PEN',
+  price_initial_cents INTEGER,
+  discount_percent INTEGER DEFAULT 0,
+  release_date TEXT,
+  short_description TEXT,
+  achievements_total INTEGER,
+  details_fetched_at INTEGER,
+  hero_image TEXT,
+  art_fetched_at INTEGER,
+  is_demo INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS user_games (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER NOT NULL,
+  playtime_forever INTEGER DEFAULT 0,
+  playtime_2weeks INTEGER,
+  playtime_windows INTEGER,
+  playtime_mac INTEGER,
+  playtime_linux INTEGER,
+  playtime_deck INTEGER,
+  rtime_last_played INTEGER,
+  has_stats INTEGER DEFAULT 0,
+  is_free INTEGER DEFAULT 0,
+  first_seen_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, appid)
+);
+CREATE INDEX IF NOT EXISTS idx_user_games_user ON user_games(user_id);
+CREATE TABLE IF NOT EXISTS snapshots (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  date TEXT NOT NULL,
+  total_minutes INTEGER NOT NULL,
+  game_count INTEGER NOT NULL,
+  achievements_unlocked INTEGER DEFAULT 0,
+  library_value_cents INTEGER DEFAULT 0,
+  UNIQUE(user_id, date)
+);
+CREATE TABLE IF NOT EXISTS play_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  minutes_delta INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_play_events_user ON play_events(user_id, date);
+CREATE TABLE IF NOT EXISTS achievements_catalog (
+  appid INTEGER NOT NULL,
+  apiname TEXT NOT NULL,
+  display_name TEXT,
+  description TEXT,
+  hidden INTEGER DEFAULT 0,
+  icon_url TEXT,
+  icongray_url TEXT,
+  global_percent REAL,
+  PRIMARY KEY (appid, apiname)
+);
+CREATE TABLE IF NOT EXISTS user_achievements (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER NOT NULL,
+  apiname TEXT NOT NULL,
+  unlocktime INTEGER NOT NULL,
+  PRIMARY KEY (user_id, appid, apiname)
+);
+CREATE INDEX IF NOT EXISTS idx_user_ach_user ON user_achievements(user_id);
+CREATE TABLE IF NOT EXISTS game_sync_state (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER NOT NULL,
+  synced_at INTEGER NOT NULL,
+  total INTEGER DEFAULT 0,
+  earned INTEGER DEFAULT 0,
+  skipped_reason TEXT,
+  PRIMARY KEY (user_id, appid)
+);
+CREATE TABLE IF NOT EXISTS badges (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  badgeid INTEGER NOT NULL,
+  level INTEGER DEFAULT 0,
+  xp INTEGER DEFAULT 0,
+  completion_time INTEGER,
+  scarcity INTEGER,
+  PRIMARY KEY (user_id, badgeid)
+);
+CREATE TABLE IF NOT EXISTS friends (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  friend_steamid TEXT NOT NULL,
+  persona_name TEXT,
+  avatar_url TEXT,
+  friend_since INTEGER,
+  PRIMARY KEY (user_id, friend_steamid)
+);
+CREATE TABLE IF NOT EXISTS backlog (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'backlog',
+  priority TEXT NOT NULL DEFAULT 'media',
+  notes TEXT DEFAULT '',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, appid)
+);
+CREATE TABLE IF NOT EXISTS devices (
+  token TEXT PRIMARY KEY,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS desktop_sessions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  appid INTEGER,
+  game_name TEXT,
+  started_at INTEGER NOT NULL,
+  ended_at INTEGER,
+  minutes INTEGER,
+  source TEXT DEFAULT 'desktop'
+);
+CREATE TABLE IF NOT EXISTS app_cache (
+  key TEXT PRIMARY KEY,
+  payload TEXT NOT NULL,
+  fetched_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS supports (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  amount_cents INTEGER NOT NULL,
+  method TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS cloud_sync (
+  user_id INTEGER PRIMARY KEY,
+  steamid TEXT,
+  token TEXT,
+  linked_at INTEGER
+);
+`);
+
+// Migraciones ligeras para bases de datos creadas con versiones anteriores
+{
+  const cols = (db.prepare('PRAGMA table_info(users)').all() as any[]).map((r) => r.name);
+  if (!cols.includes('supporter')) db.exec('ALTER TABLE users ADD COLUMN supporter INTEGER DEFAULT 0');
+  const ugCols = (db.prepare('PRAGMA table_info(user_games)').all() as any[]).map((r) => r.name);
+  if (!ugCols.includes('is_free')) db.exec('ALTER TABLE user_games ADD COLUMN is_free INTEGER DEFAULT 0');
+  const gameCols = (db.prepare('PRAGMA table_info(games)').all() as any[]).map((r) => r.name);
+  if (!gameCols.includes('hero_image')) db.exec('ALTER TABLE games ADD COLUMN hero_image TEXT');
+  if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
+}
+
+export type Row = Record<string, any>;
+
+export function all<T = Row>(sql: string, ...params: any[]): T[] {
+  return db.prepare(sql).all(...params) as T[];
+}
+export function get<T = Row>(sql: string, ...params: any[]): T | undefined {
+  return db.prepare(sql).get(...params) as T | undefined;
+}
+export function run(sql: string, ...params: any[]) {
+  return db.prepare(sql).run(...params);
+}
+export function tx<T>(fn: () => T): T {
+  db.exec('BEGIN');
+  try {
+    const out = fn();
+    db.exec('COMMIT');
+    return out;
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
+}
+
+export function nowSec(): number {
+  return Math.floor(Date.now() / 1000);
+}
+
+/** YYYY-MM-DD en hora de Lima */
+export function todayLima(d: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+export function cacheGet(key: string, maxAgeSec = 86400): any | null {
+  const row = get('SELECT payload, fetched_at FROM app_cache WHERE key = ?', key);
+  if (!row) return null;
+  if (nowSec() - row.fetched_at > maxAgeSec) return null;
+  try { return JSON.parse(row.payload); } catch { return null; }
+}
+export function cacheSet(key: string, value: any) {
+  run(
+    'INSERT INTO app_cache (key, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at',
+    key, JSON.stringify(value), nowSec()
+  );
+}
+
+export function getUserBySteamId(steamid64: string): Row | undefined {
+  return get('SELECT * FROM users WHERE steamid64 = ?', steamid64);
+}
+export function getUserById(id: number): Row | undefined {
+  return get('SELECT * FROM users WHERE id = ?', id);
+}

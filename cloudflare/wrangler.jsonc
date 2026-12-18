@@ -1,0 +1,16 @@
+// Configuración de referencia para desplegar Güire Cloud con Wrangler / cf CLI.
+// El despliegue de la 0.8.0 se hizo por API; este archivo permite recrearlo desde cero.
+{
+  "name": "guire-cloud",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-18",
+  "workers_dev": true,
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "guire-sync",
+      "database_id": "<TU_DATABASE_ID>"
+    }
+  ]
+  // Secret recomendado: npx wrangler secret put STEAM_API_KEY
+}

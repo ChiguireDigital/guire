@@ -1,0 +1,30 @@
+[package]
+name = "guire"
+version = "0.8.0"
+description = "Güire — Tu historia gamer"
+authors = ["Diego Mayora (ChiguireDigital)"]
+license = "GPL-3.0-only"
+repository = "https://github.com/ChiguireDigital/guire"
+edition = "2021"
+
+[lib]
+name = "guire_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+tauri-plugin-autostart = "2"
+tauri-plugin-single-instance = "2"
+tauri-plugin-process = "2"
+tauri-plugin-shell = "2"
+tauri-plugin-updater = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+regex = "1"
+winreg = "0.55"
+
+[profile.release]
+strip = true

@@ -1,0 +1,14 @@
+/* ============ Güire 0.6.0 — feedback de la sección 0.5 ============ */
+
+/* Casi 100%: capas de fondo con crossfade suave, fundido de entrada y un leve zoom (Ken Burns) */
+.near-bg-stack{position:absolute; top:0; right:0; bottom:0; left:0; z-index:0; overflow:hidden; border-radius:inherit; pointer-events:none;}
+.near-bg-layer{position:absolute; top:0; right:0; bottom:0; left:0; opacity:0; transition:opacity .9s cubic-bezier(.4,0,.2,1); pointer-events:none; will-change:opacity;}
+.near-bg-layer.on{opacity:.62;}
+.near-bg-layer img{position:absolute; top:0; left:0; width:100%; height:100%; object-fit:cover; object-position:center 28%; display:block; user-select:none; -webkit-user-drag:none;}
+.near-bg-layer.on img{animation:nearKenBurns 11s cubic-bezier(.22,.61,.36,1) both;}
+.near-bg-grad{position:absolute; top:0; right:0; bottom:0; left:0;}
+@keyframes nearKenBurns{from{transform:scale(1.07);} to{transform:scale(1.01);}}
+@media (prefers-reduced-motion: reduce){
+  .near-bg-layer{transition:none;}
+  .near-bg-layer.on img{animation:none;}
+}

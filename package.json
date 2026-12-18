@@ -1,0 +1,38 @@
+{
+  "name": "guire",
+  "private": true,
+  "version": "0.8.0",
+  "description": "Güire — Tu historia gamer: horas por día, logros y biblioteca de Steam en una app de escritorio libre y gratuita.",
+  "license": "GPL-3.0-only",
+  "author": "Diego Mayora (ChiguireDigital)",
+  "homepage": "https://github.com/ChiguireDigital/guire#readme",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ChiguireDigital/guire.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ChiguireDigital/guire/issues"
+  },
+  "workspaces": [
+    "apps/api",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
+    "dev:api": "npm run dev -w apps/api",
+    "dev:web": "npm run dev -w apps/web",
+    "build": "npm run build -w apps/web",
+    "build:sidecar": "node scripts/build-sidecar.mjs",
+    "start": "npm run start -w apps/api",
+    "start:api": "npm run start -w apps/api",
+    "desktop:build": "npm run build && npm run build:sidecar && cd apps/desktop && npx tauri build",
+    "release:prepare": "node scripts/make-release-assets.mjs",
+    "shots": "node scripts/shots.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "concurrently": "^9.1.0",
+    "esbuild": "^0.25.12",
+    "playwright-core": "^1.66.1"
+  }
+}

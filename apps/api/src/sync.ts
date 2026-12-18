@@ -1,0 +1,392 @@
+import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
+import { syncCloudPlaytime } from './cloud.ts';
+import {
+  getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
+  getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails,
+  mapLimit, sleep,
+} from './steam.ts';
+
+const running = new Set<number>();
+
+function setSync(userId: number, status: string, progress: number, message: string, error: string | null = null) {
+  run('UPDATE users SET sync_status = ?, sync_progress = ?, sync_message = ?, sync_error = ? WHERE id = ?', status, progress, message, error, userId);
+}
+
+export function isSyncRunning(userId: number) {
+  return running.has(userId);
+}
+
+export function startSync(userId: number) {
+  const user = get('SELECT * FROM users WHERE id = ?', userId);
+  if (!user || user.is_demo) return false;
+  if (running.has(userId)) return false;
+  running.add(userId);
+  run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = NULL WHERE id = ?', 'running', 'Iniciando sincronización…', userId);
+  runSync(userId)
+    .then(() => {
+      run('UPDATE users SET sync_status = ?, sync_progress = 100, sync_message = ?, sync_error = NULL, last_sync_at = ? WHERE id = ?', 'done', 'Listo', nowSec(), userId);
+    })
+    .catch((e: any) => {
+      const msg = String(e?.message || e);
+      if (msg === 'PRIVATE_PROFILE') {
+        run('UPDATE users SET is_private = 1, sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Perfil privado', 'Tu perfil o los detalles de juego están en privado. Cámbialos a público en Steam y vuelve a intentarlo.', userId);
+      } else {
+        console.error('[sync] error', msg);
+        run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Error de sincronización', 'No se pudo completar la sincronización: ' + msg, userId);
+      }
+    })
+    .finally(() => running.delete(userId));
+  return true;
+}
+
+function upsertGameRow(appid: number, name: string, icon?: string | null) {
+  run(
+    `INSERT INTO games (appid, name, icon_url) VALUES (?, ?, ?)
+     ON CONFLICT(appid) DO UPDATE SET name = excluded.name, icon_url = COALESCE(games.icon_url, excluded.icon_url)`,
+    appid, name, icon || null
+  );
+}
+
+function ownedIconUrl(g: any): string | null {
+  if (!g?.img_icon_url) return null;
+  return `https://media.steampowered.com/steamcommunity/public/images/apps/${Number(g.appid)}/${g.img_icon_url}.jpg`;
+}
+
+async function ensureAchCatalog(appid: number) {
+  const marker = `achcat:${appid}`;
+  const cached = cacheGet(marker, 30 * 86400);
+  if (cached) {
+    if (!cached.count) return; // el juego no tiene logros (ya comprobado)
+    const existing: any = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid);
+    if (Number(existing?.c || 0) > 0) return;
+    // La caché decía que había logros pero faltan en la tabla: se vuelve a descargar
+  }
+  const [schema, globals] = await Promise.all([getSchemaForGame(appid), getGlobalAchievementPercentages(appid)]);
+  if (schema.length) {
+    tx(() => {
+      for (const a of schema) {
+        // GetSchemaForGame puede devolver URLs absolutas o solo el hash; normalizamos ambos casos
+        const iconAbs = (v: any): string | null => {
+          if (!v) return null;
+          const s = String(v).trim();
+          if (!s) return null;
+          if (/^https?:\/\//i.test(s)) return s;
+          if (s.startsWith('//')) return `https:${s}`;
+          return `https://media.steampowered.com/steamcommunity/public/images/apps/${appid}/${s}`;
+        };
+        const icon = iconAbs(a.icon);
+        const icongray = iconAbs(a.icongray);
+        run(
+          `INSERT INTO achievements_catalog (appid, apiname, display_name, description, hidden, icon_url, icongray_url, global_percent)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(appid, apiname) DO UPDATE SET display_name = excluded.display_name, description = excluded.description, hidden = excluded.hidden, icon_url = excluded.icon_url, icongray_url = excluded.icongray_url, global_percent = COALESCE(excluded.global_percent, achievements_catalog.global_percent)`,
+          appid, a.name, a.displayName || a.name, a.description || '', a.hidden ? 1 : 0, icon, icongray, globals[a.name] ?? null
+        );
+      }
+    });
+  }
+  cacheSet(marker, { fetchedAt: nowSec(), count: schema.length });
+}
+
+async function runSync(userId: number) {
+  const user = get('SELECT * FROM users WHERE id = ?', userId)!;
+  const steamid = String(user.steamid64);
+
+  // 1. Perfil
+  setSync(userId, 'running', 3, 'Conectando con Steam…');
+  const profiles = await getPlayerSummaries([steamid]);
+  const p = profiles[0];
+  if (!p) throw new Error('No se encontró el perfil de Steam.');
+  run(
+    `UPDATE users SET persona_name = ?, avatar_url = ?, profile_url = ?, country = ?, account_created = ?, visibility_state = ? WHERE id = ?`,
+    p.personaname || user.persona_name, p.avatarfull || null, p.profileurl || null, p.loccountrycode || null, p.timecreated || null, p.communityvisibilitystate ?? null, userId
+  );
+
+  // 2. Biblioteca (con y sin juegos gratis jugados, para separar los "gratis jugados" del conteo de la cuenta)
+  setSync(userId, 'running', 10, 'Leyendo tu biblioteca…');
+  const [owned, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
+  if (!owned) throw new Error('PRIVATE_PROFILE');
+  const paidIds = new Set<number>((ownedPaid || owned).map((g: any) => Number(g.appid)));
+  run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
+
+  const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
+  const prev = new Map<number, number>();
+  for (const r of prevRows) prev.set(Number(r.appid), Number(r.playtime_forever || 0));
+  const today = todayLima();
+  const now = nowSec();
+
+  tx(() => {
+    for (const g of owned) {
+      const appid = Number(g.appid);
+      upsertGameRow(appid, String(g.name || `App ${appid}`), ownedIconUrl(g));
+      run(
+        `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, first_seen_at)
+         VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, appid) DO UPDATE SET
+           playtime_forever = excluded.playtime_forever,
+           playtime_windows = excluded.playtime_windows,
+           playtime_mac = excluded.playtime_mac,
+           playtime_linux = excluded.playtime_linux,
+           playtime_deck = excluded.playtime_deck,
+           rtime_last_played = excluded.rtime_last_played,
+           has_stats = excluded.has_stats,
+           is_free = excluded.is_free`,
+        userId, appid,
+        Number(g.playtime_forever || 0),
+        Number(g.playtime_windows_forever || 0),
+        Number(g.playtime_mac_forever || 0),
+        Number(g.playtime_linux_forever || 0),
+        Number(g.playtime_deck_forever || 0),
+        Number(g.rtime_last_played || 0),
+        g.has_community_visible_stats ? 1 : 0,
+        paidIds.has(appid) ? 0 : 1,
+        now
+      );
+      const before = prev.get(appid);
+      const after = Number(g.playtime_forever || 0);
+      if (before !== undefined && after > before) {
+        run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+      }
+    }
+  });
+
+  // 3. Recientes (ventana de 2 semanas)
+  try {
+    const recent = await getRecentlyPlayed(steamid);
+    run('UPDATE user_games SET playtime_2weeks = 0 WHERE user_id = ?', userId);
+    for (const g of recent) {
+      run('UPDATE user_games SET playtime_2weeks = ? WHERE user_id = ? AND appid = ?', Number(g.playtime_2weeks || 0), userId, Number(g.appid));
+    }
+  } catch (e) { console.warn('[sync] recientes', e); }
+
+  // 4. Insignias / nivel
+  setSync(userId, 'running', 20, 'Revisando insignias y amigos…');
+  try {
+    const b = await getBadges(steamid);
+    if (b) {
+      tx(() => {
+        run('DELETE FROM badges WHERE user_id = ?', userId);
+        for (const badge of b.badges || []) {
+          run('INSERT OR REPLACE INTO badges (user_id, badgeid, level, xp, completion_time, scarcity) VALUES (?, ?, ?, ?, ?, ?)',
+            userId, Number(badge.badgeid), Number(badge.level || 0), Number(badge.xp || 0), badge.completion_time ? Number(badge.completion_time) : null, badge.scarcity ? Number(badge.scarcity) : null);
+        }
+      });
+      if (b.player_level) run('UPDATE users SET steam_level = ?, steam_xp = ? WHERE id = ?', Number(b.player_level), Number(b.player_xp || 0), userId);
+    }
+  } catch (e) { console.warn('[sync] insignias', e); }
+
+  // 5. Amigos
+  try {
+    const fl = await getFriendList(steamid);
+    if (fl) {
+      const ids = fl.slice(0, 150).map((f: any) => String(f.steamid));
+      const sinceBy = new Map<string, number>();
+      for (const f of fl) sinceBy.set(String(f.steamid), Number(f.friend_since || 0));
+      const summaries = ids.length ? await getPlayerSummaries(ids) : [];
+      const byId = new Map<string, any>();
+      for (const s of summaries) byId.set(String(s.steamid), s);
+      tx(() => {
+        run('DELETE FROM friends WHERE user_id = ?', userId);
+        for (const id of ids) {
+          const s = byId.get(id);
+          run('INSERT OR REPLACE INTO friends (user_id, friend_steamid, persona_name, avatar_url, friend_since) VALUES (?, ?, ?, ?, ?)',
+            userId, id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null);
+        }
+      });
+    }
+  } catch (e) { console.warn('[sync] amigos (privado?)', e); }
+
+  // 6. Logros
+  const statGames = owned
+    .filter((g: any) => g.has_community_visible_stats)
+    .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
+    .slice(0, 100);
+  setSync(userId, 'running', 28, `Sincronizando logros (0/${statGames.length})…`);
+
+  let doneCount = 0;
+  await mapLimit(statGames, 4, async (g: any) => {
+    const appid = Number(g.appid);
+    try {
+      await ensureAchCatalog(appid);
+      const totalRow = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any;
+      const total = Number(totalRow?.c || 0);
+      if (total > 0) {
+        const player = await getPlayerAchievements(steamid, appid);
+        if (player) {
+          const earned = player.filter((a: any) => Number(a.achieved) === 1);
+          tx(() => {
+            run('DELETE FROM user_achievements WHERE user_id = ? AND appid = ?', userId, appid);
+            for (const a of earned) {
+              run('INSERT OR IGNORE INTO user_achievements (user_id, appid, apiname, unlocktime) VALUES (?, ?, ?, ?)',
+                userId, appid, a.apiname, Number(a.unlocktime || 0));
+            }
+            run(
+              `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned) VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, earned = excluded.earned`,
+              userId, appid, nowSec(), total, earned.length
+            );
+          });
+        } else {
+          run(
+            `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, 0, 'sin_estadisticas_publicas')
+             ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, skipped_reason = excluded.skipped_reason`,
+            userId, appid, nowSec(), total
+          );
+        }
+      }
+    } catch (e) {
+      console.warn('[sync] logros', appid, e);
+    }
+    doneCount++;
+    if (doneCount % 3 === 0 || doneCount === statGames.length) {
+      const pct = 28 + Math.round((doneCount / Math.max(1, statGames.length)) * 40);
+      setSync(userId, 'running', pct, `Sincronizando logros (${doneCount}/${statGames.length})…`);
+    }
+  });
+
+  // 7. Catálogo: precios, géneros, portadas (solo top 60 por horas para respetar la tienda)
+  const freshCutoff = now - 7 * 86400;
+  const topForCatalog = [...owned]
+    .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
+    .slice(0, 60);
+  const toEnrich = topForCatalog.filter((g: any) => {
+    const row = get('SELECT details_fetched_at FROM games WHERE appid = ?', Number(g.appid)) as any;
+    return !row || !row.details_fetched_at || Number(row.details_fetched_at) < freshCutoff;
+  });
+  setSync(userId, 'running', 70, `Actualizando precios y géneros (${toEnrich.length} juegos)…`);
+  await mapLimit(toEnrich, 3, async (g: any) => {
+    const appid = Number(g.appid);
+    try {
+      const d = await getAppDetails(appid);
+      if (!d) {
+        run('UPDATE games SET details_fetched_at = ? WHERE appid = ?', now, appid);
+        return;
+      }
+      const po = d.price_overview;
+      const priceCents = po ? Number(po.final) : (d.is_free ? 0 : null);
+      const priceInit = po ? Number(po.initial) : (d.is_free ? 0 : null);
+      const currency = po?.currency || (d.is_free ? 'PEN' : null);
+      const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
+      run(
+        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(?, hero_image), art_fetched_at = ?, genres = ?, categories = ?, price_cents = ?, price_currency = ?, price_initial_cents = ?, discount_percent = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
+        d.header_image || null, hero, now,
+        JSON.stringify((d.genres || []).map((x: any) => x.description)),
+        JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
+        priceCents, currency, priceInit, po ? Number(po.discount_percent || 0) : 0,
+        d.release_date?.date || null,
+        d.short_description || null,
+        d.achievements?.total ?? null,
+        now, appid
+      );
+    } catch (e) { console.warn('[sync] appdetails', appid, e); }
+  });
+
+  // 8. Snapshot del día
+  setSync(userId, 'running', 94, 'Guardando tu snapshot diario…');
+  const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
+  const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
+  const valueRow = get(
+    `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
+     WHERE ug.user_id = ? AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+  ) as any;
+  run(
+    `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)
+     VALUES (?, ?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, date) DO UPDATE SET total_minutes = excluded.total_minutes, game_count = excluded.game_count, achievements_unlocked = excluded.achievements_unlocked, library_value_cents = excluded.library_value_cents`,
+    userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
+  );
+
+  // 9. Nube: totales canónicos y eventos de juego compartidos entre dispositivos
+  setSync(userId, 'running', 97, 'Sincronizando con la nube…');
+  await syncCloudPlaytime(userId, steamid).catch(() => false);
+  await sleep(50);
+}
+
+/** Sincronización ligera y frecuente: horas jugadas, eventos del día y snapshot. No toca logros ni catálogo. */
+export async function lightSync(userId: number): Promise<boolean> {
+  const user = get('SELECT * FROM users WHERE id = ?', userId);
+  if (!user || user.is_demo) return false;
+  if (running.has(userId)) return false; // hay un sync completo en curso
+  const steamid = String(user.steamid64);
+  try {
+    const [owned, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
+    if (!owned) return false;
+    const paidIds = new Set<number>((ownedPaid || owned).map((g: any) => Number(g.appid)));
+    const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
+    const prev = new Map<number, number>();
+    for (const r of prevRows) prev.set(Number(r.appid), Number(r.playtime_forever || 0));
+    const today = todayLima();
+    const now = nowSec();
+    tx(() => {
+      for (const g of owned) {
+        const appid = Number(g.appid);
+        upsertGameRow(appid, String(g.name || `App ${appid}`), ownedIconUrl(g));
+        run(
+          `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, first_seen_at)
+           VALUES (?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, appid) DO UPDATE SET
+             playtime_forever = excluded.playtime_forever,
+             playtime_windows = excluded.playtime_windows,
+             playtime_mac = excluded.playtime_mac,
+             playtime_linux = excluded.playtime_linux,
+             playtime_deck = excluded.playtime_deck,
+             rtime_last_played = excluded.rtime_last_played,
+             has_stats = excluded.has_stats,
+             is_free = excluded.is_free`,
+          userId, appid,
+          Number(g.playtime_forever || 0),
+          Number(g.playtime_windows_forever || 0),
+          Number(g.playtime_mac_forever || 0),
+          Number(g.playtime_linux_forever || 0),
+          Number(g.playtime_deck_forever || 0),
+          Number(g.rtime_last_played || 0),
+          g.has_community_visible_stats ? 1 : 0,
+          paidIds.has(appid) ? 0 : 1,
+          now
+        );
+        const before = prev.get(appid);
+        const after = Number(g.playtime_forever || 0);
+        if (before !== undefined && after > before) {
+          run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+        }
+      }
+    });
+    const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
+    const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
+    const valueRow = get(
+      `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
+       WHERE ug.user_id = ? AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+    ) as any;
+    run(
+      `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(user_id, date) DO UPDATE SET total_minutes = excluded.total_minutes, game_count = excluded.game_count, achievements_unlocked = excluded.achievements_unlocked, library_value_cents = excluded.library_value_cents`,
+      userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
+    );
+    // Nube: fusiona los deltas de horas con los demás dispositivos antes de devolver el dashboard.
+    await syncCloudPlaytime(userId, steamid).catch(() => false);
+    run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
+    return true;
+  } catch (e) {
+    console.warn('[lightsync]', e);
+    return false;
+  }
+}
+
+/** Sincronización ligera para pruebas (solo perfil + biblioteca + snapshot) */
+export async function quickSync(userId: number) {
+  const user = get('SELECT * FROM users WHERE id = ?', userId)!;
+  const steamid = String(user.steamid64);
+  const owned = await getOwnedGames(steamid);
+  if (!owned) throw new Error('PRIVATE_PROFILE');
+  tx(() => {
+    for (const g of owned) {
+      upsertGameRow(Number(g.appid), String(g.name || `App ${g.appid}`), ownedIconUrl(g));
+      run(
+        `INSERT INTO user_games (user_id, appid, playtime_forever, has_stats, first_seen_at) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(user_id, appid) DO UPDATE SET playtime_forever = excluded.playtime_forever, has_stats = excluded.has_stats`,
+        userId, Number(g.appid), Number(g.playtime_forever || 0), g.has_community_visible_stats ? 1 : 0, nowSec()
+      );
+    }
+  });
+}

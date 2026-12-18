@@ -1,0 +1,294 @@
+// Smoke test funcional y visual de Güire 0.8.0 «Oxblood Ledger» (Edge headless + Playwright Core).
+// Uso: node scripts/smoke-08.mjs   (requiere servidor en :8787)
+import { chromium } from 'playwright-core';
+
+const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
+const BASE = process.env.BASE || 'http://localhost:8787';
+const results = [];
+const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond, extra }); console.log(cond ? 'PASS' : 'FAIL', '-', name, extra ? '| ' + extra : ''); };
+
+async function overflowInfo(page) {
+  return page.evaluate(() => {
+    const vw = window.innerWidth;
+    const out = [];
+    for (const el of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      if (el.closest('.sidebar') || el.closest('.plat-pop') || el.closest('.overlay')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) continue;
+      if (r.right > vw + 1.5 || r.left < -1.5) {
+        let p = el.parentElement, clipped = false;
+        while (p && p !== document.body) {
+          const pcs = getComputedStyle(p);
+          if (/(hidden|clip|auto|scroll)/.test(pcs.overflowX)) { const pr = p.getBoundingClientRect(); if (pr.right <= vw + 1.5 && pr.left >= -1.5) { clipped = true; break; } }
+          p = p.parentElement;
+        }
+        if (!clipped) out.push(el.tagName + '.' + String(el.className || '').split(' ').slice(0, 2).join('.'));
+      }
+    }
+    return { sw: document.documentElement.scrollWidth, iw: vw, offenders: [...new Set(out)].slice(0, 6) };
+  });
+}
+
+const browser = await chromium.launch({ executablePath: EDGE, headless: true });
+const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const page = await ctx.newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
+page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401') && !m.text().includes('404') && !m.text().includes('Failed to load resource')) errors.push(m.text()); });
+
+await page.goto(BASE + '/login', { waitUntil: 'networkidle' });
+const loginText = await page.evaluate(() => document.body.innerText);
+ok('Login: nuevo diseño editorial sin menciones a Tarjetas', !/tarjetas?/i.test(loginText) && (await page.locator('.auth-title').innerText()).includes('Tu historia gamer') && (await page.locator('.shelf-cover').count()) === 5, (await page.locator('.auth-title').innerText()).replace(/\n/g, ' '));
+await page.getByRole('button', { name: /Explorar con cuenta demo/i }).first().click();
+await page.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
+await page.waitForTimeout(1700);
+
+const bodyText = () => page.evaluate(() => document.body.innerText);
+const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
+ok('API /health responde versión 0.8.0 con nube activa', health.version === '0.8.0' && health.cloud === true, JSON.stringify(health));
+
+const sideText = await page.locator('.sidebar').innerText();
+ok('Menú: Inicio, Logros, Amigos, Mis juegos, Ajustes; sin Tarjetas, Historial, Backlog ni Mi año', /Inicio/.test(sideText) && /Logros/.test(sideText) && /Amigos/.test(sideText) && /Mis juegos/.test(sideText) && /Ajustes/.test(sideText) && !/tarjetas|historial|backlog|mi año/i.test(sideText), sideText.replace(/\n+/g, ' | ').slice(0, 130));
+ok('Barra superior: sin campanita y sin botón de menú en escritorio', (await page.locator('button[aria-label="Notificaciones"]').count()) === 0 && !(await page.locator('.menu-btn').isVisible()), 'búsqueda con atajo / visible: ' + (await page.locator('.topbar .search .kbd').innerText()));
+ok('Sidebar: vitrina con portadas y chip de usuario', (await page.locator('.vitrine-cover').count()) === 5 && (await page.locator('.user-chip').count()) === 1);
+const updateBox = await page.evaluate(() => {
+  const su = document.querySelector('.side-update');
+  const ss = document.querySelector('.side-support');
+  const btn = su?.querySelector('.side-update-btn');
+  if (!su || !ss) return null;
+  const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
+  return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
+});
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.8.0 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.8.0') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
+ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
+const cardsStatus = await page.evaluate(() => fetch('/api/cards').then((r) => r.status));
+ok('API /api/cards eliminada (404)', cardsStatus === 404, `status ${cardsStatus}`);
+
+// ---------- INICIO ----------
+let text = await bodyText();
+ok('Inicio: sin etiquetas Retro/Plus ni tarjeta de apoyo en el cuerpo; apoyo en sidebar', !/retro/i.test(text) && !/plus/i.test(text) && (await page.locator('.side-support').count()) === 1 && (await page.locator('.sidebar .side-support').count()) === 1);
+ok('Inicio: masthead editorial y spread héroe con cifra gigante + juego estrella', (await page.locator('.mast-title').innerText()).includes('Tu historia') && /^[\d.,]+$/.test((await page.locator('.hero-big-num').innerText()).trim()) && (await page.locator('.hl-item').count()) === 3 && (await page.locator('.hero-game-name').count()) === 1, `${(await page.locator('.hero-big-num').innerText()).trim()} h · estrella: ${await page.locator('.hero-game-name').innerText()}`);
+ok('Inicio: juego estrella con arte, 3 portadas apiladas y sin iconos decorativos en el título', (await page.locator('.hero-covers .cover').count()) === 3 && (await page.locator('.hero-game-copy .kicker').innerText()).toLowerCase().includes('tu juego estrella'));
+
+const paneTiempo = page.locator('.split-time .pane').first();
+ok('Inicio: 4 pestañas de intervalo (Día/Semana/Mes/Año)', (await paneTiempo.locator('.tabs [role=tab]').count()) === 4);
+ok('Tiempo jugado: sin gráfico de líneas', (await paneTiempo.locator('.chart-svg, .chart-plot, canvas').count()) === 0);
+const tabExpect = [
+  ['Día', 'top 5 de hoy', 'mejor día', 'promedio diario'],
+  ['Semana', 'top 5 de la semana', 'mejor semana', 'promedio semanal'],
+  ['Mes', 'top 5 del mes', 'mejor mes', 'promedio mensual'],
+  ['Año', 'top 5 del año', 'mejor año', 'promedio anual'],
+];
+const nums = {};
+let tabsOk = true; const tabDetail = [];
+for (const [tab, topTxt, bestTxt, avgTxt] of tabExpect) {
+  await paneTiempo.getByRole('tab', { name: tab, exact: true }).click();
+  await page.waitForTimeout(420);
+  const num = (await page.locator('.time-big').innerText()).replace(/\s+/g, '');
+  nums[tab] = num;
+  const topTitle = (await page.locator('.mini-head .kicker').innerText()).toLowerCase();
+  const nTop = await page.locator('.time-top .rank-row').count();
+  const stats = (await page.locator('.time-stats').innerText()).toLowerCase();
+  const good = /^\d+([.,]\d+)?h$/.test(num) && topTitle.includes(topTxt) && nTop === 5 && stats.includes(bestTxt) && stats.includes(avgTxt);
+  if (!good) tabsOk = false;
+  tabDetail.push(`${tab}: ${num}, top ${nTop}`);
+}
+ok('Tiempo jugado: número grande cambia por intervalo y Top 5 (hoy/semana/mes/año)', tabsOk, tabDetail.join(' · '));
+ok('Tiempo jugado: los 4 intervalos muestran números distintos', new Set(Object.values(nums)).size === 4, JSON.stringify(nums));
+await paneTiempo.getByRole('tab', { name: 'Mes', exact: true }).click();
+await page.waitForTimeout(300);
+
+// Logros por año + popover
+const paneYears = page.locator('.pane-years');
+ok('Logros por año: 8 barras con número y medallón ★ de platinos', (await paneYears.locator('.ybar-col').count()) === 8 && (await paneYears.locator('.ybar-val').count()) === 8 && (await paneYears.locator('.ybar-plat').count()) === 8 && (await paneYears.locator('button.ybar-plat.has').count()) >= 1, (await paneYears.locator('.ybar-plat').allInnerTexts()).join(' '));
+const starBtn = paneYears.locator('button.ybar-plat.has').last();
+await starBtn.scrollIntoViewIfNeeded();
+await starBtn.hover();
+await page.waitForSelector('.plat-pop', { timeout: 4000 });
+await page.waitForTimeout(250);
+const popBox = await page.locator('.plat-pop').boundingBox();
+const popTitle = await page.locator('.plat-pop-title').innerText();
+const popItems = await page.locator('.plat-pop-item').count();
+const popScroll = await page.locator('.plat-pop-scroll').evaluate((el) => getComputedStyle(el).overflowY);
+ok('Platinos: hover en ★ abre pestañita fija (288×236) con la lista del año', !!popBox && Math.round(popBox.width) === 288 && Math.round(popBox.height) === 236 && popTitle.includes('Platinos de 2026') && popItems >= 1 && popBox.x >= 0 && popBox.x + popBox.width <= 1440 && popBox.y >= 0, `${Math.round(popBox?.width || 0)}×${Math.round(popBox?.height || 0)} · ${popTitle} · ${popItems} juego(s)`);
+ok('Platinos: la lista interna tiene scroll (overflow-y auto)', popScroll === 'auto', `overflow-y=${popScroll}`);
+await page.mouse.move(8, 8);
+await page.waitForTimeout(350);
+ok('Platinos: la pestañita se cierra al salir', (await page.locator('.plat-pop').count()) === 0);
+
+// Top juegos
+const topRows = page.locator('.top-row');
+ok('Top juegos: ranking abierto de 5 con portadas y sin tipo de juego', (await topRows.count()) === 5 && /^\d+% de tu tiempo total$/.test((await topRows.first().locator('.top-meta').innerText()).trim()) && (await topRows.first().locator('.cover img').count()) === 1, `${await topRows.first().locator('.top-name').innerText()} · ${(await topRows.first().locator('.top-meta').innerText()).trim()}`);
+
+// Casi 100%: fondo con arte hero nítido y animado
+const nearCard = page.locator('.near-card');
+await nearCard.scrollIntoViewIfNeeded();
+await page.waitForTimeout(900);
+const nearInfo = () => page.evaluate(() => {
+  const layers = [...document.querySelectorAll('.near-card .near-bg-layer')];
+  const on = document.querySelector('.near-card .near-bg-layer.on');
+  const img = on?.querySelector('img');
+  const cs = on ? getComputedStyle(on) : null;
+  const ics = img ? getComputedStyle(img) : null;
+  return { total: layers.length, onCount: layers.filter((el) => el.classList.contains('on')).length, onId: on?.getAttribute('data-appid') || null, onSrc: on?.getAttribute('data-src') || img?.getAttribute('src') || null, opacity: cs?.opacity || null, transition: cs ? `${cs.transitionProperty} ${cs.transitionDuration}` : null, anim: ics?.animationName || null, objFit: ics?.objectFit || null, filter: ics?.filter || null };
+});
+const n0name = await page.locator('.near-game').innerText();
+const a0 = await nearInfo();
+ok('Casi 100%: 5 capas precargadas y solo la activa visible con opacidad 0.64', a0.total === 5 && a0.onCount === 1 && a0.opacity === '0.64' && a0.filter === 'none', JSON.stringify({ total: a0.total, onCount: a0.onCount, opacity: a0.opacity }));
+ok('Casi 100%: imagen hero 2x nítida con object-fit cover', !!a0.onSrc && a0.onSrc.includes('library_hero_2x.jpg') && a0.objFit === 'cover', String(a0.onSrc).split('/').slice(-2).join('/'));
+ok('Casi 100%: transición de opacidad 0.9s y animación Ken Burns', /opacity/.test(a0.transition || '') && /0\.9s/.test(a0.transition || '') && a0.anim === 'nearKenBurns', `${a0.transition} · anim=${a0.anim}`);
+ok('Casi 100%: top 5 con flechas, puntos y anillo', (await page.locator('.near-dot').count()) === 5 && (await page.locator('.near-arrow').count()) === 2 && (await page.locator('.near .ring').count()) === 1);
+await page.locator('.near-arrow.right').click();
+await page.waitForTimeout(1400);
+const n1name = await page.locator('.near-game').innerText();
+const a1 = await nearInfo();
+ok('Casi 100%: flecha derecha hace crossfade al siguiente juego y su fondo', n1name !== n0name && a1.onCount === 1 && a1.onId !== a0.onId && a1.onSrc !== a0.onSrc && (await page.locator('.near-count').innerText()).startsWith('2 de 5'), `${n0name} → ${n1name} · capa ${a0.onId} → ${a1.onId}`);
+await page.locator('.near-arrow.left').click();
+await page.waitForTimeout(1200);
+ok('Casi 100%: flecha izquierda vuelve al primero con su fondo', (await page.locator('.near-game').innerText()) === n0name && (await nearInfo()).onId === a0.onId);
+
+// ---------- DETALLE ----------
+const games = await page.evaluate(async () => (await (await fetch('/api/games')).json()));
+const target = games.games.find((g) => g.completion && g.completion.total - g.completion.earned > 2);
+await page.goto(`${BASE}/juegos/${target.appid}?plan=1`, { waitUntil: 'networkidle' });
+await page.waitForSelector('.ach-card', { timeout: 10000 });
+const detailText = await bodyText();
+ok('Detalle: dossier héroe con portada + logros visibles, plan completo, sin backlog ni "platin(i)as"', (await page.locator('.dossier-hero').count()) === 1 && (await page.locator('.dossier-title').innerText()).length > 1 && (await page.locator('.ach-card').count()) > 0 && (await page.locator('.plan-row').count()) > 2 && (await page.locator('#backlog-sel').count()) === 0 && !/backlog/i.test(detailText) && !/platina(s)?\b/i.test(detailText), `${target.name}: ${await page.locator('.ach-card').count()} logros visibles, ${await page.locator('.plan-row').count()} en plan`);
+
+// ---------- MIS JUEGOS ----------
+await page.goto(BASE + '/juegos', { waitUntil: 'networkidle' });
+await page.waitForSelector('.lib-row', { timeout: 10000 });
+const libSummary = await page.locator('.lib-summary').innerText();
+ok('Mis juegos: índice tabular con "de tu cuenta", filtro Gratis y sin backlog', (await page.locator('.lib-row').count()) > 5 && libSummary.toLowerCase().includes('de tu cuenta') && (await page.getByRole('tab', { name: /^Gratis$/ }).count()) === 1 && !/backlog/i.test(await page.locator('.lib-panel').innerText()), libSummary.replace(/\s+/g, ' ').slice(0, 90));
+await page.locator('.lib-search input').fill('hades');
+await page.waitForTimeout(350);
+const hadesRows = await page.locator('.lib-row').count();
+const hadesNames = await page.locator('.lib-row .lib-name').allInnerTexts();
+ok('Mis juegos: la búsqueda filtra las filas', hadesRows >= 1 && hadesRows < 10 && hadesNames.every((n) => n.toLowerCase().includes('hades')), `"hades" → ${hadesRows} fila(s): ${hadesNames.map((n) => n.split('\n')[0]).join(', ')}`);
+
+// ---------- LOGROS ----------
+await page.goto(BASE + '/logros', { waitUntil: 'networkidle' });
+await page.waitForSelector('text=Mis platinos', { timeout: 10000 });
+await page.waitForTimeout(700);
+const achText = await bodyText();
+const achTitles = (await page.locator('.panel-title').allInnerTexts()).join(' | ');
+ok('Logros: libro mayor de 3 cifras y "Mis platinos" (sin "platina(s)")', (await page.locator('.ledger .led-cell').count()) === 3 && achText.includes('Mis platinos') && !/platina(s)?\b/i.test(achText) && /\bplatinos\b/.test(achText), achTitles);
+ok('Logros: sin "Logros más raros" ni KPI "Logro más raro"', !/logros? m[aá]s raros?/i.test(achText) && !/raro/i.test(achTitles), achTitles);
+ok('Logros: estantería de platinos, filas de Casi 100% y tabla de juegos con logros', (await page.locator('.plat-row').count()) === 4 && (await page.locator('.near-row').count()) >= 5 && (await page.locator('.index-table .it-row').count()) > 5);
+const star2 = page.locator('.years-chart button.ybar-plat.has').last();
+await star2.scrollIntoViewIfNeeded();
+await star2.hover();
+await page.waitForSelector('.plat-pop', { timeout: 4000 });
+ok('Logros: el popover de platinos también funciona aquí', (await page.locator('.plat-pop-title').innerText()).includes('Platinos de 2026'));
+await page.mouse.move(8, 8); await page.waitForTimeout(300);
+
+// ---------- AMIGOS ----------
+await page.goto(BASE + '/amigos', { waitUntil: 'networkidle' });
+await page.waitForSelector('text=Tus amigos', { timeout: 10000 });
+const rosterBefore = await page.locator('.roster-item').count();
+await page.locator('.roster-search input').fill('an');
+await page.waitForTimeout(350);
+const rosterFiltered = await page.locator('.roster-item').count();
+await page.locator('.roster-search .icon-clear').click();
+await page.waitForTimeout(250);
+ok('Amigos: roster tabular con filtro de amigos', rosterBefore > 5 && rosterFiltered >= 1 && rosterFiltered < rosterBefore && (await page.locator('.roster-item').count()) === rosterBefore, `${rosterBefore} amigos · filtro "an" → ${rosterFiltered}`);
+await page.getByRole('button', { name: /Comparar bibliotecas/i }).first().click();
+await page.waitForSelector('.compare-modal', { timeout: 6000 });
+await page.waitForSelector('.compare-modal .cmp-item', { timeout: 12000 });
+const modalBox = await page.locator('.compare-modal').boundingBox();
+const totalCommon = await page.locator('.compare-modal .cmp-item').count();
+const modalText = (await page.locator('.compare-modal').innerText()).toLowerCase();
+ok('Amigos: ventana comparadora centrada con todos los juegos en común, horas y trofeos', !!modalBox && modalBox.y >= 0 && modalBox.y + modalBox.height <= 900 && totalCommon > 5 && modalText.includes('en común') && modalText.includes('trofeos tú') && modalText.includes('horas tú'), `${totalCommon} juegos en común · modal y=${Math.round(modalBox?.y || 0)} h=${Math.round(modalBox?.height || 0)}`);
+ok('Amigos: trofeos de ambos visibles', (await page.locator('.compare-modal .trophy-cell').count()) >= 2 * Math.min(totalCommon, 5), `${await page.locator('.compare-modal .trophy-cell').count()} celdas de trofeos`);
+const firstName = await page.locator('.compare-modal .cmp-item .cmp-name').first().innerText();
+const token = firstName.split(/\s+/)[0].slice(0, 4).toLowerCase();
+await page.locator('.compare-modal .cmp-search input').fill(token);
+await page.waitForTimeout(400);
+const filtered = await page.locator('.compare-modal .cmp-item').count();
+ok('Amigos: búsqueda filtra la lista', filtered >= 1 && filtered < totalCommon && (await page.locator('.compare-modal .cmp-item .cmp-name').first().innerText()).toLowerCase().includes(token), `"${token}": ${filtered} de ${totalCommon}`);
+await page.locator('.compare-modal .modal-close').click();
+await page.waitForTimeout(300);
+ok('Amigos: la ventana se cierra con la X', (await page.locator('.compare-modal').count()) === 0);
+await page.getByRole('button', { name: /Comparar bibliotecas/i }).first().click();
+await page.waitForSelector('.compare-modal .cmp-item', { timeout: 8000 });
+await page.keyboard.press('Escape');
+await page.waitForTimeout(300);
+ok('Amigos: la ventana se cierra con Escape', (await page.locator('.compare-modal').count()) === 0);
+
+// ---------- TARJETAS (eliminada) ----------
+await page.goto(BASE + '/tarjetas', { waitUntil: 'networkidle' });
+await page.waitForSelector('text=Tiempo jugado', { timeout: 15000 });
+ok('Tarjetas: la ruta /tarjetas ya no existe y redirige a Inicio', new URL(page.url()).pathname === '/' && (await page.locator('.panel-title', { hasText: 'Elige tu tarjeta' }).count()) === 0);
+
+// ---------- AJUSTES ----------
+await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
+await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
+await page.waitForTimeout(600);
+const flagImg = page.locator('.kv .country-flag img.flag').first();
+const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
+const setText = await bodyText();
+ok('Ajustes: secciones 01–05, banderita (Perú), versión 0.8.0, GPL y sin plan de pago ni tarjetas', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.8.0') && (await page.locator('.set-panel').count()) === 5 && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/plus|cancelar plan|plan gratis|platina(s)?\b|tarjetas?/i.test(setText), flagSrc || 'sin bandera');
+const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
+ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));
+
+// ---------- APOYO ----------
+await page.goto(BASE + '/', { waitUntil: 'networkidle' });
+await page.waitForSelector('text=Tiempo jugado', { timeout: 15000 });
+await page.locator('.side-support').getByRole('button', { name: /Apoyar/i }).click();
+await page.waitForSelector('text=Güire es gratis, para siempre.', { timeout: 6000 });
+await page.getByRole('button', { name: /Registrar apoyo simbólico/i }).click();
+await page.waitForSelector('text=¡Gracias por apoyar a Güire!', { timeout: 8000 });
+await page.locator('.thanks-box button.btn-primary').click();
+await page.waitForTimeout(500);
+ok('Apoyo: sidebar en estado gracias', (await page.locator('.side-support').innerText()).includes('GRACIAS POR APOYAR'));
+
+// ---------- RESPONSIVE ----------
+for (const [w, h] of [[768, 1024], [390, 844]]) {
+  const mctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 500, hasTouch: w < 500 });
+  const mp = await mctx.newPage();
+  const merr = [];
+  mp.on('pageerror', (e) => merr.push(e.message));
+  await mp.goto(BASE + '/login', { waitUntil: 'networkidle' });
+  await mp.getByRole('button', { name: /Explorar con cuenta demo/i }).first().click();
+  await mp.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
+  let allOk = true; const detail = [];
+  for (const route of ['/', '/logros', '/juegos', '/ajustes', '/amigos']) {
+    await mp.goto(BASE + route, { waitUntil: 'networkidle' });
+    await mp.waitForTimeout(1700);
+    const o = await overflowInfo(mp);
+    const good = o.sw <= o.iw + 1 && o.offenders.length === 0;
+    if (!good) { allOk = false; detail.push(`${route}: sw=${o.sw}/${o.iw} ${o.offenders.join(',')}`); }
+  }
+  ok(`Responsive ${w}×${h}: sin desbordes horizontales en Inicio, Logros, Mis juegos, Ajustes y Amigos`, allOk, detail.join(' · ') || 'todo dentro del ancho');
+  if (w === 390) {
+    await mp.goto(BASE + '/', { waitUntil: 'networkidle' });
+    await mp.waitForSelector('text=Tiempo jugado', { timeout: 15000 });
+    const menuVisible = await mp.locator('.menu-btn').isVisible();
+    await mp.locator('.menu-btn').click();
+    await mp.waitForTimeout(400);
+    const sideBox = await mp.locator('.sidebar.open').boundingBox();
+    await mp.locator('.sidebar').getByRole('link', { name: 'Logros' }).click();
+    await mp.waitForTimeout(500);
+    ok('Responsive 390: menú lateral se abre como panel y navega al pulsar Logros', menuVisible && !!sideBox && sideBox.x === 0 && mp.url().endsWith('/logros') && (await mp.locator('.sidebar.open').count()) === 0, `panel ${Math.round(sideBox?.width || 0)}px`);
+    await mp.goto(BASE + '/amigos', { waitUntil: 'networkidle' });
+    await mp.waitForSelector('text=Tus amigos', { timeout: 10000 });
+    await mp.getByRole('button', { name: /Comparar bibliotecas/i }).first().click();
+    await mp.waitForSelector('.compare-modal .cmp-item', { timeout: 12000 });
+    await mp.waitForTimeout(400);
+    const mb = await mp.locator('.compare-modal').boundingBox();
+    const label = await mp.locator('.compare-modal .cmp-item .cmp-tro').first().evaluate((el) => getComputedStyle(el, '::before').content);
+    const o = await overflowInfo(mp);
+    ok('Responsive 390: comparador en tarjetas con horas y trofeos, modal dentro de pantalla', !!mb && mb.x >= 0 && mb.x + mb.width <= 390 && mb.y >= 0 && mb.y + mb.height <= 844 && o.sw <= o.iw + 1 && /Trofeos/i.test(label), `modal ${Math.round(mb?.width || 0)}×${Math.round(mb?.height || 0)} en y=${Math.round(mb?.y || 0)} · label ${label}`);
+  }
+  if (merr.length) errors.push(`[${w}] ` + merr.slice(0, 2).join(' | '));
+  await mctx.close();
+}
+
+ok('Sin errores de consola', errors.length === 0, errors.slice(0, 3).join(' | '));
+const failed = results.filter((r) => !r.pass).length;
+console.log(`\nRESULTADO: ${results.length - failed}/${results.length} pruebas OK`);
+await browser.close();
+process.exit(failed ? 1 : 0);
