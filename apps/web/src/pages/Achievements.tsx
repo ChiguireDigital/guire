@@ -124,7 +124,7 @@ export default function AchievementsPage() {
             <div className="kicker">TRAYECTORIA</div>
             <h2 className="panel-title">Logros por año</h2>
           </div>
-          <span className="mono-dim">AÑO A AÑO</span>
+          <span className="mono-dim">POR AÑO</span>
         </div>
         <div className="years-layout">
           <div className="years-chart">

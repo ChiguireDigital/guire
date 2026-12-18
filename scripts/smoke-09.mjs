@@ -1,5 +1,5 @@
-// Smoke test funcional y visual de Güire 0.8.2 «Oxblood Ledger» (Edge headless + Playwright Core).
-// Uso: node scripts/smoke-08.mjs   (requiere servidor en :8787)
+// Smoke test funcional y visual de Güire 0.9.0 (Edge headless + Playwright Core).
+// Uso: node scripts/smoke-09.mjs   (requiere servidor en :8787)
 import { chromium } from 'playwright-core';
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
@@ -31,23 +31,44 @@ async function overflowInfo(page) {
   });
 }
 
+async function smallTextCount(page) {
+  return page.evaluate(() => {
+    let count = 0;
+    for (const el of document.querySelectorAll('body *')) {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden') continue;
+      const txt = [...el.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent.trim()).join(' ').trim();
+      if (!txt) continue;
+      if (parseFloat(cs.fontSize) < 10) count++;
+    }
+    return count;
+  });
+}
+
 const browser = await chromium.launch({ executablePath: EDGE, headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+const ctx = await browser.newContext({ viewport: { width: 1200, height: 740 } });
 const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401') && !m.text().includes('404') && !m.text().includes('Failed to load resource')) errors.push(m.text()); });
+// Simula un juego de Steam abierto para probar el indicador Now Playing de la barra superior.
+const NOW_ROUTE = '**/api/local/now-playing';
+await page.route(NOW_ROUTE, (route) => route.fulfill({ json: { game: { appid: 1145360, name: 'Hades' } } }));
 
 await page.goto(BASE + '/login', { waitUntil: 'networkidle' });
 const loginText = await page.evaluate(() => document.body.innerText);
-ok('Login: nuevo diseño editorial sin menciones a Tarjetas', !/tarjetas?/i.test(loginText) && (await page.locator('.auth-title').innerText()).includes('Tu historia gamer') && (await page.locator('.shelf-cover').count()) === 5, (await page.locator('.auth-title').innerText()).replace(/\n/g, ' '));
-await page.getByRole('button', { name: /Explorar con cuenta demo/i }).first().click();
+const loginDims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight }));
+ok('Login: diseño sobrio, logo sin tagline, portadas y sin textos cliché', (await page.locator('.auth-title').innerText()).includes('Tu cuenta de Steam') && (await page.locator('.shelf-cover').count()) === 5 && !/historia gamer|steam olvida|sin planes|ni candados|año a año/i.test(loginText) && (await page.locator('.logo-sub').count()) === 0, (await page.locator('.auth-title').innerText()).replace(/\n/g, ' '));
+ok('Login: entra completo en la ventana base 1200×740 sin scroll', loginDims.sw <= 1200 && loginDims.sh <= 740, JSON.stringify(loginDims));
+await page.getByRole('button', { name: /Entrar con cuenta demo/i }).first().click();
 await page.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
 await page.waitForTimeout(1700);
 
 const bodyText = () => page.evaluate(() => document.body.innerText);
 const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
-ok('API /health responde versión 0.8.2 con nube activa', health.version === '0.8.2' && health.cloud === true, JSON.stringify(health));
+ok('API /health responde versión 0.9.0 con nube activa', health.version === '0.9.0' && health.cloud === true, JSON.stringify(health));
+const nowInfo = await page.evaluate(() => { const e = document.querySelector('.tb-now'); return e ? { text: e.innerText, label: e.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, iw: innerWidth } : null; });
+ok('Barra superior: indicador Now Playing cuando Steam tiene un juego abierto', !!nowInfo && /Now playing/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
 
 const sideText = await page.locator('.sidebar').innerText();
 ok('Menú: Inicio, Logros, Amigos, Mis juegos, Ajustes; sin Tarjetas, Historial, Backlog ni Mi año', /Inicio/.test(sideText) && /Logros/.test(sideText) && /Amigos/.test(sideText) && /Mis juegos/.test(sideText) && /Ajustes/.test(sideText) && !/tarjetas|historial|backlog|mi año/i.test(sideText), sideText.replace(/\n+/g, ' | ').slice(0, 130));
@@ -61,7 +82,8 @@ const updateBox = await page.evaluate(() => {
   const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
   return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
 });
-ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.8.2 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.8.2') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.0 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.0') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: chip de usuario sin bandera de país', (await page.locator('.user-chip .country-flag').count()) === 0 && (await page.locator('.uc-meta').innerText()).includes('Steam'));
 const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
 ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
 const cardsStatus = await page.evaluate(() => fetch('/api/cards').then((r) => r.status));
@@ -70,8 +92,12 @@ ok('API /api/cards eliminada (404)', cardsStatus === 404, `status ${cardsStatus}
 // ---------- INICIO ----------
 let text = await bodyText();
 ok('Inicio: sin etiquetas Retro/Plus ni tarjeta de apoyo en el cuerpo; apoyo en sidebar', !/retro/i.test(text) && !/plus/i.test(text) && (await page.locator('.side-support').count()) === 1 && (await page.locator('.sidebar .side-support').count()) === 1);
-ok('Inicio: masthead editorial y spread héroe con cifra gigante + juego estrella', (await page.locator('.mast-title').innerText()).includes('Tu historia') && /^[\d.,]+$/.test((await page.locator('.hero-big-num').innerText()).trim()) && (await page.locator('.hl-item').count()) === 3 && (await page.locator('.hero-game-name').count()) === 1, `${(await page.locator('.hero-big-num').innerText()).trim()} h · estrella: ${await page.locator('.hero-game-name').innerText()}`);
-ok('Inicio: juego estrella con arte, 3 portadas apiladas y sin iconos decorativos en el título', (await page.locator('.hero-covers .cover').count()) === 3 && (await page.locator('.hero-game-copy .kicker').innerText()).toLowerCase().includes('tu juego estrella'));
+ok('Inicio: título «Resumen» sin «Tu historia gamer», sin punto verde y sin nota técnica', (await page.locator('.mast-title').innerText()).trim() === 'Resumen' && /^[\d.,]+$/.test((await page.locator('.hero-big-num').innerText()).trim()) && (await page.locator('.hl-item').count()) === 3 && (await page.locator('.hero-game-name').count()) === 1 && (await page.locator('.mast-sub .dot').count()) === 0 && !/Steam no guarda tus horas|Tu historia gamer/i.test(await bodyText()) && (await paneTimeNotes()).length === 0, `${(await page.locator('.hero-big-num').innerText()).trim()} h · estrella: ${await page.locator('.hero-game-name').innerText()}`);
+ok('Inicio: juego más jugado con arte, 3 portadas apiladas y etiqueta sobria', (await page.locator('.hero-covers .cover').count()) === 3 && (await page.locator('.hero-game-copy .kicker').innerText()).trim().toLowerCase() === 'más jugado');
+async function paneTimeNotes() { return page.locator('.split-time .pane').first().locator('p.note').allInnerTexts(); }
+const homeOverflow = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, sidebar: (() => { const s = document.querySelector('.sidebar'); return s ? [s.clientHeight, s.scrollHeight] : null; })() }));
+ok('Inicio 1200×740: sin desbordes y sidebar completa sin scroll', homeOverflow.sw <= homeOverflow.iw && homeOverflow.sidebar && homeOverflow.sidebar[0] === homeOverflow.sidebar[1], JSON.stringify(homeOverflow));
+ok('Inicio: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 
 const paneTiempo = page.locator('.split-time .pane').first();
 ok('Inicio: 4 pestañas de intervalo (Día/Semana/Mes/Año)', (await paneTiempo.locator('.tabs [role=tab]').count()) === 4);
@@ -113,7 +139,7 @@ const popBox = await page.locator('.plat-pop').boundingBox();
 const popTitle = await page.locator('.plat-pop-title').innerText();
 const popItems = await page.locator('.plat-pop-item').count();
 const popScroll = await page.locator('.plat-pop-scroll').evaluate((el) => getComputedStyle(el).overflowY);
-ok('Platinos: hover en ★ abre pestañita fija (288×236) con la lista del año', !!popBox && Math.round(popBox.width) === 288 && Math.round(popBox.height) === 236 && popTitle.includes('Platinos de 2026') && popItems >= 1 && popBox.x >= 0 && popBox.x + popBox.width <= 1440 && popBox.y >= 0, `${Math.round(popBox?.width || 0)}×${Math.round(popBox?.height || 0)} · ${popTitle} · ${popItems} juego(s)`);
+ok('Platinos: hover en ★ abre pestañita fija (288×236) con la lista del año', !!popBox && Math.round(popBox.width) === 288 && Math.round(popBox.height) === 236 && popTitle.includes('Platinos de 2026') && popItems >= 1 && popBox.x >= 0 && popBox.x + popBox.width <= 1200 && popBox.y >= 0, `${Math.round(popBox?.width || 0)}×${Math.round(popBox?.height || 0)} · ${popTitle} · ${popItems} juego(s)`);
 ok('Platinos: la lista interna tiene scroll (overflow-y auto)', popScroll === 'auto', `overflow-y=${popScroll}`);
 await page.mouse.move(8, 8);
 await page.waitForTimeout(350);
@@ -201,7 +227,7 @@ await page.waitForSelector('.compare-modal .cmp-item', { timeout: 12000 });
 const modalBox = await page.locator('.compare-modal').boundingBox();
 const totalCommon = await page.locator('.compare-modal .cmp-item').count();
 const modalText = (await page.locator('.compare-modal').innerText()).toLowerCase();
-ok('Amigos: ventana comparadora centrada con todos los juegos en común, horas y trofeos', !!modalBox && modalBox.y >= 0 && modalBox.y + modalBox.height <= 900 && totalCommon > 5 && modalText.includes('en común') && modalText.includes('trofeos tú') && modalText.includes('horas tú'), `${totalCommon} juegos en común · modal y=${Math.round(modalBox?.y || 0)} h=${Math.round(modalBox?.height || 0)}`);
+ok('Amigos: ventana comparadora centrada con todos los juegos en común, horas y trofeos', !!modalBox && modalBox.y >= 0 && modalBox.y + modalBox.height <= 740 && totalCommon > 5 && modalText.includes('en común') && modalText.includes('trofeos tú') && modalText.includes('horas tú'), `${totalCommon} juegos en común · modal y=${Math.round(modalBox?.y || 0)} h=${Math.round(modalBox?.height || 0)}`);
 ok('Amigos: trofeos de ambos visibles', (await page.locator('.compare-modal .trophy-cell').count()) >= 2 * Math.min(totalCommon, 5), `${await page.locator('.compare-modal .trophy-cell').count()} celdas de trofeos`);
 const firstName = await page.locator('.compare-modal .cmp-item .cmp-name').first().innerText();
 const token = firstName.split(/\s+/)[0].slice(0, 4).toLowerCase();
@@ -226,33 +252,74 @@ ok('Tarjetas: la ruta /tarjetas ya no existe y redirige a Inicio', new URL(page.
 // ---------- AJUSTES ----------
 await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
+await page.waitForSelector('.usage-box .usage-pct', { timeout: 15000 });
 await page.waitForTimeout(600);
 const flagImg = page.locator('.kv .country-flag img.flag').first();
 const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
 const setText = await bodyText();
-ok('Ajustes: secciones 01–05, banderita (Perú), versión 0.8.2, GPL y sin plan de pago ni tarjetas', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.8.2') && (await page.locator('.set-panel').count()) === 5 && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/plus|cancelar plan|plan gratis|platina(s)?\b|tarjetas?/i.test(setText), flagSrc || 'sin bandera');
+const setKickers = await page.locator('.set-panel .kicker').allInnerTexts();
+ok('Ajustes: secciones 01–07, banderita (Perú) en Cuenta, versión 0.9.0, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.0') && (await page.locator('.set-panel').count()) === 7 && setKickers.join('|').includes('04 — USO DEL SERVICIO') && setKickers.join('|').includes('06 — AYUDA') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
 ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));
+const usageInfo = await page.evaluate(() => {
+  const b = document.querySelector('.usage-box'); const bar = document.querySelector('.usage-bar');
+  if (!b || !bar) return null;
+  const fill = bar.querySelector('i');
+  return { text: b.innerText, barW: Math.round(bar.getBoundingClientRect().width), fillW: Math.round(fill.getBoundingClientRect().width), aria: bar.getAttribute('aria-valuenow') };
+});
+ok('Ajustes: medidor de uso diario con barra, solicitudes restantes y hora de reinicio', !!usageInfo && /disponible hoy/i.test(usageInfo.text) && /100,000/.test(usageInfo.text) && /Quedan .* solicitudes/.test(usageInfo.text) && /Se reinicia a las \d\d:\d\d/.test(usageInfo.text) && usageInfo.barW > 50 && usageInfo.fillW > 0, usageInfo?.text.replace(/\n+/g, ' | '));
+await Promise.all([
+  page.waitForResponse((r) => r.url().includes('/api/usage') && r.ok(), { timeout: 15000 }),
+  page.getByRole('button', { name: /Actualizar uso/i }).click(),
+]);
+await page.waitForTimeout(300);
+ok('Ajustes: el botón Actualizar uso refresca el medidor', (await page.locator('.usage-box .usage-error').count()) === 0 && /usadas de 100,000/.test(await page.locator('.usage-box').innerText()));
+ok('Ajustes: panel de ayuda con botón para reportar problemas', (await page.locator('.help-panel').getByRole('button', { name: /Reportar un problema/i }).count()) === 1);
 
-// ---------- APOYO ----------
+// ---------- REPORTE DE PROBLEMAS ----------
+await page.route('**/api/feedback', (route) => route.fulfill({ json: { ok: true } }));
+await page.locator('.help-panel').getByRole('button', { name: /Reportar un problema/i }).click();
+await page.waitForSelector('.feedback-modal', { timeout: 5000 });
+ok('Reporte: botón deshabilitado sin descripción', await page.locator('.fb-submit').isDisabled());
+await page.locator('#fb-message').fill('La ventana no recuerda el tamaño al reiniciar (prueba automatizada).');
+await page.waitForTimeout(200);
+ok('Reporte: se habilita al escribir una descripción', !(await page.locator('.fb-submit').isDisabled()));
+const pngBuf = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lK3Q6wAAAABJRU5ErkJggg==', 'base64');
+await page.locator('.fb-attach input[type=file]').setInputFiles({ name: 'captura.png', mimeType: 'image/png', buffer: pngBuf });
+await page.waitForSelector('.fb-preview', { timeout: 8000 });
+ok('Reporte: permite adjuntar una captura con vista previa', (await page.locator('.fb-preview').count()) === 1 && /captura\.png/.test(await page.locator('.fb-preview-meta').innerText()));
+await page.locator('.fb-submit').click();
+await page.waitForSelector('text=Gracias por avisarnos', { timeout: 8000 });
+ok('Reporte: confirma el envío del mensaje', (await page.locator('.thanks-box').innerText()).includes('Recibimos tu mensaje'));
+await page.locator('.thanks-box button').click();
+await page.unroute('**/api/feedback');
+await page.waitForTimeout(300);
+
+// ---------- APOYO (medios simulados para probar la interfaz) ----------
+await page.route('**/api/support/info', (route) => route.fulfill({ json: { name: 'Chigüire', yape: '999888777', plin: '999888777', paypal: 'https://paypal.me/ejemplo', kofi: 'https://ko-fi.com/ejemplo', configured: true } }));
 await page.goto(BASE + '/', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Tiempo jugado', { timeout: 15000 });
 await page.locator('.side-support').getByRole('button', { name: /Apoyar/i }).click();
-await page.waitForSelector('text=Güire es gratis, para siempre.', { timeout: 6000 });
-await page.getByRole('button', { name: /Registrar apoyo simbólico/i }).click();
-await page.waitForSelector('text=¡Gracias por apoyar a Güire!', { timeout: 8000 });
+await page.waitForSelector('text=Apoyar a Güire', { timeout: 6000 });
+await page.waitForSelector('.support-methods .support-method-row', { timeout: 6000 });
+const supportModalText = await page.locator('.support-modal').innerText();
+ok('Apoyo: modal con medios de pago (Yape, Plin, PayPal, Ko-fi) y monto de referencia', (await page.locator('.support-method-row').count()) === 4 && /Yape/i.test(supportModalText) && /Plin/i.test(supportModalText) && /PayPal/i.test(supportModalText) && /Ko-fi/i.test(supportModalText) && /monto de referencia/i.test(supportModalText) && !/sin candados|para siempre/i.test(supportModalText), supportModalText.replace(/\n+/g, ' | ').slice(0, 120));
+await page.getByRole('button', { name: /Ya apoyé/i }).click();
+await page.waitForSelector('text=Gracias por tu apoyo.', { timeout: 8000 });
 await page.locator('.thanks-box button.btn-primary').click();
 await page.waitForTimeout(500);
-ok('Apoyo: sidebar en estado gracias', (await page.locator('.side-support').innerText()).includes('GRACIAS POR APOYAR'));
+ok('Apoyo: sidebar en estado gracias', (await page.locator('.side-support').innerText()).includes('GRACIAS POR TU APOYO'));
+await page.unroute('**/api/support/info');
 
 // ---------- RESPONSIVE ----------
-for (const [w, h] of [[768, 1024], [390, 844]]) {
+for (const [w, h] of [[1024, 660], [390, 844]]) {
   const mctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: w < 500, hasTouch: w < 500 });
   const mp = await mctx.newPage();
   const merr = [];
   mp.on('pageerror', (e) => merr.push(e.message));
   await mp.goto(BASE + '/login', { waitUntil: 'networkidle' });
-  await mp.getByRole('button', { name: /Explorar con cuenta demo/i }).first().click();
+  await mp.getByRole('button', { name: /Entrar con cuenta demo/i }).first().click();
   await mp.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
   let allOk = true; const detail = [];
   for (const route of ['/', '/logros', '/juegos', '/ajustes', '/amigos']) {
@@ -263,6 +330,14 @@ for (const [w, h] of [[768, 1024], [390, 844]]) {
     if (!good) { allOk = false; detail.push(`${route}: sw=${o.sw}/${o.iw} ${o.offenders.join(',')}`); }
   }
   ok(`Responsive ${w}×${h}: sin desbordes horizontales en Inicio, Logros, Mis juegos, Ajustes y Amigos`, allOk, detail.join(' · ') || 'todo dentro del ancho');
+  if (w === 1024) {
+    const login1024 = await browser.newContext({ viewport: { width: 1024, height: 660 } });
+    const lp = await login1024.newPage();
+    await lp.goto(BASE + '/login', { waitUntil: 'networkidle' });
+    const lo = await overflowInfo(lp);
+    ok('Responsive 1024×660: login usable sin desbordes horizontales', lo.sw <= lo.iw + 1 && lo.offenders.length === 0 && (await lp.getByRole('button', { name: /Entrar con cuenta demo/i }).count()) === 1, JSON.stringify(lo));
+    await login1024.close();
+  }
   if (w === 390) {
     await mp.goto(BASE + '/', { waitUntil: 'networkidle' });
     await mp.waitForSelector('text=Tiempo jugado', { timeout: 15000 });

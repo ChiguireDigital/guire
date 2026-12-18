@@ -35,3 +35,28 @@ CREATE TABLE IF NOT EXISTS meta (
   k TEXT PRIMARY KEY,
   v TEXT
 );
+
+-- Solicitudes diarias al Worker (medidor del plan gratuito; día UTC)
+CREATE TABLE IF NOT EXISTS usage_daily (
+  day TEXT PRIMARY KEY,
+  requests INTEGER NOT NULL DEFAULT 0
+);
+
+-- Configuración pública (por ejemplo k='donations' con JSON de medios de apoyo)
+CREATE TABLE IF NOT EXISTS config (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+
+-- Reportes de problemas enviados desde la app (texto + captura opcional)
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  app_version TEXT,
+  steamid TEXT,
+  page TEXT,
+  message TEXT NOT NULL,
+  screenshot_mime TEXT,
+  screenshot_b64 TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);

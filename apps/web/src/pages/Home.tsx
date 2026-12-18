@@ -109,7 +109,7 @@ export default function HomePage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text="Cargando tu historia…" /></div>;
+  if (!data) return <div className="page-loader"><Loader text="Cargando…" /></div>;
 
   const { kpis, achievementsByYear, topGames, nearComplete, ranges = {} } = data;
   const isDemoAccount = user.isDemo;
@@ -166,12 +166,12 @@ export default function HomePage() {
       {/* Masthead */}
       <header className="masthead">
         <div>
-          <div className="kicker">INICIO · RESUMEN</div>
-          <h1 className="mast-title">Tu historia <em>gamer</em></h1>
+          <div className="kicker">INICIO</div>
+          <h1 className="mast-title">Resumen</h1>
           <div className="mast-sub">
             {isDemoAccount
-              ? <><span className="dot demo" /> Modo demo · explora todas las funciones con datos de ejemplo</>
-              : <><span className="dot live" /> Conectado con Steam · Día {dayCount} de tu historial · actualizado {timeAgo(user.lastSyncAt)}</>}
+              ? 'Modo demo · datos de ejemplo'
+              : `Conectado con Steam · Día ${dayCount} de tu historial · actualizado ${timeAgo(user.lastSyncAt)}`}
           </div>
         </div>
         <div className="mast-side">
@@ -212,7 +212,7 @@ export default function HomePage() {
             <div className="hero-game-art" style={{ backgroundImage: starBg }} />
             <div className="hero-game-shade" />
             <div className="hero-game-copy">
-              <div className="kicker gold">TU JUEGO ESTRELLA</div>
+              <div className="kicker gold">MÁS JUGADO</div>
               <div className="hero-game-name">{starGame.name}</div>
               <div className="hero-game-meta">
                 <span><b>{fmtHours(starGame.playtimeHours)} h</b> jugadas</span>
@@ -310,11 +310,6 @@ export default function HomePage() {
             </div>
           )}
 
-          <p className="note">
-            {isDemoAccount
-              ? 'Datos de ejemplo de la cuenta demo. En tu cuenta real, el historial empieza a contar desde tu primer sync.'
-              : 'Steam no guarda tus horas por período. Güire las registra desde que usas la app: al jugar con Güire abierto, tus horas y juegos del día se actualizan solos en minutos.'}
-          </p>
         </div>
 
         <div className="pane pane-years">
@@ -328,8 +323,8 @@ export default function HomePage() {
           <YearBars data={achievementsByYear} currentYear={data.year} />
           <p className="note">
             {bestYear
-              ? <><b>{bestYear.count} logros en {bestYear.year}</b>, tu año más fuerte. El medallón ★ indica los platinos de cada año: pasa el cursor para ver la lista.</>
-              : 'Cuando sincronicemos tus logros, verás aquí tu historia año a año.'}
+              ? <><b>{bestYear.count} logros en {bestYear.year}</b>. El medallón ★ indica los platinos de cada año: pasa el cursor para ver la lista.</>
+              : 'Aún no hay logros sincronizados.'}
           </p>
         </div>
       </section>

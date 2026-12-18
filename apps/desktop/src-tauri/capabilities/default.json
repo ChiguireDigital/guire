@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos de la ventana principal de Güire (actualizador oficial y proceso) para la UI servida por el motor local en 127.0.0.1",
+  "description": "Permisos de la ventana principal de Güire (actualizador, proceso y controles de la ventana sin bordes) para la UI servida por el motor local en 127.0.0.1",
   "windows": ["main"],
   "local": false,
   "remote": {
@@ -10,6 +10,10 @@
   "permissions": [
     "core:default",
     "updater:default",
-    "process:default"
+    "process:default",
+    "core:window:allow-minimize",
+    "core:window:allow-toggle-maximize",
+    "core:window:allow-close",
+    "core:window:allow-start-dragging"
   ]
 }

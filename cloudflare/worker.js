@@ -3,6 +3,7 @@
  *  - Proxy de la Steam Web API: guarda la API key en el servidor (nunca en la app).
  *  - Sincronización multi-dispositivo: horas jugadas por día/juego (canónicas) por SteamID.
  *  - Vinculación de cuenta: valida la aserción OpenID de Steam y emite un token de sincronización.
+ *  - Configuración pública (medios de apoyo), reportes de problemas y medidor de uso diario.
  *
  * Variables/bindings: DB (D1), STEAM_API_KEY (secret opcional; si no, se lee de meta.steam_api_key)
  * Ruta interna: POST /admin/set-key con Bearer <meta.bootstrap_token> (un solo uso)
@@ -11,6 +12,8 @@
 const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' };
 const STEAM_PREFIXES = ['/ISteamUser/', '/IPlayerService/', '/ISteamUserStats/', '/ISteamApps/'];
 const TOKEN_PREFIX = 'gsc_';
+const DAILY_LIMIT = 100000;
+const FEEDBACK_MAX_IMAGE_CHARS = 1000000;
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -58,6 +61,115 @@ async function authUser(request, env) {
   return row?.steamid || null;
 }
 
+// ---------- uso diario (medidor del plan gratuito) ----------
+async function bumpUsage(env) {
+  try {
+    const day = new Date().toISOString().slice(0, 10);
+    await env.DB.prepare(
+      'INSERT INTO usage_daily (day, requests) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET requests = requests + 1'
+    ).bind(day).run();
+  } catch (e) {
+    console.error('[usage]', e);
+  }
+}
+
+async function handleUsage(request, env) {
+  if (request.method !== 'GET') return err('Método no permitido', 405);
+  const now = new Date();
+  const day = now.toISOString().slice(0, 10);
+  let used = 0;
+  try {
+    const row = await env.DB.prepare('SELECT requests FROM usage_daily WHERE day = ?').bind(day).first();
+    used = Number(row?.requests || 0);
+  } catch (e) {
+    console.error('[usage read]', e);
+  }
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+  return json({
+    ok: true,
+    plan: 'Cloudflare Workers · plan gratuito',
+    limit: DAILY_LIMIT,
+    used,
+    remaining: Math.max(0, DAILY_LIMIT - used),
+    percent: Math.min(100, Math.round((used / DAILY_LIMIT) * 10000) / 100),
+    day,
+    resetAt: reset.toISOString(),
+  });
+}
+
+// ---------- configuración pública (medios de apoyo) ----------
+async function handleConfig(request, env) {
+  if (request.method !== 'GET') return err('Método no permitido', 405);
+  let stored = {};
+  try {
+    const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'donations'").first();
+    if (row?.v) stored = JSON.parse(row.v) || {};
+  } catch (e) {
+    console.error('[config]', e);
+  }
+  const pick = (a, b) => String(stored?.[a] || b || '').trim();
+  const donations = {
+    name: pick('name', env.DONATE_NAME),
+    yape: pick('yape', env.DONATE_YAPE),
+    plin: pick('plin', env.DONATE_PLIN),
+    paypal: pick('paypal', env.DONATE_PAYPAL_URL),
+    kofi: pick('kofi', env.DONATE_KOFI_URL),
+  };
+  donations.configured = !!(donations.yape || donations.plin || donations.paypal || donations.kofi);
+  return json({ ok: true, donations });
+}
+
+// ---------- reportes de problemas ----------
+function detectImage(dataUrl) {
+  if (typeof dataUrl !== 'string') return null;
+  if (dataUrl.length === 0) return null;
+  if (dataUrl.length > FEEDBACK_MAX_IMAGE_CHARS) return { error: 'La captura es demasiado grande (máximo ~700 KB).' };
+  const m = dataUrl.match(/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/);
+  if (!m) return { error: 'Formato de imagen no válido. Usa PNG, JPG o WebP.' };
+  const mime = m[1];
+  const b64 = m[2];
+  let bin;
+  try { bin = atob(b64); } catch { return { error: 'La imagen no se pudo decodificar.' }; }
+  if (bin.length > 750000) return { error: 'La captura supera el tamaño máximo permitido.' };
+  const b = (i) => bin.charCodeAt(i);
+  let ok = false;
+  if (mime === 'png') ok = bin.length > 8 && b(0) === 0x89 && b(1) === 0x50 && b(2) === 0x4E && b(3) === 0x47;
+  else if (mime === 'jpeg') ok = bin.length > 3 && b(0) === 0xFF && b(1) === 0xD8 && b(2) === 0xFF;
+  else if (mime === 'webp') ok = bin.length > 12 && bin.slice(0, 4) === 'RIFF' && bin.slice(8, 12) === 'WEBP';
+  if (!ok) return { error: 'El archivo no parece una imagen válida.' };
+  return { mime, b64 };
+}
+
+async function handleFeedback(request, env) {
+  if (request.method !== 'POST') return err('Método no permitido', 405);
+  let body;
+  try { body = await request.json(); } catch { return err('JSON inválido'); }
+  const message = String(body?.message || '').trim();
+  if (message.length < 10) return err('Describe el problema con un poco más de detalle.');
+  if (message.length > 2500) return err('El mensaje es demasiado largo (máximo 2500 caracteres).');
+  const version = String(body?.version || '').slice(0, 40);
+  const page = String(body?.page || '').slice(0, 160);
+  const steamidRaw = String(body?.steamid || '');
+  const steamid = validSteamId(steamidRaw) ? steamidRaw : null;
+
+  let image = null;
+  if (body?.screenshot) {
+    image = detectImage(body.screenshot);
+    if (image?.error) return err(image.error);
+  }
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await env.DB.prepare(
+      `INSERT INTO feedback (created_at, app_version, steamid, page, message, screenshot_mime, screenshot_b64)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(now, version, steamid, page, message, image?.mime || null, image?.b64 || null).run();
+  } catch (e) {
+    console.error('[feedback insert]', e);
+    return err('No se pudo guardar el reporte', 500);
+  }
+  return json({ ok: true });
+}
+
 async function handleSteamProxy(request, env, url) {
   if (request.method !== 'GET') return err('Método no permitido', 405);
   const path = url.pathname.slice('/steam'.length);
@@ -71,7 +183,7 @@ async function handleSteamProxy(request, env, url) {
   try {
     const res = await fetch(target.toString(), {
       method: 'GET',
-      headers: { 'accept': 'application/json', 'user-agent': 'Guire/0.8 (+https://github.com/ChiguireDigital/guire)' },
+      headers: { 'accept': 'application/json', 'user-agent': 'Guire/0.9 (+https://github.com/ChiguireDigital/guire)' },
     });
     const body = await res.arrayBuffer();
     return new Response(body, {
@@ -105,7 +217,7 @@ async function handleAuthLink(request, env) {
   try {
     const res = await fetch('https://steamcommunity.com/openid/login', {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Guire/0.8' },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'user-agent': 'Guire/0.9' },
       body: sp.toString(),
     });
     text = await res.text();
@@ -253,7 +365,12 @@ export default {
     try {
       const url = new URL(request.url);
       const path = url.pathname;
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.0.0' });
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
+      await bumpUsage(env);
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.1.0' });
+      if (path === '/usage') return handleUsage(request, env);
+      if (path === '/config') return handleConfig(request, env);
+      if (path === '/feedback') return handleFeedback(request, env);
       if (path.startsWith('/steam/')) return handleSteamProxy(request, env, url);
       if (path === '/auth/link') return handleAuthLink(request, env);
       if (path === '/sync/playtime') return handleSyncPlaytime(request, env);

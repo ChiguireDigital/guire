@@ -1,6 +1,6 @@
-# Güire 0.8.2 — Alcance, arquitectura y estado
+# Güire 0.9.0 — Alcance, arquitectura y estado
 
-Güire es una app de escritorio libre y gratuita para Windows que registra la historia de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1 «Actualizador verificado»** habilitó el actualizador en la app instalada y la **0.8.2 «Actualizador blindado»** es la versión recomendada: se instala, se abre y funciona sin servidor local ni claves de API a cargo del usuario, con actualizaciones automáticas firmadas que liberan el sidecar y reinstalan sin bloqueos.
+Güire es una app de escritorio libre y gratuita para Windows que reúne las horas jugadas, logros y biblioteca de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1** habilitó el actualizador en la app instalada, la **0.8.2** corrigió el bloqueo de `node.exe` al actualizar y la **0.9.0** renueva la interfaz y añade soporte: ventana sin bordes de 1200 × 740, logo nuevo, tipografía más legible, Now Playing, medidor de uso diario, reportes de problemas con captura y apoyo configurable (Yape, Plin, PayPal, Ko-fi).
 
 ## 1. Objetivos de la versión
 
@@ -46,6 +46,9 @@ Güire es una app de escritorio libre y gratuita para Windows que registra la hi
 - La ventana de Tauri carga la URL local del backend; por eso cookies de sesión, redirecciones de OpenID, estáticos y API comparten origen sin CORS.
 - Al salir (menú de bandeja, cierre o actualización) se mata el sidecar. Además, en Windows el sidecar se adjunta a un **Job Object con `KILL_ON_JOB_CLOSE`** (`child_guard` en `lib.rs`): aunque el proceso de Güire termine con `std::process::exit(0)` (como hace el actualizador oficial) o sea forzado, Windows cierra el job y mata al sidecar, liberando `node.exe` y `Guire.exe` para que el instalador NSIS pueda reemplazarlos sin bloqueos.
 - En modo navegador/desarrollo (`npm run dev`), Vite sirve la UI, el backend sirve `apps/web/dist` desde disco y el botón de actualización se convierte en enlace a GitHub Releases.
+- **Ventana (0.9.0):** `WebviewWindowBuilder` usa `inner_size(1200, 740)`, `min_inner_size(1024, 660)`, `decorations(false)` y `center()`. La barra superior lleva `data-tauri-drag-region` y controles propios que invocan `plugin:window|minimize`, `toggle_maximize` y `close` (este último oculta a la bandeja). La capability añade `core:window:allow-minimize`, `allow-toggle-maximize`, `allow-close` y `allow-start-dragging` para el origen `http://127.0.0.1:*`.
+- **Endpoints locales 0.9.0:** `GET /api/local/now-playing` (juego en ejecución según el registro de Steam), `GET /api/usage` (proxy del medidor diario del Worker), `POST /api/feedback` (reenvía texto + captura opcional a la nube, con SteamID si hay sesión) y `GET /api/support/info` (lee los medios de apoyo desde `GET /config` del Worker, con respaldo de `DONATE_*`).
+- **Interfaz 0.9.0:** `styles-090.css` añade logo en Manrope Variable + SVG, barra superior con Now Playing/controles, panel de uso, formulario de reporte (`FeedbackModal.tsx`), apoyo con Yape/Plin/PayPal/Ko-fi y ajustes de legibilidad; los tamaños pequeños de `styles-070*.css` se elevaron a un mínimo de 10–11 px. Fuente `@fontsource-variable/manrope`.
 
 ## 4. Güire Cloud
 
@@ -75,6 +78,13 @@ En cada `POST /sync/playtime` (Bearer token):
 
 La sincronización completa y la ligera llaman a este paso. Si el Worker responde 401 (token revocado), el cliente borra su vínculo local y Ajustes invita a volver a iniciar sesión con Steam.
 
+### Servicios de soporte (Worker 1.1.0)
+
+- `GET /usage`: contador diario (día UTC) en `usage_daily`; cada solicitud al Worker incrementa la fila con un UPSERT. Devuelve límite 100 000, usadas, restantes, porcentaje y `resetAt` (medianoche UTC = 19:00 en Perú). La UI lo muestra en **Ajustes → 04 Uso del servicio**.
+- `GET /config`: devuelve `donations { name, yape, plin, paypal, kofi, configured }` desde la tabla `config` (clave `donations`, JSON) o desde variables `DONATE_*` del Worker. Se puede actualizar sin recompilar la app.
+- `POST /feedback`: valida mensaje (10–2500 caracteres) y captura opcional (data URL PNG/JPEG/WebP, máximo 1 000 000 caracteres y 750 KB decodificados, con verificación de cabecera mágica) y la guarda en `feedback (created_at, app_version, steamid, page, message, screenshot_mime, screenshot_b64)`. Las capturas del cliente se comprimen a JPEG (máx. 1280 px, calidad adaptativa, ≤ 850 000 caracteres).
+- La tabla `feedback` se consulta desde D1 para revisar los reportes; los de prueba se eliminaron tras verificar el flujo.
+
 ## 5. Actualizador
 
 - Plugins Rust: `tauri-plugin-updater` (2.14), `tauri-plugin-process` (2.4) y `tauri-plugin-shell` (2.6, sidecar).
@@ -83,7 +93,7 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 - `scripts/make-release-assets.mjs` renombra el instalador a `Guire_<versión>_x64-setup.exe`, genera `latest.json` (version, notes, pub_date, platforms.windows-x86_64.signature/url) y se sube todo a GitHub Releases. El endpoint de la app es `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`.
 - Flujo en la UI: `check()` → si hay versión, `download()` con progreso → `install({ restartAfterInstall: true })` (en Windows el plugin lanza el instalador NSIS y sale con `std::process::exit(0)`; el Job Object mata al sidecar y el instalador reabre Güire). Estados: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`.
 - La capability `default` de Tauri usa `local: false` y `remote.urls: ["http://127.0.0.1:*"]` para autorizar `updater:default`, `process:default` y `core:default` a la UI servida por el motor local (Tauri trata ese origen HTTP como remoto). Sin esa entrada, `plugin:updater|check` queda bloqueado por ACL en la app instalada. Los comandos de aplicación propios no se usan desde la UI remota; por eso el cierre del sidecar se resuelve en Rust con el Job Object y no con un comando Tauri.
-- Instalador NSIS por usuario, idiomas español/inglés, página de licencia GPL y publisher `ChiguireDigital`.
+- Instalador NSIS por usuario, idiomas español/inglés, página de licencia GPL y publisher `Chigüire`.
 
 ## 6. Modelo de datos local (SQLite)
 
@@ -100,21 +110,23 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 - En D1 nunca se guarda el token en claro; solo SHA-256. El Worker no registra tokens ni la API key.
 - El proxy limita prefijos de Steam y métodos (`GET`).
 - La app verifica la firma Ed25519 del instalador de actualización antes de ejecutarlo.
-- No se envía a la nube la biblioteca completa, logros, amigos ni perfil: solo SteamID, tokens y eventos de horas.
+- No se envía a la nube la biblioteca completa, logros, amigos ni perfil: solo SteamID, tokens y eventos de horas. Los reportes de problemas solo incluyen el texto, la captura opcional, la versión, la pantalla y el SteamID si hay sesión.
+- El medidor de uso guarda únicamente el día UTC y el número de solicitudes; no registra IPs ni identidades.
 
 ## 8. Verificación realizada
 
 | Prueba | Resultado |
 |---|---|
-| `node scripts/smoke-08.mjs` (Edge headless, 1440×900 + 768 + 390) | 48/48 OK, sin errores de consola |
-| `npm run shots` | 18 capturas actualizadas (16 escritorio + 2 móvil) |
-| Worker: salud, proxy, auth, sync canónica A/B, idempotencia, historial, borrado y 401 | OK con cuenta sintética; datos de prueba eliminados |
+| `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 63/63 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes |
+| `npm run shots` | Capturas actualizadas a 1200×740 (17 archivos; el modal de apoyo se añade al configurar medios) |
+| Worker 1.1.0: `/health`, `/config`, `/usage`, `/feedback` con captura, validación de imagen y limpieza de pruebas | OK |
+| Worker: proxy, auth, sync canónica A/B, idempotencia, historial, borrado y 401 | OK con cuenta sintética; datos de prueba eliminados |
 | `cloud.ts` local contra Worker real | Línea base, delta 60, no duplicación, guardia de cuenta y borrado OK |
-| Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.8.x y SQLite en carpeta temporal |
-| App compilada en WebView2 (CDP) | Ventana real, login demo, sidebar Tauri con botón Actualizar y panel de Ajustes |
+| Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.9.x y SQLite en carpeta temporal |
+| App compilada en WebView2 (CDP) | Ventana 1200×740 sin bordes, controles propios (maximizar/restaurar, minimizar, cerrar), Now Playing, botón Actualizar Tauri |
 | Job Object del sidecar | Al forzar el cierre de `guire.exe`, el `node.exe` hijo muere automáticamente |
 | Instalador NSIS + actualización 0.8.1 → 0.8.2 | Botón Actualizar real: comprobación, descarga firmada, instalación sin bloqueos y reinicio conservando datos y sesión |
 
 ## 9. Licencia
 
-Güire © 2026 Diego Mayora (ChiguireDigital). Distribuido bajo **GNU GPL v3.0-only**. Avisos de terceros en `THIRD_PARTY_NOTICES.md`; licencia de Node.js en `licenses/Node-LICENSE.txt`.
+Güire © 2026 Chigüire (ChiguireDigital). Distribuido bajo **GNU GPL v3.0-only**. Avisos de terceros en `THIRD_PARTY_NOTICES.md`; licencia de Node.js en `licenses/Node-LICENSE.txt`.

@@ -1,4 +1,4 @@
-// QA visual 0.8.2 («Oxblood Ledger»): capturas 1440×900 con Edge headless (Playwright Core) + móvil 390.
+// QA visual 0.9.0: capturas a la ventana base 1200×740 con Edge headless (Playwright Core) + móvil 390.
 // Uso: node scripts/shots.mjs   (requiere el servidor en http://localhost:8787)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
 const browser = await chromium.launch({ executablePath: EDGE, headless: true });
-const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+const ctx = await browser.newContext({ viewport: { width: 1200, height: 740 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();
 const errors = [];
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401')) errors.push(m.text()); });
@@ -32,7 +32,7 @@ await page.goto(BASE + '/login', { waitUntil: 'networkidle' });
 await page.waitForTimeout(900);
 await shot('01-login');
 
-const demoBtn = page.getByRole('button', { name: /Explorar con cuenta demo/i });
+const demoBtn = page.getByRole('button', { name: /Entrar con cuenta demo/i });
 if (await demoBtn.count()) await demoBtn.first().click();
 else await page.goto(BASE + '/', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
@@ -103,13 +103,16 @@ await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
 await page.waitForTimeout(900);
 await shot('14-ajustes', { fullPage: true });
-const supportBtn = page.getByRole('button', { name: /Apoyar al creador/i }).first();
-if (await supportBtn.count()) {
+// La captura del modal de apoyo solo se genera cuando hay medios de pago publicados.
+const supportBtn = page.getByRole('button', { name: /Apoyar al proyecto|Apoyar de nuevo/i }).first();
+if (await supportBtn.count() && await supportBtn.isEnabled()) {
   await supportBtn.click();
-  await page.waitForSelector('text=Güire es gratis, para siempre.', { timeout: 6000 });
-  await page.waitForTimeout(400);
+  await page.waitForSelector('.support-modal .support-method-row', { timeout: 8000 });
+  await page.waitForTimeout(500);
   await shot('15-apoyo-modal');
-  await page.locator('.modal-close').first().click();
+  await page.locator('.support-modal .modal-close').first().click();
+} else {
+  console.log('shot 15-apoyo-modal omitido: medios de apoyo aún no configurados');
 }
 await ctx.close();
 
@@ -118,7 +121,7 @@ const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, i
 const mp = await mctx.newPage();
 mp.on('pageerror', (e) => errors.push('MOBILE PAGEERROR: ' + e.message));
 await mp.goto(BASE + '/login', { waitUntil: 'networkidle' });
-await mp.getByRole('button', { name: /Explorar con cuenta demo/i }).first().click();
+await mp.getByRole('button', { name: /Entrar con cuenta demo/i }).first().click();
 await mp.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
 await mp.waitForTimeout(2000);
 await mp.screenshot({ path: path.join(OUT, '16-inicio-movil.png'), fullPage: true });

@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Güire",
-  "version": "0.8.2",
+  "version": "0.9.0",
   "identifier": "com.guire.desktop",
   "build": {
     "frontendDist": "../ui"
@@ -15,15 +15,15 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "ChiguireDigital",
-    "copyright": "Copyright © 2026 Diego Mayora (ChiguireDigital)",
+    "publisher": "Chigüire",
+    "copyright": "Copyright © 2026 Chigüire",
     "homepage": "https://github.com/ChiguireDigital/guire",
     "license": "GPL-3.0-only",
     "licenseFile": "../../../LICENSE",
     "createUpdaterArtifacts": true,
     "externalBin": ["binaries/node"],
-    "shortDescription": "Tu historia gamer",
-    "longDescription": "Güire guarda tu historia de Steam: horas por día, semana, mes y año, logros y platinos, y comparación de bibliotecas con amigos.",
+    "shortDescription": "Horas, logros y biblioteca de Steam",
+    "longDescription": "Güire reúne tus horas jugadas, logros, platinos y biblioteca de Steam en una aplicación de escritorio para Windows.",
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",

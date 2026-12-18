@@ -56,7 +56,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
     return (
       <div className="ybars-empty">
         <div className="empty-title">Aún no hay logros con fecha</div>
-        <div className="empty-text">Cuando sincronicemos tus logros, verás aquí tu historia año a año.</div>
+        <div className="empty-text">Aún no hay logros sincronizados.</div>
       </div>
     );
   }

@@ -8,10 +8,10 @@ import { Logo } from '../components/Bits';
 const STEPS = [
   { at: 0, label: 'Conectando con tu perfil de Steam' },
   { at: 10, label: 'Leyendo tu biblioteca y tus horas' },
-  { at: 20, label: 'Recuperando insignias y amigos' },
-  { at: 28, label: 'Sincronizando logros y rarezas' },
+  { at: 20, label: 'Revisando insignias y amigos' },
+  { at: 28, label: 'Sincronizando logros' },
   { at: 70, label: 'Actualizando precios, géneros y portadas' },
-  { at: 94, label: 'Guardando tu primer snapshot diario' },
+  { at: 94, label: 'Guardando el resumen del día' },
 ];
 
 export default function Onboarding() {
@@ -86,14 +86,14 @@ export default function Onboarding() {
       <div className="ob-panel">
         <div className="ob-top">
           <Logo size={30} withText />
-          <span className="tag">PRIMER SYNC</span>
+          <span className="tag">SINCRONIZACIÓN</span>
         </div>
 
         {!isError ? (
           <>
-            <div className="kicker" style={{ marginTop: 26 }}>PREPARANDO TU ARCHIVO</div>
-            <h1 className="ob-title">Estamos preparando tu historia gamer</h1>
-            <p className="ob-lead">Leyendo tus datos públicos de Steam. Puede tardar un par de minutos si tu biblioteca es grande: los logros y precios se sincronizan uno a uno con cuidado.</p>
+            <div className="kicker" style={{ marginTop: 26 }}>PRIMERA SINCRONIZACIÓN</div>
+            <h1 className="ob-title">Sincronizando tu cuenta de Steam</h1>
+            <p className="ob-lead">Leyendo tus datos públicos de Steam. Puede tardar un par de minutos si tu biblioteca es grande.</p>
             <div className="ob-progress">
               <div className="ob-track"><div className="ob-fill" style={{ width: `${Math.max(4, pct)}%` }} /></div>
               <div className="ob-progress-row">

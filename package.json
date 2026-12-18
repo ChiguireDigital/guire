@@ -1,10 +1,10 @@
 {
   "name": "guire",
   "private": true,
-  "version": "0.8.2",
-  "description": "Güire — Tu historia gamer: horas por día, logros y biblioteca de Steam en una app de escritorio libre y gratuita.",
+  "version": "0.9.0",
+  "description": "Güire: horas jugadas, logros y biblioteca de Steam en una aplicación de escritorio para Windows.",
   "license": "GPL-3.0-only",
-  "author": "Diego Mayora (ChiguireDigital)",
+  "author": "Chigüire",
   "homepage": "https://github.com/ChiguireDigital/guire#readme",
   "repository": {
     "type": "git",

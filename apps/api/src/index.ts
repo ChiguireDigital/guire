@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { Hono } from 'hono';
 import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { APP_VERSION, BASE_URL, HOST, PORT, WEB_DIST, TZ } from './env.ts';
+import { APP_VERSION, BASE_URL, CLOUD_URL, HOST, PORT, WEB_DIST, TZ } from './env.ts';
 import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 import { seedDemo } from './demo.ts';
 import { startSync, isSyncRunning, lightSync } from './sync.ts';
@@ -427,7 +427,7 @@ async function maybeLightSync(user: any, maxAgeSec = 60) {
 // ---------- auth ----------
 app.get('/api/health', (c) => c.json({ ok: true, name: 'Güire', version: APP_VERSION, cloud: cloudEnabled() }));
 
-/** Cuentas de Steam detectadas en esta PC (registro + loginusers.vdf). Solo funciona en el servidor local del MVP. */
+/** Cuentas de Steam detectadas en esta PC (registro + loginusers.vdf). Solo funciona en el servidor local. */
 app.get('/api/local/steam-accounts', (c) => {
   try {
     const local = getLocalSteamAccounts();
@@ -435,6 +435,60 @@ app.get('/api/local/steam-accounts', (c) => {
     return c.json({ ...local, runningGame: running, platform: process.platform });
   } catch (e) {
     return c.json({ steamPath: null, accounts: [], activeSteamId: null, runningGame: null, platform: process.platform });
+  }
+});
+
+/** Juego de Steam en ejecución en esta PC (para el indicador Now Playing de la barra superior). */
+app.get('/api/local/now-playing', (c) => {
+  try {
+    return c.json({ game: getRunningGame() || null });
+  } catch {
+    return c.json({ game: null });
+  }
+});
+
+/** Medidor de solicitudes diarias del Worker (plan gratuito de Cloudflare). */
+app.get('/api/usage', async (c) => {
+  if (!CLOUD_URL) return c.json({ ok: false, error: 'No disponible' });
+  try {
+    const res = await fetch(CLOUD_URL + '/usage', { signal: AbortSignal.timeout(6000) });
+    if (!res.ok) return c.json({ ok: false, error: 'No disponible' });
+    const j = await res.json();
+    return c.json(j);
+  } catch {
+    return c.json({ ok: false, error: 'No se pudo consultar el uso del servicio' });
+  }
+});
+
+/** Reporte de problemas: texto + captura opcional. Se reenvía a la nube y queda asociado al SteamID si hay sesión. */
+app.post('/api/feedback', async (c) => {
+  const body: any = await c.req.json().catch(() => ({}));
+  const message = String(body?.message || '').trim();
+  if (message.length < 10) return c.json({ error: 'Describe el problema con un poco más de detalle.' }, 400);
+  if (message.length > 2500) return c.json({ error: 'El mensaje es demasiado largo (máximo 2500 caracteres).' }, 400);
+  const user = currentUser(c);
+  const screenshot = typeof body?.screenshot === 'string' && body.screenshot ? body.screenshot : null;
+  if (screenshot && screenshot.length > 1000000) return c.json({ error: 'La captura es demasiado grande. Prueba con una imagen más pequeña.' }, 400);
+  if (!CLOUD_URL) return c.json({ error: 'El envío de reportes no está disponible en este momento.' }, 503);
+  const payload = {
+    message,
+    screenshot,
+    version: APP_VERSION,
+    page: String(body?.page || '').slice(0, 160),
+    steamid: user && !user.is_demo ? String(user.steamid64) : '',
+  };
+  try {
+    const res = await fetch(CLOUD_URL + '/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: AbortSignal.timeout(20000),
+    });
+    const j: any = await res.json().catch(() => null);
+    if (!res.ok || !j?.ok) return c.json({ error: j?.error || 'No pudimos enviar el reporte. Inténtalo de nuevo.' }, 502);
+    return c.json({ ok: true });
+  } catch {
+    return c.json({ error: 'No pudimos enviar el reporte. Revisa tu conexión e inténtalo de nuevo.' }, 502);
   }
 });
 
@@ -818,14 +872,31 @@ app.post('/api/friends/:steamid/compare', async (c) => {
 });
 
 // ---------- apoyo al creador (donaciones) ----------
-app.get('/api/support/info', (c) => {
-  const info = {
+app.get('/api/support/info', async (c) => {
+  const envInfo = {
     name: process.env.DONATE_NAME || '',
     yape: process.env.DONATE_YAPE || '',
     plin: process.env.DONATE_PLIN || '',
     paypal: process.env.DONATE_PAYPAL_URL || '',
     kofi: process.env.DONATE_KOFI_URL || '',
   };
+  let info = { ...envInfo };
+  if (CLOUD_URL) {
+    try {
+      const res = await fetch(CLOUD_URL + '/config', { signal: AbortSignal.timeout(5000) });
+      if (res.ok) {
+        const j: any = await res.json();
+        const d = j?.donations || {};
+        info = {
+          name: String(d.name || envInfo.name || ''),
+          yape: String(d.yape || envInfo.yape || ''),
+          plin: String(d.plin || envInfo.plin || ''),
+          paypal: String(d.paypal || envInfo.paypal || ''),
+          kofi: String(d.kofi || envInfo.kofi || ''),
+        };
+      }
+    } catch { /* usar configuración local si la nube no responde */ }
+  }
   return c.json({ ...info, configured: !!(info.yape || info.plin || info.paypal || info.kofi) });
 });
 

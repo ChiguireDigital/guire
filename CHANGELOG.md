@@ -2,6 +2,43 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.0] — 2026-12-18
+
+Versión de interfaz y soporte: tono más sobrio, mejor legibilidad, ventana compacta sin bordes, logo nuevo, reportes de problemas, medidor de uso y apoyo configurable.
+
+### Añadido
+
+- **Ventana sin bordes y más compacta:** tamaño base **1200 × 740** (mínimo 1024 × 660), sin barra de título del sistema; la barra superior es arrastrable y se añadieron controles propios de minimizar, maximizar/restaurar y cerrar en la esquina superior derecha.
+- **Now Playing en la barra superior:** nuevo endpoint local `GET /api/local/now-playing`; la interfaz muestra «Now playing · <juego>» cuando Steam tiene un juego en ejecución en esta PC.
+- **Reporte de problemas desde la app:** modal con descripción (hasta 2000 caracteres) y captura opcional (PNG/JPG/WebP, comprimida en el cliente a JPEG). Se abre desde **Ajustes → 06 Ayuda** y desde la pantalla de acceso. Backend local `POST /api/feedback` y Worker `POST /feedback`; los reportes se guardan en la tabla D1 `feedback` con versión, pantalla y SteamID si hay sesión.
+- **Medidor de uso diario:** el Worker cuenta las solicitudes por día UTC en `usage_daily` y expone `GET /usage`; el backend local lo publica en `GET /api/usage`; **Ajustes → 04 Uso del servicio** muestra porcentaje disponible, solicitudes usadas/restantes, barra de progreso y hora de reinicio (19:00 en Perú).
+- **Apoyo configurable sin recompilar:** Worker `GET /config` sirve los medios de apoyo guardados en D1 (`config`, clave `donations`) con respaldo de variables `DONATE_*`; `GET /api/support/info` los consulta. El modal admite Yape, Plin, PayPal y Ko-fi, con monto de referencia para Yape/Plin y botones para copiar número o abrir enlace.
+- **Logo e iconos nuevos:** monograma G con diéresis sobre fondo vino, wordmark «Güire» en Manrope Variable; iconos de la app, favicon y página de diagnóstico actualizados.
+- **Video de presentación:** recorrido de 23 segundos por Inicio, Logros, Mis juegos, Detalle y el comparador (`docs/media/guire-recorrido.mp4`).
+
+### Cambiado
+
+- **Tono y microcopy:** se eliminaron «Tu historia gamer», «Steam olvida tus horas…», «sin planes ni candados», «año a año» y textos promocionales similares en la interfaz, la pantalla de acceso, el onboarding y la documentación pública. Inicio pasa a titularse **Resumen**.
+- **Legibilidad:** se incrementaron los tamaños de fuente pequeños en las hojas «Oxblood Ledger» (mínimo 10–11 px para etiquetas y metadatos) y se ajustaron columnas y cabeceras del comparador para evitar solapamientos.
+- **Inicio:** sin punto verde antes de «Conectado con Steam…»; sin la nota técnica bajo «Tiempo jugado»; la etiqueta del juego destacado pasa a «Más jugado».
+- **Menú lateral:** sin bandera de país en el chip de usuario (se conserva en **Ajustes → Cuenta de Steam**); bloque de apoyo con texto sobrio; botón de navegador «Descargar app».
+- **Ajustes:** siete secciones numeradas (01 Cuenta, 02 Apoyo, 03 Actualizaciones, 04 Uso del servicio, 05 Privacidad, 06 Ayuda, 07 Sesión); pie sobrio con «Hecho por Chigüire», sin el nombre personal ni frases cliché.
+- **Marca:** biografía y README del repositorio orientados al usuario, sin secciones técnicas de arquitectura, desarrollo local ni referencias a Güire Cloud; descripción del repositorio más breve. Metadatos de autoría y publisher pasan a «Chigüire».
+- **Cloudflare Worker 1.1.0:** nuevas rutas `/usage`, `/config` y `/feedback`; tablas D1 `usage_daily`, `config` y `feedback`; el contador diario se incrementa en cada solicitud.
+
+### Corregido
+
+- **Valor de la biblioteca truncado** en la ventana base de 1200 px: se redistribuyeron las columnas del libro mayor del héroe y se ajustó la cifra.
+- **Login en 740 px de alto:** se compactó el panel de acceso y se muestran tres cuentas locales por defecto (con opción de ver todas) para que toda la pantalla entre sin scroll en la ventana base.
+- **Cabeceras del comparador:** «Horas» y «Trofeos» ya no se solapan con nombres de amigo largos.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **63/63** pruebas OK a 1200 × 740 y responsive 1024 × 660 / 390 × 844; sin errores de consola; sin textos menores a 10 px en Inicio y Ajustes.
+- Capturas actualizadas a 1200 × 740 en `docs/screenshots/` (la captura del modal de apoyo se genera cuando hay medios publicados).
+- App de escritorio compilada y verificada en WebView2: ventana 1200 × 740 sin bordes, controles propios (maximizar/restaurar, minimizar, cerrar a bandeja) y botón Actualizar en modo Tauri.
+- Worker probado con `/feedback` (con y sin captura, validación de imagen), `/usage`, `/config` y sincronización; reportes de prueba eliminados de D1.
+
 ## [0.8.2] — «Actualizador blindado» — 2026-12-18
 
 Versión de mantenimiento **recomendada para instalar**. Corrige el bloqueo de `node.exe` durante la actualización automática y deja el canal de actualizaciones verificado de extremo a extremo.
@@ -102,6 +139,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.0
 [0.8.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.2
 [0.8.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.0

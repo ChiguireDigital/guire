@@ -6,18 +6,17 @@ import { initials, steamCover2xUrl, steamCoverUrl, steamHeaderUrl, steamHeroUrl,
 /* Primitivas de la interfaz «Oxblood Ledger» (0.7)                    */
 /* ------------------------------------------------------------------ */
 
-export function Logo({ size = 34, withText = false }: { size?: number; withText?: boolean }) {
+export function Logo({ size = 32, withText = false }: { size?: number; withText?: boolean }) {
   return (
-    <div className="logo">
-      <div className="logo-mark" style={{ width: size, height: size, borderRadius: Math.max(6, Math.round(size * 0.26)), fontSize: Math.max(9, Math.round(size * 0.3)) }}>
-        ⟨⟨
-      </div>
-      {withText && (
-        <div className="logo-text">
-          <div className="logo-name">GÜIRE</div>
-          <div className="logo-sub">TU HISTORIA GAMER</div>
-        </div>
-      )}
+    <div className="logo" aria-label="Güire">
+      <svg className="logo-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+        <rect x="1" y="1" width="62" height="62" rx="16" fill="#6E1428" />
+        <rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#F3EAE2" strokeOpacity=".16" strokeWidth="1.5" />
+        <path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="#F3EAE2" strokeWidth="5.4" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="38.4" cy="12.2" r="2.7" fill="#F3EAE2" />
+        <circle cx="46.6" cy="12.2" r="2.7" fill="#F3EAE2" />
+      </svg>
+      {withText && <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.6)) }}>Güire</span>}
     </div>
   );
 }

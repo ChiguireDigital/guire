@@ -1,8 +1,8 @@
 [package]
 name = "guire"
-version = "0.8.2"
-description = "Güire — Tu historia gamer"
-authors = ["Diego Mayora (ChiguireDigital)"]
+version = "0.9.0"
+description = "Güire — Horas, logros y biblioteca de Steam"
+authors = ["Chigüire"]
 license = "GPL-3.0-only"
 repository = "https://github.com/ChiguireDigital/guire"
 edition = "2021"

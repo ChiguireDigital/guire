@@ -47,7 +47,7 @@ export function updateStatusText(state: UpdateState): string {
     case 'checking': return 'Consultando GitHub Releases…';
     case 'up-to-date': return `Tienes la última versión (v${APP_VERSION}).`;
     case 'available': return `Nueva versión v${state.version || ''} disponible. Iniciando descarga…`;
-    case 'downloading': return `Descargando Güire v${state.version || ''} firmado desde GitHub.`;
+    case 'downloading': return `Descargando Güire v${state.version || ''}…`;
     case 'restarting': return 'Instalando y reiniciando Güire. Tus datos se conservan.';
     case 'error': return state.error || 'No pudimos comprobar la actualización.';
     default: return 'Comprueba si hay una versión nueva.';

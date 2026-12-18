@@ -62,7 +62,7 @@ export default function FriendsPage() {
         <div className="led-cell">
           <span className="k">AMIGOS EN STEAM</span>
           <span className="v">{d.count}</span>
-          <span className="s">con su fecha de amistad recuperada</span>
+          <span className="s">con la fecha de amistad</span>
         </div>
         <div className="led-cell">
           <span className="k">AMISTAD MÁS ANTIGUA</span>

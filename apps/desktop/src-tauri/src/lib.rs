@@ -462,9 +462,11 @@ pub fn run() {
 
             // Ventana principal: se crea oculta y se muestra desde la bandeja
             let win = WebviewWindowBuilder::new(app, "main", window_url)
-            .title("Güire — Tu historia gamer")
-            .inner_size(1440.0, 900.0)
-            .min_inner_size(1024.0, 680.0)
+            .title("Güire")
+            .inner_size(1200.0, 740.0)
+            .min_inner_size(1024.0, 660.0)
+            .decorations(false)
+            .center()
             .visible(false)
             .build()?;
 
@@ -500,7 +502,7 @@ pub fn run() {
             let status_item = status.clone();
             let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
-                .tooltip("Güire — Tu historia gamer")
+                .tooltip("Güire")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -559,7 +561,7 @@ pub fn run() {
                         last = txt.clone();
                         let _ = status_item.set_text(txt.clone());
                         if let Some(tray) = tray_app.tray_by_id("main") {
-                            let _ = tray.set_tooltip(Some(format!("Güire — {}", txt)));
+                            let _ = tray.set_tooltip(Some(format!("Güire · {}", txt)));
                         }
                     }
                     std::thread::sleep(Duration::from_secs(5));
