@@ -22,7 +22,8 @@ Corrección y mejora: biblioteca familiar de Steam y marcador de tiempo jugado q
 - `hidden-playtime-test.mjs`: 20/20 OK; `zero-baseline-test.mjs`: 10/10 OK; `worker-122-test.mjs`: OK.
 - `node scripts/smoke-09.mjs`: **71/71** OK; `node scripts/shots.mjs`: **17 capturas** actualizadas.
 - `npm audit` (producción y completo): 0 vulnerabilidades.
-- Actualización real **0.10.0 → 0.10.1** desde la app instalada, conservando datos y sesión.
+- Actualización real **0.10.0 → 0.10.1** desde la app instalada, conservando datos y sesión: migración `is_family`, 362 juegos (331 propios pagados + 17 gratis + 14 familiares), 239 804 min y 77 eventos intactos, 0 errores de consola y 2 llamadas a `/api/dashboard` en 33 s (sondeo automático activo).
+- Consumo en reposo de la app instalada 0.10.1: **0,06 s de CPU en 30 s (0,21 % de un núcleo)**, working set ~496 MB (WebView2 ~388 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 12 ms y `/api/local/now-playing` 4 ms, `now-playing.json` actualizado y sin `reg.exe`.
 
 ## [0.10.0] - 2026-12-18
 
