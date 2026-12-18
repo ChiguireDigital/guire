@@ -53,23 +53,16 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Mis juegos:** biblioteca con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y valores de tienda.
 - **Detalle:** ficha del juego con arte, plan de logros y lista de logros con iconos reales.
 - **Amigos:** lista con filtro y comparador de bibliotecas (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, uso del servicio, privacidad, ayuda y sesión.
-- **Escritorio:** ventana sin bordes con controles propios, indicador **Now Playing** cuando hay un juego abierto, bandeja del sistema, inicio con Windows y actualizaciones integradas.
+- **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
+- **Escritorio:** ventana sin bordes con controles propios, indicador **Now Playing** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
-## Novedades de la 0.9.3
+## Novedades de la 0.9.4
 
-- **Tipografía renovada:** **Bricolage Grotesque** en títulos, cifras y logo; **Instrument Sans** en textos, navegación y controles; **JetBrains Mono** en etiquetas, índices y datos. Un conjunto con más carácter y menos aspecto genérico.
-- **Acceso minimalista:** nueva pantalla de inicio de sesión, sin titulares ni cuadrícula de funciones. Las cuentas de Steam detectadas en el equipo aparecen en una lista simple con su **foto de perfil real** (o iniciales si no está disponible); la cuenta activa se marca con «En línea». La ventana también se puede arrastrar, minimizar, maximizar y cerrar desde esta pantalla.
-- **Icono nuevo en la barra de tareas:** la ventana y el instalador usan el icono nuevo y el instalador refresca la caché de iconos de Windows al actualizar.
-- **Interfaz más sobria y legible:** textos y etiquetas más grandes, microcopy más directo, sin frases promocionales ni clichés.
-- **Logo nuevo:** marca de Güire con monograma G y diéresis, wordmark en Bricolage Grotesque y nuevos iconos de la aplicación.
-- **Ventana rediseñada:** tamaño base 1200 × 740, sin barra de título del sistema y con controles propios de minimizar, maximizar y cerrar.
-- **Now Playing:** la barra superior muestra el juego de Steam en ejecución.
-- **Medidor de uso:** panel en Ajustes con las solicitudes diarias consumidas, disponibles y la hora de reinicio.
-- **Reportes de problemas:** formulario simple con descripción y captura adjunta; se envía desde Ajustes o desde la pantalla de acceso.
-- **Apoyo opcional:** modal preparado para Yape, Plin, PayPal y Ko-fi, con montos de referencia y registro del aporte.
-- **Detalles:** sin punto verde en el estado de Steam, sin bandera en el menú lateral (se conserva en Cuenta), sin nota técnica bajo el tiempo jugado y pie de Ajustes más serio.
+- **Inicio automático con Windows:** Güire se inicia oculto en la bandeja al encender el equipo y registra tus horas cuando abres Steam, aunque no tengas la ventana abierta. Puedes activarlo o desactivarlo desde el menú de la bandeja (**Iniciar con Windows**).
+- **Registro en segundo plano:** con un juego abierto en Steam, la sincronización ligera se hace cada minuto; en reposo, cada cuatro minutos. El historial por día queda registrado sin abrir la app.
+- **Ajustes más claro:** se quitó el medidor de uso del servicio de la aplicación. Ajustes queda con seis secciones: Cuenta, Apoyo, Actualizaciones, Privacidad, Ayuda y Sesión.
+- **Panel de creador:** el consumo diario del Worker y los reportes de problemas con sus capturas se consultan en un panel web privado, fuera de la app.
 
 Historial completo en [`CHANGELOG.md`](CHANGELOG.md).
 
@@ -78,7 +71,7 @@ Historial completo en [`CHANGELOG.md`](CHANGELOG.md).
 - **Inicio de sesión:** Steam OpenID. Güire nunca ve ni guarda tu contraseña.
 - **Datos locales:** la biblioteca, los logros, la sesión y tu configuración se guardan en `%LOCALAPPDATA%\Guire\data`, en tu equipo.
 - **Sincronización:** entre tus dispositivos solo se comparten las horas por día y juego. La biblioteca, los logros y los amigos se leen de Steam en cada equipo.
-- **Eliminar cuenta:** desde **Ajustes → 07 Sesión** se borran los datos locales y los de sincronización.
+- **Eliminar cuenta:** desde **Ajustes → 06 Sesión** se borran los datos locales y los de sincronización.
 - **Steam:** Güire no está afiliado a Valve ni a Steam. Steam es una marca de Valve Corporation. Los datos e imágenes se muestran según la Steam Web API y la tienda de Steam.
 
 ## Licencia

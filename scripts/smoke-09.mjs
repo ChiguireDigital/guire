@@ -1,4 +1,4 @@
-// Smoke test funcional y visual de Güire 0.9.3 (Edge headless + Playwright Core).
+// Smoke test funcional y visual de Güire 0.9.4 (Edge headless + Playwright Core).
 // Uso: node scripts/smoke-09.mjs   (requiere servidor en :8787)
 import { chromium } from 'playwright-core';
 
@@ -70,7 +70,7 @@ await page.waitForTimeout(1700);
 
 const bodyText = () => page.evaluate(() => document.body.innerText);
 const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
-ok('API /health responde versión 0.9.3 con nube activa', health.version === '0.9.3' && health.cloud === true, JSON.stringify(health));
+ok('API /health responde versión 0.9.4 con nube activa', health.version === '0.9.4' && health.cloud === true, JSON.stringify(health));
 const fontInfo = await page.evaluate(() => ({
   display: getComputedStyle(document.querySelector('.mast-title')).fontFamily,
   body: getComputedStyle(document.body).fontFamily,
@@ -78,7 +78,7 @@ const fontInfo = await page.evaluate(() => ({
   mono: getComputedStyle(document.querySelector('.tb-crumb')).fontFamily,
   loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family),
 }));
-ok('Tipografía 0.9.3: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
+ok('Tipografía 0.9.4: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
 const nowInfo = await page.evaluate(() => { const e = document.querySelector('.tb-now'); return e ? { text: e.innerText, label: e.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, iw: innerWidth } : null; });
 ok('Barra superior: indicador Now Playing cuando Steam tiene un juego abierto', !!nowInfo && /Now playing/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
 
@@ -94,7 +94,7 @@ const updateBox = await page.evaluate(() => {
   const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
   return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
 });
-ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.3 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.3') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.4 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.4') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
 ok('Sidebar: chip de usuario sin bandera de país', (await page.locator('.user-chip .country-flag').count()) === 0 && (await page.locator('.uc-meta').innerText()).includes('Steam'));
 const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
 ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
@@ -264,29 +264,21 @@ ok('Tarjetas: la ruta /tarjetas ya no existe y redirige a Inicio', new URL(page.
 // ---------- AJUSTES ----------
 await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
-await page.waitForSelector('.usage-box .usage-pct', { timeout: 15000 });
+await page.waitForSelector('.help-panel', { timeout: 15000 });
 await page.waitForTimeout(600);
 const flagImg = page.locator('.kv .country-flag img.flag').first();
 const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
 const setText = await bodyText();
 const setKickers = await page.locator('.set-panel .kicker').allInnerTexts();
-ok('Ajustes: secciones 01–07, banderita (Perú) en Cuenta, versión 0.9.3, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.3') && (await page.locator('.set-panel').count()) === 7 && setKickers.join('|').includes('04 — USO DEL SERVICIO') && setKickers.join('|').includes('06 — AYUDA') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: secciones 01–06, banderita (Perú) en Cuenta, versión 0.9.4, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.4') && (await page.locator('.set-panel').count()) === 6 && setKickers.join('|').includes('04 — PRIVACIDAD') && setKickers.join('|').includes('05 — AYUDA') && setKickers.join('|').includes('06 — SESIÓN') && !setKickers.join('|').includes('USO DEL SERVICIO') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
 ok('Ajustes: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
 ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));
-const usageInfo = await page.evaluate(() => {
-  const b = document.querySelector('.usage-box'); const bar = document.querySelector('.usage-bar');
-  if (!b || !bar) return null;
-  const fill = bar.querySelector('i');
-  return { text: b.innerText, barW: Math.round(bar.getBoundingClientRect().width), fillW: Math.round(fill.getBoundingClientRect().width), aria: bar.getAttribute('aria-valuenow') };
+const legacyUsage = await page.evaluate(async () => {
+  const status = (await fetch('/api/usage')).status;
+  return { status, panels: document.querySelectorAll('.usage-panel, .usage-box').length };
 });
-ok('Ajustes: medidor de uso diario con barra, solicitudes restantes y hora de reinicio', !!usageInfo && /disponible hoy/i.test(usageInfo.text) && /100,000/.test(usageInfo.text) && /Quedan .* solicitudes/.test(usageInfo.text) && /Se reinicia a las \d\d:\d\d/.test(usageInfo.text) && usageInfo.barW > 50 && usageInfo.fillW > 0, usageInfo?.text.replace(/\n+/g, ' | '));
-await Promise.all([
-  page.waitForResponse((r) => r.url().includes('/api/usage') && r.ok(), { timeout: 15000 }),
-  page.getByRole('button', { name: /Actualizar uso/i }).click(),
-]);
-await page.waitForTimeout(300);
-ok('Ajustes: el botón Actualizar uso refresca el medidor', (await page.locator('.usage-box .usage-error').count()) === 0 && /usadas de 100,000/.test(await page.locator('.usage-box').innerText()));
+ok('Ajustes: medidor de uso eliminado de la app y endpoint local retirado', legacyUsage.status === 404 && legacyUsage.panels === 0 && !/solicitudes diarias|plan gratuito de Cloudflare/i.test(setText), JSON.stringify(legacyUsage));
 ok('Ajustes: panel de ayuda con botón para reportar problemas', (await page.locator('.help-panel').getByRole('button', { name: /Reportar un problema/i }).count()) === 1);
 
 // ---------- REPORTE DE PROBLEMAS ----------

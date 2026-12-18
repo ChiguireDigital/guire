@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS feedback (
   page TEXT,
   message TEXT NOT NULL,
   screenshot_mime TEXT,
-  screenshot_b64 TEXT
+  screenshot_b64 TEXT,
+  status TEXT NOT NULL DEFAULT 'new',
+  resolved_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);

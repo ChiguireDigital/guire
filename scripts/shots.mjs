@@ -101,10 +101,17 @@ await page.waitForTimeout(300);
 // Ajustes + apoyo
 await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
+// Esperar a que /api/support/info termine de cargar en el panel de apoyo antes de decidir si hay medios publicados.
+await page.waitForFunction(() => {
+  const panel = document.querySelector('.support-panel');
+  const btn = panel && panel.querySelector('button');
+  if (!btn) return false;
+  return btn.disabled || !!panel.querySelector('.support-chip') || panel.innerText.includes('Yape');
+}, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(900);
 await shot('14-ajustes', { fullPage: true });
 // La captura del modal de apoyo solo se genera cuando hay medios de pago publicados.
-const supportBtn = page.getByRole('button', { name: /Apoyar al proyecto|Apoyar de nuevo/i }).first();
+const supportBtn = page.locator('.support-panel button').filter({ hasText: /Apoyar al proyecto|Apoyar de nuevo/i }).first();
 if (await supportBtn.count() && await supportBtn.isEnabled()) {
   await supportBtn.click();
   await page.waitForSelector('.support-modal .support-method-row', { timeout: 8000 });

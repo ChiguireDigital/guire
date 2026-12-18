@@ -2,7 +2,32 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
-## [0.9.3] — 2026-12-18
+## [0.9.4] - 2026-12-18
+
+Actualización centrada en el inicio automático con Windows, el registro de horas en segundo plano y el traslado del uso del servicio a un panel privado del creador.
+
+### Añadido
+
+- **Inicio automático con Windows:** la app activa el inicio con Windows la primera vez que se abre (o si nunca se desactivó desde la bandeja) usando `tauri-plugin-autostart` con el argumento `--minimized`; al encender el equipo Güire arranca oculto en la bandeja. El menú de la bandeja permite activarlo o desactivarlo y guarda la preferencia en `%LOCALAPPDATA%\Guire\data\autostart.json`.
+- **Registro en segundo plano:** el motor local mantiene la sincronización ligera automática con la ventana oculta; cada minuto si hay un juego abierto en Steam y cada cuatro minutos en reposo.
+- **Panel de creador (`/admin`):** el Worker 1.2.0 sirve una página web privada con el consumo diario del Worker (límite, usadas, restantes, porcentaje), historial de 14 días, métricas de cuentas y eventos, y bandeja de reportes con captura, estados nuevo/resuelto, reapertura y borrado. Login con contraseña (hash SHA-256 en `meta`), cookie HMAC `HttpOnly; Secure; SameSite=Strict` de 7 días; cerrar sesión y cambiar la contraseña rotan el secreto de sesión.
+- **Esquema D1:** `feedback` añade `status` (por defecto `new`) y `resolved_at`; migración aplicada en producción y reflejada en `schema.sql`.
+- **`cloudflare/admin.html` y `cloudflare/build.mjs`:** fuente del panel e inserción en `worker.js` de un solo archivo.
+
+### Cambiado
+
+- **Ajustes:** se eliminó el panel «04 — Uso del servicio», sus estados y el endpoint local `GET /api/usage`; Ajustes queda con seis secciones (01 Cuenta, 02 Apoyo, 03 Actualizaciones, 04 Privacidad, 05 Ayuda, 06 Sesión) y nuevo subtítulo.
+- **Primer inicio:** la primera ejecución de la 0.9.4 activa el inicio con Windows también para quienes vienen de versiones anteriores.
+- **Capturas:** `scripts/shots.mjs` espera a que carguen los medios de apoyo antes de decidir si genera la captura del modal.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **64/64** OK (se reemplazaron las dos pruebas del medidor por una comprobación de panel eliminado y `/api/usage` 404).
+- `node scripts/shots.mjs`: **17 capturas** actualizadas a 1200 × 740 y móvil; modal de apoyo omitido mientras no haya medios configurados.
+- Panel de creador 1.2.0 probado en producción: login, overview, captura, cambio de estado, borrado, 401 sin sesión, cookie invalidada tras cerrar sesión y datos de prueba eliminados.
+- Inicio automático y actualización instalada 0.9.3 → 0.9.4 verificados en Windows (registro Run con `--minimized`, arranque oculto, sincronización en segundo plano y actualización desde la app).
+
+## [0.9.3] - 2026-12-18
 
 Actualización de tipografía elegida tras la comparativa de fuentes: **Bricolage Grotesque + Instrument Sans + JetBrains Mono**.
 
@@ -194,6 +219,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.4
 [0.9.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.1

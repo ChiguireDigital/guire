@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, Heart, LogOut, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../api';
@@ -9,13 +9,6 @@ import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../version';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
-const fmtInt = (n: number) => new Intl.NumberFormat('es-PE').format(Math.max(0, Math.round(Number(n) || 0)));
-function limaTime(iso?: string): string {
-  if (!iso) return '19:00';
-  try {
-    return new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso));
-  } catch { return '19:00'; }
-}
 
 export default function SettingsPage() {
   const { me, refreshMe, toast, openSupport, openFeedback } = useApp();
@@ -23,9 +16,6 @@ export default function SettingsPage() {
   const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [supportInfo, setSupportInfo] = useState<any>(null);
-  const [usage, setUsage] = useState<any>(null);
-  const [usageLoading, setUsageLoading] = useState(false);
-  const [usageError, setUsageError] = useState<string | null>(null);
   const user = me.user;
   const cloud = me.cloud || {};
   const { supported: updateSupported, state: updateState, busy: updateBusy, checkAndUpdate } = useUpdate();
@@ -36,22 +26,6 @@ export default function SettingsPage() {
     api('/api/support/info').then((d) => { if (alive) setSupportInfo(d); }).catch(() => { if (alive) setSupportInfo({ configured: false }); });
     return () => { alive = false; };
   }, []);
-
-  const loadUsage = useCallback(async () => {
-    setUsageLoading(true);
-    setUsageError(null);
-    try {
-      const d = await api('/api/usage');
-      if (d?.ok) setUsage(d);
-      else { setUsage(null); setUsageError(d?.error || 'No se pudo consultar el uso del servicio.'); }
-    } catch (e: any) {
-      setUsageError(e.message || 'No se pudo consultar el uso del servicio.');
-    } finally {
-      setUsageLoading(false);
-    }
-  }, []);
-
-  useEffect(() => { loadUsage(); }, [loadUsage]);
 
   async function syncNow() {
     if (user.isDemo) { toast('La cuenta demo no se sincroniza con Steam'); return; }
@@ -110,20 +84,13 @@ export default function SettingsPage() {
           ? <RefreshCw size={13} className={updatePhase === 'restarting' ? 'spin' : ''} />
           : <Download size={13} />;
 
-  const usageLimit = Number(usage?.limit || 100000);
-  const usageUsed = Number(usage?.used || 0);
-  const usageRemaining = Math.max(0, usageLimit - usageUsed);
-  const usageUsedPct = Math.min(100, (usageUsed / usageLimit) * 100);
-  const usageRemainingPct = Math.max(0, 100 - usageUsedPct);
-  const usagePctLabel = usageRemainingPct >= 99.95 ? '100%' : `${usageRemainingPct < 10 ? usageRemainingPct.toFixed(1) : Math.round(usageRemainingPct)}%`;
-
   return (
     <>
       <header className="masthead">
         <div>
           <div className="kicker">SISTEMA · AJUSTES</div>
           <h1 className="mast-title">Ajustes</h1>
-          <p className="mast-sub">Cuenta, aplicación, uso del servicio y soporte</p>
+          <p className="mast-sub">Cuenta, aplicación, privacidad y soporte</p>
         </div>
         <div className="mast-side">
           <span className="tag">GÜIRE {APP_VERSION}</span>
@@ -246,53 +213,10 @@ export default function SettingsPage() {
           <p className="fineprint">Las actualizaciones se verifican con firma Ed25519 antes de instalarse.</p>
         </section>
 
-        <section className="panel set-panel usage-panel" aria-live="polite">
-          <div className="panel-head">
-            <div>
-              <div className="kicker">04 — USO DEL SERVICIO</div>
-              <h2 className="panel-title">Solicitudes diarias</h2>
-            </div>
-            <span className="tag">PLAN GRATUITO</span>
-          </div>
-          <p className="set-text">Güire funciona con el plan gratuito de Cloudflare, que permite hasta 100 000 solicitudes al día. El contador se reinicia a medianoche UTC (19:00 en Perú).</p>
-          <div className="usage-box">
-            {usage ? (
-              <>
-                <div className="usage-top">
-                  <div className="usage-big">
-                    <span className="usage-pct">{usagePctLabel}</span>
-                    <span className="usage-cap">disponible hoy</span>
-                  </div>
-                  <div className="usage-numbers">
-                    <span><b>{fmtInt(usageUsed)}</b> usadas de {fmtInt(usageLimit)}</span>
-                    <span>Quedan <b>{fmtInt(usageRemaining)}</b> solicitudes</span>
-                  </div>
-                </div>
-                <div className={`usage-bar ${usageRemainingPct < 15 ? 'is-low' : ''}`} role="progressbar" aria-label="Solicitudes disponibles hoy" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(usageRemainingPct)}>
-                  <i style={{ width: `${usageRemainingPct}%` }} />
-                </div>
-                <div className="usage-foot">
-                  <span>Se reinicia a las {limaTime(usage.resetAt)} (hora Perú)</span>
-                  <span className="mono-dim">{usage.day} UTC</span>
-                </div>
-              </>
-            ) : usageError ? (
-              <div className="usage-error"><AlertCircle size={15} /><span>{usageError}</span></div>
-            ) : (
-              <div className="usage-loading"><span className="mini-spinner" /> Consultando uso…</div>
-            )}
-          </div>
-          <div className="panel-actions">
-            <button className="btn btn-ghost" onClick={loadUsage} disabled={usageLoading}>
-              <RefreshCw size={13} className={usageLoading ? 'spin' : ''} /> {usageLoading ? 'Actualizando…' : 'Actualizar uso'}
-            </button>
-          </div>
-        </section>
-
         <section className="panel set-panel">
           <div className="panel-head">
             <div>
-              <div className="kicker">05 — PRIVACIDAD</div>
+              <div className="kicker">04 — PRIVACIDAD</div>
               <h2 className="panel-title">Privacidad en Steam</h2>
             </div>
           </div>
@@ -311,7 +235,7 @@ export default function SettingsPage() {
         <section className="panel set-panel help-panel">
           <div className="panel-head">
             <div>
-              <div className="kicker">06 — AYUDA</div>
+              <div className="kicker">05 — AYUDA</div>
               <h2 className="panel-title">Ayuda y comentarios</h2>
             </div>
           </div>
@@ -326,7 +250,7 @@ export default function SettingsPage() {
         <section className="panel set-panel set-panel-wide">
           <div className="panel-head">
             <div>
-              <div className="kicker">07 — SESIÓN</div>
+              <div className="kicker">06 — SESIÓN</div>
               <h2 className="panel-title">Sesión y datos</h2>
             </div>
           </div>

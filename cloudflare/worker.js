@@ -14,6 +14,12 @@ const STEAM_PREFIXES = ['/ISteamUser/', '/IPlayerService/', '/ISteamUserStats/',
 const TOKEN_PREFIX = 'gsc_';
 const DAILY_LIMIT = 100000;
 const FEEDBACK_MAX_IMAGE_CHARS = 1000000;
+const ADMIN_COOKIE = 'guire_admin';
+const ADMIN_SESSION_TTL = 7 * 86400;
+
+/* ADMIN_HTML_START */
+const ADMIN_HTML = "<!doctype html>\n<html lang=\"es\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>Güire · Panel de creador</title>\n<style>\n  :root { color-scheme: dark; --bg:#090405; --bg2:#0E0709; --surface:#130A0D; --surface2:#1A0D12; --line:rgba(243,234,226,.10); --line2:rgba(243,234,226,.18); --text:#F3EAE2; --muted:#B6A2A6; --faint:#806C70; --wine:#6E1428; --ember:#C22B4C; --ember2:#E0526C; --green:#7BC9A0; --red:#E06C75; --gold:#D9B36C; }\n  * { box-sizing:border-box; }\n  html,body { margin:0; padding:0; }\n  body { min-height:100vh; background:radial-gradient(900px 500px at 80% -10%, rgba(110,20,40,.22), transparent 60%), var(--bg); color:var(--text); font-family:\"Segoe UI\", system-ui, -apple-system, sans-serif; font-size:14px; line-height:1.5; }\n  button,input { font-family:inherit; }\n  button { cursor:pointer; }\n  .mono { font-family:Consolas, ui-monospace, \"Cascadia Mono\", monospace; }\n  .wrap { max-width:1120px; margin:0 auto; padding:26px 24px 60px; }\n  header.top { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding-bottom:18px; border-bottom:1px solid var(--line); }\n  .brand { display:flex; align-items:center; gap:12px; }\n  .brand .mark { width:36px; height:36px; border-radius:9px; background:var(--wine); border:1px solid rgba(243,234,226,.16); display:grid; place-items:center; }\n  .brand h1 { font-size:20px; margin:0; letter-spacing:-.3px; font-weight:650; }\n  .brand small { display:block; color:var(--faint); font-family:Consolas, monospace; font-size:10px; letter-spacing:.14em; text-transform:uppercase; margin-top:2px; }\n  .top-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }\n  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:34px; padding:0 13px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); font-size:12.5px; font-weight:600; transition:background .15s, border-color .15s, color .15s; }\n  .btn:hover { background:var(--surface2); border-color:var(--line2); }\n  .btn.primary { background:var(--text); color:#1A0D12; border-color:transparent; }\n  .btn.primary:hover { background:#fff; }\n  .btn.accent { background:var(--wine); border-color:rgba(217,179,108,.28); color:var(--text); }\n  .btn.accent:hover { background:#7E1A31; }\n  .btn.sm { height:28px; padding:0 10px; font-size:11.5px; border-radius:6px; }\n  .btn.danger { color:var(--red); border-color:rgba(224,108,117,.35); }\n  .btn.danger:hover { background:rgba(224,108,117,.08); }\n  .btn:disabled { opacity:.5; cursor:default; }\n\n  /* Login */\n  .login-wrap { min-height:100vh; display:grid; place-items:center; padding:24px; }\n  .login-card { width:100%; max-width:360px; border:1px solid var(--line); border-radius:14px; background:var(--surface); padding:26px 24px 22px; }\n  .login-card h1 { font-size:24px; margin:0 0 6px; letter-spacing:-.5px; }\n  .login-card p { margin:0 0 18px; color:var(--muted); font-size:12.5px; }\n  .field { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }\n  .field label { font-family:Consolas, monospace; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }\n  .field input { height:38px; width:100%; border-radius:8px; border:1px solid var(--line); background:var(--bg2); color:var(--text); padding:0 11px; font-size:13px; outline:0; }\n  .field input:focus { border-color:rgba(224,82,108,.6); box-shadow:0 0 0 2px rgba(224,82,108,.16); }\n  .err { margin:10px 0 0; padding:9px 11px; border:1px solid rgba(224,108,117,.35); background:rgba(224,108,117,.08); color:#F2B1B7; border-radius:8px; font-size:12px; }\n  .ok-msg { color:var(--green); font-size:12px; margin-top:10px; }\n\n  /* App */\n  [hidden] { display:none !important; }\n  main { padding-top:22px; display:flex; flex-direction:column; gap:20px; }\n  .stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }\n  .stat { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:14px 16px; }\n  .stat .k { font-family:Consolas, monospace; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }\n  .stat .v { font-size:28px; font-weight:650; letter-spacing:-.8px; margin-top:5px; line-height:1.1; }\n  .stat .s { color:var(--faint); font-size:11.5px; margin-top:3px; }\n  .stat .v small { font-size:13px; color:var(--muted); font-weight:500; letter-spacing:0; }\n  .panel { border:1px solid var(--line); border-radius:14px; background:var(--surface); padding:18px 20px 20px; }\n  .panel-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap; margin-bottom:12px; }\n  .kicker { font-family:Consolas, monospace; font-size:10.5px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); }\n  .panel h2 { margin:4px 0 0; font-size:20px; letter-spacing:-.4px; font-weight:650; }\n  .panel .sub { color:var(--muted); font-size:12.5px; margin:7px 0 0; max-width:760px; }\n  .usage-top { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-top:6px; }\n  .usage-big { display:flex; align-items:baseline; gap:9px; }\n  .usage-pct { font-size:34px; font-weight:650; letter-spacing:-1px; line-height:1; }\n  .usage-cap { color:var(--muted); font-size:12.5px; }\n  .usage-nums { text-align:right; color:var(--muted); font-family:Consolas, monospace; font-size:11.5px; line-height:1.6; }\n  .usage-nums b { color:var(--text); font-weight:600; }\n  .bar { height:9px; border-radius:999px; background:rgba(243,234,226,.08); overflow:hidden; margin-top:13px; }\n  .bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg, var(--wine), var(--ember2)); transition:width .3s ease; }\n  .bar.low i { background:var(--red); }\n  .usage-foot { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:9px; color:var(--faint); font-size:11.5px; }\n  .hist { display:flex; align-items:flex-end; gap:6px; height:112px; margin-top:18px; padding-top:6px; border-top:1px solid var(--line); }\n  .hist-col { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }\n  .hist-bar { width:100%; max-width:28px; min-height:2px; border-radius:3px 3px 2px 2px; background:linear-gradient(180deg, var(--ember), var(--wine)); opacity:.85; }\n  .hist-col.today .hist-bar { opacity:1; border:1px solid rgba(240,212,154,.35); }\n  .hist-col span { font-family:Consolas, monospace; font-size:9.5px; color:var(--faint); white-space:nowrap; }\n  .hist-col:hover .hist-bar { opacity:1; }\n\n  .filters { display:flex; gap:6px; flex-wrap:wrap; }\n  .filter { height:28px; padding:0 10px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--muted); font-size:11.5px; font-weight:600; }\n  .filter:hover { color:var(--text); }\n  .filter.on { background:var(--surface2); color:var(--text); border-color:var(--line2); }\n  .fb-list { display:flex; flex-direction:column; gap:12px; margin-top:6px; }\n  .fb { border:1px solid var(--line); border-radius:10px; background:var(--bg2); padding:14px 15px; }\n  .fb.resolved { opacity:.72; }\n  .fb-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }\n  .fb-meta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-family:Consolas, monospace; font-size:10.5px; color:var(--faint); }\n  .fb-meta b { color:var(--text); font-weight:600; }\n  .badge { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:4px; border:1px solid var(--line); font-family:Consolas, monospace; font-size:9.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }\n  .badge.new { color:var(--gold); border-color:rgba(217,179,108,.35); background:rgba(217,179,108,.06); }\n  .badge.resolved { color:var(--green); border-color:rgba(123,201,160,.3); background:rgba(123,201,160,.06); }\n  .fb-msg { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.55; color:var(--text); margin:0; }\n  .fb-img { margin-top:10px; }\n  .fb-img img { display:block; max-width:100%; max-height:170px; border-radius:7px; border:1px solid var(--line2); cursor:zoom-in; object-fit:contain; background:#000; }\n  .fb-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:11px; }\n  .empty { padding:26px 10px; text-align:center; color:var(--faint); font-size:12.5px; }\n  .loading { padding:26px 10px; text-align:center; color:var(--muted); font-family:Consolas, monospace; font-size:11px; letter-spacing:.1em; text-transform:uppercase; }\n  .settings-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }\n  .settings-row .field { margin-bottom:0; flex:1 1 180px; }\n  details summary { cursor:pointer; color:var(--muted); font-size:12.5px; font-weight:600; list-style:none; display:flex; align-items:center; gap:6px; }\n  details summary::-webkit-details-marker { display:none; }\n  details summary::before { content:\"+\"; font-family:Consolas, monospace; color:var(--faint); }\n  details[open] summary::before { content:\"−\"; }\n  details .inner { margin-top:14px; }\n  #toast { position:fixed; right:18px; bottom:18px; background:var(--surface2); border:1px solid var(--line2); color:var(--text); padding:10px 13px; border-radius:9px; font-size:12.5px; box-shadow:0 16px 40px rgba(0,0,0,.45); z-index:50; }\n  @media (max-width:820px) { .stats { grid-template-columns:1fr 1fr; } }\n  @media (max-width:520px) { .wrap { padding:18px 14px 44px; } .stats { grid-template-columns:1fr; } .usage-nums { text-align:left; } .hist { gap:3px; } .hist-col span { font-size:8px; } }\n</style>\n</head>\n<body>\n<div id=\"loginView\" class=\"login-wrap\">\n  <form id=\"loginForm\" class=\"login-card\" autocomplete=\"off\">\n    <div class=\"kicker\">GÜIRE · ADMINISTRACIÓN</div>\n    <h1>Panel de creador</h1>\n    <p>Uso del servicio y reportes de problemas.</p>\n    <div class=\"field\">\n      <label for=\"password\">Contraseña</label>\n      <input id=\"password\" type=\"password\" autocomplete=\"current-password\" required autofocus>\n    </div>\n    <button id=\"loginBtn\" type=\"submit\" class=\"btn primary\" style=\"width:100%;height:38px\">Entrar</button>\n    <div id=\"loginErr\" class=\"err\" hidden></div>\n  </form>\n</div>\n\n<div id=\"appView\" hidden>\n  <div class=\"wrap\">\n    <header class=\"top\">\n      <div class=\"brand\">\n        <div class=\"mark\" aria-hidden=\"true\">\n          <svg width=\"22\" height=\"22\" viewBox=\"0 0 64 64\"><path d=\"M43.6 27.9 A15 15 0 1 0 47 39 L36 39\" fill=\"none\" stroke=\"#F3EAE2\" stroke-width=\"5.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/><circle cx=\"38.4\" cy=\"12.2\" r=\"2.7\" fill=\"#F3EAE2\"/><circle cx=\"46.6\" cy=\"12.2\" r=\"2.7\" fill=\"#F3EAE2\"/></svg>\n        </div>\n        <div><h1>Güire · Panel de creador</h1><small>Uso del servicio y reportes</small></div>\n      </div>\n      <div class=\"top-actions\">\n        <button id=\"refreshBtn\" class=\"btn sm\" type=\"button\">Actualizar</button>\n        <button id=\"logoutBtn\" class=\"btn sm\" type=\"button\">Cerrar sesión</button>\n      </div>\n    </header>\n\n    <main>\n      <section class=\"stats\" aria-label=\"Resumen\">\n        <div class=\"stat\"><div class=\"k\">Solicitudes hoy</div><div class=\"v\" id=\"statUsed\">—</div><div class=\"s\">de <span id=\"statLimit\">100,000</span> del plan gratuito</div></div>\n        <div class=\"stat\"><div class=\"k\">Disponibles hoy</div><div class=\"v\" id=\"statRemaining\">—</div><div class=\"s\" id=\"statPercent\">—</div></div>\n        <div class=\"stat\"><div class=\"k\">Reportes nuevos</div><div class=\"v\" id=\"statNew\">—</div><div class=\"s\" id=\"statTotalReports\">—</div></div>\n        <div class=\"stat\"><div class=\"k\">Cuentas vinculadas</div><div class=\"v\" id=\"statUsers\">—</div><div class=\"s\" id=\"statStates\">—</div></div>\n      </section>\n\n      <section class=\"panel\">\n        <div class=\"panel-head\">\n          <div>\n            <div class=\"kicker\">CONSUMO · PLAN GRATUITO</div>\n            <h2>Límite diario de solicitudes</h2>\n            <p class=\"sub\">Cada solicitud al Worker cuenta para el límite de 100 000 al día. El contador se reinicia a medianoche UTC (19:00 en Perú).</p>\n          </div>\n        </div>\n        <div class=\"usage-top\">\n          <div class=\"usage-big\"><span class=\"usage-pct\" id=\"usagePct\">—</span><span class=\"usage-cap\">disponible hoy</span></div>\n          <div class=\"usage-nums\"><div><b id=\"usageUsed\">—</b> usadas de <span id=\"usageLimit\">100,000</span></div><div>Quedan <b id=\"usageRemaining\">—</b> solicitudes</div></div>\n        </div>\n        <div class=\"bar\" id=\"usageBar\"><i id=\"usageFill\" style=\"width:0%\"></i></div>\n        <div class=\"usage-foot\"><span id=\"usageReset\">—</span><span class=\"mono\" id=\"usageDay\">—</span></div>\n        <div class=\"hist\" id=\"history\" aria-label=\"Solicitudes de los últimos 14 días\"></div>\n        <div class=\"usage-foot\"><span>Últimos 14 días</span><span id=\"historyTotal\">—</span></div>\n      </section>\n\n      <section class=\"panel\">\n        <div class=\"panel-head\">\n          <div>\n            <div class=\"kicker\">SOPORTE</div>\n            <h2>Reportes de usuarios</h2>\n            <p class=\"sub\">Mensajes enviados desde la app, con captura opcional. Se muestran del más reciente al más antiguo.</p>\n          </div>\n          <div class=\"filters\" id=\"filters\">\n            <button type=\"button\" class=\"filter on\" data-filter=\"all\">Todos</button>\n            <button type=\"button\" class=\"filter\" data-filter=\"new\">Nuevos</button>\n            <button type=\"button\" class=\"filter\" data-filter=\"resolved\">Resueltos</button>\n          </div>\n        </div>\n        <div id=\"fbList\" class=\"fb-list\"><div class=\"loading\">Cargando…</div></div>\n      </section>\n\n      <section class=\"panel\">\n        <details>\n          <summary>Cambiar contraseña del panel</summary>\n          <div class=\"inner\">\n            <form id=\"passForm\" class=\"settings-row\" autocomplete=\"off\">\n              <div class=\"field\"><label for=\"curPass\">Contraseña actual</label><input id=\"curPass\" type=\"password\" required autocomplete=\"current-password\"></div>\n              <div class=\"field\"><label for=\"newPass\">Contraseña nueva (mín. 10)</label><input id=\"newPass\" type=\"password\" required minlength=\"10\" autocomplete=\"new-password\"></div>\n              <button class=\"btn sm accent\" type=\"submit\">Actualizar contraseña</button>\n            </form>\n            <div id=\"passMsg\" class=\"ok-msg\" hidden></div>\n            <div id=\"passErr\" class=\"err\" hidden></div>\n          </div>\n        </details>\n      </section>\n    </main>\n  </div>\n</div>\n<div id=\"toast\" hidden></div>\n\n<script>\n(function () {\n  'use strict';\n  var state = { data: null, filter: 'all' };\n  var $ = function (id) { return document.getElementById(id); };\n  var nf = new Intl.NumberFormat('es-PE');\n\n  function toast(text) {\n    var el = $('toast');\n    if (!el) return;\n    el.textContent = text;\n    el.hidden = false;\n    clearTimeout(toast._t);\n    toast._t = setTimeout(function () { el.hidden = true; }, 2600);\n  }\n\n  async function api(path, options) {\n    var opts = options || {};\n    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };\n    if (opts.body !== undefined) {\n      init.headers['content-type'] = 'application/json';\n      init.body = JSON.stringify(opts.body);\n    }\n    var res = await fetch(path, init);\n    var data = null;\n    try { data = await res.json(); } catch (e) { data = null; }\n    if (!res.ok) {\n      var err = new Error((data && data.error) || ('Error ' + res.status));\n      err.status = res.status;\n      throw err;\n    }\n    return data;\n  }\n\n  function showLogin(message) {\n    $('appView').hidden = true;\n    $('loginView').hidden = false;\n    var err = $('loginErr');\n    if (message) { err.textContent = message; err.hidden = false; } else { err.hidden = true; }\n    var p = $('password');\n    if (p) { p.value = ''; setTimeout(function () { p.focus(); }, 30); }\n  }\n\n  function showApp() {\n    $('loginView').hidden = true;\n    $('appView').hidden = false;\n  }\n\n  function timeAgo(ts) {\n    var diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts || 0));\n    if (diff < 60) return 'hace ' + diff + ' s';\n    if (diff < 3600) return 'hace ' + Math.floor(diff / 60) + ' min';\n    if (diff < 86400) return 'hace ' + Math.floor(diff / 3600) + ' h';\n    return 'hace ' + Math.floor(diff / 86400) + ' d';\n  }\n  function fmtDate(ts) {\n    try { return new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }).format(new Date(ts * 1000)); }\n    catch (e) { return new Date(ts * 1000).toLocaleString(); }\n  }\n  function fmtReset(iso) {\n    try { return 'Se reinicia a las ' + new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) + ' (hora Perú)'; }\n    catch (e) { return 'Se reinicia a medianoche UTC'; }\n  }\n\n  function renderStats(d) {\n    var u = d.usage;\n    var pctRemain = Math.max(0, 100 - Number(u.percent || 0));\n    $('statUsed').textContent = nf.format(u.used);\n    $('statLimit').textContent = nf.format(u.limit);\n    $('statRemaining').textContent = nf.format(u.remaining);\n    $('statPercent').textContent = pctRemain.toFixed(pctRemain < 10 ? 1 : 0) + '% disponible';\n    $('statNew').textContent = nf.format(d.totals.feedbackNew);\n    $('statTotalReports').textContent = nf.format(d.totals.feedbackTotal) + ' en total · ' + nf.format(d.totals.feedbackResolved) + ' resueltos';\n    $('statUsers').textContent = nf.format(d.totals.users);\n    $('statStates').textContent = nf.format(d.totals.playtimeStates) + ' estados de juego · ' + nf.format(d.totals.playEvents) + ' eventos';\n  }\n\n  function renderUsage(d) {\n    var u = d.usage;\n    var remain = Math.max(0, 100 - Number(u.percent || 0));\n    $('usagePct').textContent = (remain >= 99.95 ? '100' : remain.toFixed(remain < 10 ? 1 : 0)) + '%';\n    $('usageUsed').textContent = nf.format(u.used);\n    $('usageLimit').textContent = nf.format(u.limit);\n    $('usageRemaining').textContent = nf.format(u.remaining);\n    $('usageFill').style.width = remain + '%';\n    $('usageBar').classList.toggle('low', remain < 15);\n    $('usageReset').textContent = fmtReset(u.resetAt);\n    $('usageDay').textContent = u.day + ' UTC';\n    var hist = d.history || [];\n    var max = Math.max.apply(null, hist.map(function (h) { return h.requests; }).concat([1]));\n    var total = hist.reduce(function (a, h) { return a + h.requests; }, 0);\n    var box = $('history');\n    box.textContent = '';\n    hist.forEach(function (h) {\n      var col = document.createElement('div');\n      col.className = 'hist-col' + (h.day === u.day ? ' today' : '');\n      col.title = h.day + ': ' + nf.format(h.requests) + ' solicitudes';\n      var bar = document.createElement('div');\n      bar.className = 'hist-bar';\n      bar.style.height = Math.max(2, Math.round((h.requests / max) * 92)) + 'px';\n      var lab = document.createElement('span');\n      lab.textContent = h.day.slice(8, 10);\n      col.appendChild(bar); col.appendChild(lab); box.appendChild(col);\n    });\n    $('historyTotal').textContent = nf.format(total) + ' solicitudes';\n  }\n\n  function badge(text, cls) {\n    var s = document.createElement('span');\n    s.className = 'badge' + (cls ? ' ' + cls : '');\n    s.textContent = text;\n    return s;\n  }\n\n  function renderFeedback() {\n    var list = (state.data && state.data.feedback) || [];\n    var filtered = list.filter(function (f) { return state.filter === 'all' ? true : (state.filter === 'resolved' ? f.status === 'resolved' : f.status !== 'resolved'); });\n    var box = $('fbList');\n    box.textContent = '';\n    if (!filtered.length) {\n      var emp = document.createElement('div');\n      emp.className = 'empty';\n      emp.textContent = state.filter === 'new' ? 'No hay reportes nuevos.' : (state.filter === 'resolved' ? 'Todavía no hay reportes resueltos.' : 'Aún no has recibido reportes.');\n      box.appendChild(emp);\n      return;\n    }\n    filtered.forEach(function (f) {\n      var card = document.createElement('article');\n      card.className = 'fb' + (f.status === 'resolved' ? ' resolved' : '');\n      var head = document.createElement('div'); head.className = 'fb-head';\n      var meta = document.createElement('div'); meta.className = 'fb-meta';\n      var id = document.createElement('b'); id.textContent = '#' + f.id; meta.appendChild(id);\n      var when = document.createElement('span'); when.textContent = fmtDate(f.createdAt) + ' · ' + timeAgo(f.createdAt); when.title = String(f.createdAt); meta.appendChild(when);\n      if (f.appVersion) { var v = document.createElement('span'); v.textContent = 'v' + f.appVersion; meta.appendChild(v); }\n      if (f.page) { var p = document.createElement('span'); p.textContent = f.page; meta.appendChild(p); }\n      if (f.steamid) { var sid = document.createElement('span'); sid.textContent = 'SteamID ' + f.steamid; meta.appendChild(sid); }\n      head.appendChild(meta);\n      head.appendChild(badge(f.status === 'resolved' ? 'Resuelto' : 'Nuevo', f.status === 'resolved' ? 'resolved' : 'new'));\n      card.appendChild(head);\n      var msg = document.createElement('p'); msg.className = 'fb-msg'; msg.textContent = f.message; card.appendChild(msg);\n      if (f.hasScreenshot) {\n        var wrap = document.createElement('div'); wrap.className = 'fb-img';\n        var img = document.createElement('img');\n        img.loading = 'lazy'; img.alt = 'Captura del reporte #' + f.id;\n        var src = '/admin/api/feedback/' + f.id + '/screenshot';\n        img.src = src;\n        img.title = 'Abrir captura completa';\n        img.addEventListener('click', function () { window.open(src, '_blank', 'noopener'); });\n        img.addEventListener('error', function () { wrap.textContent = 'No se pudo cargar la captura.'; });\n        wrap.appendChild(img); card.appendChild(wrap);\n      }\n      var actions = document.createElement('div'); actions.className = 'fb-actions';\n      var toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn sm' + (f.status === 'resolved' ? '' : ' accent');\n      toggle.textContent = f.status === 'resolved' ? 'Reabrir' : 'Marcar como resuelto';\n      toggle.addEventListener('click', async function () {\n        toggle.disabled = true;\n        try {\n          await api('/admin/api/feedback/' + f.id + '/status', { method: 'POST', body: { status: f.status === 'resolved' ? 'new' : 'resolved' } });\n          await load(true);\n          toast(f.status === 'resolved' ? 'Reporte reabierto.' : 'Reporte marcado como resuelto.');\n        } catch (e) { toast(e.message || 'No se pudo actualizar.'); toggle.disabled = false; }\n      });\n      actions.appendChild(toggle);\n      var del = document.createElement('button'); del.type = 'button'; del.className = 'btn sm danger'; del.textContent = 'Eliminar';\n      del.addEventListener('click', async function () {\n        if (!window.confirm('¿Eliminar el reporte #' + f.id + '? Esta acción no se puede deshacer.')) return;\n        del.disabled = true;\n        try { await api('/admin/api/feedback/' + f.id, { method: 'DELETE' }); await load(true); toast('Reporte eliminado.'); }\n        catch (e) { toast(e.message || 'No se pudo eliminar.'); del.disabled = false; }\n      });\n      actions.appendChild(del);\n      card.appendChild(actions);\n      box.appendChild(card);\n    });\n  }\n\n  async function load(silent) {\n    if (!silent) { $('refreshBtn').disabled = true; }\n    try {\n      var data = await api('/admin/api/overview');\n      state.data = data;\n      showApp();\n      renderStats(data);\n      renderUsage(data);\n      renderFeedback();\n    } catch (e) {\n      if (e.status === 401) { showLogin(''); return; }\n      if (!silent) toast(e.message || 'No se pudo cargar el panel.');\n      else if (state.data) toast('No se pudo actualizar.');\n    } finally {\n      $('refreshBtn').disabled = false;\n    }\n  }\n\n  $('loginForm').addEventListener('submit', async function (ev) {\n    ev.preventDefault();\n    var btn = $('loginBtn'); var err = $('loginErr');\n    var pass = $('password').value;\n    if (!pass) return;\n    btn.disabled = true; err.hidden = true;\n    try {\n      await api('/admin/api/login', { method: 'POST', body: { password: pass } });\n      $('password').value = '';\n      await load(false);\n    } catch (e) {\n      err.textContent = e.status === 401 ? 'Contraseña incorrecta.' : (e.message || 'No se pudo iniciar sesión.');\n      err.hidden = false;\n    } finally { btn.disabled = false; }\n  });\n\n  $('refreshBtn').addEventListener('click', function () { load(false).then(function () { toast('Panel actualizado.'); }); });\n  $('logoutBtn').addEventListener('click', async function () {\n    try { await api('/admin/api/logout', { method: 'POST' }); } catch (e) {}\n    state.data = null; showLogin('');\n  });\n  $('filters').addEventListener('click', function (ev) {\n    var b = ev.target && ev.target.closest ? ev.target.closest('.filter') : null;\n    if (!b) return;\n    state.filter = b.getAttribute('data-filter') || 'all';\n    Array.prototype.forEach.call(document.querySelectorAll('.filter'), function (x) { x.classList.toggle('on', x === b); });\n    renderFeedback();\n  });\n\n  $('passForm').addEventListener('submit', async function (ev) {\n    ev.preventDefault();\n    var msg = $('passMsg'); var err = $('passErr');\n    msg.hidden = true; err.hidden = true;\n    var current = $('curPass').value; var next = $('newPass').value;\n    if (next.length < 10) { err.textContent = 'La contraseña nueva debe tener al menos 10 caracteres.'; err.hidden = false; return; }\n    try {\n      await api('/admin/api/password', { method: 'POST', body: { current: current, next: next } });\n      $('curPass').value = ''; $('newPass').value = '';\n      msg.textContent = 'Contraseña actualizada. Vuelve a iniciar sesión.'; msg.hidden = false;\n      toast('Contraseña actualizada.');\n      setTimeout(function () { showLogin(''); }, 1400);\n    } catch (e) {\n      err.textContent = e.status === 401 ? 'La contraseña actual no es correcta.' : (e.message || 'No se pudo cambiar la contraseña.');\n      err.hidden = false;\n    }\n  });\n\n  load(true);\n})();\n</script>\n</body>\n</html>\n";
+/* ADMIN_HTML_END */
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), { status, headers: JSON_HEADERS });
@@ -360,6 +366,215 @@ async function handleAdminSetKey(request, env) {
   return json({ ok: true });
 }
 
+/** POST /admin/set-password — configura la contraseña inicial del panel con Bearer <meta.admin_bootstrap_token> (un solo uso). */
+async function handleAdminSetPassword(request, env) {
+  if (request.method !== 'POST') return err('Método no permitido', 405);
+  const auth = request.headers.get('authorization') || '';
+  const token = auth.replace(/^Bearer\s+/i, '').trim();
+  if (!token) return err('No autorizado', 401);
+  const boot = await env.DB.prepare("SELECT v FROM meta WHERE k = 'admin_bootstrap_token'").first();
+  if (!boot?.v || boot.v !== token) return err('No autorizado', 401);
+  const existing = await env.DB.prepare("SELECT v FROM meta WHERE k = 'admin_password_hash'").first();
+  if (existing?.v) return err('El panel ya está configurado', 409);
+  let body;
+  try { body = await request.json(); } catch { return err('JSON inválido'); }
+  const password = String(body?.password || '');
+  if (password.length < 10 || password.length > 200) return err('La contraseña debe tener entre 10 y 200 caracteres');
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.batch([
+    env.DB.prepare("INSERT INTO meta (k, v) VALUES ('admin_password_hash', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(await sha256Hex(password)),
+    env.DB.prepare("INSERT INTO meta (k, v) VALUES ('admin_session_secret', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(randomToken() + randomToken()),
+    env.DB.prepare("DELETE FROM meta WHERE k = 'admin_bootstrap_token'").bind(),
+  ]);
+  return json({ ok: true, configured_at: now });
+}
+
+// ---------- panel de creador (/admin) ----------
+function jsonWith(data, status = 200, extra = {}) {
+  return new Response(JSON.stringify(data), { status, headers: { ...JSON_HEADERS, ...extra } });
+}
+function readCookie(request, name) {
+  const raw = request.headers.get('cookie') || '';
+  for (const part of raw.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === name) return decodeURIComponent(part.slice(i + 1).trim());
+  }
+  return '';
+}
+async function hmacHex(secret, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function sameSecret(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+async function adminSecret(env) {
+  const row = await env.DB.prepare("SELECT v FROM meta WHERE k = 'admin_session_secret'").first();
+  return row?.v || '';
+}
+async function isAdmin(request, env) {
+  const raw = readCookie(request, ADMIN_COOKIE);
+  const i = raw.indexOf('.');
+  if (i <= 0) return false;
+  const exp = Number(raw.slice(0, i));
+  if (!Number.isFinite(exp) || exp < Math.floor(Date.now() / 1000)) return false;
+  const secret = await adminSecret(env);
+  if (!secret) return false;
+  return sameSecret(await hmacHex(secret, String(exp)), raw.slice(i + 1));
+}
+async function adminSessionCookie(env) {
+  const exp = Math.floor(Date.now() / 1000) + ADMIN_SESSION_TTL;
+  const secret = await adminSecret(env);
+  const sig = await hmacHex(secret, String(exp));
+  return `${ADMIN_COOKIE}=${exp}.${sig}; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=${ADMIN_SESSION_TTL}`;
+}
+function clearAdminCookie() {
+  return `${ADMIN_COOKIE}=; Path=/admin; HttpOnly; Secure; SameSite=Strict; Max-Age=0`;
+}
+
+async function handleAdminLogin(request, env) {
+  if (request.method !== 'POST') return err('Método no permitido', 405);
+  let body;
+  try { body = await request.json(); } catch { return err('JSON inválido'); }
+  const password = String(body?.password || '');
+  if (!password) return err('Falta la contraseña', 400);
+  const stored = await env.DB.prepare("SELECT v FROM meta WHERE k = 'admin_password_hash'").first();
+  if (!stored?.v) return err('Panel no configurado', 503);
+  if (!sameSecret(await sha256Hex(password), stored.v)) return err('Contraseña incorrecta', 401);
+  const secret = await adminSecret(env);
+  if (!secret) return err('Panel no configurado', 503);
+  return jsonWith({ ok: true }, 200, { 'set-cookie': await adminSessionCookie(env) });
+}
+
+async function handleAdminOverview(request, env) {
+  if (request.method !== 'GET') return err('Método no permitido', 405);
+  if (!(await isAdmin(request, env))) return err('No autorizado', 401);
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  const reset = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0));
+  let used = 0;
+  try {
+    const row = await env.DB.prepare('SELECT requests FROM usage_daily WHERE day = ?').bind(today).first();
+    used = Number(row?.requests || 0);
+  } catch (e) { console.error('[admin usage]', e); }
+  const start = new Date(now.getTime() - 13 * 86400000).toISOString().slice(0, 10);
+  const historyMap = new Map();
+  try {
+    const hist = await env.DB.prepare('SELECT day, requests FROM usage_daily WHERE day >= ? AND day <= ? ORDER BY day').bind(start, today).all();
+    for (const r of hist.results || []) historyMap.set(String(r.day), Number(r.requests || 0));
+  } catch (e) { console.error('[admin history]', e); }
+  const history = [];
+  for (let i = 13; i >= 0; i--) {
+    const d = new Date(now.getTime() - i * 86400000).toISOString().slice(0, 10);
+    history.push({ day: d, requests: historyMap.get(d) || 0 });
+  }
+  const counts = await env.DB.batch([
+    env.DB.prepare('SELECT COUNT(*) AS c FROM users'),
+    env.DB.prepare('SELECT COUNT(*) AS c FROM tokens'),
+    env.DB.prepare('SELECT COUNT(*) AS c FROM playtime_state'),
+    env.DB.prepare('SELECT COUNT(*) AS c FROM play_events'),
+    env.DB.prepare("SELECT COUNT(*) AS total, SUM(CASE WHEN status = 'resolved' THEN 1 ELSE 0 END) AS resolved FROM feedback"),
+  ]);
+  const num = (i) => Number(counts?.[i]?.results?.[0]?.c || counts?.[i]?.results?.[0]?.total || 0);
+  const fbTotal = Number(counts?.[4]?.results?.[0]?.total || 0);
+  const fbResolved = Number(counts?.[4]?.results?.[0]?.resolved || 0);
+  let feedback = [];
+  try {
+    const rows = await env.DB.prepare(
+      `SELECT id, created_at, app_version, steamid, page, message, COALESCE(status, 'new') AS status, resolved_at,
+              screenshot_mime, CASE WHEN screenshot_b64 IS NOT NULL AND length(screenshot_b64) > 0 THEN 1 ELSE 0 END AS has_screenshot
+       FROM feedback ORDER BY created_at DESC, id DESC LIMIT 200`
+    ).all();
+    feedback = (rows.results || []).map((r) => ({
+      id: Number(r.id), createdAt: Number(r.created_at), appVersion: r.app_version || '', steamid: r.steamid || '',
+      page: r.page || '', message: r.message || '', status: r.status || 'new', resolvedAt: r.resolved_at ? Number(r.resolved_at) : null,
+      screenshotMime: r.screenshot_mime || null, hasScreenshot: !!r.has_screenshot,
+    }));
+  } catch (e) { console.error('[admin feedback]', e); }
+  return json({
+    ok: true,
+    now: now.toISOString(),
+    usage: {
+      plan: 'Cloudflare Workers · plan gratuito', limit: DAILY_LIMIT, used,
+      remaining: Math.max(0, DAILY_LIMIT - used), percent: Math.min(100, Math.round((used / DAILY_LIMIT) * 10000) / 100),
+      day: today, resetAt: reset.toISOString(),
+    },
+    history,
+    totals: {
+      users: num(0), tokens: num(1), playtimeStates: num(2), playEvents: num(3),
+      feedbackTotal: fbTotal, feedbackResolved: fbResolved, feedbackNew: Math.max(0, fbTotal - fbResolved),
+    },
+    feedback,
+  });
+}
+
+async function handleAdminApi(request, env, path) {
+  if (path === '/admin/api/login') return handleAdminLogin(request, env);
+  if (path === '/admin/api/logout') {
+    if (request.method !== 'POST') return err('Método no permitido', 405);
+    if (await isAdmin(request, env)) {
+      // Rota el secreto para invalidar las cookies emitidas antes de cerrar sesión.
+      await env.DB.prepare("INSERT INTO meta (k, v) VALUES ('admin_session_secret', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(randomToken() + randomToken()).run();
+    }
+    return jsonWith({ ok: true }, 200, { 'set-cookie': clearAdminCookie() });
+  }
+  if (!(await isAdmin(request, env))) return err('No autorizado', 401);
+  if (path === '/admin/api/overview') return handleAdminOverview(request, env);
+  if (path === '/admin/api/password') {
+    if (request.method !== 'POST') return err('Método no permitido', 405);
+    let body;
+    try { body = await request.json(); } catch { return err('JSON inválido'); }
+    const current = String(body?.current || '');
+    const next = String(body?.next || '');
+    if (next.length < 10 || next.length > 200) return err('La contraseña nueva debe tener entre 10 y 200 caracteres', 400);
+    const stored = await env.DB.prepare("SELECT v FROM meta WHERE k = 'admin_password_hash'").first();
+    if (!stored?.v || !sameSecret(await sha256Hex(current), stored.v)) return err('La contraseña actual no es correcta', 401);
+    const secret = randomToken() + randomToken();
+    await env.DB.batch([
+      env.DB.prepare("INSERT INTO meta (k, v) VALUES ('admin_password_hash', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(await sha256Hex(next)),
+      env.DB.prepare("INSERT INTO meta (k, v) VALUES ('admin_session_secret', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v").bind(secret),
+    ]);
+    return jsonWith({ ok: true }, 200, { 'set-cookie': clearAdminCookie() });
+  }
+  const mStatus = path.match(/^\/admin\/api\/feedback\/(\d+)\/status$/);
+  if (mStatus) {
+    if (request.method !== 'POST') return err('Método no permitido', 405);
+    let body;
+    try { body = await request.json(); } catch { return err('JSON inválido'); }
+    const status = String(body?.status || '');
+    if (status !== 'new' && status !== 'resolved') return err('Estado inválido', 400);
+    const id = Number(mStatus[1]);
+    const res = await env.DB.prepare('UPDATE feedback SET status = ?, resolved_at = ? WHERE id = ?').bind(status, status === 'resolved' ? Math.floor(Date.now() / 1000) : null, id).run();
+    if (!res?.meta?.changes) return err('Reporte no encontrado', 404);
+    return json({ ok: true, id, status });
+  }
+  const mShot = path.match(/^\/admin\/api\/feedback\/(\d+)\/screenshot$/);
+  if (mShot) {
+    if (request.method !== 'GET') return err('Método no permitido', 405);
+    const row = await env.DB.prepare('SELECT screenshot_mime, screenshot_b64 FROM feedback WHERE id = ?').bind(Number(mShot[1])).first();
+    if (!row?.screenshot_b64) return err('Captura no encontrada', 404);
+    const mime = ['png', 'jpeg', 'webp'].includes(row.screenshot_mime) ? row.screenshot_mime : 'jpeg';
+    let bytes;
+    try { const bin = atob(row.screenshot_b64); bytes = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i); }
+    catch { return err('Captura dañada', 422); }
+    const ext = mime === 'jpeg' ? 'jpg' : mime;
+    return new Response(bytes, { headers: { 'content-type': `image/${mime}`, 'cache-control': 'private, no-store', 'content-disposition': `inline; filename="reporte-${mShot[1]}.${ext}"`, 'x-content-type-options': 'nosniff' } });
+  }
+  const mFb = path.match(/^\/admin\/api\/feedback\/(\d+)$/);
+  if (mFb) {
+    if (request.method !== 'DELETE') return err('Método no permitido', 405);
+    const res = await env.DB.prepare('DELETE FROM feedback WHERE id = ?').bind(Number(mFb[1])).run();
+    if (!res?.meta?.changes) return err('Reporte no encontrado', 404);
+    return json({ ok: true, id: Number(mFb[1]) });
+  }
+  return err('No encontrado', 404);
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -367,7 +582,18 @@ export default {
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       await bumpUsage(env);
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.1.0' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.0' });
+      if (path === '/admin' || path === '/admin/') {
+        if (request.method !== 'GET') return err('Método no permitido', 405);
+        return new Response(ADMIN_HTML, {
+          headers: {
+            'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY',
+            'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow',
+            'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'",
+          },
+        });
+      }
+      if (path.startsWith('/admin/api/')) return handleAdminApi(request, env, path);
       if (path === '/usage') return handleUsage(request, env);
       if (path === '/config') return handleConfig(request, env);
       if (path === '/feedback') return handleFeedback(request, env);
@@ -376,6 +602,7 @@ export default {
       if (path === '/sync/playtime') return handleSyncPlaytime(request, env);
       if (path === '/sync/delete') return handleSyncDelete(request, env);
       if (path === '/admin/set-key') return handleAdminSetKey(request, env);
+      if (path === '/admin/set-password') return handleAdminSetPassword(request, env);
       return err('No encontrado', 404);
     } catch (e) {
       console.error('[worker]', e);

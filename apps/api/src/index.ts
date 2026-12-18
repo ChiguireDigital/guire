@@ -469,19 +469,6 @@ app.get('/api/local/now-playing', (c) => {
   }
 });
 
-/** Medidor de solicitudes diarias del Worker (plan gratuito de Cloudflare). */
-app.get('/api/usage', async (c) => {
-  if (!CLOUD_URL) return c.json({ ok: false, error: 'No disponible' });
-  try {
-    const res = await fetch(CLOUD_URL + '/usage', { signal: AbortSignal.timeout(6000) });
-    if (!res.ok) return c.json({ ok: false, error: 'No disponible' });
-    const j = await res.json();
-    return c.json(j);
-  } catch {
-    return c.json({ ok: false, error: 'No se pudo consultar el uso del servicio' });
-  }
-});
-
 /** Reporte de problemas: texto + captura opcional. Se reenvía a la nube y queda asociado al SteamID si hay sesión. */
 app.post('/api/feedback', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
@@ -1019,11 +1006,14 @@ serve(serveOpts, (info) => {
   console.log(`[Güire API] http://${HOST || 'localhost'}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, nube ${cloudEnabled() ? 'activa' : 'apagada'})`);
 });
 
-// Auto-sync ligero en segundo plano: cada minuto revisa usuarios reales y actualiza si pasaron >4 min
+// Auto-sync ligero en segundo plano: cada minuto revisa usuarios reales.
+// Con un juego abierto en Steam sincroniza cada minuto; en reposo, cada 4 minutos.
 setInterval(() => {
   try {
+    const playing = !!getRunningGame();
+    const maxAge = playing ? 60 : 240;
     for (const u of all('SELECT * FROM users WHERE is_demo = 0')) {
-      maybeLightSync(u, 240).catch(() => {});
+      maybeLightSync(u, maxAge).catch(() => {});
     }
   } catch { /* noop */ }
 }, 60_000).unref?.();

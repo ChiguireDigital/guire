@@ -1,4 +1,4 @@
-# Güire 0.9.3 — Alcance, arquitectura y estado
+# Güire 0.9.4 — Alcance, arquitectura y estado
 
 Güire es una app de escritorio libre y gratuita para Windows que reúne las horas jugadas, logros y biblioteca de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1** habilitó el actualizador en la app instalada, la **0.8.2** corrigió el bloqueo de `node.exe` al actualizar y la **0.9.0** renueva la interfaz y añade soporte: ventana sin bordes de 1200 × 740, logo nuevo, tipografía más legible, Now Playing, medidor de uso diario, reportes de problemas con captura y apoyo configurable (Yape, Plin, PayPal, Ko-fi).
 
@@ -47,12 +47,14 @@ Güire es una app de escritorio libre y gratuita para Windows que reúne las hor
 - Al salir (menú de bandeja, cierre o actualización) se mata el sidecar. Además, en Windows el sidecar se adjunta a un **Job Object con `KILL_ON_JOB_CLOSE`** (`child_guard` en `lib.rs`): aunque el proceso de Güire termine con `std::process::exit(0)` (como hace el actualizador oficial) o sea forzado, Windows cierra el job y mata al sidecar, liberando `node.exe` y `Guire.exe` para que el instalador NSIS pueda reemplazarlos sin bloqueos.
 - En modo navegador/desarrollo (`npm run dev`), Vite sirve la UI, el backend sirve `apps/web/dist` desde disco y el botón de actualización se convierte en enlace a GitHub Releases.
 - **Ventana (0.9.0):** `WebviewWindowBuilder` usa `inner_size(1200, 740)`, `min_inner_size(1024, 660)`, `decorations(false)` y `center()`. La barra superior lleva `data-tauri-drag-region` y controles propios que invocan `plugin:window|minimize`, `toggle_maximize` y `close` (este último oculta a la bandeja). La capability añade `core:window:allow-minimize`, `allow-toggle-maximize`, `allow-close` y `allow-start-dragging` para el origen `http://127.0.0.1:*`.
-- **Endpoints locales 0.9.0:** `GET /api/local/now-playing` (juego en ejecución según el registro de Steam), `GET /api/usage` (proxy del medidor diario del Worker), `POST /api/feedback` (reenvía texto + captura opcional a la nube, con SteamID si hay sesión) y `GET /api/support/info` (lee los medios de apoyo desde `GET /config` del Worker, con respaldo de `DONATE_*`).
+- **Endpoints locales 0.9.4:** `GET /api/local/now-playing` (juego en ejecución según el registro de Steam), `POST /api/feedback` (reenvía texto + captura opcional a la nube, con SteamID si hay sesión) y `GET /api/support/info` (lee los medios de apoyo desde `GET /config` del Worker, con respaldo de `DONATE_*`). El antiguo `GET /api/usage` se retiró junto con el medidor de la app.
 - **Interfaz 0.9.0:** `styles-090.css` añade logo SVG + wordmark, barra superior con Now Playing/controles, panel de uso, formulario de reporte (`FeedbackModal.tsx`), apoyo con Yape/Plin/PayPal/Ko-fi y ajustes de legibilidad; los tamaños pequeños de `styles-070*.css` se elevaron a un mínimo de 10–11 px.
 - **Tipografía 0.9.3:** Bricolage Grotesque Variable (`--font-display`, `--font-logo`), Instrument Sans Variable (`--font-body`) y JetBrains Mono Variable (`--font-mono`), instaladas con `@fontsource-variable/bricolage-grotesque`, `@fontsource-variable/instrument-sans` y `@fontsource-variable/jetbrains-mono`; se retiraron Sora, Inter y Manrope. Pesos de títulos 650, cifras 650 y logo 690 con tracking -0,5 px.
 - **Acceso 0.9.1:** `styles-091.css` define la pantalla minimalista (`access-page`, sin colisión con `.login-page` heredado): izquierda con marca, portadas y aviso legal; derecha sin tarjeta con «Iniciar sesión», lista de cuentas locales con avatar real (`avatarUrl` desde `GetPlayerSummaries`, caché de 5 min), «Ver todas (N)» con lista desplazable, botón de Steam, enlace a demo y pie discreto. Si el avatar falla se muestran las iniciales.
 - **Icono de Windows 0.9.1/0.9.2:** `WebviewWindowBuilder::icon(app.default_window_icon())` fija el icono de la ventana; `bundle.windows.nsis` usa `installerIcon`/`uninstallerIcon` (`icons/icon.ico`) y `installerHooks: installer-hooks.nsh`, que ejecuta `SHChangeNotify` e `ie4uinit.exe -show` al terminar la instalación para refrescar la caché de iconos del Explorador y la barra de tareas.
 - **Controles en el acceso 0.9.2:** `WindowControls.tsx` se comparte entre `Shell.tsx` y `Login.tsx`; en el login se monta como `win-controls-float` junto a una franja fija `access-drag` con `data-tauri-drag-region`, de modo que la ventana sin bordes también se puede arrastrar, minimizar, maximizar y cerrar antes de iniciar sesión.
+- **Inicio automático y registro en segundo plano 0.9.4:** `ensure_autostart_default` activa `tauri-plugin-autostart` con el argumento `--minimized` la primera vez que se abre la app (o si no existe `autostart.json` con `disabledByUser: true`). El menú de la bandeja actualiza el registro Run y guarda la preferencia. El bucle de auto-sync del motor local usa `maxAge` de 60 s si `getRunningGame()` detecta un juego abierto y de 240 s en reposo; funciona con la ventana oculta.
+- **Ajustes 0.9.4:** se retiró el panel «04 — Uso del servicio» y sus estilos/estados asociados; quedan seis paneles (Cuenta, Apoyo, Actualizaciones, Privacidad, Ayuda, Sesión).
 
 ## 4. Güire Cloud
 
@@ -82,12 +84,12 @@ En cada `POST /sync/playtime` (Bearer token):
 
 La sincronización completa y la ligera llaman a este paso. Si el Worker responde 401 (token revocado), el cliente borra su vínculo local y Ajustes invita a volver a iniciar sesión con Steam.
 
-### Servicios de soporte (Worker 1.1.0)
+### Servicios de soporte (Worker 1.2.0)
 
-- `GET /usage`: contador diario (día UTC) en `usage_daily`; cada solicitud al Worker incrementa la fila con un UPSERT. Devuelve límite 100 000, usadas, restantes, porcentaje y `resetAt` (medianoche UTC = 19:00 en Perú). La UI lo muestra en **Ajustes → 04 Uso del servicio**.
+- `GET /usage`: contador diario (día UTC) en `usage_daily`; cada solicitud al Worker incrementa la fila con un UPSERT. Devuelve límite 100 000, usadas, restantes, porcentaje y `resetAt` (medianoche UTC = 19:00 en Perú). La app ya no lo muestra; lo consume el panel de creador.
 - `GET /config`: devuelve `donations { name, yape, plin, paypal, kofi, configured }` desde la tabla `config` (clave `donations`, JSON) o desde variables `DONATE_*` del Worker. Se puede actualizar sin recompilar la app.
-- `POST /feedback`: valida mensaje (10–2500 caracteres) y captura opcional (data URL PNG/JPEG/WebP, máximo 1 000 000 caracteres y 750 KB decodificados, con verificación de cabecera mágica) y la guarda en `feedback (created_at, app_version, steamid, page, message, screenshot_mime, screenshot_b64)`. Las capturas del cliente se comprimen a JPEG (máx. 1280 px, calidad adaptativa, ≤ 850 000 caracteres).
-- La tabla `feedback` se consulta desde D1 para revisar los reportes; los de prueba se eliminaron tras verificar el flujo.
+- `POST /feedback`: valida mensaje (10–2500 caracteres) y captura opcional (data URL PNG/JPEG/WebP, máximo 1 000 000 caracteres y 750 KB decodificados, con verificación de cabecera mágica) y la guarda en `feedback (created_at, app_version, steamid, page, message, screenshot_mime, screenshot_b64, status, resolved_at)`. Las capturas del cliente se comprimen a JPEG (máx. 1280 px, calidad adaptativa, ≤ 850 000 caracteres).
+- **Panel de creador (`/admin`, Worker 1.2.0):** `admin.html` se inserta en `worker.js` con `cloudflare/build.mjs`. `POST /admin/api/login` valida la contraseña contra el hash SHA-256 de `meta.admin_password_hash` y emite una cookie HMAC `guire_admin` (`HttpOnly; Secure; SameSite=Strict`, 7 días) firmada con `meta.admin_session_secret`. `GET /admin/api/overview` devuelve uso diario, historial de 14 días, totales (`users`, `tokens`, `playtime_state`, `play_events`, `feedback`) y hasta 200 reportes. `POST /admin/api/feedback/:id/status` alterna `new`/`resolved`; `GET /admin/api/feedback/:id/screenshot` sirve la captura; `DELETE /admin/api/feedback/:id` borra el reporte; `POST /admin/api/password` cambia la contraseña y rota el secreto; `POST /admin/api/logout` rota el secreto para invalidar cookies. La configuración inicial usa `POST /admin/set-password` con Bearer `meta.admin_bootstrap_token` (un solo uso). El panel no se enlaza desde la app ni desde el README público.
 
 ## 5. Actualizador
 
@@ -116,14 +118,17 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 - La app verifica la firma Ed25519 del instalador de actualización antes de ejecutarlo.
 - No se envía a la nube la biblioteca completa, logros, amigos ni perfil: solo SteamID, tokens y eventos de horas. Los reportes de problemas solo incluyen el texto, la captura opcional, la versión, la pantalla y el SteamID si hay sesión.
 - El medidor de uso guarda únicamente el día UTC y el número de solicitudes; no registra IPs ni identidades.
+- El panel de creador exige sesión para todas las rutas `/admin/api/*` salvo login; la contraseña se guarda como hash SHA-256 y nunca en claro. Los reportes con capturas solo se muestran dentro del panel autenticado.
 
 ## 8. Verificación realizada
 
 | Prueba | Resultado |
 |---|---|
-| `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 65/65 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes; login minimalista con avatares locales; familias tipográficas cargadas |
-| `npm run shots` | Capturas actualizadas a 1200×740 (17 archivos; el modal de apoyo se añade al configurar medios) |
-| Worker 1.1.0: `/health`, `/config`, `/usage`, `/feedback` con captura, validación de imagen y limpieza de pruebas | OK |
+| `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 64/64 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes; login minimalista con avatares locales; familias tipográficas cargadas; Ajustes con 6 paneles sin medidor de uso y `/api/usage` 404 |
+| `npm run shots` | Capturas actualizadas a 1200×740 y móvil (17 archivos; el modal de apoyo se añade al configurar medios) |
+| Worker 1.2.0: `/health`, panel `/admin` (login, overview, captura, estado, borrado, cambio de contraseña, logout con invalidación y 401), `/config`, `/usage`, `/feedback` con captura | OK; datos de prueba eliminados |
+| Autostart 0.9.4 (instalada) | Registro Run con `--minimized`, arranque oculto en bandeja y auto-sync en segundo plano verificados |
+| Actualización real 0.9.3 → 0.9.4 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
 | Worker: proxy, auth, sync canónica A/B, idempotencia, historial, borrado y 401 | OK con cuenta sintética; datos de prueba eliminados |
 | `cloud.ts` local contra Worker real | Línea base, delta 60, no duplicación, guardia de cuenta y borrado OK |
 | Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.9.x y SQLite en carpeta temporal |

@@ -411,6 +411,45 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
 
 struct Quitting(AtomicBool);
 
+fn autostart_pref_path(app: &AppHandle) -> PathBuf {
+    data_dir(app).join("autostart.json")
+}
+
+fn autostart_disabled_by_user(app: &AppHandle) -> bool {
+    fs::read_to_string(autostart_pref_path(app))
+        .map(|s| s.contains("\"disabledByUser\":true"))
+        .unwrap_or(false)
+}
+
+fn set_autostart_disabled_by_user(app: &AppHandle, disabled: bool) {
+    let _ = fs::create_dir_all(data_dir(app));
+    let body = if disabled {
+        "{\"disabledByUser\":true}"
+    } else {
+        "{\"disabledByUser\":false}"
+    };
+    let _ = fs::write(autostart_pref_path(app), body);
+}
+
+/// Activa el inicio con Windows la primera vez que se abre Güire (o si nunca se desactivó desde la bandeja).
+/// Si el usuario lo desactivó explícitamente, se respeta esa preferencia.
+fn ensure_autostart_default(app: &AppHandle) -> bool {
+    let al = app.autolaunch();
+    if al.is_enabled().unwrap_or(false) {
+        return true;
+    }
+    if autostart_disabled_by_user(app) {
+        return false;
+    }
+    match al.enable() {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("[Güire] no se pudo activar el inicio con Windows: {e}");
+            false
+        }
+    }
+}
+
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
@@ -482,7 +521,8 @@ pub fn run() {
             let status = MenuItem::with_id(app, "status", status_text(), false, None::<&str>)?;
             let open = MenuItem::with_id(app, "open", "Abrir Güire", true, None::<&str>)?;
             let sync = MenuItem::with_id(app, "open_sync", "Abrir y sincronizar", true, None::<&str>)?;
-            let auto_on = handle.autolaunch().is_enabled().unwrap_or(false);
+            // Por defecto Güire se inicia con Windows en segundo plano para registrar las horas de Steam.
+            let auto_on = ensure_autostart_default(&handle);
             let autostart = CheckMenuItem::with_id(
                 app,
                 "autostart",
@@ -491,6 +531,7 @@ pub fn run() {
                 auto_on,
                 None::<&str>,
             )?;
+            let autostart_item = autostart.clone();
             let quit = MenuItem::with_id(app, "quit", "Salir de Güire", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
@@ -510,11 +551,16 @@ pub fn run() {
                     "open" | "open_sync" => show_main(app),
                     "autostart" => {
                         let al = app.autolaunch();
-                        if al.is_enabled().unwrap_or(false) {
+                        let now_enabled = if al.is_enabled().unwrap_or(false) {
                             let _ = al.disable();
+                            set_autostart_disabled_by_user(app, true);
+                            false
                         } else {
                             let _ = al.enable();
-                        }
+                            set_autostart_disabled_by_user(app, false);
+                            true
+                        };
+                        let _ = autostart_item.set_checked(now_enabled);
                     }
                     "quit" => {
                         if let Some(state) = app.try_state::<Quitting>() {

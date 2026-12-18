@@ -66,7 +66,7 @@ Cada página tiene su propio encabezado y composición:
 - **Mis juegos:** biblioteca con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis) y orden.
 - **Detalle del juego:** portada, arte, descripción, plan de logros y lista de logros con iconos reales.
 - **Amigos:** lista con filtro y **Comparar bibliotecas** (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta, apoyo, actualizaciones, uso del servicio, privacidad, ayuda y sesión.
+- **Ajustes:** cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
 
 La ventana de Güire no tiene barra de título del sistema. Su tamaño base es **1200 × 740** y puedes moverla arrastrando la barra superior. En la esquina superior derecha están los controles de **minimizar**, **maximizar o restaurar** y **cerrar**. En ventanas estrechas o en móvil, la barra lateral se abre como panel deslizable.
 
@@ -122,20 +122,21 @@ Los medios de apoyo publicados (Yape, Plin, PayPal o Ko-fi) aparecen en el modal
 
 ---
 
-## 7. Uso del servicio
+## 7. Inicio automático y registro en segundo plano
 
-En **Ajustes → 04 Uso del servicio** tienes un medidor con las solicitudes diarias de la aplicación:
+Güire se activa con Windows la primera vez que lo abres. Al encender el equipo, la aplicación arranca oculta en la bandeja del sistema y su motor local queda en ejecución para registrar las horas de Steam aunque no abras la ventana:
 
-- Muestra el porcentaje disponible hoy, las solicitudes usadas, cuántas quedan y una barra de progreso.
-- El límite del plan gratuito es de **100 000 solicitudes al día**.
-- El contador se reinicia a medianoche UTC (**19:00 en Perú**).
-- Puedes actualizar el dato con el botón **Actualizar uso**.
+- Si hay un juego abierto en Steam, la sincronización ligera se hace cada minuto.
+- En reposo, la sincronización se hace cada cuatro minutos.
+- Al abrir Güire manualmente, la ventana aparece con normalidad.
+
+Puedes activar o desactivar el inicio automático desde el menú de la bandeja: clic derecho en el icono de Güire → **Iniciar con Windows**. Si lo desactivas, Güire recuerda esa preferencia y no vuelve a activarlo por su cuenta.
 
 ---
 
 ## 8. Reportar un problema
 
-Puedes enviar un reporte desde **Ajustes → 06 Ayuda → Reportar un problema** o desde el enlace **¿Problemas para entrar? Enviar un reporte** de la pantalla de acceso.
+Puedes enviar un reporte desde **Ajustes → 05 Ayuda → Reportar un problema** o desde el enlace **¿Problemas para entrar? Enviar un reporte** de la pantalla de acceso.
 
 El formulario es simple:
 
@@ -168,6 +169,7 @@ La app instalada guarda todo en `%LOCALAPPDATA%\Guire\data`:
 |---|---|
 | `guire.db` (con `-wal`/`-shm`) | Base SQLite: usuarios, biblioteca, logros, amigos, horas, sesión y token de sincronización. |
 | `server\guire-server.mjs` | Motor local extraído del instalador. |
+| `autostart.json` | Preferencia del inicio con Windows (si lo desactivaste desde la bandeja). |
 | `backend.log` | Registro técnico del motor local para diagnóstico. |
 | `backend-error.txt` | Solo si el motor no pudo arrancar. |
 
@@ -197,8 +199,9 @@ La clave de la Steam Web API vive únicamente en el servidor; **nunca** se inclu
 - **La actualización no avanza o falla:** revisa tu conexión a GitHub. El mensaje de error indicará si es un problema de red o de firma; también puedes descargar el instalador desde Releases.
 - **Las horas de otro dispositivo no aparecen:** pulsa **Sincronizar ahora** en Ajustes; si el token se revocó (por ejemplo, tras eliminar la cuenta en otro equipo), cierra sesión y vuelve a iniciar sesión con Steam para reactivar la sincronización.
 - **La ventana está en la bandeja:** haz clic izquierdo en el icono de Güire junto al reloj o abre Güire de nuevo desde el menú Inicio.
+- **Güire no se abre al encender el equipo:** abre Güire, haz clic derecho en el icono de la bandeja y comprueba que **Iniciar con Windows** esté marcado. Si lo desmarcaste antes, esa preferencia se conserva en `%LOCALAPPDATA%\Guire\data\autostart.json`.
 
-¿Encontraste un fallo o tienes una idea? Usa **Ajustes → 06 Ayuda → Reportar un problema** o abre un issue en [github.com/ChiguireDigital/guire/issues](https://github.com/ChiguireDigital/guire/issues).
+¿Encontraste un fallo o tienes una idea? Usa **Ajustes → 05 Ayuda → Reportar un problema** o abre un issue en [github.com/ChiguireDigital/guire/issues](https://github.com/ChiguireDigital/guire/issues).
 
 ---
 

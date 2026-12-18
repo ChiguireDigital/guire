@@ -1,0 +1,443 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Güire · Panel de creador</title>
+<style>
+  :root { color-scheme: dark; --bg:#090405; --bg2:#0E0709; --surface:#130A0D; --surface2:#1A0D12; --line:rgba(243,234,226,.10); --line2:rgba(243,234,226,.18); --text:#F3EAE2; --muted:#B6A2A6; --faint:#806C70; --wine:#6E1428; --ember:#C22B4C; --ember2:#E0526C; --green:#7BC9A0; --red:#E06C75; --gold:#D9B36C; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; padding:0; }
+  body { min-height:100vh; background:radial-gradient(900px 500px at 80% -10%, rgba(110,20,40,.22), transparent 60%), var(--bg); color:var(--text); font-family:"Segoe UI", system-ui, -apple-system, sans-serif; font-size:14px; line-height:1.5; }
+  button,input { font-family:inherit; }
+  button { cursor:pointer; }
+  .mono { font-family:Consolas, ui-monospace, "Cascadia Mono", monospace; }
+  .wrap { max-width:1120px; margin:0 auto; padding:26px 24px 60px; }
+  header.top { display:flex; justify-content:space-between; align-items:center; gap:16px; flex-wrap:wrap; padding-bottom:18px; border-bottom:1px solid var(--line); }
+  .brand { display:flex; align-items:center; gap:12px; }
+  .brand .mark { width:36px; height:36px; border-radius:9px; background:var(--wine); border:1px solid rgba(243,234,226,.16); display:grid; place-items:center; }
+  .brand h1 { font-size:20px; margin:0; letter-spacing:-.3px; font-weight:650; }
+  .brand small { display:block; color:var(--faint); font-family:Consolas, monospace; font-size:10px; letter-spacing:.14em; text-transform:uppercase; margin-top:2px; }
+  .top-actions { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; height:34px; padding:0 13px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); font-size:12.5px; font-weight:600; transition:background .15s, border-color .15s, color .15s; }
+  .btn:hover { background:var(--surface2); border-color:var(--line2); }
+  .btn.primary { background:var(--text); color:#1A0D12; border-color:transparent; }
+  .btn.primary:hover { background:#fff; }
+  .btn.accent { background:var(--wine); border-color:rgba(217,179,108,.28); color:var(--text); }
+  .btn.accent:hover { background:#7E1A31; }
+  .btn.sm { height:28px; padding:0 10px; font-size:11.5px; border-radius:6px; }
+  .btn.danger { color:var(--red); border-color:rgba(224,108,117,.35); }
+  .btn.danger:hover { background:rgba(224,108,117,.08); }
+  .btn:disabled { opacity:.5; cursor:default; }
+
+  /* Login */
+  .login-wrap { min-height:100vh; display:grid; place-items:center; padding:24px; }
+  .login-card { width:100%; max-width:360px; border:1px solid var(--line); border-radius:14px; background:var(--surface); padding:26px 24px 22px; }
+  .login-card h1 { font-size:24px; margin:0 0 6px; letter-spacing:-.5px; }
+  .login-card p { margin:0 0 18px; color:var(--muted); font-size:12.5px; }
+  .field { display:flex; flex-direction:column; gap:6px; margin-bottom:12px; }
+  .field label { font-family:Consolas, monospace; font-size:10.5px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .field input { height:38px; width:100%; border-radius:8px; border:1px solid var(--line); background:var(--bg2); color:var(--text); padding:0 11px; font-size:13px; outline:0; }
+  .field input:focus { border-color:rgba(224,82,108,.6); box-shadow:0 0 0 2px rgba(224,82,108,.16); }
+  .err { margin:10px 0 0; padding:9px 11px; border:1px solid rgba(224,108,117,.35); background:rgba(224,108,117,.08); color:#F2B1B7; border-radius:8px; font-size:12px; }
+  .ok-msg { color:var(--green); font-size:12px; margin-top:10px; }
+
+  /* App */
+  [hidden] { display:none !important; }
+  main { padding-top:22px; display:flex; flex-direction:column; gap:20px; }
+  .stats { display:grid; grid-template-columns:repeat(4, minmax(0,1fr)); gap:12px; }
+  .stat { border:1px solid var(--line); border-radius:12px; background:var(--surface); padding:14px 16px; }
+  .stat .k { font-family:Consolas, monospace; font-size:10px; letter-spacing:.12em; text-transform:uppercase; color:var(--muted); }
+  .stat .v { font-size:28px; font-weight:650; letter-spacing:-.8px; margin-top:5px; line-height:1.1; }
+  .stat .s { color:var(--faint); font-size:11.5px; margin-top:3px; }
+  .stat .v small { font-size:13px; color:var(--muted); font-weight:500; letter-spacing:0; }
+  .panel { border:1px solid var(--line); border-radius:14px; background:var(--surface); padding:18px 20px 20px; }
+  .panel-head { display:flex; justify-content:space-between; align-items:flex-start; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
+  .kicker { font-family:Consolas, monospace; font-size:10.5px; font-weight:600; letter-spacing:.14em; text-transform:uppercase; color:var(--faint); }
+  .panel h2 { margin:4px 0 0; font-size:20px; letter-spacing:-.4px; font-weight:650; }
+  .panel .sub { color:var(--muted); font-size:12.5px; margin:7px 0 0; max-width:760px; }
+  .usage-top { display:flex; justify-content:space-between; align-items:flex-end; gap:16px; flex-wrap:wrap; margin-top:6px; }
+  .usage-big { display:flex; align-items:baseline; gap:9px; }
+  .usage-pct { font-size:34px; font-weight:650; letter-spacing:-1px; line-height:1; }
+  .usage-cap { color:var(--muted); font-size:12.5px; }
+  .usage-nums { text-align:right; color:var(--muted); font-family:Consolas, monospace; font-size:11.5px; line-height:1.6; }
+  .usage-nums b { color:var(--text); font-weight:600; }
+  .bar { height:9px; border-radius:999px; background:rgba(243,234,226,.08); overflow:hidden; margin-top:13px; }
+  .bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg, var(--wine), var(--ember2)); transition:width .3s ease; }
+  .bar.low i { background:var(--red); }
+  .usage-foot { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:9px; color:var(--faint); font-size:11.5px; }
+  .hist { display:flex; align-items:flex-end; gap:6px; height:112px; margin-top:18px; padding-top:6px; border-top:1px solid var(--line); }
+  .hist-col { flex:1; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; gap:5px; }
+  .hist-bar { width:100%; max-width:28px; min-height:2px; border-radius:3px 3px 2px 2px; background:linear-gradient(180deg, var(--ember), var(--wine)); opacity:.85; }
+  .hist-col.today .hist-bar { opacity:1; border:1px solid rgba(240,212,154,.35); }
+  .hist-col span { font-family:Consolas, monospace; font-size:9.5px; color:var(--faint); white-space:nowrap; }
+  .hist-col:hover .hist-bar { opacity:1; }
+
+  .filters { display:flex; gap:6px; flex-wrap:wrap; }
+  .filter { height:28px; padding:0 10px; border-radius:6px; border:1px solid var(--line); background:transparent; color:var(--muted); font-size:11.5px; font-weight:600; }
+  .filter:hover { color:var(--text); }
+  .filter.on { background:var(--surface2); color:var(--text); border-color:var(--line2); }
+  .fb-list { display:flex; flex-direction:column; gap:12px; margin-top:6px; }
+  .fb { border:1px solid var(--line); border-radius:10px; background:var(--bg2); padding:14px 15px; }
+  .fb.resolved { opacity:.72; }
+  .fb-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:8px; }
+  .fb-meta { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-family:Consolas, monospace; font-size:10.5px; color:var(--faint); }
+  .fb-meta b { color:var(--text); font-weight:600; }
+  .badge { display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:4px; border:1px solid var(--line); font-family:Consolas, monospace; font-size:9.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); }
+  .badge.new { color:var(--gold); border-color:rgba(217,179,108,.35); background:rgba(217,179,108,.06); }
+  .badge.resolved { color:var(--green); border-color:rgba(123,201,160,.3); background:rgba(123,201,160,.06); }
+  .fb-msg { white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; line-height:1.55; color:var(--text); margin:0; }
+  .fb-img { margin-top:10px; }
+  .fb-img img { display:block; max-width:100%; max-height:170px; border-radius:7px; border:1px solid var(--line2); cursor:zoom-in; object-fit:contain; background:#000; }
+  .fb-actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:11px; }
+  .empty { padding:26px 10px; text-align:center; color:var(--faint); font-size:12.5px; }
+  .loading { padding:26px 10px; text-align:center; color:var(--muted); font-family:Consolas, monospace; font-size:11px; letter-spacing:.1em; text-transform:uppercase; }
+  .settings-row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; }
+  .settings-row .field { margin-bottom:0; flex:1 1 180px; }
+  details summary { cursor:pointer; color:var(--muted); font-size:12.5px; font-weight:600; list-style:none; display:flex; align-items:center; gap:6px; }
+  details summary::-webkit-details-marker { display:none; }
+  details summary::before { content:"+"; font-family:Consolas, monospace; color:var(--faint); }
+  details[open] summary::before { content:"−"; }
+  details .inner { margin-top:14px; }
+  #toast { position:fixed; right:18px; bottom:18px; background:var(--surface2); border:1px solid var(--line2); color:var(--text); padding:10px 13px; border-radius:9px; font-size:12.5px; box-shadow:0 16px 40px rgba(0,0,0,.45); z-index:50; }
+  @media (max-width:820px) { .stats { grid-template-columns:1fr 1fr; } }
+  @media (max-width:520px) { .wrap { padding:18px 14px 44px; } .stats { grid-template-columns:1fr; } .usage-nums { text-align:left; } .hist { gap:3px; } .hist-col span { font-size:8px; } }
+</style>
+</head>
+<body>
+<div id="loginView" class="login-wrap">
+  <form id="loginForm" class="login-card" autocomplete="off">
+    <div class="kicker">GÜIRE · ADMINISTRACIÓN</div>
+    <h1>Panel de creador</h1>
+    <p>Uso del servicio y reportes de problemas.</p>
+    <div class="field">
+      <label for="password">Contraseña</label>
+      <input id="password" type="password" autocomplete="current-password" required autofocus>
+    </div>
+    <button id="loginBtn" type="submit" class="btn primary" style="width:100%;height:38px">Entrar</button>
+    <div id="loginErr" class="err" hidden></div>
+  </form>
+</div>
+
+<div id="appView" hidden>
+  <div class="wrap">
+    <header class="top">
+      <div class="brand">
+        <div class="mark" aria-hidden="true">
+          <svg width="22" height="22" viewBox="0 0 64 64"><path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="#F3EAE2" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38.4" cy="12.2" r="2.7" fill="#F3EAE2"/><circle cx="46.6" cy="12.2" r="2.7" fill="#F3EAE2"/></svg>
+        </div>
+        <div><h1>Güire · Panel de creador</h1><small>Uso del servicio y reportes</small></div>
+      </div>
+      <div class="top-actions">
+        <button id="refreshBtn" class="btn sm" type="button">Actualizar</button>
+        <button id="logoutBtn" class="btn sm" type="button">Cerrar sesión</button>
+      </div>
+    </header>
+
+    <main>
+      <section class="stats" aria-label="Resumen">
+        <div class="stat"><div class="k">Solicitudes hoy</div><div class="v" id="statUsed">—</div><div class="s">de <span id="statLimit">100,000</span> del plan gratuito</div></div>
+        <div class="stat"><div class="k">Disponibles hoy</div><div class="v" id="statRemaining">—</div><div class="s" id="statPercent">—</div></div>
+        <div class="stat"><div class="k">Reportes nuevos</div><div class="v" id="statNew">—</div><div class="s" id="statTotalReports">—</div></div>
+        <div class="stat"><div class="k">Cuentas vinculadas</div><div class="v" id="statUsers">—</div><div class="s" id="statStates">—</div></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="kicker">CONSUMO · PLAN GRATUITO</div>
+            <h2>Límite diario de solicitudes</h2>
+            <p class="sub">Cada solicitud al Worker cuenta para el límite de 100 000 al día. El contador se reinicia a medianoche UTC (19:00 en Perú).</p>
+          </div>
+        </div>
+        <div class="usage-top">
+          <div class="usage-big"><span class="usage-pct" id="usagePct">—</span><span class="usage-cap">disponible hoy</span></div>
+          <div class="usage-nums"><div><b id="usageUsed">—</b> usadas de <span id="usageLimit">100,000</span></div><div>Quedan <b id="usageRemaining">—</b> solicitudes</div></div>
+        </div>
+        <div class="bar" id="usageBar"><i id="usageFill" style="width:0%"></i></div>
+        <div class="usage-foot"><span id="usageReset">—</span><span class="mono" id="usageDay">—</span></div>
+        <div class="hist" id="history" aria-label="Solicitudes de los últimos 14 días"></div>
+        <div class="usage-foot"><span>Últimos 14 días</span><span id="historyTotal">—</span></div>
+      </section>
+
+      <section class="panel">
+        <div class="panel-head">
+          <div>
+            <div class="kicker">SOPORTE</div>
+            <h2>Reportes de usuarios</h2>
+            <p class="sub">Mensajes enviados desde la app, con captura opcional. Se muestran del más reciente al más antiguo.</p>
+          </div>
+          <div class="filters" id="filters">
+            <button type="button" class="filter on" data-filter="all">Todos</button>
+            <button type="button" class="filter" data-filter="new">Nuevos</button>
+            <button type="button" class="filter" data-filter="resolved">Resueltos</button>
+          </div>
+        </div>
+        <div id="fbList" class="fb-list"><div class="loading">Cargando…</div></div>
+      </section>
+
+      <section class="panel">
+        <details>
+          <summary>Cambiar contraseña del panel</summary>
+          <div class="inner">
+            <form id="passForm" class="settings-row" autocomplete="off">
+              <div class="field"><label for="curPass">Contraseña actual</label><input id="curPass" type="password" required autocomplete="current-password"></div>
+              <div class="field"><label for="newPass">Contraseña nueva (mín. 10)</label><input id="newPass" type="password" required minlength="10" autocomplete="new-password"></div>
+              <button class="btn sm accent" type="submit">Actualizar contraseña</button>
+            </form>
+            <div id="passMsg" class="ok-msg" hidden></div>
+            <div id="passErr" class="err" hidden></div>
+          </div>
+        </details>
+      </section>
+    </main>
+  </div>
+</div>
+<div id="toast" hidden></div>
+
+<script>
+(function () {
+  'use strict';
+  var state = { data: null, filter: 'all' };
+  var $ = function (id) { return document.getElementById(id); };
+  var nf = new Intl.NumberFormat('es-PE');
+
+  function toast(text) {
+    var el = $('toast');
+    if (!el) return;
+    el.textContent = text;
+    el.hidden = false;
+    clearTimeout(toast._t);
+    toast._t = setTimeout(function () { el.hidden = true; }, 2600);
+  }
+
+  async function api(path, options) {
+    var opts = options || {};
+    var init = { method: opts.method || 'GET', credentials: 'same-origin', headers: {} };
+    if (opts.body !== undefined) {
+      init.headers['content-type'] = 'application/json';
+      init.body = JSON.stringify(opts.body);
+    }
+    var res = await fetch(path, init);
+    var data = null;
+    try { data = await res.json(); } catch (e) { data = null; }
+    if (!res.ok) {
+      var err = new Error((data && data.error) || ('Error ' + res.status));
+      err.status = res.status;
+      throw err;
+    }
+    return data;
+  }
+
+  function showLogin(message) {
+    $('appView').hidden = true;
+    $('loginView').hidden = false;
+    var err = $('loginErr');
+    if (message) { err.textContent = message; err.hidden = false; } else { err.hidden = true; }
+    var p = $('password');
+    if (p) { p.value = ''; setTimeout(function () { p.focus(); }, 30); }
+  }
+
+  function showApp() {
+    $('loginView').hidden = true;
+    $('appView').hidden = false;
+  }
+
+  function timeAgo(ts) {
+    var diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts || 0));
+    if (diff < 60) return 'hace ' + diff + ' s';
+    if (diff < 3600) return 'hace ' + Math.floor(diff / 60) + ' min';
+    if (diff < 86400) return 'hace ' + Math.floor(diff / 3600) + ' h';
+    return 'hace ' + Math.floor(diff / 86400) + ' d';
+  }
+  function fmtDate(ts) {
+    try { return new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }).format(new Date(ts * 1000)); }
+    catch (e) { return new Date(ts * 1000).toLocaleString(); }
+  }
+  function fmtReset(iso) {
+    try { return 'Se reinicia a las ' + new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) + ' (hora Perú)'; }
+    catch (e) { return 'Se reinicia a medianoche UTC'; }
+  }
+
+  function renderStats(d) {
+    var u = d.usage;
+    var pctRemain = Math.max(0, 100 - Number(u.percent || 0));
+    $('statUsed').textContent = nf.format(u.used);
+    $('statLimit').textContent = nf.format(u.limit);
+    $('statRemaining').textContent = nf.format(u.remaining);
+    $('statPercent').textContent = pctRemain.toFixed(pctRemain < 10 ? 1 : 0) + '% disponible';
+    $('statNew').textContent = nf.format(d.totals.feedbackNew);
+    $('statTotalReports').textContent = nf.format(d.totals.feedbackTotal) + ' en total · ' + nf.format(d.totals.feedbackResolved) + ' resueltos';
+    $('statUsers').textContent = nf.format(d.totals.users);
+    $('statStates').textContent = nf.format(d.totals.playtimeStates) + ' estados de juego · ' + nf.format(d.totals.playEvents) + ' eventos';
+  }
+
+  function renderUsage(d) {
+    var u = d.usage;
+    var remain = Math.max(0, 100 - Number(u.percent || 0));
+    $('usagePct').textContent = (remain >= 99.95 ? '100' : remain.toFixed(remain < 10 ? 1 : 0)) + '%';
+    $('usageUsed').textContent = nf.format(u.used);
+    $('usageLimit').textContent = nf.format(u.limit);
+    $('usageRemaining').textContent = nf.format(u.remaining);
+    $('usageFill').style.width = remain + '%';
+    $('usageBar').classList.toggle('low', remain < 15);
+    $('usageReset').textContent = fmtReset(u.resetAt);
+    $('usageDay').textContent = u.day + ' UTC';
+    var hist = d.history || [];
+    var max = Math.max.apply(null, hist.map(function (h) { return h.requests; }).concat([1]));
+    var total = hist.reduce(function (a, h) { return a + h.requests; }, 0);
+    var box = $('history');
+    box.textContent = '';
+    hist.forEach(function (h) {
+      var col = document.createElement('div');
+      col.className = 'hist-col' + (h.day === u.day ? ' today' : '');
+      col.title = h.day + ': ' + nf.format(h.requests) + ' solicitudes';
+      var bar = document.createElement('div');
+      bar.className = 'hist-bar';
+      bar.style.height = Math.max(2, Math.round((h.requests / max) * 92)) + 'px';
+      var lab = document.createElement('span');
+      lab.textContent = h.day.slice(8, 10);
+      col.appendChild(bar); col.appendChild(lab); box.appendChild(col);
+    });
+    $('historyTotal').textContent = nf.format(total) + ' solicitudes';
+  }
+
+  function badge(text, cls) {
+    var s = document.createElement('span');
+    s.className = 'badge' + (cls ? ' ' + cls : '');
+    s.textContent = text;
+    return s;
+  }
+
+  function renderFeedback() {
+    var list = (state.data && state.data.feedback) || [];
+    var filtered = list.filter(function (f) { return state.filter === 'all' ? true : (state.filter === 'resolved' ? f.status === 'resolved' : f.status !== 'resolved'); });
+    var box = $('fbList');
+    box.textContent = '';
+    if (!filtered.length) {
+      var emp = document.createElement('div');
+      emp.className = 'empty';
+      emp.textContent = state.filter === 'new' ? 'No hay reportes nuevos.' : (state.filter === 'resolved' ? 'Todavía no hay reportes resueltos.' : 'Aún no has recibido reportes.');
+      box.appendChild(emp);
+      return;
+    }
+    filtered.forEach(function (f) {
+      var card = document.createElement('article');
+      card.className = 'fb' + (f.status === 'resolved' ? ' resolved' : '');
+      var head = document.createElement('div'); head.className = 'fb-head';
+      var meta = document.createElement('div'); meta.className = 'fb-meta';
+      var id = document.createElement('b'); id.textContent = '#' + f.id; meta.appendChild(id);
+      var when = document.createElement('span'); when.textContent = fmtDate(f.createdAt) + ' · ' + timeAgo(f.createdAt); when.title = String(f.createdAt); meta.appendChild(when);
+      if (f.appVersion) { var v = document.createElement('span'); v.textContent = 'v' + f.appVersion; meta.appendChild(v); }
+      if (f.page) { var p = document.createElement('span'); p.textContent = f.page; meta.appendChild(p); }
+      if (f.steamid) { var sid = document.createElement('span'); sid.textContent = 'SteamID ' + f.steamid; meta.appendChild(sid); }
+      head.appendChild(meta);
+      head.appendChild(badge(f.status === 'resolved' ? 'Resuelto' : 'Nuevo', f.status === 'resolved' ? 'resolved' : 'new'));
+      card.appendChild(head);
+      var msg = document.createElement('p'); msg.className = 'fb-msg'; msg.textContent = f.message; card.appendChild(msg);
+      if (f.hasScreenshot) {
+        var wrap = document.createElement('div'); wrap.className = 'fb-img';
+        var img = document.createElement('img');
+        img.loading = 'lazy'; img.alt = 'Captura del reporte #' + f.id;
+        var src = '/admin/api/feedback/' + f.id + '/screenshot';
+        img.src = src;
+        img.title = 'Abrir captura completa';
+        img.addEventListener('click', function () { window.open(src, '_blank', 'noopener'); });
+        img.addEventListener('error', function () { wrap.textContent = 'No se pudo cargar la captura.'; });
+        wrap.appendChild(img); card.appendChild(wrap);
+      }
+      var actions = document.createElement('div'); actions.className = 'fb-actions';
+      var toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn sm' + (f.status === 'resolved' ? '' : ' accent');
+      toggle.textContent = f.status === 'resolved' ? 'Reabrir' : 'Marcar como resuelto';
+      toggle.addEventListener('click', async function () {
+        toggle.disabled = true;
+        try {
+          await api('/admin/api/feedback/' + f.id + '/status', { method: 'POST', body: { status: f.status === 'resolved' ? 'new' : 'resolved' } });
+          await load(true);
+          toast(f.status === 'resolved' ? 'Reporte reabierto.' : 'Reporte marcado como resuelto.');
+        } catch (e) { toast(e.message || 'No se pudo actualizar.'); toggle.disabled = false; }
+      });
+      actions.appendChild(toggle);
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'btn sm danger'; del.textContent = 'Eliminar';
+      del.addEventListener('click', async function () {
+        if (!window.confirm('¿Eliminar el reporte #' + f.id + '? Esta acción no se puede deshacer.')) return;
+        del.disabled = true;
+        try { await api('/admin/api/feedback/' + f.id, { method: 'DELETE' }); await load(true); toast('Reporte eliminado.'); }
+        catch (e) { toast(e.message || 'No se pudo eliminar.'); del.disabled = false; }
+      });
+      actions.appendChild(del);
+      card.appendChild(actions);
+      box.appendChild(card);
+    });
+  }
+
+  async function load(silent) {
+    if (!silent) { $('refreshBtn').disabled = true; }
+    try {
+      var data = await api('/admin/api/overview');
+      state.data = data;
+      showApp();
+      renderStats(data);
+      renderUsage(data);
+      renderFeedback();
+    } catch (e) {
+      if (e.status === 401) { showLogin(''); return; }
+      if (!silent) toast(e.message || 'No se pudo cargar el panel.');
+      else if (state.data) toast('No se pudo actualizar.');
+    } finally {
+      $('refreshBtn').disabled = false;
+    }
+  }
+
+  $('loginForm').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var btn = $('loginBtn'); var err = $('loginErr');
+    var pass = $('password').value;
+    if (!pass) return;
+    btn.disabled = true; err.hidden = true;
+    try {
+      await api('/admin/api/login', { method: 'POST', body: { password: pass } });
+      $('password').value = '';
+      await load(false);
+    } catch (e) {
+      err.textContent = e.status === 401 ? 'Contraseña incorrecta.' : (e.message || 'No se pudo iniciar sesión.');
+      err.hidden = false;
+    } finally { btn.disabled = false; }
+  });
+
+  $('refreshBtn').addEventListener('click', function () { load(false).then(function () { toast('Panel actualizado.'); }); });
+  $('logoutBtn').addEventListener('click', async function () {
+    try { await api('/admin/api/logout', { method: 'POST' }); } catch (e) {}
+    state.data = null; showLogin('');
+  });
+  $('filters').addEventListener('click', function (ev) {
+    var b = ev.target && ev.target.closest ? ev.target.closest('.filter') : null;
+    if (!b) return;
+    state.filter = b.getAttribute('data-filter') || 'all';
+    Array.prototype.forEach.call(document.querySelectorAll('.filter'), function (x) { x.classList.toggle('on', x === b); });
+    renderFeedback();
+  });
+
+  $('passForm').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var msg = $('passMsg'); var err = $('passErr');
+    msg.hidden = true; err.hidden = true;
+    var current = $('curPass').value; var next = $('newPass').value;
+    if (next.length < 10) { err.textContent = 'La contraseña nueva debe tener al menos 10 caracteres.'; err.hidden = false; return; }
+    try {
+      await api('/admin/api/password', { method: 'POST', body: { current: current, next: next } });
+      $('curPass').value = ''; $('newPass').value = '';
+      msg.textContent = 'Contraseña actualizada. Vuelve a iniciar sesión.'; msg.hidden = false;
+      toast('Contraseña actualizada.');
+      setTimeout(function () { showLogin(''); }, 1400);
+    } catch (e) {
+      err.textContent = e.status === 401 ? 'La contraseña actual no es correcta.' : (e.message || 'No se pudo cambiar la contraseña.');
+      err.hidden = false;
+    }
+  });
+
+  load(true);
+})();
+</script>
+</body>
+</html>
