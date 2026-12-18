@@ -9,11 +9,15 @@ import { initials, steamCover2xUrl, steamCoverUrl, steamHeaderUrl, flagUrl, coun
 export function Logo({ size = 32, withText = false }: { size?: number; withText?: boolean }) {
   return (
     <div className="logo" aria-label="Güire">
-      <svg className="logo-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="currentColor" strokeWidth="5.6" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="38.4" cy="12.2" r="2.9" fill="currentColor" />
-        <circle cx="46.6" cy="12.2" r="2.9" fill="currentColor" />
-      </svg>
+      <img
+        className="logo-mark"
+        src="/logo-mark.png"
+        width={size}
+        height={size}
+        alt=""
+        aria-hidden="true"
+        draggable={false}
+      />
       {withText && <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.6)) }}>Güire</span>}
     </div>
   );

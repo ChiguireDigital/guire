@@ -57,6 +57,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.11
+
+- **New logo:** inside the app, the emblem (gold circle, figures, and stars) appears on a transparent background without the red tile; the Windows app icon, installer, taskbar, and tray keep the complete artwork with the burgundy background.
+
 ## What's new in 0.11.10
 
 - **Widget shortcut changed to Alt+A:** Alt+Z conflicted with NVIDIA's overlay, so the widget now toggles with **Alt+A** (Alt+Z is no longer captured). The Settings badge and the hint under the widget timer were updated in all five languages.

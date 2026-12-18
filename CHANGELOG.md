@@ -2,6 +2,20 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.11] - 2026-12-18
+
+New brand logo: transparent emblem inside the app and complete icon for Windows.
+
+### Changed
+
+- **In-app logo:** `Logo` in `components/Bits.tsx` now renders `/logo-mark.png` (transparent PNG with the gold broken circle, the two figures, and the white stars; no red background) instead of the old inline SVG "G" mark. `styles-095.css` adds `object-fit: contain` and `user-select: none` to `.logo-mark`. Used in login, sidebar, onboarding, and Settings footer.
+- **Windows icons:** `apps/desktop/src-tauri/icons/` regenerated with `tauri icon` from the proposed artwork: full burgundy rounded-square icon with gold circle/figures/stars in `icon.ico`, `icon.icns`, `icon.png`, `32x32`, `64x64`, `128x128`, `128x128@2x`, `Square*Logo.png`, and `StoreLogo.png`.
+- **Web favicon:** `apps/web/public/favicon.png` (full icon) replaces `favicon.svg`; `index.html` links to the PNG.
+
+### Tests
+
+- Preview and installed app: `/logo-mark.png` served with transparency, rendered via `<img class="logo-mark">` in login and sidebar; Windows icon files contain the full logo. `smoke-09.mjs` 74/74; `shots.mjs` 19 screenshots; `npm audit` 0. Real update **0.11.10 → 0.11.11** kept Spanish and data.
+
 ## [0.11.10] - 2026-12-18
 
 Widget shortcut changed from Alt+Z to Alt+A to avoid conflicts with NVIDIA's overlay.
@@ -561,6 +575,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.11]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.11
 [0.11.10]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.10
 [0.11.9]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.9
 [0.11.8]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.8
