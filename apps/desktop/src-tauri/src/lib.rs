@@ -459,7 +459,7 @@ fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
 #[cfg(windows)]
 static HOTKEY_CTX: OnceLock<(AppHandle, std::sync::Arc<WidgetRuntime>)> = OnceLock::new();
 #[cfg(windows)]
-static HOTKEY_Z_DOWN: AtomicBool = AtomicBool::new(false);
+static HOTKEY_A_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
 fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &WidgetRuntime) {
@@ -473,8 +473,8 @@ fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &WidgetRuntime) {
     }
 }
 
-/// Low-level keyboard hook used only when another app in Windows already owns the Alt+Z hotkey
-/// (for example the NVIDIA overlay). It consumes Alt+Z while a game is running so Güire's widget still toggles.
+/// Low-level keyboard hook used only when another app in Windows already owns the Alt+A hotkey.
+/// It consumes Alt+A while a game is running so Güire's widget still toggles.
 #[cfg(windows)]
 unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam: isize) -> isize {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
@@ -485,11 +485,12 @@ unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam:
     const WM_SYSKEYUP: usize = 0x0105;
     if code >= 0 {
         let info = *(lparam as *const KBDLLHOOKSTRUCT);
-        if info.vkCode == 0x5A {
+        // VK_A = 0x41 (Alt+A; Alt+Z conflicted with NVIDIA's overlay).
+        if info.vkCode == 0x41 {
             if wparam == WM_KEYUP || wparam == WM_SYSKEYUP {
-                HOTKEY_Z_DOWN.store(false, Ordering::SeqCst);
+                HOTKEY_A_DOWN.store(false, Ordering::SeqCst);
             } else if wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN {
-                let first_press = !HOTKEY_Z_DOWN.swap(true, Ordering::SeqCst);
+                let first_press = !HOTKEY_A_DOWN.swap(true, Ordering::SeqCst);
                 if first_press {
                     // LLKHF_ALTDOWN (0x20) is set by the hook event itself; GetAsyncKeyState is a fallback.
                     let alt_down = (info.flags & 0x20) != 0 || (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
@@ -513,8 +514,8 @@ unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam:
     CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
 }
 
-/// Registers the global Alt+Z shortcut to show/hide the widget while a game is running.
-/// Falls back to a low-level keyboard hook if another app (e.g. the NVIDIA overlay) already owns Alt+Z.
+/// Registers the global Alt+A shortcut to show/hide the widget while a game is running.
+/// Falls back to a low-level keyboard hook if another app already owns Alt+A.
 #[cfg(windows)]
 fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRuntime>) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
@@ -526,9 +527,9 @@ fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRunt
         const HOTKEY_ID: i32 = 0x475A;
         const MOD_ALT: u32 = 0x0001;
         const MOD_NOREPEAT: u32 = 0x4000;
-        const VK_Z: u32 = 0x5A;
+        const VK_A: u32 = 0x41;
         let mut msg: MSG = std::mem::zeroed();
-        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_Z) != 0 {
+        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_A) != 0 {
             loop {
                 let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
                 if r <= 0 {
@@ -543,7 +544,7 @@ fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRunt
             UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
             return;
         }
-        // Alt+Z is already registered by another application: use a low-level hook instead.
+        // Alt+A is already registered by another application: use a low-level hook instead.
         let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(widget_keyboard_hook), std::ptr::null_mut(), 0);
         if hook.is_null() {
             return;
@@ -1015,7 +1016,7 @@ pub fn run() {
                 show_main(&handle);
             }
 
-            // Global Alt+Z shortcut: shows/hides the widget while a game is running.
+            // Global Alt+A shortcut: shows/hides the widget while a game is running.
             spawn_widget_hotkey_thread(handle.clone(), widget_runtime.clone());
 
             // Thread that updates the Steam status in the tray, publishes now-playing.json every 5 s,

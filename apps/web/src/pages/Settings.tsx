@@ -156,7 +156,7 @@ export default function SettingsPage() {
               <div className="kicker">{t('widget.kicker')}</div>
               <h2 className="panel-title">{t('widget.title')}</h2>
             </div>
-            <span className="tag gold"><Gamepad2 size={12} /> Alt+Z</span>
+            <span className="tag gold"><Gamepad2 size={12} /> Alt+A</span>
           </div>
           <div className="lang-row">
             <div className="lang-current">

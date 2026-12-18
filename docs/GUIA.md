@@ -75,7 +75,7 @@ In **Settings → App language** you can change the language of the entire inter
 
 ### Game widget
 
-While a Steam game is running, Güire shows (by default) a small borderless, always-on-top widget docked in the bottom-right corner of the screen, just above the taskbar and tray. It displays the game's small cover, its name, a **Playing** indicator, and a live timer for the current session. It appears automatically when the game starts and hides when the game closes; it does not steal focus and does not appear as a separate taskbar button. Press **Alt+Z** while playing to show or hide it at any time. You can also disable the feature from **Settings → Game widget** (switch on by default) or from the tray menu: right-click the Güire icon → **Game widget**.
+While a Steam game is running, Güire shows (by default) a small borderless, always-on-top widget docked in the bottom-right corner of the screen, just above the taskbar and tray. It displays the game's small cover, its name, a **Playing** indicator, and a live timer for the current session. It appears automatically when the game starts and hides when the game closes; it does not steal focus and does not appear as a separate taskbar button. Press **Alt+A** while playing to show or hide it at any time. You can also disable the feature from **Settings → Game widget** (switch on by default) or from the tray menu: right-click the Güire icon → **Game widget**.
 
 Güire's window has no system title bar. Its base size is **1200 × 740** and you can move it by dragging the top bar. The top-right corner has the **minimize**, **maximize or restore**, and **close** controls. In narrow windows or on mobile, the sidebar opens as a slide-out panel.
 

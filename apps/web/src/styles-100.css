@@ -43,7 +43,7 @@ img.hero-game-art { object-position: center 36%; }
   color: #F0D49A; background: rgba(217, 179, 108, .12); border-color: rgba(217, 179, 108, .42);
 }
 
-/* ============================ GAME WIDGET (0.11.5: 20% smaller, no dot, Alt+Z hint) ============================ */
+/* ============================ GAME WIDGET (0.11.5: 20% smaller, no dot, Alt+A hint) ============================ */
 html.widget-body, body.widget-body { background: transparent !important; overflow: hidden; }
 body.widget-body #root { min-height: 0; }
 .gw-root { width: 100vw; height: 100vh; padding: 4px; display: flex; align-items: stretch; justify-content: stretch; }

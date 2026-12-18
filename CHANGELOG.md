@@ -2,6 +2,20 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.10] - 2026-12-18
+
+Widget shortcut changed from Alt+Z to Alt+A to avoid conflicts with NVIDIA's overlay.
+
+### Changed
+
+- **Hotkey Alt+Z → Alt+A:** in `apps/desktop/src-tauri/src/lib.rs`, `RegisterHotKey` now uses `VK_A = 0x41` instead of `VK_Z = 0x5A`; the low-level hook checks `vkCode == 0x41` and uses `HOTKEY_A_DOWN`. Alt+Z is no longer registered or consumed.
+- **UI and locales:** the Settings → Game widget badge shows **Alt+A**; `widget.hint` and `widget.hideHint` updated in all 5 languages (`Alt+A to hide`, `Alt+A para ocultar`, `Alt+A para ocultar`, `Alt+A pour masquer`, `Alt+A zum Ausblenden`).
+
+### Tests
+
+- Installed 0.11.10 with forced running game (demo session): widget visible; Alt+A toggles hidden ↔ visible; Alt+Z leaves visibility unchanged; DOM hint `Alt+A para ocultar`; Settings badge `Alt+A`; widget rect `L=1501 T=833 R=1696 B=902` inside `1707×912`; update from 0.11.9 → 0.11.10 kept Spanish and data; final normal relaunch v0.11.10 with 9222 closed.
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; 537 locale keys aligned; `shots.mjs` 19 screenshots; `npm audit` 0.
+
 ## [0.11.9] - 2026-12-18
 
 Steam sign-in fix (account selection on the login screen) and small design refinements on the login screen.
@@ -547,6 +561,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.10]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.10
 [0.11.9]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.9
 [0.11.8]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.8
 [0.11.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.7
