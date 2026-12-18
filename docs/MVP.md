@@ -1,6 +1,6 @@
-# Güire 0.8.0 — Alcance, arquitectura y estado
+# Güire 0.8.1 — Alcance, arquitectura y estado
 
-Güire es una app de escritorio libre y gratuita para Windows que registra la historia de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** es la primera versión pública: se instala, se abre y funciona sin servidor local ni claves de API a cargo del usuario.
+Güire es una app de escritorio libre y gratuita para Windows que registra la historia de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública y la **0.8.1 «Actualizador verificado»** es la versión recomendada: se instala, se abre y funciona sin servidor local ni claves de API a cargo del usuario, con actualizaciones automáticas firmadas.
 
 ## 1. Objetivos de la versión
 
@@ -82,6 +82,7 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 - `bundle.createUpdaterArtifacts: true` produce `Güire_<versión>_x64-setup.exe.sig`.
 - `scripts/make-release-assets.mjs` renombra el instalador a `Guire_<versión>_x64-setup.exe`, genera `latest.json` (version, notes, pub_date, platforms.windows-x86_64.signature/url) y se sube todo a GitHub Releases. El endpoint de la app es `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`.
 - Flujo en la UI: `check()` → si hay versión, `download()` con progreso → `invoke('stop_backend')` → `install({ restartAfterInstall: true })` (en Windows la app se cierra y el instalador NSIS la reabre). Estados: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`.
+- La capability `default` de Tauri usa `local: false` y `remote.urls: ["http://127.0.0.1:*"]` para autorizar `updater:default`, `process:default` y `core:default` a la UI servida por el motor local (Tauri trata ese origen HTTP como remoto). Sin esa entrada, `plugin:updater|check` queda bloqueado por ACL en la app instalada.
 - Instalador NSIS por usuario, idiomas español/inglés, página de licencia GPL y publisher `ChiguireDigital`.
 
 ## 6. Modelo de datos local (SQLite)
@@ -109,9 +110,9 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 | `npm run shots` | 18 capturas actualizadas (16 escritorio + 2 móvil) |
 | Worker: salud, proxy, auth, sync canónica A/B, idempotencia, historial, borrado y 401 | OK con cuenta sintética; datos de prueba eliminados |
 | `cloud.ts` local contra Worker real | Línea base, delta 60, no duplicación, guardia de cuenta y borrado OK |
-| Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.8.0 y SQLite en carpeta temporal |
+| Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.8.x y SQLite en carpeta temporal |
 | App compilada en WebView2 (CDP) | Ventana real, login demo, sidebar Tauri con botón Actualizar y panel de Ajustes |
-| Instalador NSIS + actualización 0.8.0 → 0.8.1 | Verificado tras publicar la release |
+| Instalador NSIS + actualización 0.8.0 → 0.8.1 | Botón Actualizar real: comprobación, descarga firmada, instalación y reinicio conservando datos y sesión |
 
 ## 9. Licencia
 

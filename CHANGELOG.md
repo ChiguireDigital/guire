@@ -2,6 +2,20 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.8.1] — «Actualizador verificado» — 2026-12-18
+
+Versión de mantenimiento recomendada para instalar. Incluye todo lo de la 0.8.0 y deja funcionando el actualizador integrado en la app instalada.
+
+### Corregido
+
+- **Actualizador bloqueado por ACL en la app instalada:** la capability de Tauri otorgaba `updater:default` y `process:default` solo a orígenes locales, pero la ventana carga la UI desde el motor local (`http://127.0.0.1:<puerto>`), que Tauri considera origen remoto. Se añadió `remote.urls: ["http://127.0.0.1:*"]` con `local: false` para que `plugin:updater|check` y el resto del flujo funcionen en la app instalada.
+- **Empaquetado 0.8.1:** versiones sincronizadas en app, backend, Cargo y NSIS; `latest.json` y firma Ed25519 regenerados.
+
+### Verificado
+
+- Instalación limpia de la 0.8.0 desde GitHub Releases y comprobación del botón **Actualizar** en la app real (WebView2).
+- Salto de actualización 0.8.0 → 0.8.1 usando el botón **Actualizar** de la barra lateral, con conservación de datos y sesión.
+
 ## [0.8.0] — «Autocontenida» — 2026-12-18
 
 Primera versión pública de Güire. La app de escritorio ya no depende de un servidor local ni de configurar una clave de Steam: se instala, se abre y funciona.
@@ -72,4 +86,5 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.8.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.0

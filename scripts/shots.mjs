@@ -1,4 +1,4 @@
-// QA visual 0.8.0 («Oxblood Ledger»): capturas 1440×900 con Edge headless (Playwright Core) + móvil 390.
+// QA visual 0.8.1 («Oxblood Ledger»): capturas 1440×900 con Edge headless (Playwright Core) + móvil 390.
 // Uso: node scripts/shots.mjs   (requiere el servidor en http://localhost:8787)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';

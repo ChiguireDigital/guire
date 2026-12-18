@@ -1,8 +1,12 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Permisos de la ventana principal de Güire (actualizador oficial y proceso)",
+  "description": "Permisos de la ventana principal de Güire (actualizador oficial y proceso) para la UI servida por el motor local en 127.0.0.1",
   "windows": ["main"],
+  "local": false,
+  "remote": {
+    "urls": ["http://127.0.0.1:*"]
+  },
   "permissions": [
     "core:default",
     "updater:default",

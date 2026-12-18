@@ -1,6 +1,6 @@
 [package]
 name = "guire"
-version = "0.8.0"
+version = "0.8.1"
 description = "Güire — Tu historia gamer"
 authors = ["Diego Mayora (ChiguireDigital)"]
 license = "GPL-3.0-only"
