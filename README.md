@@ -57,6 +57,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.13
+
+- **Logo update:** the in-app emblem uses the higher-resolution artwork with dark outlines at the same sizes, and the Windows icon is now a circular crop of the full-color logo.
+
 ## What's new in 0.11.12
 
 - **Larger logo and wordmark:** the brand mark and **Güire** text are bigger in the sidebar, login, onboarding, and Settings footer.

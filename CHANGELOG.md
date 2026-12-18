@@ -2,6 +2,19 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.13] - 2026-12-18
+
+Updated logo artwork and circular Windows icon.
+
+### Changed
+
+- **In-app logo:** `apps/web/public/logo-mark.png` regenerated from the higher-resolution artwork with dark outlines (gold circle, figures, white stars, transparent background); same sizes as 0.11.12.
+- **Windows icon/favicon:** desktop icons regenerated with `tauri icon` from a circular crop of the full-color logo (burgundy background and all artwork inside a round icon with transparent corners); `apps/web/public/favicon.png` synced to the 128 px icon.
+
+### Tests
+
+- Updated screenshots reviewed; Windows icon extracted from the installed `guire.exe` is circular; `smoke-09.mjs` 74/74; `shots.mjs` 19; `npm audit` 0. Real update **0.11.12 → 0.11.13** kept Spanish and data.
+
 ## [0.11.12] - 2026-12-18
 
 Design refinements: larger logo and wordmark across the app.
@@ -587,6 +600,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.13]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.13
 [0.11.12]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.12
 [0.11.11]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.11
 [0.11.10]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.10
