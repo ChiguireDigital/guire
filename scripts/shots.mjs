@@ -152,7 +152,7 @@ console.log('shot 17-comparar-movil');
 await mctx.close();
 
 // Taskbar game widget preview (mocked local now-playing endpoint, default English UI)
-const wctx = await browser.newContext({ viewport: { width: 244, height: 86 }, deviceScaleFactor: 1 });
+const wctx = await browser.newContext({ viewport: { width: 195, height: 69 }, deviceScaleFactor: 1 });
 const wp = await wctx.newPage();
 wp.on('pageerror', (e) => errors.push('WIDGET PAGEERROR: ' + e.message));
 const nowSec = Math.floor(Date.now() / 1000);

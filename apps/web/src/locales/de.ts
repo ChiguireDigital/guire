@@ -491,6 +491,7 @@ const de: Record<string, string> = {
   'widget.title': 'Spiel-Widget an der Taskleiste',
   'widget.toggleLabel': 'Widget beim Spielen anzeigen',
   'widget.hint': 'Kleine schwebende Karte mit Spielcover und Sitzungszeit. Mit Alt+Z jederzeit ein- oder ausblenden.',
+  'widget.hideHint': 'Alt+Z zum Ausblenden',
   'widget.on': 'Ein',
   'widget.off': 'Aus',
   'support.kicker': 'PROJEKT UNTERSTÜTZEN',

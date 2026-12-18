@@ -74,9 +74,10 @@ export default function GameWidget() {
             eager
           />
           <div className="gw-info">
-            <div className="gw-kicker"><span className="gw-dot" /> {playing}</div>
+            <div className="gw-kicker">{playing}</div>
             <div className="gw-name" title={game.name}>{game.name}</div>
             <div className="gw-time">{fmtElapsed(elapsed)}</div>
+            <div className="gw-hint">{t('widget.hideHint')}</div>
           </div>
         </div>
       )}

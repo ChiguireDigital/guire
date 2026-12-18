@@ -491,6 +491,7 @@ const en: Record<string, string> = {
   'widget.title': 'Taskbar game widget',
   'widget.toggleLabel': 'Show widget while playing',
   'widget.hint': 'Small floating card with the game cover and live session timer. Press Alt+Z to show or hide it at any time.',
+  'widget.hideHint': 'Alt+Z to hide',
   'widget.on': 'On',
   'widget.off': 'Off',
   'support.kicker': 'SUPPORT THE PROJECT',

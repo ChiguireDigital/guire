@@ -491,6 +491,7 @@ const pt: Record<string, string> = {
   'widget.title': 'Widget de jogo na barra de tarefas',
   'widget.toggleLabel': 'Mostrar widget enquanto joga',
   'widget.hint': 'Cartão flutuante com a capa do jogo e o tempo da sessão. Pressione Alt+Z para mostrar ou ocultar a qualquer momento.',
+  'widget.hideHint': 'Alt+Z para ocultar',
   'widget.on': 'Ativado',
   'widget.off': 'Desativado',
   'support.kicker': 'APOIO AO PROJETO',

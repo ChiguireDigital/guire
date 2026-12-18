@@ -2,6 +2,22 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.5] - 2026-12-18
+
+Compact game widget: 20% smaller, no green dot, and a small Alt+Z hint.
+
+### Changed
+
+- **Widget size and content:** `WIDGET_WIDTH`/`WIDGET_HEIGHT` go from 244×86 to **195×69** (20% smaller width and height). Widget CSS scales the card (padding 4px, gap 7px, radius 10px), cover (32×47), kicker (8.5px), name (11px), timer (15px), and adds a small `.gw-hint` line (`Alt+Z to hide`) under the timer. The green `.gw-dot` and its pulse animation were removed.
+- **Localized hint:** new key `widget.hideHint` in all 5 locales (EN `Alt+Z to hide`, ES/PT `Alt+Z para ocultar`, FR `Alt+Z pour masquer`, DE `Alt+Z zum Ausblenden`); 537 keys per locale.
+
+### Tests
+
+- `/widget` preview at 195×69 with a long game name in English and Spanish: card 187×61 inside the viewport, no vertical/horizontal overflow (`scrollHeight = clientHeight = 48`), cover loaded, timer ticking, hint visible, no green dot, 0 console errors.
+- Installed 0.11.5 at 150% scaling: widget size 195×69 logical, positioned inside the work area; Alt+Z toggles it; Settings switch and `widget.json` work; Spanish preference kept; `shots.mjs` regenerated 19 screenshots (English widget preview updated).
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `npm audit` 0.
+- Real update **0.11.4 → 0.11.5** from the installed app, keeping Spanish preference and data.
+
 ## [0.11.4] - 2026-12-18
 
 External links ACL fix and Alt+Z first-press reliability.
@@ -469,6 +485,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.5
 [0.11.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.4
 [0.11.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.3
 [0.11.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.2

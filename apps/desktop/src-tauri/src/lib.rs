@@ -347,8 +347,8 @@ fn tray_running_game() -> Option<(u32, String)> {
     running_game()
 }
 
-const WIDGET_WIDTH: i32 = 244;
-const WIDGET_HEIGHT: i32 = 86;
+const WIDGET_WIDTH: i32 = 195;
+const WIDGET_HEIGHT: i32 = 69;
 
 fn widget_pref_path(app: &AppHandle) -> PathBuf {
     data_dir(app).join("widget.json")

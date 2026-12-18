@@ -57,6 +57,10 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.5
+
+- **Compact game widget:** 20% smaller (195×69), the green dot next to **Playing** is removed, and a small hint under the timer shows **Alt+Z to hide** (localized in all 5 languages).
+
 ## What's new in 0.11.4
 
 - **External links really open in the browser:** added the missing Tauri app-manifest/ACL permission (`allow-open-external`) so Ko-fi, PayPal, Steam, GitHub, release notes, and guide links launch the default browser from the installed app.
