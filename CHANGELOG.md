@@ -13,7 +13,7 @@ Widget shortcut changed from Alt+Z to Alt+A to avoid conflicts with NVIDIA's ove
 
 ### Tests
 
-- Installed 0.11.10 with forced running game (demo session): widget visible; Alt+A toggles hidden ↔ visible; Alt+Z leaves visibility unchanged; DOM hint `Alt+A para ocultar`; Settings badge `Alt+A`; widget rect `L=1501 T=833 R=1696 B=902` inside `1707×912`; update from 0.11.9 → 0.11.10 kept Spanish and data; final normal relaunch v0.11.10 with 9222 closed.
+- Installed 0.11.10 with forced running game (signed-in account): widget visible; Alt+A toggles hidden ↔ visible; Alt+Z leaves visibility unchanged; DOM hint `Alt+A para ocultar`; Settings badge `Alt+A`; widget rect `L=1501 T=833 R=1696 B=902` inside `1707×912`; update from 0.11.9 → 0.11.10 kept Spanish and data; final normal relaunch v0.11.10 with 9222 closed.
 - `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; 537 locale keys aligned; `shots.mjs` 19 screenshots; `npm audit` 0.
 
 ## [0.11.9] - 2026-12-18
