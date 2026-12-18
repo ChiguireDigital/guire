@@ -38,6 +38,7 @@ Actualización grande: cinco idiomas, portadas corregidas, tiempo jugado por int
 - `node scripts/shots.mjs`: **17 capturas** actualizadas.
 - `npm audit` (producción y completo): 0 vulnerabilidades; revisión manual de superficie (API local, Worker, Tauri y OpenID) documentada en `docs/MVP.md`.
 - Actualización real **0.9.7 → 0.10.0** desde la app instalada, conservando datos y sesión.
+- Consumo en reposo de la app instalada: **0,09 s de CPU en 30 s (0,31 % de un núcleo)**, working set ~494 MB (WebView2 ~363 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 11 ms y `/api/local/now-playing` 3 ms sin lanzar `reg.exe`; Inicio 774 KB de imágenes (antes 1 261 KB) y Amigos 128 KB (antes 1 320 KB) con caché fría.
 
 ## [0.9.7] - 2026-12-18
 
