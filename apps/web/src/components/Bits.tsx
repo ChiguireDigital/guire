@@ -91,9 +91,9 @@ export function Ring({ pct, size = 108, stroke = 6, children, className = '' }: 
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
           <linearGradient id={`rg${uid}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#EFE6DA" />
-            <stop offset=".55" stopColor="#C9B8A7" />
-            <stop offset="1" stopColor="#6A1B24" />
+            <stop offset="0" stopColor="#F0D49A" />
+            <stop offset=".55" stopColor="#D9B36C" />
+            <stop offset="1" stopColor="#C22B4C" />
           </linearGradient>
         </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(243,234,226,.14)" strokeWidth={stroke} />

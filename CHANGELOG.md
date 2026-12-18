@@ -2,6 +2,27 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.6] - 2026-12-18
+
+Ajuste de diseño acordado tras probar la 0.9.5: se conserva lo nuevo donde funcionó y se recupera la 0.9.4 en el resto, sin esquinas redondeadas, con dorado y animaciones.
+
+### Cambiado
+
+- **Se conserva de 0.9.5:** Login, menú lateral, barra superior (incluido el indicador **Jugando**, búsqueda y controles), Amigos y comparador de bibliotecas, y Mis juegos en cuadrícula de portadas.
+- **Vuelve a 0.9.4:** Inicio (Resumen), Logros, Detalle de juego, Ajustes y Primera sincronización (Onboarding), incluidos sus componentes, disposición, gráficos y textos.
+- **Paneles sin esquinas redondeadas:** las tarjetas, paneles, modales, alertas y el panel de Onboarding de las pantallas revertidas usan la disposición 0.9.4 con `border-radius: 0`.
+- **Dorado de vuelta:** se restauran los tokens dorados originales (`#D9B36C` / `#F0D49A`) en botones, etiquetas, medallas, anillos y barras de las pantallas revertidas; las etiquetas pequeñas llevan borde dorado sutil.
+- **Animaciones restauradas:** vuelven `pageIn`, `barGrowX`, `barGrowY`, `ringDraw`, las barras animadas de Logros por año, el dibujado del anillo, el crossfade/Ken Burns de Casi 100% y las transiciones de portadas.
+- **Logo y avatares:** se mantienen la G con diéresis limpia en crema y los avatares circulares en toda la aplicación.
+- **`styles-095.css` reescrito:** las reglas 0.9.5 quedan limitadas a menú lateral, barra superior, Login, Amigos/comparador y Mis juegos; el resto usa los estilos base 0.9.4.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **64/64** OK (incluye Mis juegos en cuadrícula, Ajustes 0.9.4 con 6 paneles, responsive 1024×660 y 390×844 y comparador móvil).
+- `node scripts/shots.mjs`: **17 capturas** actualizadas.
+- Animaciones verificadas por estilo calculado (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`) y paneles con `border-radius: 0px`.
+- Actualización real **0.9.5 → 0.9.6** desde la app instalada, conservando datos y sesión.
+
 ## [0.9.5] - 2026-12-18
 
 Nueva capa visual **Ledger Folio** aplicada a todas las pantallas, desde el acceso hasta Ajustes, con la biblioteca en cuadrícula de portadas.
@@ -249,6 +270,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.6
 [0.9.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.5
 [0.9.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.4
 [0.9.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.3

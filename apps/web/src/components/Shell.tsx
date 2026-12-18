@@ -193,7 +193,7 @@ export default function Shell() {
           </div>
         </header>
 
-        <div className="page" key={location.pathname}>
+        <div className="page" key={location.pathname} data-route={location.pathname}>
           <Outlet />
         </div>
       </main>

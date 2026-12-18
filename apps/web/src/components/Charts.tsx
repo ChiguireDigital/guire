@@ -61,7 +61,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
     );
   }
   const max = Math.max(...data.map((d) => d.count), 1);
-  const maxH = big ? 118 : 100;
+  const maxH = big ? 190 : 142;
   const heroIdx = data.reduce((best, d, i) => (d.count > data[best].count ? i : best), 0);
   const nowYear = currentYear || new Date().getFullYear();
 

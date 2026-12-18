@@ -1,4 +1,4 @@
-# Güire 0.9.5 — Alcance, arquitectura y estado
+# Güire 0.9.6 — Alcance, arquitectura y estado
 
 Güire es una app de escritorio libre y gratuita para Windows que reúne las horas jugadas, logros y biblioteca de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1** habilitó el actualizador en la app instalada, la **0.8.2** corrigió el bloqueo de `node.exe` al actualizar y la **0.9.0** renueva la interfaz y añade soporte: ventana sin bordes de 1200 × 740, logo nuevo, tipografía más legible, Now Playing, medidor de uso diario, reportes de problemas con captura y apoyo configurable (Yape, Plin, PayPal, Ko-fi).
 
@@ -55,7 +55,8 @@ Güire es una app de escritorio libre y gratuita para Windows que reúne las hor
 - **Controles en el acceso 0.9.2:** `WindowControls.tsx` se comparte entre `Shell.tsx` y `Login.tsx`; en el login se monta como `win-controls-float` junto a una franja fija `access-drag` con `data-tauri-drag-region`, de modo que la ventana sin bordes también se puede arrastrar, minimizar, maximizar y cerrar antes de iniciar sesión.
 - **Inicio automático y registro en segundo plano 0.9.4:** `ensure_autostart_default` activa `tauri-plugin-autostart` con el argumento `--minimized` la primera vez que se abre la app (o si no existe `autostart.json` con `disabledByUser: true`). El menú de la bandeja actualiza el registro Run y guarda la preferencia. El bucle de auto-sync del motor local usa `maxAge` de 60 s si `getRunningGame()` detecta un juego abierto y de 240 s en reposo; funciona con la ventana oculta.
 - **Ajustes 0.9.4:** se retiró el panel «04 — Uso del servicio» y sus estilos/estados asociados; quedan seis paneles (Cuenta, Apoyo, Actualizaciones, Privacidad, Ayuda, Sesión).
-- **Ledger Folio 0.9.5:** `styles-095.css` se importa al final de `main.tsx` y aplica el lenguaje de hoja contable a todo el recorrido: Login, Onboarding (hoja abierta con progreso y etapas), Inicio, Logros, Mis juegos (cuadrícula de portadas 6/4/3/2 columnas con celda activa en Ledger), Detalle, Amigos, comparador (hoja flotante con sombra dura en escritorio; tarjetas en móvil) y Ajustes (seis bandas numeradas). `Logo` usa la G con diéresis sin placa, `Avatar` usa discos circulares, `Charts` reduce la altura de barras y `Ring` usa el degradado crema-plomo-oxblood.
+- **Ledger Folio 0.9.5 (histórico):** `styles-095.css` aplicó el lenguaje de hoja contable a todo el recorrido; se retiró en la 0.9.6 de las pantallas revertidas.
+- **Mezcla de estilos 0.9.6:** `styles-095.css` queda acotado a Login, menú lateral, barra superior (indicador **Jugando**), Amigos/comparador y Mis juegos (cuadrícula de portadas 6/4/3/2 columnas con celda activa en Ledger). Inicio, Logros, Detalle, Ajustes y Onboarding vuelven a sus componentes y estilos 0.9.4; sobre ellos se aplican `border-radius: 0` en paneles/tarjetas/modales/alertas/Onboarding, se restauran los tokens dorados originales (`--gold`, `--gold-2`, `--line-gold`), el borde dorado en etiquetas pequeñas y las animaciones base (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`, hover de portadas, Ken Burns). `Charts` recupera `maxH = big ? 190 : 142` y `Ring` el degradado oro→granate; `Logo` (G limpia) y `Avatar` (círculo) se mantienen en toda la app.
 
 ## 4. Güire Cloud
 
@@ -128,6 +129,8 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 | `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 64/64 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes; login con avatares locales; familias tipográficas cargadas; Mis juegos en cuadrícula de 6 columnas; Ajustes con 6 bandas y `/api/usage` 404 |
 | `npm run shots` | Capturas actualizadas a 1200×740 y móvil (17 archivos; el modal de apoyo se añade al configurar medios) |
 | Actualización real 0.9.4 → 0.9.5 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
+| Mezcla de estilos 0.9.6 | `smoke-09.mjs` 64/64; animaciones calculadas (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`) y paneles con `border-radius: 0px`; 17 capturas |
+| Actualización real 0.9.5 → 0.9.6 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
 | Worker 1.2.0: `/health`, panel `/admin` (login, overview, captura, estado, borrado, cambio de contraseña, logout con invalidación y 401), `/config`, `/usage`, `/feedback` con captura | OK; datos de prueba eliminados |
 | Autostart 0.9.4 (instalada) | Registro Run con `--minimized`, arranque oculto en bandeja y auto-sync en segundo plano verificados |
 | Actualización real 0.9.3 → 0.9.4 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
