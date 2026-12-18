@@ -71,6 +71,8 @@ const fr: Record<string, string> = {
   'update.checking': 'Recherche…',
   'update.upToDate': 'À jour',
   'update.available': 'Nouvelle version v{version}',
+  'update.statusAvailableReady': 'Mise à jour disponible (v{version}). Cliquez pour télécharger et installer.',
+  'update.availableReady': 'Mise à jour disponible',
   'update.downloading': 'Téléchargement…',
   'update.downloadingPct': 'Téléchargement {n}%',
   'update.restarting': 'Redémarrage…',

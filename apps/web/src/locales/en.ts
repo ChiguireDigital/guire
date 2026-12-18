@@ -71,6 +71,8 @@ const en: Record<string, string> = {
   'update.checking': 'Checking…',
   'update.upToDate': 'Up to date',
   'update.available': 'New version v{version}',
+  'update.statusAvailableReady': 'Update available (v{version}). Click to download and install.',
+  'update.availableReady': 'Update available',
   'update.downloading': 'Downloading…',
   'update.downloadingPct': 'Downloading {n}%',
   'update.restarting': 'Restarting…',

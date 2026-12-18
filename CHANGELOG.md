@@ -2,6 +2,23 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.8] - 2026-12-18
+
+Automatic update checks every 5 minutes with an "Update available" prompt.
+
+### Added
+
+- **Background update polling:** `UpdateProvider` now runs a silent check 4 seconds after launch (`UPDATE_CHECK_INITIAL_DELAY_MS = 4000`), every 5 minutes (`UPDATE_CHECK_INTERVAL_MS = 300000`), and when the page becomes visible again. `autoCheck()` shares `checkWithRetry()` (3 retries), closes unused update handles, and never displays errors or interrupts manual flows (`busyRef`/`autoBusyRef`).
+- **Persistent `update-available` phase:** `apps/web/src/update-logic.ts` adds the `update-available` phase. `resolveAutoCheckState()` leaves `checking`, `available`, `downloading`, and `restarting` untouched; switches idle/up-to-date/error to `update-available` with the remote version when a newer release exists; and switches to `up-to-date` with the installed version when there is none. Unlike the transient `available` phase, `update-available` is not `busy`, so the button stays clickable to start the normal download/install flow.
+- **Localized prompt:** new keys `update.availableReady` (**Actualización disponible** / **Update available** / **Atualização disponível** / **Mise à jour disponible** / **Update verfügbar**) and `update.statusAvailableReady` (**Actualización disponible (v{version}). Pulsa para descargar e instalar.**, etc.); 538 keys per locale. Gold highlight styles for `.phase-update-available` in the sidebar and Settings panel.
+
+### Tests
+
+- `update-logic` unit tests: 18 assertions covering interval/delay constants, background state transitions, non-interruption of manual flows, and label/status mapping.
+- Installed 0.11.8 (CDP): automatic check updates the sidebar to **Al día** with no click (~4 s); mocked newer version `0.99.0` produces **Actualización disponible** in the sidebar and **Actualización disponible (v0.99.0). Pulsa para descargar e instalar.** in Settings, with the button enabled and 0 console errors.
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `npm audit` 0.
+- Real update **0.11.7 → 0.11.8** from the installed app, keeping Spanish preference and data.
+
 ## [0.11.7] - 2026-12-18
 
 Small visual design refinements in Settings.
@@ -515,6 +532,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.8]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.8
 [0.11.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.7
 [0.11.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.6
 [0.11.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.5

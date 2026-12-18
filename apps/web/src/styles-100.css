@@ -98,3 +98,12 @@ body.widget-body #root { min-height: 0; }
 .pref-switch.on { color: #F0D49A; border-color: rgba(217, 179, 108, .6); background: rgba(217, 179, 108, .07); }
 .pref-switch.on .pref-switch-knob { background: rgba(217, 179, 108, .22); border-color: rgba(217, 179, 108, .65); }
 .pref-switch.on .pref-switch-knob::after { transform: translateX(16px); background: #F0D49A; }
+
+/* ============================ UPDATER BACKGROUND CHECK (0.11.8) ============================ */
+.side-update.phase-update-available .side-update-btn,
+.side-update.phase-update-available .side-update-btn svg { color: #F0D49A; }
+.side-update.phase-update-available .side-update-btn:hover:not(:disabled),
+.side-update.phase-update-available .side-update-btn:hover:not(:disabled) svg { color: #FFF5EB; }
+.side-update.phase-update-available .su-detail { display: block; color: #F0D49A; }
+.update-state.phase-update-available { border-color: rgba(217, 179, 108, .38); background: rgba(217, 179, 108, .05); }
+.update-state.phase-update-available .us-detail { color: #F0D49A; }

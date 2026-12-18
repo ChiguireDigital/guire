@@ -129,9 +129,9 @@ If you delete your account from Settings on one device, the cloud sync data is a
 
 ## 5. Updates
 
-The installed app checks for and installs new versions without you having to download anything manually (it checks Güire Cloud's mirror first, with GitHub Releases as fallback):
+The installed app checks for and installs new versions without you having to download anything manually (it checks Güire Cloud's mirror first, with GitHub Releases as fallback). Shortly after opening and then every **5 minutes**, Güire checks silently; when a newer release exists, the sidebar and the **Settings → 03 Updates** panel show **Update available** (*Actualización disponible*) in gold.
 
-1. Click **Update** in the sidebar or the button in the **Settings → 03 Updates** panel.
+1. Click **Update available** (or **Update** for an immediate manual check) in the sidebar or the button in the **Settings → 03 Updates** panel.
 2. You'll see the status: **Checking…** → **Up to date** if you already have the latest version, or **New version vX** → **Downloading N%** → **Restarting…**.
 3. Güire downloads the signed installer, closes its local engine to release files, installs it, and reopens by itself. Your data and session are preserved.
 

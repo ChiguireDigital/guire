@@ -71,6 +71,8 @@ const pt: Record<string, string> = {
   'update.checking': 'Verificando…',
   'update.upToDate': 'Atualizado',
   'update.available': 'Nova versão v{version}',
+  'update.statusAvailableReady': 'Atualização disponível (v{version}). Clique para baixar e instalar.',
+  'update.availableReady': 'Atualização disponível',
   'update.downloading': 'Baixando…',
   'update.downloadingPct': 'Baixando {n}%',
   'update.restarting': 'Reiniciando…',

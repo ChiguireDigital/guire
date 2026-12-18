@@ -1,19 +1,19 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { APP_VERSION } from './version';
 import { useI18n } from './i18n';
 import { updateErrorMessage } from './update-errors';
+import {
+  UPDATE_CHECK_INITIAL_DELAY_MS,
+  UPDATE_CHECK_INTERVAL_MS,
+  resolveAutoCheckState,
+  updateButtonLabel,
+  updateStatusText,
+} from './update-logic';
+import type { UpdateState } from './update-logic';
 
-type TFunc = (key: string, vars?: Record<string, string | number>) => string;
-
-export type UpdatePhase = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'restarting' | 'error';
-export type UpdateState = {
-  phase: UpdatePhase;
-  version?: string | null;
-  progress?: number | null;
-  error?: string | null;
-  checkedAt?: number;
-};
+export { updateButtonLabel, updateStatusText } from './update-logic';
+export type { UpdatePhase, UpdateState } from './update-logic';
 
 type UpdateCtxValue = {
   supported: boolean;
@@ -32,30 +32,6 @@ export function useUpdate(): UpdateCtxValue {
 
 export function isTauriApp(): boolean {
   return typeof window !== 'undefined' && !!(window as any).__TAURI_INTERNALS__;
-}
-
-export function updateButtonLabel(state: UpdateState, t: TFunc): string {
-  switch (state.phase) {
-    case 'checking': return t('update.checking');
-    case 'up-to-date': return t('update.upToDate');
-    case 'available': return t('update.available', { version: state.version || '' });
-    case 'downloading': return state.progress ? t('update.downloadingPct', { n: state.progress }) : t('update.downloading');
-    case 'restarting': return t('update.restarting');
-    case 'error': return t('update.retry');
-    default: return t('update.update');
-  }
-}
-
-export function updateStatusText(state: UpdateState, t: TFunc): string {
-  switch (state.phase) {
-    case 'checking': return t('update.statusChecking');
-    case 'up-to-date': return t('update.statusUpToDate', { version: APP_VERSION });
-    case 'available': return t('update.statusAvailable', { version: state.version || '' });
-    case 'downloading': return t('update.statusDownloading', { version: state.version || '' });
-    case 'restarting': return t('update.statusRestarting');
-    case 'error': return state.error || t('update.errDefault');
-    default: return t('update.statusIdle');
-  }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
@@ -119,6 +95,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const supported = useMemo(() => isTauriApp(), []);
   const [state, setState] = useState<UpdateState>({ phase: 'idle' });
   const busyRef = useRef(false);
+  const autoBusyRef = useRef(false);
   const busy = state.phase === 'checking' || state.phase === 'available' || state.phase === 'downloading' || state.phase === 'restarting';
 
   const checkAndUpdate = useCallback(async () => {
@@ -158,6 +135,37 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       busyRef.current = false;
     }
   }, [supported, t]);
+
+  const autoCheck = useCallback(async () => {
+    if (!supported || busyRef.current || autoBusyRef.current) return;
+    autoBusyRef.current = true;
+    let update: any = null;
+    try {
+      const { check } = await import('@tauri-apps/plugin-updater');
+      update = await checkWithRetry(check);
+      const nextVersion = update ? String(update.version || '') : null;
+      setState((prev) => resolveAutoCheckState(prev, nextVersion, APP_VERSION));
+    } catch (e) {
+      // Background checks are silent: keep the current UI state if the request fails.
+      console.warn('[update] background check failed', e);
+    } finally {
+      try { if (update?.close) await update.close(); } catch { /* noop */ }
+      autoBusyRef.current = false;
+    }
+  }, [supported]);
+
+  useEffect(() => {
+    if (!supported) return;
+    const initial = window.setTimeout(() => { void autoCheck(); }, UPDATE_CHECK_INITIAL_DELAY_MS);
+    const timer = window.setInterval(() => { void autoCheck(); }, UPDATE_CHECK_INTERVAL_MS);
+    const onVisible = () => { if (!document.hidden) void autoCheck(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearTimeout(initial);
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [supported, autoCheck]);
 
   const value = useMemo<UpdateCtxValue>(() => ({ supported, state, busy, checkAndUpdate }), [supported, state, busy, checkAndUpdate]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
