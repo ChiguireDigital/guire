@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS users (
   is_private INTEGER DEFAULT 0,
   playtime_hidden INTEGER DEFAULT 0,
   playtime_baseline_pending INTEGER DEFAULT 0,
+  playtime_zero_baseline INTEGER DEFAULT 0,
   plus INTEGER DEFAULT 0,
   plus_since INTEGER,
   plus_plan TEXT,
@@ -46,6 +47,8 @@ CREATE TABLE IF NOT EXISTS games (
   appid INTEGER PRIMARY KEY,
   name TEXT NOT NULL,
   icon_url TEXT,
+  cover_image TEXT,
+  card_image TEXT,
   header_image TEXT,
   genres TEXT,
   categories TEXT,
@@ -59,6 +62,7 @@ CREATE TABLE IF NOT EXISTS games (
   details_fetched_at INTEGER,
   hero_image TEXT,
   art_fetched_at INTEGER,
+  art_version INTEGER DEFAULT 0,
   is_demo INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS user_games (
@@ -77,6 +81,7 @@ CREATE TABLE IF NOT EXISTS user_games (
   PRIMARY KEY (user_id, appid)
 );
 CREATE INDEX IF NOT EXISTS idx_user_games_user ON user_games(user_id);
+CREATE INDEX IF NOT EXISTS idx_user_games_user_hours ON user_games(user_id, playtime_forever DESC);
 CREATE TABLE IF NOT EXISTS snapshots (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -191,11 +196,15 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   if (!cols.includes('supporter')) db.exec('ALTER TABLE users ADD COLUMN supporter INTEGER DEFAULT 0');
   if (!cols.includes('playtime_hidden')) db.exec('ALTER TABLE users ADD COLUMN playtime_hidden INTEGER DEFAULT 0');
   if (!cols.includes('playtime_baseline_pending')) db.exec('ALTER TABLE users ADD COLUMN playtime_baseline_pending INTEGER DEFAULT 0');
+  if (!cols.includes('playtime_zero_baseline')) db.exec('ALTER TABLE users ADD COLUMN playtime_zero_baseline INTEGER DEFAULT 0');
   const ugCols = (db.prepare('PRAGMA table_info(user_games)').all() as any[]).map((r) => r.name);
   if (!ugCols.includes('is_free')) db.exec('ALTER TABLE user_games ADD COLUMN is_free INTEGER DEFAULT 0');
   const gameCols = (db.prepare('PRAGMA table_info(games)').all() as any[]).map((r) => r.name);
+  if (!gameCols.includes('cover_image')) db.exec('ALTER TABLE games ADD COLUMN cover_image TEXT');
+  if (!gameCols.includes('card_image')) db.exec('ALTER TABLE games ADD COLUMN card_image TEXT');
   if (!gameCols.includes('hero_image')) db.exec('ALTER TABLE games ADD COLUMN hero_image TEXT');
   if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
+  if (!gameCols.includes('art_version')) db.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
 }
 
 export type Row = Record<string, any>;

@@ -3,19 +3,21 @@ import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import { useApp } from '../store';
+import { useI18n } from '../i18n';
 import { Logo } from '../components/Bits';
 
 const STEPS = [
-  { at: 0, label: 'Conectando con tu perfil de Steam' },
-  { at: 10, label: 'Leyendo tu biblioteca y tus horas' },
-  { at: 20, label: 'Revisando insignias y amigos' },
-  { at: 28, label: 'Sincronizando logros' },
-  { at: 70, label: 'Actualizando precios, géneros y portadas' },
-  { at: 94, label: 'Guardando el resumen del día' },
+  { at: 0, key: 'onboarding.step1' },
+  { at: 10, key: 'onboarding.step2' },
+  { at: 20, key: 'onboarding.step3' },
+  { at: 28, key: 'onboarding.step4' },
+  { at: 70, key: 'onboarding.step5' },
+  { at: 94, key: 'onboarding.step6' },
 ];
 
 export default function Onboarding() {
   const { me, refreshMe, toast } = useApp();
+  const { t } = useI18n();
   const navigate = useNavigate();
   const [status, setStatus] = useState<any>({ status: me?.user?.syncStatus, progress: me?.user?.syncProgress || 0, message: me?.user?.syncMessage, error: me?.user?.syncError });
   const [retrying, setRetrying] = useState(false);
@@ -54,7 +56,7 @@ export default function Onboarding() {
     setRetrying(true);
     try {
       await api('/api/sync', { method: 'POST' });
-      setStatus({ status: 'running', progress: 0, message: 'Reintentando…' });
+      setStatus({ status: 'running', progress: 0, message: 'Retrying' });
       window.setTimeout(async () => {
         try {
           const s = await api('/api/sync/status');
@@ -68,11 +70,11 @@ export default function Onboarding() {
             };
             window.setTimeout(poll, 900);
           }
-        } catch {}
+        } catch { /* noop */ }
         setRetrying(false);
       }, 600);
     } catch (e: any) {
-      toast(e.message || 'No se pudo reintentar', 'err');
+      toast(e.message || t('onboarding.retryError'), 'err');
       setRetrying(false);
     }
   }
@@ -80,24 +82,28 @@ export default function Onboarding() {
   const isError = status.status === 'error';
   const progress = isError ? 110 : Number(status.progress || 0);
   const pct = isError ? 0 : Math.min(100, progress);
+  const currentStep = [...STEPS].reverse().find((s) => progress >= s.at) || STEPS[0];
+  const serverError = String(status.error || '');
+  const isPrivateError = /privad|private/i.test(serverError) || status.message === 'Perfil privado';
+  const errorText = isPrivateError || !serverError ? t('onboarding.errorDefault') : serverError;
 
   return (
     <div className="onboarding-page">
       <div className="ob-panel">
         <div className="ob-top">
           <Logo size={30} withText />
-          <span className="tag">SINCRONIZACIÓN</span>
+          <span className="tag">{t('onboarding.tag')}</span>
         </div>
 
         {!isError ? (
           <>
-            <div className="kicker" style={{ marginTop: 26 }}>PRIMERA SINCRONIZACIÓN</div>
-            <h1 className="ob-title">Sincronizando tu cuenta de Steam</h1>
-            <p className="ob-lead">Leyendo tus datos públicos de Steam. Puede tardar un par de minutos si tu biblioteca es grande.</p>
+            <div className="kicker" style={{ marginTop: 26 }}>{t('onboarding.kicker')}</div>
+            <h1 className="ob-title">{t('onboarding.title')}</h1>
+            <p className="ob-lead">{t('onboarding.lead')}</p>
             <div className="ob-progress">
               <div className="ob-track"><div className="ob-fill" style={{ width: `${Math.max(4, pct)}%` }} /></div>
               <div className="ob-progress-row">
-                <span className="ob-msg">{status.message || 'Iniciando…'}</span>
+                <span className="ob-msg">{retrying ? t('onboarding.retrying') : (progress > 0 ? t(currentStep.key) : t('onboarding.starting'))}</span>
                 <span className="ob-pct">{pct}%</span>
               </div>
             </div>
@@ -106,32 +112,33 @@ export default function Onboarding() {
                 const done = progress > (STEPS[i + 1]?.at ?? 100);
                 const current = !done && progress >= s.at;
                 return (
-                  <div key={i} className={`ob-step ${done ? 'done' : current ? 'cur' : ''}`}>
+                  <div key={s.key} className={`ob-step ${done ? 'done' : current ? 'cur' : ''}`}>
                     <span className="ob-step-ic">{done ? <Check size={11} /> : current ? <span className="mini-spinner" /> : String(i + 1).padStart(2, '0')}</span>
-                    <span>{s.label}</span>
+                    <span>{t(s.key)}</span>
                   </div>
                 );
               })}
             </div>
-            <div className="ob-note"><ShieldCheck size={13} /> Solo leemos datos públicos con tu permiso. Tu contraseña de Steam nunca pasa por Güire.</div>
+            <div className="ob-note"><ShieldCheck size={13} /> {t('onboarding.note')}</div>
           </>
         ) : (
           <>
             <div className="ob-error-ic"><AlertTriangle size={24} /></div>
-            <h1 className="ob-title">No pudimos leer tu biblioteca</h1>
-            <p className="ob-lead">{status.error || 'Tu perfil de Steam está en privado. Para que Güire pueda sincronizar tus juegos y logros, necesitas hacerlos públicos.'}</p>
+            <h1 className="ob-title">{t('onboarding.errorTitle')}</h1>
+            <p className="ob-lead">{errorText}</p>
             <div className="ob-help">
-              <div className="kicker">CÓMO PONERLO PÚBLICO EN STEAM</div>
+              <div className="kicker">{t('onboarding.helpKicker')}</div>
               <ol>
-                <li>Abre Steam → tu nombre → <b>Ver perfil</b> → <b>Editar perfil</b>.</li>
-                <li>Entra en <b>Privacidad</b> y pon <b>Mi perfil</b> en <b>Público</b>.</li>
-                <li>En esa misma página, pon <b>Detalles del juego</b> en <b>Público</b>.</li>
-                <li>Guarda los cambios y pulsa «Reintentar sincronización».</li>
+                <li>{t('onboarding.help1')}</li>
+                <li>{t('onboarding.help2')}</li>
+                <li>{t('onboarding.help3')}</li>
+                <li>{t('onboarding.help4')}</li>
+                <li>{t('onboarding.help5')}</li>
               </ol>
             </div>
             <div className="ob-actions">
-              <button className="btn btn-primary" onClick={retry} disabled={retrying}><RefreshCw size={14} className={retrying ? 'spin' : ''} /> {retrying ? 'Reintentando…' : 'Reintentar sincronización'}</button>
-              <button className="btn btn-ghost" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); await refreshMe(); navigate('/login'); }}>Usar otra cuenta</button>
+              <button className="btn btn-primary" onClick={retry} disabled={retrying}><RefreshCw size={14} className={retrying ? 'spin' : ''} /> {retrying ? t('onboarding.retrying') : t('onboarding.retry')}</button>
+              <button className="btn btn-ghost" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); await refreshMe(); navigate('/login'); }}>{t('onboarding.switchAccount')}</button>
             </div>
           </>
         )}

@@ -1,19 +1,23 @@
+import { lazy, Suspense } from 'react';
 import type { ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useApp } from './store';
+import { useI18n } from './i18n';
 import Shell from './components/Shell';
 import { Loader } from './components/Bits';
-import Login from './pages/Login';
-import Onboarding from './pages/Onboarding';
-import HomePage from './pages/Home';
-import AchievementsPage from './pages/Achievements';
-import GamesPage from './pages/Games';
-import GameDetail from './pages/GameDetail';
-import FriendsPage from './pages/Friends';
-import SettingsPage from './pages/Settings';
+
+const Login = lazy(() => import('./pages/Login'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
+const HomePage = lazy(() => import('./pages/Home'));
+const AchievementsPage = lazy(() => import('./pages/Achievements'));
+const GamesPage = lazy(() => import('./pages/Games'));
+const GameDetail = lazy(() => import('./pages/GameDetail'));
+const FriendsPage = lazy(() => import('./pages/Friends'));
+const SettingsPage = lazy(() => import('./pages/Settings'));
 
 function FullLoader() {
-  return <div className="full-loader"><Loader text="Cargando Güire…" /></div>;
+  const { t } = useI18n();
+  return <div className="full-loader"><Loader text={t('app.loading')} /></div>;
 }
 
 function Protected({ children }: { children: ReactNode }) {
@@ -26,18 +30,20 @@ function Protected({ children }: { children: ReactNode }) {
 export default function App() {
   const { me, loading } = useApp();
   return (
-    <Routes>
-      <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <Login />} />
-      <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
-      <Route element={<Protected><Shell /></Protected>}>
-        <Route path="/" element={<HomePage />} />
-        <Route path="/logros" element={<AchievementsPage />} />
-        <Route path="/juegos" element={<GamesPage />} />
-        <Route path="/juegos/:appid" element={<GameDetail />} />
-        <Route path="/amigos" element={<FriendsPage />} />
-        <Route path="/ajustes" element={<SettingsPage />} />
-      </Route>
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+    <Suspense fallback={<FullLoader />}>
+      <Routes>
+        <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
+        <Route element={<Protected><Shell /></Protected>}>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/logros" element={<AchievementsPage />} />
+          <Route path="/juegos" element={<GamesPage />} />
+          <Route path="/juegos/:appid" element={<GameDetail />} />
+          <Route path="/amigos" element={<FriendsPage />} />
+          <Route path="/ajustes" element={<SettingsPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

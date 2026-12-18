@@ -1,7 +1,7 @@
 {
   "name": "guire",
   "private": true,
-  "version": "0.9.7",
+  "version": "0.10.0",
   "description": "Güire: horas jugadas, logros y biblioteca de Steam en una aplicación de escritorio para Windows.",
   "license": "GPL-3.0-only",
   "author": "Chigüire",

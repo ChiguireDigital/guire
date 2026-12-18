@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import { fmtDate } from '../format';
+import { useI18n } from '../i18n';
 import { Cover } from './Bits';
 
 export type PlatinumGame = {
-  appid: number; name: string; iconUrl?: string | null; headerImage?: string | null;
+  appid: number; name: string; iconUrl?: string | null; coverImage?: string | null; headerImage?: string | null;
   total?: number; unlockTime?: number;
 };
 export type YearDatum = { year: number; count: number; platinums?: number; platinumGames?: PlatinumGame[] };
@@ -19,6 +20,7 @@ const POP_H = 236;
  * de tamaño fijo con la lista desplazable de platinos de ese año.
  */
 export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]; big?: boolean; currentYear?: number }) {
+  const { t } = useI18n();
   const [open, setOpen] = useState<PopState | null>(null);
   const closeTimer = useRef<number | null>(null);
 
@@ -55,8 +57,8 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
   if (!data || data.length === 0) {
     return (
       <div className="ybars-empty">
-        <div className="empty-title">Aún no hay logros con fecha</div>
-        <div className="empty-text">Aún no hay logros sincronizados.</div>
+        <div className="empty-title">{t('charts.emptyTitle')}</div>
+        <div className="empty-text">{t('charts.emptyText')}</div>
       </div>
     );
   }
@@ -88,7 +90,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
           const platGames = d.platinumGames || [];
           const hasList = plats > 0 && platGames.length > 0;
           return (
-            <div className="ybar-col" key={d.year} title={`${d.year}: ${d.count} logros · ${plats} juego${plats === 1 ? '' : 's'} platinado${plats === 1 ? '' : 's'}`}>
+            <div className="ybar-col" key={d.year} title={t('charts.barTitle', { year: d.year, count: d.count, plats: plats === 1 ? t('charts.platOne', { n: plats }) : t('charts.platMany', { n: plats }) })}>
               <div className={`ybar-val ${isHero ? 'hero' : ''}`}>{d.count}</div>
               <div className="ybar-track">
                 <div className={`ybar ${isHero ? 'hero' : ''}`} style={{ height: h, ['--i' as any]: i }}>
@@ -96,7 +98,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
                     <button
                       type="button"
                       className="ybar-plat has"
-                      aria-label={`Ver los ${plats} platinos de ${d.year}`}
+                      aria-label={t('charts.platsAria', { n: plats, year: d.year })}
                       aria-haspopup="dialog"
                       aria-expanded={open?.year === d.year}
                       onMouseEnter={(e) => showPop(e, d)}
@@ -122,7 +124,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
         <div
           className={`plat-pop ${open.below ? 'below' : ''}`}
           role="dialog"
-          aria-label={`Juegos platinados en ${open.year}`}
+          aria-label={t('charts.popAria', { year: open.year })}
           style={{ left: open.left, top: open.top, width: POP_W, height: POP_H }}
           onMouseEnter={clearTimer}
           onMouseLeave={scheduleClose}
@@ -131,20 +133,20 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
         >
           <div className="plat-pop-head">
             <div>
-              <div className="pp-kicker">100% COMPLETADOS</div>
-              <div className="plat-pop-title">Platinos de {open.year}</div>
+              <div className="pp-kicker">{t('charts.popKicker')}</div>
+              <div className="plat-pop-title">{t('charts.popTitle', { year: open.year })}</div>
             </div>
             <span className="plat-pop-count">{open.games.length}</span>
           </div>
           <div className="plat-pop-scroll">
             {open.games.map((g) => (
-              <Link to={`/juegos/${g.appid}`} key={g.appid} className="plat-pop-item" onClick={() => setOpen(null)} title={`Ver ${g.name}`}>
-                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-xs" />
+              <Link to={`/juegos/${g.appid}`} key={g.appid} className="plat-pop-item" onClick={() => setOpen(null)} title={t('charts.viewGame', { name: g.name })}>
+                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-xs" />
                 <span className="ppi-info">
                   <span className="ppi-name">{g.name}</span>
                   <span className="ppi-meta">
                     {g.unlockTime ? fmtDate(g.unlockTime, { day: 'numeric', month: 'short', year: 'numeric' }) : '100%'}
-                    {g.total ? ` · ${g.total} logros` : ''}
+                    {g.total ? t('charts.achCount', { n: g.total }) : ''}
                   </span>
                 </span>
                 <span className="ppi-star" aria-hidden="true">★</span>

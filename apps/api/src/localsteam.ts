@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { DATA_DIR } from './env.ts';
 
 function regQuery(args: string[]): string | null {
   try {
@@ -180,8 +181,26 @@ export function getLocalPlaytime(steamid64: string): Map<number, LocalAppPlaytim
   }
 }
 
-/** Juego en ejecución según el registro de Steam (HKCU\Software\Valve\Steam\Apps\<appid>\Running) */
+/**
+ * Juego en ejecución. En la app instalada lo publica el proceso Rust cada 5 s en now-playing.json
+ * (lectura instantánea); en desarrollo o si el archivo falta, se consulta el registro de Steam.
+ */
 export function getRunningGame(): { appid: number; name: string } | null {
+  try {
+    const fp = path.join(DATA_DIR, 'now-playing.json');
+    const st = fs.statSync(fp);
+    if ((Date.now() - st.mtimeMs) / 1000 <= 30) {
+      const j = JSON.parse(fs.readFileSync(fp, 'utf8'));
+      const age = Date.now() / 1000 - Number(j?.at || 0);
+      if (age >= 0 && age <= 30) {
+        if (!j?.game) return null;
+        const appid = Number(j.game.appid);
+        if (Number.isInteger(appid) && appid > 0) {
+          return { appid, name: String(j.game.name || `App ${appid}`) };
+        }
+      }
+    }
+  } catch { /* sin archivo del motor: usar el registro */ }
   try {
     const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps', '/s', '/v', 'Running'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
     const lines = out.split(/\r?\n/);

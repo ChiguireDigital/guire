@@ -2,6 +2,7 @@ import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './
 import { syncCloudPlaytime, hasCloudSync } from './cloud.ts';
 import { getLocalPlaytime } from './localsteam.ts';
 import type { LocalAppPlaytime } from './localsteam.ts';
+import { ensureGameArt, queueGameArt } from './art.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
   getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails,
@@ -61,14 +62,17 @@ type LocalPlaytimeMerge = {
   skipDeltas: boolean;
   skipLocalEvents: boolean;
   pendingBaseline: boolean;
+  zeroBaselineNow: boolean;
 };
 
 /**
  * Steam devuelve playtime_forever = 0 en todos los juegos cuando la cuenta tiene activado
  * «Mantener siempre privado mi tiempo total de juego». El cliente de Steam sí guarda las horas
  * reales de este PC en localconfig.vdf: las usamos como respaldo sin pisar las de la API.
+ * Además, si la biblioteca venía guardada con 0 h en todo y ahora aparecen horas (por ejemplo al
+ * hacer público el tiempo total), esa primera aparición es una línea base, no horas jugadas hoy.
  */
-function mergeLocalPlaytime(user: any, owned: any[]): LocalPlaytimeMerge {
+function mergeLocalPlaytime(user: any, owned: any[], prevInfo: { hadRows: boolean; prevTotal: number }): LocalPlaytimeMerge {
   const apiTotal = owned.reduce((s, g) => s + Math.max(0, Math.trunc(Number(g.playtime_forever || 0))), 0);
   const local = getLocalPlaytime(String(user.steamid64));
   let localTotal = 0;
@@ -87,17 +91,24 @@ function mergeLocalPlaytime(user: any, owned: any[]): LocalPlaytimeMerge {
       rtime_last_played: Math.max(apiLast, loc.lastPlayed),
     };
   });
+  const effectiveTotal = games.reduce((s, g) => s + Math.max(0, Math.trunc(Number(g.playtime_forever || 0))), 0);
   const wasHidden = !!user.playtime_hidden;
   const alreadyPending = !!user.playtime_baseline_pending;
   const hiddenNow = apiTotal === 0 && owned.length > 0 && (localTotal > 0 || wasHidden);
   const recoveredNow = hiddenNow && !wasHidden;
-  // La primera subida tras recuperar horas ocultas solo fija la línea base (no son horas jugadas hoy).
+  const wasZeroBaseline = !!user.playtime_zero_baseline || (prevInfo.hadRows && prevInfo.prevTotal === 0);
+  const zeroBaselineJump = effectiveTotal > 0 && owned.length > 0 && wasZeroBaseline;
+  // La primera subida tras recuperar horas ocultas (o desde una biblioteca en cero) solo fija la línea base.
   // Los reintentos pendientes ya parten de los totales recuperados, así que solo se omiten los eventos locales en la transición.
-  const pendingBaseline = alreadyPending || (hiddenNow && recoveredNow);
-  if (recoveredNow) {
-    console.log(`[sync] Steam oculta el tiempo total de juego; se usan las horas locales de este PC (${localUsed} juegos, ${localTotal} min)`);
+  const pendingBaseline = alreadyPending || (hiddenNow && recoveredNow) || zeroBaselineJump;
+  const skipLocalEvents = recoveredNow || zeroBaselineJump;
+  const zeroBaselineNow = effectiveTotal === 0 && owned.length > 0;
+  if (recoveredNow || zeroBaselineJump) {
+    console.log(`[sync] línea base de horas recuperada (${localUsed} juegos locales, ${localTotal} min locales, ${apiTotal} min API); sin eventos de hoy`);
   }
-  return { games, local, hiddenNow, skipDeltas: pendingBaseline, skipLocalEvents: recoveredNow, pendingBaseline };
+  return {
+    games, local, hiddenNow, skipDeltas: pendingBaseline, skipLocalEvents, pendingBaseline, zeroBaselineNow,
+  };
 }
 
 async function syncPlaytimeToCloud(userId: number, steamid: string, opts: { skipDeltas: boolean; pendingBaseline: boolean }): Promise<void> {
@@ -163,17 +174,18 @@ async function runSync(userId: number) {
   const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
   const paidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
-  const merge = mergeLocalPlaytime(user, ownedRaw);
+  const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
+  const prev = new Map<number, number>();
+  let prevTotal = 0;
+  for (const r of prevRows) { const m = Number(r.playtime_forever || 0); prev.set(Number(r.appid), m); prevTotal += m; }
+  const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
   const owned = merge.games;
   const local = merge.local;
   run(
-    'UPDATE users SET is_private = 0, playtime_hidden = ?, playtime_baseline_pending = ? WHERE id = ?',
-    merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, userId
+    'UPDATE users SET is_private = 0, playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
+    merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
   );
 
-  const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
-  const prev = new Map<number, number>();
-  for (const r of prevRows) prev.set(Number(r.appid), Number(r.playtime_forever || 0));
   const today = todayLima();
   const now = nowSec();
 
@@ -343,7 +355,7 @@ async function runSync(userId: number) {
       const currency = po?.currency || (d.is_free ? 'PEN' : null);
       const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
       run(
-        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(?, hero_image), art_fetched_at = ?, genres = ?, categories = ?, price_cents = ?, price_currency = ?, price_initial_cents = ?, discount_percent = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
+        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, price_cents = ?, price_currency = ?, price_initial_cents = ?, discount_percent = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
         d.header_image || null, hero, now,
         JSON.stringify((d.genres || []).map((x: any) => x.description)),
         JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
@@ -355,6 +367,11 @@ async function runSync(userId: number) {
       );
     } catch (e) { console.warn('[sync] appdetails', appid, e); }
   });
+
+  // 7b. Arte oficial de toda la biblioteca (StoreBrowse por lotes: portada vertical y hero ligeros)
+  try {
+    await ensureGameArt(owned.map((g: any) => Number(g.appid)));
+  } catch (e) { console.warn('[sync] arte', e); }
 
   // 8. Snapshot del día
   setSync(userId, 'running', 94, 'Guardando tu snapshot diario…');
@@ -387,11 +404,12 @@ export async function lightSync(userId: number): Promise<boolean> {
     const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
     if (!ownedRaw) return false;
     const paidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
-    const merge = mergeLocalPlaytime(user, ownedRaw);
-    const owned = merge.games;
     const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
     const prev = new Map<number, number>();
-    for (const r of prevRows) prev.set(Number(r.appid), Number(r.playtime_forever || 0));
+    let prevTotal = 0;
+    for (const r of prevRows) { const m = Number(r.playtime_forever || 0); prev.set(Number(r.appid), m); prevTotal += m; }
+    const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
+    const owned = merge.games;
     const today = todayLima();
     const now = nowSec();
     tx(() => {
@@ -430,9 +448,11 @@ export async function lightSync(userId: number): Promise<boolean> {
       }
     });
     run(
-      'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ? WHERE id = ?',
-      merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, userId
+      'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
+      merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
     );
+    // Arte oficial en segundo plano: no retrasa la sincronización de horas ni bloquea la UI.
+    queueGameArt(owned.map((g: any) => Number(g.appid)));
     const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
     const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
     const valueRow = get(
@@ -461,7 +481,10 @@ export async function quickSync(userId: number) {
   const steamid = String(user.steamid64);
   const ownedRaw = await getOwnedGames(steamid);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
-  const merge = mergeLocalPlaytime(user, ownedRaw);
+  const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
+  let prevTotal = 0;
+  for (const r of prevRows) prevTotal += Number(r.playtime_forever || 0);
+  const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
   tx(() => {
     for (const g of merge.games) {
       upsertGameRow(Number(g.appid), String(g.name || `App ${g.appid}`), ownedIconUrl(g));
@@ -475,7 +498,7 @@ export async function quickSync(userId: number) {
     }
   });
   run(
-    'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ? WHERE id = ?',
-    merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, userId
+    'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
+    merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
   );
 }

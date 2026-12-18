@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { initials, steamCover2xUrl, steamCoverUrl, steamHeaderUrl, steamHeroUrl, flagUrl, countryName } from '../format';
+import { initials, steamCover2xUrl, steamCoverUrl, steamHeaderUrl, flagUrl, countryName } from '../format';
 
 /* ------------------------------------------------------------------ */
 /* Primitivas de la interfaz «Oxblood Ledger» (0.7)                    */
@@ -20,24 +20,35 @@ export function Logo({ size = 32, withText = false }: { size?: number; withText?
 }
 
 /**
- * Portada vertical 2:3 de un juego. Prueba en orden las fuentes de mayor a menor calidad
- * (portada 2x → portada → cabecera → hero → icono) y, si no hay arte (juegos sintéticos de la demo),
- * pinta una placa tipográfica vino con las iniciales, como un lomo de libro.
+ * Portada vertical 2:3 de un juego. Usa la portada oficial 600×900 (ligera) y solo recurre a
+ * cabecera/icono si no existe. Si el arte disponible es horizontal, se muestra contenido sobre
+ * un fondo oscuro para no recortar el título ni la ilustración.
  */
-export function Cover({ appid, name, iconUrl, headerImage, className = '', style, eager = false }: {
-  appid: number | string; name: string; iconUrl?: string | null; headerImage?: string | null;
+export function Cover({ appid, name, iconUrl, coverUrl, headerImage, className = '', style, eager = false }: {
+  appid: number | string; name: string; iconUrl?: string | null; coverUrl?: string | null; headerImage?: string | null;
   className?: string; style?: CSSProperties; eager?: boolean;
 }) {
   const sources = [
-    steamCover2xUrl(appid), steamCoverUrl(appid), headerImage, steamHeaderUrl(appid), steamHeroUrl(appid), iconUrl,
-  ].filter(Boolean) as string[];
+    ...([coverUrl, steamCoverUrl(appid), steamCover2xUrl(appid)].filter(Boolean) as string[]).map((url) => ({ url, kind: 'portrait' as const })),
+    ...([headerImage, steamHeaderUrl(appid)].filter(Boolean) as string[]).map((url) => ({ url, kind: 'landscape' as const })),
+    ...(iconUrl ? [{ url: iconUrl, kind: 'icon' as const }] : []),
+  ];
   const [idx, setIdx] = useState(0);
-  useEffect(() => { setIdx(0); }, [appid, headerImage, iconUrl]);
-  const src = sources[idx];
+  useEffect(() => { setIdx(0); }, [appid, coverUrl, headerImage, iconUrl]);
+  const cur = sources[Math.min(idx, sources.length - 1)];
   return (
-    <span className={`cover ${className}`} style={style} aria-hidden="true">
-      {src ? (
-        <img key={src} src={src} alt="" loading={eager ? 'eager' : 'lazy'} draggable={false} onError={() => setIdx((i) => i + 1)} />
+    <span className={`cover ${cur && cur.kind !== 'portrait' ? `is-${cur.kind}` : ''} ${className}`} style={style} aria-hidden="true">
+      {cur ? (
+        <img
+          key={cur.url}
+          src={cur.url}
+          alt=""
+          loading={eager ? 'eager' : 'lazy'}
+          decoding="async"
+          fetchPriority={eager ? 'high' : 'low'}
+          draggable={false}
+          onError={() => setIdx((i) => i + 1)}
+        />
       ) : (
         <span className="cover-plate">
           <span className="cp-rule" />
@@ -49,15 +60,41 @@ export function Cover({ appid, name, iconUrl, headerImage, className = '', style
   );
 }
 
+/** Fondo a pantalla completa que carga una sola imagen y prueba la siguiente solo si falla. */
+export function BackdropArt({ sources, className = '', eager = false }: {
+  sources: (string | null | undefined)[]; className?: string; eager?: boolean;
+}) {
+  const list = (sources || []).filter(Boolean) as string[];
+  const [idx, setIdx] = useState(0);
+  const key = list.join('|');
+  useEffect(() => { setIdx(0); }, [key]);
+  const src = list[Math.min(idx, list.length - 1)];
+  if (!src) return null;
+  return (
+    <img
+      className={`backdrop-art ${className}`}
+      src={src}
+      alt=""
+      loading={eager ? 'eager' : 'lazy'}
+      decoding="async"
+      fetchPriority={eager ? 'high' : undefined}
+      draggable={false}
+      onError={() => setIdx((i) => i + 1)}
+    />
+  );
+}
+
 export function Avatar({ name, url, size = 34, className = '' }: { name: string; url?: string | null; size?: number; className?: string }) {
   const [err, setErr] = useState(false);
   useEffect(() => { setErr(false); }, [url]);
+  // Para avatares pequeños basta la variante medium de Steam (64×64, mucho más ligera que full).
+  const src = url ? (size <= 48 ? url.replace(/_full\.(jpg|png)$/i, '_medium.$1') : url) : null;
   return (
     <span
       className={`avatar ${className}`}
       style={{ width: size, height: size, borderRadius: Math.round(size / 2), fontSize: Math.max(10, Math.round(size * 0.34)) }}
     >
-      {url && !err ? <img src={url} alt="" onError={() => setErr(true)} /> : <span className="av-initials">{initials(name || '?')}</span>}
+      {src && !err ? <img src={src} alt="" loading="lazy" decoding="async" onError={() => setErr(true)} /> : <span className="av-initials">{initials(name || '?')}</span>}
     </span>
   );
 }

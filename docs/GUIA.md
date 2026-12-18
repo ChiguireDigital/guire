@@ -67,7 +67,11 @@ Cada página tiene su propio encabezado y composición:
 - **Mis juegos:** biblioteca en cuadrícula de portadas con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y barra de progreso de logros en cada celda.
 - **Detalle del juego:** portada, arte, descripción, plan de logros y lista de logros con iconos reales.
 - **Amigos:** roster reglado con filtro y **Comparar bibliotecas** como hoja flotante (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
+- **Ajustes:** idioma, cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
+
+### Idioma
+
+En **Ajustes → Idioma de la aplicación** puedes cambiar el idioma de toda la interfaz entre **español, inglés, portugués (Brasil), francés y alemán**. El cambio es inmediato y se guarda en este equipo. Los nombres de juegos y descripciones que entrega Steam se muestran en el idioma en que Steam los devuelve.
 
 La ventana de Güire no tiene barra de título del sistema. Su tamaño base es **1200 × 740** y puedes moverla arrastrando la barra superior. En la esquina superior derecha están los controles de **minimizar**, **maximizar o restaurar** y **cerrar**. En ventanas estrechas o en móvil, la barra lateral se abre como panel deslizable.
 

@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ExternalLink } from 'lucide-react';
-import { api } from '../api';
-import { fmtDate, fmtHours, fmtMoney, pctLabel, timeAgo, steamCover2xUrl, steamHero2xUrl, steamHeroUrl } from '../format';
+import { api, peekCache } from '../api';
+import { useI18n } from '../i18n';
+import { fmtDate, fmtHours, fmtMoney, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
-import { AchMedal, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { AchMedal, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 
 export default function GameDetail() {
   const { appid } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const [d, setD] = useState<any>(null);
+  const { t } = useI18n();
+  const [d, setD] = useState<any>(() => peekCache(`/api/games/${appid}`));
   const [err, setErr] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const planRef = useRef<HTMLDivElement>(null);
@@ -20,9 +22,9 @@ export default function GameDetail() {
     api(`/api/games/${appid}`).then((res) => {
       setD(res);
       setErr(null);
-    }).catch((e) => setErr(e.message || 'Error'));
+    }).catch((e) => setErr(e.message || t('common.error')));
   }
-  useEffect(() => { setD(null); setExpanded(false); load(); /* eslint-disable-next-line */ }, [appid]);
+  useEffect(() => { setD(peekCache(`/api/games/${appid}`)); setErr(null); setExpanded(false); load(); /* eslint-disable-next-line */ }, [appid]);
 
   useEffect(() => {
     if (d && wantPlan && planRef.current) {
@@ -30,12 +32,12 @@ export default function GameDetail() {
     }
   }, [d, wantPlan]);
 
-  if (err) return (
+  if (err && !d) return (
     <div className="panel">
-      <Empty title="No se pudo abrir este juego" text={err} action={<Link to="/juegos" className="btn btn-ghost btn-sm">Volver a Mis juegos</Link>} />
+      <Empty title={t('detail.errorTitle')} text={err} action={<Link to="/juegos" className="btn btn-ghost btn-sm">{t('detail.errorBack')}</Link>} />
     </div>
   );
-  if (!d) return <div className="page-loader"><Loader text="Abriendo el juego…" /></div>;
+  if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
 
   const g = d.game;
   const ug = d.userGame;
@@ -45,35 +47,34 @@ export default function GameDetail() {
   const visible = expanded ? ach : ach.slice(0, 10);
   const hasPlan = comp && plan.length > 0;
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
-
-  const heroSources = [steamHero2xUrl(g.appid), steamHeroUrl(g.appid), g.heroImage, steamCover2xUrl(g.appid), g.headerImage].filter(Boolean) as string[];
-  const heroStyle = { backgroundImage: `${heroSources.map((u) => `url("${u}")`).join(', ')}${heroSources.length ? ', ' : ''}linear-gradient(120deg, #24101A, #0E0609)` };
+  const heroSources = [g.heroImage, steamHeroUrl(g.appid), g.coverImage, g.headerImage];
+  const pending = Math.max(0, ach.length - (comp?.earned ?? 0));
 
   return (
     <>
       <div className="crumbs">
-        <button type="button" className="crumb-link" onClick={() => navigate('/juegos')}><ArrowLeft size={13} /> Mis juegos</button>
+        <button type="button" className="crumb-link" onClick={() => navigate('/juegos')}><ArrowLeft size={13} /> {t('detail.back')}</button>
         <span className="tb-sep">/</span>
         <span className="crumb-here">{g.name}</span>
       </div>
 
       <section className="dossier-hero">
-        <div className="hero-art" style={heroStyle} />
+        <BackdropArt className="hero-art" sources={heroSources} eager />
         <div className="hero-scrim" />
         <div className="dossier-content">
-          <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="dossier-cover" eager />
+          <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="dossier-cover" eager />
           <div className="dossier-main">
             <div className="dossier-tags">
               {(g.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
-              {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? 'GRATIS' : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
+              {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
             </div>
             <h1 className="dossier-title">{g.name}</h1>
             {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
             <div className="dossier-meta">
-              <span><b>{ug.playtimeHours > 0 ? `${fmtHours(ug.playtimeHours)} h` : '0 h'}</b> jugadas</span>
+              <span><b>{ug.playtimeHours > 0 ? `${fmtHours(ug.playtimeHours)} h` : '0 h'}</b> {t('detail.hoursPlayedSuffix')}</span>
               <i />
-              <span>{ug.lastPlayed ? `última vez ${timeAgo(ug.lastPlayed)}` : 'nunca jugado'}</span>
-              {g.releaseDate && (<><i /><span>lanzamiento {g.releaseDate}</span></>)}
+              <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
+              {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}
             </div>
           </div>
           <div className="dossier-comp">
@@ -83,7 +84,7 @@ export default function GameDetail() {
                 <span>{comp.earned}/{comp.total}</span>
               </Ring>
             ) : (
-              <div className="no-comp"><span>—</span><small>SIN LOGROS</small></div>
+              <div className="no-comp"><span>—</span><small>{t('detail.noAchievementsShort')}</small></div>
             )}
           </div>
         </div>
@@ -94,12 +95,12 @@ export default function GameDetail() {
           <aside className="panel plan-panel" ref={planRef} id="plan">
             <div className="panel-head">
               <div>
-                <div className="kicker">RUTA AL 100%</div>
-                <h2 className="panel-title">Plan de logros</h2>
+                <div className="kicker">{t('detail.planKicker')}</div>
+                <h2 className="panel-title">{t('detail.planTitle')}</h2>
               </div>
-              <span className="tag gold">FALTAN {plan.length}</span>
+              <span className="tag gold">{t('detail.planLeft', { n: plan.length })}</span>
             </div>
-            <p className="panel-sub">Ordenados del más fácil al más raro para llegar al 100%.</p>
+            <p className="panel-sub">{t('detail.planSub')}</p>
             <div className={`plan-list ${plan.length > 8 ? 'scroll' : ''}`}>
               {plan.map((p: any, i: number) => {
                 const lad = getLadder(p.globalPercent);
@@ -109,34 +110,40 @@ export default function GameDetail() {
                     <AchMedal iconUrl={p.iconGrayUrl || p.iconUrl || null} percent={p.globalPercent} unlocked={false} size={34} />
                     <div className="plan-info">
                       <div className="plan-name">{p.name}</div>
-                      <div className="plan-desc">{p.hidden ? 'Logro oculto: sigue jugando para descubrirlo.' : (p.description || 'Sin descripción')}</div>
+                      <div className="plan-desc">{p.hidden ? t('detail.hiddenAchievementDesc') : (p.description || t('common.noDescription'))}</div>
                     </div>
                     <div className="plan-side">
-                      <span className="rarity" style={{ color: lad.color }}>{p.globalPercent != null ? `${pctLabel(p.globalPercent)} · ${lad.label.toLowerCase()}` : lad.label}</span>
-                      <a className="plan-link" href={`https://steamcommunity.com/app/${g.appid}/guides/?searchText=${encodeURIComponent(p.name)}`} target="_blank" rel="noreferrer" title="Buscar guía en Steam"><ExternalLink size={13} /></a>
+                      <span className="rarity" style={{ color: lad.color }}>{p.globalPercent != null ? `${pctLabel(p.globalPercent)} · ${t(lad.labelKey).toLowerCase()}` : t(lad.labelKey)}</span>
+                      <a className="plan-link" href={`https://steamcommunity.com/app/${g.appid}/guides/?searchText=${encodeURIComponent(p.name)}`} target="_blank" rel="noreferrer" title={t('detail.searchGuide')}><ExternalLink size={13} /></a>
                     </div>
                   </div>
                 );
               })}
             </div>
-            <p className="note">La rareza es el porcentaje global de jugadores que tiene cada logro. El plan prioriza los más comunes para que avances rápido.{plan.length > 8 ? ' Desliza la lista para ver todos.' : ''}</p>
+            <p className="note">{t('detail.planNote')}{plan.length > 8 ? t('detail.planNoteScroll') : ''}</p>
           </aside>
         )}
 
         <section className="panel ach-panel">
           <div className="panel-head">
             <div>
-              <div className="kicker">COLECCIÓN</div>
-              <h2 className="panel-title">Logros {ach.length > 0 ? <span className="pt-count">({ach.length})</span> : null}</h2>
+              <div className="kicker">{t('detail.collectionKicker')}</div>
+              <h2 className="panel-title">{t('detail.achievementsTitle')} {ach.length > 0 ? <span className="pt-count">({ach.length})</span> : null}</h2>
             </div>
             <div className="ach-head-meta">
-              {ach.length > 0 && (() => { const pend = Math.max(0, ach.length - (comp?.earned ?? 0)); return <span className="mono-dim">{comp?.earned ?? 0} DESBLOQUEADOS · {pend} {pend === 1 ? 'PENDIENTE' : 'PENDIENTES'}</span>; })()}
-              {isPerfect ? <span className="tag gold">★ 100% · PLATINO</span> : comp && <span className="tag gold">{pctLabel(comp.pct)}</span>}
+              {ach.length > 0 && (
+                <span className="mono-dim">
+                  {pending === 1
+                    ? t('detail.unlockedMeta', { earned: comp?.earned ?? 0, pending })
+                    : t('detail.unlockedMetaMany', { earned: comp?.earned ?? 0, pending })}
+                </span>
+              )}
+              {isPerfect ? <span className="tag gold">{t('detail.platinumTag')}</span> : comp && <span className="tag gold">{pctLabel(comp.pct)}</span>}
             </div>
           </div>
 
           {ach.length === 0 ? (
-            <Empty title="Sin logros para mostrar" text="Este juego no tiene logros, o tu perfil no permite leerlos." />
+            <Empty title={t('detail.noAchTitle')} text={t('detail.noAchText')} />
           ) : (
             <>
               <div className="ach-grid">
@@ -146,13 +153,13 @@ export default function GameDetail() {
                     <div className={`ach-card ${a.unlocked ? '' : 'locked'}`} key={a.apiname}>
                       <AchMedal iconUrl={a.unlocked ? (a.iconUrl || null) : (a.hidden ? null : (a.iconGrayUrl || a.iconUrl || null))} percent={a.globalPercent} unlocked={a.unlocked} size={40} />
                       <div className="ach-info">
-                        <div className="ach-name">{a.unlocked ? a.name : (a.hidden ? 'Logro oculto' : a.name)}</div>
-                        <div className="ach-desc">{a.unlocked ? (a.description || 'Sin descripción') : (a.hidden ? 'Sigue jugando para descubrirlo.' : (a.description || 'Sin descripción'))}</div>
+                        <div className="ach-name">{a.unlocked ? a.name : (a.hidden ? t('detail.hiddenAchievementName') : a.name)}</div>
+                        <div className="ach-desc">{a.unlocked ? (a.description || t('common.noDescription')) : (a.hidden ? t('detail.hiddenAchievementPlay') : (a.description || t('common.noDescription')))}</div>
                         <div className="ach-meta">
                           {a.globalPercent != null && <span className="rarity" style={{ color: lad.color }}>{pctLabel(a.globalPercent)}</span>}
                           {a.unlocked
-                            ? <span className="ach-when"><Check size={11} /> {a.unlockTime ? fmtDate(a.unlockTime) : 'Desbloqueado'}</span>
-                            : <span className="ach-when muted">Bloqueado</span>}
+                            ? <span className="ach-when"><Check size={11} /> {a.unlockTime ? fmtDate(a.unlockTime) : t('detail.unknownDate')}</span>
+                            : <span className="ach-when muted">{t('detail.locked')}</span>}
                         </div>
                       </div>
                     </div>
@@ -161,7 +168,7 @@ export default function GameDetail() {
               </div>
               {ach.length > 10 && (
                 <button className="btn btn-ghost btn-sm ach-more" onClick={() => setExpanded((v) => !v)}>
-                  {expanded ? 'Ver menos' : <>Ver los {ach.length} logros <ArrowRight size={13} /></>}
+                  {expanded ? t('detail.seeLess') : <>{t('detail.seeAllAch', { n: ach.length })} <ArrowRight size={13} /></>}
                 </button>
               )}
             </>

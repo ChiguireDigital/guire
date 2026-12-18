@@ -1,11 +1,11 @@
 // QA visual 0.9.0: capturas a la ventana base 1200×740 con Edge headless (Playwright Core) + móvil 390.
-// Uso: node scripts/shots.mjs   (requiere el servidor en http://localhost:8787)
+// Uso: node scripts/shots.mjs   (requiere el servidor en http://127.0.0.1:8787)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const BASE = process.env.BASE || 'http://localhost:8787';
+const BASE = process.env.BASE || 'http://127.0.0.1:8787';
 const OUT = path.resolve('docs/screenshots');
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });

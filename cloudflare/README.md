@@ -2,14 +2,15 @@
 
 Worker público que da soporte a la app instalada **sin que el usuario configure claves**:
 
-- **Proxy de Steam Web API** (`/steam/*`): guarda `STEAM_API_KEY` en el servidor y solo reenvía los prefijos de Steam permitidos (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`).
+- **Proxy de Steam Web API** (`/steam/*`): guarda `STEAM_API_KEY` en el servidor y solo reenvía los prefijos de Steam permitidos (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`, `IStoreBrowseService`), con límite de frecuencia por IP.
 - **Vinculación de cuenta** (`POST /auth/link`): re-valida la aserción OpenID de Steam y emite un token de sincronización (`gsc_…`). En D1 solo se guarda su SHA-256.
-- **Horas canónicas multi-dispositivo** (`POST /sync/playtime`): el cliente envía los totales de su biblioteca y sus eventos locales; el Worker calcula una sola vez el delta positivo por `(steamid, appid, día)` y devuelve todos los eventos del usuario para que PC y laptop muestren el mismo historial sin duplicar horas. Con `skipDeltas: true` (primera subida tras recuperar horas que Steam ocultaba) actualiza el estado como línea base sin crear eventos ese día.
+- **Horas canónicas multi-dispositivo** (`POST /sync/playtime`): el cliente envía los totales de su biblioteca y sus eventos locales; el Worker calcula una sola vez el delta positivo por `(steamid, appid, día)` y devuelve todos los eventos del usuario para que PC y laptop muestren el mismo historial sin duplicar horas. Con `skipDeltas: true` (primera subida tras recuperar horas que Steam ocultaba) actualiza el estado como línea base sin crear eventos ese día. La clave `meta` `events_reset:<steamid>` permite una reparación puntual: limpia el historial, ignora los eventos locales obsoletos de esa subida y se borra sola.
+- **Endurecimiento (1.2.2):** límites de frecuencia por IP en login admin, reportes, vinculación y proxy; límite de tamaño de cuerpo; validación estricta de campos OpenID (realm/return_to locales); contraseña del panel con PBKDF2-SHA256 (los hashes SHA-256 antiguos se migran al iniciar sesión) y comparaciones en tiempo constante.
 - **Borrado** (`POST /sync/delete`): elimina los datos de sincronización del SteamID y revoca sus tokens.
 - **Medidor de uso** (`GET /usage`): cuenta las solicitudes diarias (día UTC) en `usage_daily` y devuelve usadas, restantes y hora de reinicio del plan gratuito (100 000 solicitudes/día). La app ya no muestra este medidor; se consulta en el panel de creador.
 - **Configuración pública** (`GET /config`): sirve los medios de apoyo desde la tabla `config` (clave `donations`) o variables `DONATE_*` del Worker.
 - **Reportes de problemas** (`POST /feedback`): guarda mensaje, versión, pantalla, SteamID opcional y captura PNG/JPEG/WebP opcional (máx. ~750 KB) en la tabla `feedback`.
-- **Panel de creador** (`GET /admin`): página web privada con el consumo diario del Worker, el historial de 14 días, métricas de uso y la bandeja de reportes con captura, estados (nuevo/resuelto) y borrado. La contraseña se guarda como hash SHA-256 en `meta.admin_password_hash`; la sesión usa una cookie HMAC `HttpOnly; Secure; SameSite=Strict` de 7 días. Al cerrar sesión o cambiar la contraseña se rota el secreto de sesión.
+- **Panel de creador** (`GET /admin`): página web privada con el consumo diario del Worker, el historial de 14 días, métricas de uso y la bandeja de reportes con captura, estados (nuevo/resuelto) y borrado. La contraseña se guarda como hash PBKDF2-SHA256 con sal en `meta.admin_password_hash` (formato `pbkdf2_sha256$iteraciones$sal$hash`); los hashes SHA-256 anteriores se migran automáticamente al iniciar sesión. La sesión usa una cookie HMAC `HttpOnly; Secure; SameSite=Strict` de 7 días. Al cerrar sesión o cambiar la contraseña se rota el secreto de sesión.
 
 ## Producción
 
@@ -103,7 +104,7 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/health` | Estado del Worker (`version: 1.2.1`) |
+| GET | `/health` | Estado del Worker (`version: 1.2.2`) |
 | GET | `/usage` | Medidor diario: límite, usadas, restantes, porcentaje, día UTC y `resetAt` |
 | GET | `/config` | Configuración pública: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
 | POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → guarda el reporte |

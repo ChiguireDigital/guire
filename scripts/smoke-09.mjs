@@ -1,9 +1,9 @@
-// Smoke test funcional y visual de Güire 0.9.7 (Edge headless + Playwright Core).
+// Smoke test funcional y visual de Güire 0.10.0 (Edge headless + Playwright Core).
 // Uso: node scripts/smoke-09.mjs   (requiere servidor en :8787)
 import { chromium } from 'playwright-core';
 
 const EDGE = 'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe';
-const BASE = process.env.BASE || 'http://localhost:8787';
+const BASE = process.env.BASE || 'http://127.0.0.1:8787';
 const results = [];
 const ok = (name, cond, extra = '') => { results.push({ name, pass: !!cond, extra }); console.log(cond ? 'PASS' : 'FAIL', '-', name, extra ? '| ' + extra : ''); };
 
@@ -70,7 +70,7 @@ await page.waitForTimeout(1700);
 
 const bodyText = () => page.evaluate(() => document.body.innerText);
 const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
-ok('API /health responde versión 0.9.7 con nube activa', health.version === '0.9.7' && health.cloud === true, JSON.stringify(health));
+ok('API /health responde versión 0.10.0 con nube activa', health.version === '0.10.0' && health.cloud === true, JSON.stringify(health));
 const fontInfo = await page.evaluate(() => ({
   display: getComputedStyle(document.querySelector('.mast-title')).fontFamily,
   body: getComputedStyle(document.body).fontFamily,
@@ -78,7 +78,7 @@ const fontInfo = await page.evaluate(() => ({
   mono: getComputedStyle(document.querySelector('.tb-crumb')).fontFamily,
   loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family),
 }));
-ok('Tipografía 0.9.7: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
+ok('Tipografía 0.10.0: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
 const nowInfo = await page.evaluate(() => { const e = document.querySelector('.tb-now'); return e ? { text: e.innerText, label: e.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, iw: innerWidth } : null; });
 ok('Barra superior: indicador «Jugando» cuando Steam tiene un juego abierto', !!nowInfo && /Jugando/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
 
@@ -94,7 +94,7 @@ const updateBox = await page.evaluate(() => {
   const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
   return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
 });
-ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.7 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.7') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.10.0 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.10.0') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
 ok('Sidebar: chip de usuario sin bandera de país', (await page.locator('.user-chip .country-flag').count()) === 0 && (await page.locator('.uc-meta').innerText()).includes('Steam'));
 const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
 ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
@@ -176,8 +176,8 @@ const nearInfo = () => page.evaluate(() => {
 });
 const n0name = await page.locator('.near-game').innerText();
 const a0 = await nearInfo();
-ok('Casi 100%: 5 capas precargadas y solo la activa visible con opacidad 0.64', a0.total === 5 && a0.onCount === 1 && a0.opacity === '0.64' && a0.filter === 'none', JSON.stringify({ total: a0.total, onCount: a0.onCount, opacity: a0.opacity }));
-ok('Casi 100%: imagen hero 2x nítida con object-fit cover', !!a0.onSrc && a0.onSrc.includes('library_hero_2x.jpg') && a0.objFit === 'cover', String(a0.onSrc).split('/').slice(-2).join('/'));
+ok('Casi 100%: una sola capa activa (sin precargar las 5) con opacidad 0.64', a0.total === 1 && a0.onCount === 1 && a0.opacity === '0.64' && a0.filter === 'none', JSON.stringify({ total: a0.total, onCount: a0.onCount, opacity: a0.opacity }));
+ok('Casi 100%: imagen hero ligera (library_hero 1x o header, nunca library_hero_2x) con object-fit cover', !!a0.onSrc && !/library_hero_2x/.test(a0.onSrc) && /(library_hero|header(_alt_assets_\d+)?(_2x)?)\.jpg/i.test(a0.onSrc) && a0.objFit === 'cover', String(a0.onSrc).split('/').slice(-2).join('/'));
 ok('Casi 100%: transición de opacidad 0.9s y animación Ken Burns', /opacity/.test(a0.transition || '') && /0\.9s/.test(a0.transition || '') && a0.anim === 'nearKenBurns', `${a0.transition} · anim=${a0.anim}`);
 ok('Casi 100%: top 5 con flechas, puntos y anillo', (await page.locator('.near-dot').count()) === 5 && (await page.locator('.near-arrow').count()) === 2 && (await page.locator('.near .ring').count()) === 1);
 await page.locator('.near-arrow.right').click();
@@ -272,7 +272,8 @@ const flagImg = page.locator('.kv .country-flag img.flag').first();
 const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
 const setText = await bodyText();
 const setKickers = await page.locator('.set-panel .kicker').allInnerTexts();
-ok('Ajustes: secciones 01–06, banderita (Perú) en Cuenta, versión 0.9.7, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.7') && (await page.locator('.set-panel').count()) === 6 && setKickers.join('|').includes('04 — PRIVACIDAD') && setKickers.join('|').includes('05 — AYUDA') && setKickers.join('|').includes('06 — SESIÓN') && !setKickers.join('|').includes('USO DEL SERVICIO') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: secciones 01–06, banderita (Perú) en Cuenta, versión 0.10.0, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.10.0') && (await page.locator('.set-panel').count()) === 7 && setKickers.join('|').includes('04 — PRIVACIDAD') && setKickers.join('|').includes('05 — AYUDA') && setKickers.join('|').includes('06 — SESIÓN') && !setKickers.join('|').includes('USO DEL SERVICIO') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: selector de idioma con 5 idiomas (Español, English, Português, Français, Deutsch)', (await page.locator('.lang-select option').count()) === 5 && (await page.locator('.lang-select option').allInnerTexts()).join('|') === 'Español|English|Português (Brasil)|Français|Deutsch', (await page.locator('.lang-select option').allInnerTexts()).join(' | '));
 ok('Ajustes: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
 ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));
@@ -317,6 +318,44 @@ await page.locator('.thanks-box button.btn-primary').click();
 await page.waitForTimeout(500);
 ok('Apoyo: sidebar en estado gracias', (await page.locator('.side-support').innerText()).includes('GRACIAS POR TU APOYO'));
 await page.unroute('**/api/support/info');
+
+// ---------- IDIOMAS (5 idiomas, persistencia y formato) ----------
+const i18nPage = await ctx.newPage();
+await i18nPage.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
+await i18nPage.waitForSelector('.lang-select', { timeout: 10000 });
+const langChecks = [];
+for (const [code, title, navHome, panel] of [
+  ['en', 'Settings', 'Home', 'Application language'],
+  ['pt', 'Configurações', 'Início', 'Idioma do aplicativo'],
+  ['fr', 'Réglages', 'Accueil', "Langue de l'application"],
+  ['de', 'Einstellungen', 'Start', 'App-Sprache'],
+]) {
+  await i18nPage.locator('.lang-select').selectOption(code);
+  await i18nPage.waitForFunction(([t, c]) => document.documentElement.lang === c && document.querySelector('.mast-title')?.textContent === t, [title, code], { timeout: 6000 }).catch(() => {});
+  const st = await i18nPage.evaluate(() => ({ lang: document.documentElement.lang, title: document.querySelector('.mast-title')?.textContent, nav: [...document.querySelectorAll('.side-nav .nav-item span')].map((e) => e.textContent), panel: document.querySelector('.lang-panel .panel-title')?.textContent, stored: localStorage.getItem('guire_lang') }));
+  langChecks.push(st.lang === code && st.title === title && st.nav.includes(navHome) && st.panel === panel && st.stored === code);
+}
+ok('Idiomas: cambiar a English, Português, Français y Deutsch traduce la interfaz al instante', langChecks.every(Boolean), JSON.stringify(langChecks));
+await i18nPage.locator('.lang-select').selectOption('en');
+await i18nPage.waitForFunction(() => document.querySelector('.mast-title')?.textContent === 'Settings', null, { timeout: 6000 }).catch(() => {});
+await i18nPage.reload({ waitUntil: 'networkidle' });
+await i18nPage.waitForSelector('.lang-select', { timeout: 10000 });
+const persisted = await i18nPage.evaluate(() => ({ lang: document.documentElement.lang, title: document.querySelector('.mast-title')?.textContent, value: document.querySelector('.lang-select')?.value }));
+ok('Idiomas: la elección se guarda y se mantiene tras recargar', persisted.lang === 'en' && persisted.title === 'Settings' && persisted.value === 'en', JSON.stringify(persisted));
+await i18nPage.locator('.lang-select').selectOption('es');
+await i18nPage.waitForFunction(() => document.documentElement.lang === 'es' && document.querySelector('.mast-title')?.textContent === 'Ajustes', null, { timeout: 6000 }).catch(() => {});
+await i18nPage.close();
+
+// ---------- SEGURIDAD BÁSICA DEL SERVIDOR LOCAL ----------
+const secHeaders = await page.evaluate(async () => {
+  const r = await fetch('/api/health');
+  return { csp: r.headers.get('content-security-policy') || '', xfo: r.headers.get('x-frame-options') || '', nosniff: r.headers.get('x-content-type-options') || '', cache: r.headers.get('cache-control') || '' };
+});
+ok('Seguridad: cabeceras CSP, X-Frame-Options, nosniff y no-store en la API local', /default-src 'self'/.test(secHeaders.csp) && /script-src 'self'/.test(secHeaders.csp) && secHeaders.xfo === 'DENY' && secHeaders.nosniff === 'nosniff' && /no-store/.test(secHeaders.cache), JSON.stringify(secHeaders).slice(0, 140));
+const crossPost = await ctx.request.post(BASE + '/api/auth/demo', { headers: { 'sec-fetch-site': 'cross-site' } });
+ok('Seguridad: petición mutante cross-site rechazada (403)', crossPost.status() === 403, `status ${crossPost.status()}`);
+const badOrigin = await ctx.request.get(BASE + '/api/health', { headers: { Origin: 'https://evil.example' } });
+ok('Seguridad: origen externo rechazado (403)', badOrigin.status() === 403, `status ${badOrigin.status()}`);
 
 // ---------- RESPONSIVE ----------
 for (const [w, h] of [[1024, 660], [390, 844]]) {

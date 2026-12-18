@@ -5,34 +5,36 @@ import {
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../store';
+import { useI18n } from '../i18n';
 import { Avatar, Cover, Logo } from './Bits';
 import WindowControls from './WindowControls';
 import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, RELEASES_URL } from '../version';
 
 const NAV_MAIN = [
-  { to: '/', label: 'Inicio', icon: Home, end: true },
-  { to: '/logros', label: 'Logros', icon: Trophy },
-  { to: '/amigos', label: 'Amigos', icon: Users },
+  { to: '/', key: 'nav.home', icon: Home, end: true },
+  { to: '/logros', key: 'nav.achievements', icon: Trophy },
+  { to: '/amigos', key: 'nav.friends', icon: Users },
 ];
 const NAV_COLLECTION = [
-  { to: '/juegos', label: 'Mis juegos', icon: Library },
-  { to: '/ajustes', label: 'Ajustes', icon: SettingsIcon },
+  { to: '/juegos', key: 'nav.games', icon: Library },
+  { to: '/ajustes', key: 'nav.settings', icon: SettingsIcon },
 ];
 
 type NowPlaying = { appid: number; name: string } | null;
 
-function crumbFor(pathname: string): string {
-  if (pathname === '/logros') return 'Logros';
-  if (pathname === '/juegos') return 'Mis juegos';
-  if (pathname.startsWith('/juegos/')) return 'Mis juegos / Detalle';
-  if (pathname === '/amigos') return 'Amigos';
-  if (pathname === '/ajustes') return 'Ajustes';
-  return 'Inicio';
+function crumbKey(pathname: string): string {
+  if (pathname === '/logros') return 'nav.achievements';
+  if (pathname === '/juegos') return 'nav.games';
+  if (pathname.startsWith('/juegos/')) return 'nav.gamesDetail';
+  if (pathname === '/amigos') return 'nav.friends';
+  if (pathname === '/ajustes') return 'nav.settings';
+  return 'nav.home';
 }
 
 export default function Shell() {
   const { me } = useApp();
+  const { t } = useI18n();
   const location = useLocation();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
@@ -40,7 +42,7 @@ export default function Shell() {
   const [nowPlaying, setNowPlaying] = useState<NowPlaying>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const user = me.user;
-  const crumb = crumbFor(location.pathname);
+  const crumb = t(crumbKey(location.pathname));
   const vitrine: any[] = me.vitrine || [];
 
   useEffect(() => {
@@ -65,7 +67,7 @@ export default function Shell() {
       } catch { /* sin juego o sin motor local */ }
     }
     poll();
-    const id = window.setInterval(poll, 15000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 20000);
     const onVisible = () => { if (document.visibilityState === 'visible') poll(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -77,8 +79,8 @@ export default function Shell() {
 
   useEffect(() => {
     function onKey(e: KeyboardEvent) {
-      const t = e.target as HTMLElement | null;
-      const typing = !!t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable);
+      const el = e.target as HTMLElement | null;
+      const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
       if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
         searchRef.current?.focus();
@@ -96,37 +98,42 @@ export default function Shell() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  const ageYears = me.steamAgeYears ? Math.floor(me.steamAgeYears) : 0;
+  const ageLabel = ageYears > 0
+    ? (ageYears === 1 ? t('shell.steamYearOne', { n: ageYears }) : t('shell.steamYears', { n: ageYears }))
+    : t('shell.steamAccount');
+
   return (
     <div className="app-shell">
       {menuOpen && <div className="side-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label="Menú principal">
-        <button className="icon-btn side-close" onClick={() => setMenuOpen(false)} aria-label="Cerrar menú"><X size={17} /></button>
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label={t('shell.sidebarAria')}>
+        <button className="icon-btn side-close" onClick={() => setMenuOpen(false)} aria-label={t('shell.closeMenu')}><X size={17} /></button>
         <Link to="/" className="side-logo" onClick={() => setMenuOpen(false)}>
           <Logo size={26} withText />
         </Link>
 
         <nav className="side-nav">
-          <div className="nav-label">Principal</div>
+          <div className="nav-label">{t('nav.principal')}</div>
           {NAV_MAIN.map((item) => (
             <NavLink key={item.to} to={item.to} end={item.end as any} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               <item.icon size={16} />
-              <span>{item.label}</span>
+              <span>{t(item.key)}</span>
             </NavLink>
           ))}
-          <div className="nav-label">Colección</div>
+          <div className="nav-label">{t('nav.collection')}</div>
           {NAV_COLLECTION.map((item) => (
             <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               <item.icon size={16} />
-              <span>{item.label}</span>
+              <span>{t(item.key)}</span>
             </NavLink>
           ))}
         </nav>
 
         {vitrine.length > 0 && (
-          <Link to="/juegos" className="vitrine" onClick={() => setMenuOpen(false)} aria-label="Ver tu biblioteca">
+          <Link to="/juegos" className="vitrine" onClick={() => setMenuOpen(false)} aria-label={t('shell.vitrineAria')}>
             <div className="vitrine-head">
-              <span className="mono-label">Vitrina</span>
-              <span className="vitrine-more">Ver biblioteca <ArrowUpRight size={11} /></span>
+              <span className="mono-label">{t('shell.vitrine')}</span>
+              <span className="vitrine-more">{t('shell.vitrineMore')} <ArrowUpRight size={11} /></span>
             </div>
             <div className="vitrine-row">
               {vitrine.map((g, i) => (
@@ -135,6 +142,7 @@ export default function Shell() {
                   appid={g.appid}
                   name={g.name}
                   iconUrl={g.iconUrl}
+                  coverUrl={g.coverImage}
                   headerImage={g.headerImage}
                   className="vitrine-cover"
                   style={{ zIndex: 10 - i, ['--r' as any]: `${(i - (vitrine.length - 1) / 2) * 3.2}deg`, ['--lift' as any]: `${i * 2}px` }}
@@ -153,10 +161,8 @@ export default function Shell() {
         <Link to="/ajustes" className="user-chip" onClick={() => setMenuOpen(false)}>
           <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
           <span className="uc-info">
-            <span className="uc-name">{user.personaName || 'Steam User'}</span>
-            <span className="uc-meta">
-              {me.steamAgeYears ? `${Math.floor(me.steamAgeYears)} años en Steam` : 'Cuenta de Steam'}
-            </span>
+            <span className="uc-name">{user.personaName || t('shell.steamUser')}</span>
+            <span className="uc-meta">{ageLabel}</span>
           </span>
         </Link>
       </aside>
@@ -164,7 +170,7 @@ export default function Shell() {
       <main className="main">
         <header className="topbar" data-tauri-drag-region="">
           <div className="tb-left" data-tauri-drag-region="">
-            <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label="Abrir menú" aria-expanded={menuOpen}>
+            <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={t('shell.openMenu')} aria-expanded={menuOpen}>
               <Menu size={17} />
             </button>
             <div className="tb-crumb">
@@ -174,8 +180,8 @@ export default function Shell() {
             </div>
           </div>
           {nowPlaying && (
-            <div className="tb-now" aria-label={`Jugando ahora: ${nowPlaying.name}`}>
-              <span className="tb-now-label">Jugando</span>
+            <div className="tb-now" aria-label={t('shell.playingAria', { name: nowPlaying.name })}>
+              <span className="tb-now-label">{t('shell.jugando')}</span>
               <span className="tb-now-sep">·</span>
               <span className="tb-now-game">{nowPlaying.name}</span>
             </div>
@@ -183,10 +189,10 @@ export default function Shell() {
           <div className="tb-right">
             <form className="search" onSubmit={(e) => { e.preventDefault(); navigate(`/juegos${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); }}>
               <Search size={14} />
-              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Buscar juego…" aria-label="Buscar juego" />
+              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('shell.searchPlaceholder')} aria-label={t('shell.searchAria')} />
               <kbd className="kbd">/</kbd>
             </form>
-            <Link to="/ajustes" className="tb-user" aria-label="Ajustes">
+            <Link to="/ajustes" className="tb-user" aria-label={t('shell.settingsAria')}>
               <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
             </Link>
             <WindowControls />
@@ -202,6 +208,7 @@ export default function Shell() {
 }
 
 function SidebarUpdate() {
+  const { t } = useI18n();
   const { supported, state, busy, checkAndUpdate } = useUpdate();
   const phase = state.phase;
   const icon = phase === 'checking' || phase === 'downloading'
@@ -217,23 +224,23 @@ function SidebarUpdate() {
   return (
     <div className={`side-update phase-${phase}`} aria-live="polite">
       <div className="su-head">
-        <span className="mono-label">Actualizaciones</span>
+        <span className="mono-label">{t('sidebar.updates')}</span>
         <span className="su-ver">v{APP_VERSION}</span>
       </div>
       {supported ? (
         <button type="button" className="side-update-btn" onClick={checkAndUpdate} disabled={busy}>
           {icon}
-          <span>{updateButtonLabel(state)}</span>
+          <span>{updateButtonLabel(state, t)}</span>
         </button>
       ) : (
         <a className="side-update-btn" href={RELEASES_URL} target="_blank" rel="noreferrer">
           <Download size={12} />
-          <span>Descargar app</span>
+          <span>{t('sidebar.downloadApp')}</span>
           <ExternalLink size={10} />
         </a>
       )}
       <p className="su-detail">
-        {supported ? updateStatusText(state) : 'Disponible en la app de escritorio para Windows.'}
+        {supported ? updateStatusText(state, t) : t('sidebar.desktopOnly')}
       </p>
       {supported && phase === 'downloading' && (
         <div className="su-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress || 0}>
@@ -246,13 +253,14 @@ function SidebarUpdate() {
 
 function SupportMini() {
   const { me, openSupport } = useApp();
+  const { t } = useI18n();
   const supporter = !!me?.user?.supporter;
   return (
     <div className={`side-support ${supporter ? 'is-on' : ''}`}>
-      <div className="sm-kicker"><Heart size={10} fill="currentColor" /> {supporter ? 'GRACIAS POR TU APOYO' : 'APOYO AL PROYECTO'}</div>
+      <div className="sm-kicker"><Heart size={10} fill="currentColor" /> {supporter ? t('sidebar.thanksSupport') : t('sidebar.supportProject')}</div>
       <button type="button" className="side-support-btn" onClick={openSupport}>
-        <span>{supporter ? 'Apoyar de nuevo' : 'Apoyar al proyecto'}</span>
-        <span className="sm-side">Opcional <ArrowUpRight size={11} /></span>
+        <span>{supporter ? t('sidebar.supportAgain') : t('sidebar.supportProjectBtn')}</span>
+        <span className="sm-side">{t('sidebar.optional')} <ArrowUpRight size={11} /></span>
       </button>
     </div>
   );

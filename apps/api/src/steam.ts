@@ -127,6 +127,49 @@ export async function getAppDetails(appid: number): Promise<any | null> {
   return entry.data;
 }
 
+// ---------- StoreBrowse (arte oficial, incluye juegos con assets hasheados) ----------
+export type StoreItem = {
+  appid: number;
+  name?: string;
+  assets?: Record<string, any>;
+  [key: string]: any;
+};
+
+/** URL completa de un asset de StoreBrowse (p. ej. library_capsule, library_hero). */
+export function storeAssetUrl(item: any, key: string): string | null {
+  const assets = item?.assets;
+  const fmt = assets?.asset_url_format;
+  const rel = assets?.[key];
+  if (!fmt || typeof fmt !== 'string' || !rel || typeof rel !== 'string') return null;
+  if (/^https?:\/\//i.test(rel)) return rel;
+  if (fmt.includes('..') || rel.includes('..')) return null;
+  return `https://shared.akamai.steamstatic.com/store_item_assets/${fmt.replace('${FILENAME}', rel)}`;
+}
+
+/** Consulta por lotes la información y los assets oficiales de la tienda (sin clave de API). */
+export async function getStoreItems(appids: number[]): Promise<Map<number, StoreItem> | null> {
+  const out = new Map<number, StoreItem>();
+  const ids = [...new Set(appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 900000000))];
+  if (!ids.length) return out;
+  let anyOk = false;
+  for (let i = 0; i < ids.length; i += 50) {
+    const chunk = ids.slice(i, i + 50);
+    const input = JSON.stringify({
+      ids: chunk.map((appid) => ({ appid })),
+      context: { country_code: 'PE', language: 'spanish', steam_realm: 1 },
+      data_request: { include_assets: true, include_basic_info: true },
+    });
+    const j = await fetchJson(apiUrl('/IStoreBrowseService/GetItems/v1/', { input_json: input }), {}, 2);
+    if (!j || !j.response) continue;
+    anyOk = true;
+    for (const item of j.response.store_items || []) {
+      const appid = Number(item?.appid);
+      if (appid > 0 && item?.success !== 0) out.set(appid, item as StoreItem);
+    }
+  }
+  return anyOk ? out : null;
+}
+
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let idx = 0;

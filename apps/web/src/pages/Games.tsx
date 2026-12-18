@@ -1,28 +1,30 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
-import { api } from '../api';
-import { fmtHours, fmtInt, pctLabel } from '../format';
+import { api, peekCache } from '../api';
+import { useI18n } from '../i18n';
+import { fmtHours, fmtInt, getFormatLocale, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 
 const FILTERS = [
-  { id: 'all', label: 'Todos' },
-  { id: 'played', label: 'Jugados' },
-  { id: 'unplayed', label: 'Sin jugar' },
-  { id: 'achievements', label: 'Con logros' },
-  { id: 'free', label: 'Gratis' },
+  { id: 'all', key: 'games.filterAll' },
+  { id: 'played', key: 'games.filterPlayed' },
+  { id: 'unplayed', key: 'games.filterUnplayed' },
+  { id: 'achievements', key: 'games.filterAchievements' },
+  { id: 'free', key: 'games.filterFree' },
 ];
 
 export default function GamesPage() {
+  const { t } = useI18n();
   const [params, setParams] = useSearchParams();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState(params.get('q') || '');
   const [filter, setFilter] = useState('all');
   const [sort, setSort] = useState('hours');
 
   useEffect(() => {
-    api('/api/games').then(setData).catch((e) => setErr(e.message || 'Error'));
+    api('/api/games').then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
   }, []);
 
   useEffect(() => {
@@ -42,7 +44,7 @@ export default function GamesPage() {
     });
     const cp = [...list];
     if (sort === 'hours') cp.sort((a, b) => b.playtimeHours - a.playtimeHours);
-    else if (sort === 'name') cp.sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
+    else if (sort === 'name') cp.sort((a, b) => String(a.name).localeCompare(String(b.name), getFormatLocale()));
     else if (sort === 'completion') cp.sort((a, b) => (b.completion?.pct || 0) - (a.completion?.pct || 0));
     else if (sort === 'recent') cp.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
     return cp;
@@ -55,8 +57,8 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  if (err) return <div className="panel"><Empty title="No se pudo cargar tu biblioteca" text={err} /></div>;
-  if (!data) return <div className="page-loader"><Loader text="Abriendo tu biblioteca…" /></div>;
+  if (err) return <div className="panel"><Empty title={t('games.error')} text={err} /></div>;
+  if (!data) return <div className="page-loader"><Loader text={t('games.loading')} /></div>;
 
   const playedCount = games.filter((g) => g.playtimeHours > 0).length;
   const meta = data.meta || { total: games.length, ownedCount: games.length, freeCount: 0 };
@@ -65,12 +67,12 @@ export default function GamesPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">COLECCIÓN · BIBLIOTECA</div>
-          <h1 className="mast-title">Mis juegos</h1>
-          <p className="mast-sub">Toda tu biblioteca de Steam en un solo lugar</p>
+          <div className="kicker">{t('games.kicker')}</div>
+          <h1 className="mast-title">{t('games.title')}</h1>
+          <p className="mast-sub">{t('games.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{fmtInt(games.length)} JUEGOS</span>
+          <span className="tag">{t('games.tag', { n: fmtInt(games.length) })}</span>
         </div>
       </header>
 
@@ -80,52 +82,55 @@ export default function GamesPage() {
           <input
             value={q}
             onChange={(e) => updateQuery(e.target.value)}
-            placeholder="Buscar por nombre…"
-            aria-label="Buscar en la biblioteca"
+            placeholder={t('games.searchPlaceholder')}
+            aria-label={t('games.searchAria')}
           />
-          {q && <button type="button" className="icon-clear" onClick={() => updateQuery('')} aria-label="Limpiar búsqueda"><X size={13} /></button>}
+          {q && <button type="button" className="icon-clear" onClick={() => updateQuery('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
         </div>
-        <div className="filter-tabs" role="tablist" aria-label="Filtrar biblioteca">
+        <div className="filter-tabs" role="tablist" aria-label={t('games.filterAria')}>
           {FILTERS.map((f) => (
             <button type="button" key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
-              {f.label}
+              {t(f.key)}
             </button>
           ))}
         </div>
         <label className="sort-box">
-          <span className="k">ORDEN</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Ordenar">
-            <option value="hours">Más horas</option>
-            <option value="name">Nombre (A-Z)</option>
-            <option value="completion">Más completados</option>
-            <option value="recent">Jugados recientemente</option>
+          <span className="k">{t('games.sortLabel')}</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
+            <option value="hours">{t('games.sortHours')}</option>
+            <option value="name">{t('games.sortName')}</option>
+            <option value="completion">{t('games.sortCompletion')}</option>
+            <option value="recent">{t('games.sortRecent')}</option>
           </select>
         </label>
       </div>
 
       <div className="lib-summary">
-        <span><b>{fmtInt(filtered.length)}</b> de {fmtInt(games.length)} juegos</span>
-        <span><b>{fmtInt(meta.ownedCount)}</b> de tu cuenta{meta.freeCount > 0 ? <> · +<b>{fmtInt(meta.freeCount)}</b> gratis jugados</> : ''}</span>
-        <span><b>{fmtInt(playedCount)}</b> jugados</span>
-        <span><b>{fmtInt(games.length - playedCount)}</b> sin estrenar</span>
+        <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(games.length) })}</span>
+        <span>
+          {t('games.summaryOwned', { owned: fmtInt(meta.ownedCount) })}
+          {meta.freeCount > 0 ? t('games.summaryFree', { n: fmtInt(meta.freeCount) }) : ''}
+        </span>
+        <span>{t('games.summaryPlayed', { n: fmtInt(playedCount) })}</span>
+        <span>{t('games.summaryUnplayed', { n: fmtInt(games.length - playedCount) })}</span>
       </div>
 
       {filtered.length === 0 ? (
         <div className="panel game-empty">
           <Empty
             icon={<Search size={20} />}
-            title="Sin resultados"
-            text="Prueba con otro nombre o quita los filtros."
-            action={<button className="btn btn-ghost btn-sm" onClick={() => { updateQuery(''); setFilter('all'); }}>Limpiar filtros</button>}
+            title={t('games.emptyTitle')}
+            text={t('games.emptyText')}
+            action={<button className="btn btn-ghost btn-sm" onClick={() => { updateQuery(''); setFilter('all'); }}>{t('common.clearFilters')}</button>}
           />
         </div>
       ) : (
         <div className="game-grid">
           {filtered.map((g, i) => (
             <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`}>
-              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
               <div className="gc-title">{g.name}</div>
-              <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || 'Sin género'}</div>
+              <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
               <div className="gc-meta">
                 <b>{g.playtimeHours > 0 ? `${fmtHours(g.playtimeHours)} h` : '0 h'}</b>
                 {g.completion ? (
@@ -134,7 +139,7 @@ export default function GamesPage() {
                     <span className="pct">{pctLabel(g.completion.pct)}</span>
                   </>
                 ) : (
-                  <span className="pct">Sin logros</span>
+                  <span className="pct">{t('common.sinLogros')}</span>
                 )}
               </div>
             </Link>

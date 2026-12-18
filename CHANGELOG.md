@@ -2,6 +2,43 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.10.0] - 2026-12-18
+
+Actualización grande: cinco idiomas, portadas corregidas, tiempo jugado por intervalos arreglado, carga rápida, seguridad y rendimiento.
+
+### Añadido
+
+- **Idiomas (5):** español, inglés, portugués (Brasil), francés y alemán. El selector está en **Ajustes → Idioma de la aplicación** (`lang-panel`), se guarda en `localStorage.guire_lang`, actualiza `document.documentElement.lang` y cambia al instante toda la interfaz, los formatos de números/fechas y los nombres de países. El español viaja en el paquete principal y los otros cuatro se cargan bajo demanda (~25–28 KB cada uno). 526 claves por idioma verificadas.
+- **Portadas oficiales con StoreBrowse:** `getStoreItems()` consulta `/IStoreBrowseService/GetItems/v1/` por lotes de 50 y `ensureGameArt()` guarda `cover_image` (cápsula vertical 300×450/600×900), `card_image` (cabecera 2x de 920×430 para Inicio) y `hero_image` (hero 1920×620). Cubre los juegos con recursos con hash (Death Stranding 2, Control Resonant…) cuyas URLs clásicas dan 404.
+- **Marco 2:3 y respaldo contenido:** la cuadrícula usa `aspect-ratio: 2 / 3`; `Cover` muestra arte horizontal o icono con `object-fit: contain` sobre fondo oscuro si no hay portada vertical.
+- **Aviso de horas ocultas:** se mantiene el aviso de Inicio cuando Steam oculta el tiempo total de juego, ahora traducido en los cinco idiomas.
+
+### Corregido
+
+- **Tiempo jugado por día/semana/mes/año:** cuando una cuenta pasaba de tener las horas ocultas (todo en 0) a públicas, el histórico completo se contaba como horas jugadas hoy. Ahora la primera aparición de horas desde una biblioteca en cero se trata como línea base (`playtime_zero_baseline`): no genera eventos locales y se sube con `skipDeltas: true`; los minutos nuevos posteriores sí se registran por día.
+- **Historial inflado en la nube:** Worker 1.2.2 añade la marca `meta['events_reset:<steamid>']`, que limpia `play_events`, ignora los eventos locales obsoletos del cliente y se borra sola. Se aplicó a la cuenta de prueba para retirar los 65 538 minutos históricos contados el mismo día.
+- **Carga bloqueante:** `/api/dashboard` ya no espera a Steam (`kickLightSync` en segundo plano + refresco diferido en Inicio), ni a la tienda de arte; `/api/games` y `/api/games/:appid` tampoco esperan a la tienda. Las imágenes usan versiones ligeras (portada 1x, cabecera 2x en lugar de héroes 2x de hasta 2 MB), una sola imagen de fondo por pantalla, avatares medianos 64×64 y carga diferida.
+- **Transiciones de pantalla:** rutas con `React.lazy` + `Suspense`, caché en memoria de respuestas GET (15 s) con `peekCache` para pintar al instante al volver a una pantalla, y arte que falte se completa en segundo plano por lotes (545 juegos en ~3,5 s).
+- **Indicador «Jugando»:** Rust publica `now-playing.json` cada 5 s (regex en `OnceLock`) y el backend lo lee sin lanzar `reg query` en cada consulta; el sondeo baja a 20 s y se pausa con la ventana oculta.
+- **Casi 100% y Logros:** el fondo del carrusel carga una sola capa (sin precargar 5 héroes); `nearCompleteList` solo consulta el siguiente logro de los juegos visibles y `/api/achievements` indexa por appid con un `Map`.
+
+### Seguridad
+
+- **Servidor local:** `HOST` por defecto `127.0.0.1`; se rechazan `Host` no locales, `Origin` externos y peticiones mutantes `Sec-Fetch-Site: cross-site`; cabeceras CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` y `Cache-Control: no-store` en API; límite de cuerpo de 2 MB; resolución de estáticos con comprobación de prefijo; URLs externas solo `https://`; endpoints sin uso `/api/desktop/token` y `/api/desktop/sessions` eliminados.
+- **Sesión y OpenID:** cookies `HttpOnly; SameSite=Strict`; inicio de sesión con cookie de estado de un solo uso (`guire_openid_state`), validación estricta de campos OpenID en local y en el Worker y comprobación de que el SteamID emitido coincide con el `claimed_id`.
+- **Escritorio:** la ventana principal de Tauri usa `on_navigation` para permitir solo orígenes locales (más `tauri`/`about`/`data`/`blob`), evitando navegar a sitios externos dentro de la app.
+- **Güire Cloud 1.2.2:** límites de frecuencia por IP (feedback 5/10 min, login admin 8/15 min, auth 20/10 min, proxy 1500/5 min), lectura JSON con límite de tamaño, validación de OpenID, contraseña del panel con PBKDF2-SHA256 (60 000 iteraciones, sal; migración automática de hashes SHA-256) y comparaciones en tiempo constante. Proxy habilitado para `IStoreBrowseService`.
+- **Dependencias:** `@hono/node-server` actualizado a 2.1.13; `html-to-image` sin uso eliminado; `npm audit` (producción y completo): **0 vulnerabilidades**.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **71/71** OK (incluye 5 idiomas, persistencia, CSP/cabeceras y rechazo cross-site).
+- `zero-baseline-test.mjs`: **10/10** OK (cuenta que pasa de 0 h a horas reales sin eventos inflados y delta posterior de 60 min).
+- `hidden-playtime-test.mjs`: **20/20** OK; `worker-122-test.mjs`: OK (reset, `skipDeltas`, PBKDF2 y OpenID); prueba de PBKDF2 en producción y restauración del hash.
+- `node scripts/shots.mjs`: **17 capturas** actualizadas.
+- `npm audit` (producción y completo): 0 vulnerabilidades; revisión manual de superficie (API local, Worker, Tauri y OpenID) documentada en `docs/MVP.md`.
+- Actualización real **0.9.7 → 0.10.0** desde la app instalada, conservando datos y sesión.
+
 ## [0.9.7] - 2026-12-18
 
 Corrección para cuentas de Steam que ocultaban sus horas jugadas: la app recupera las horas desde el cliente de Steam, evita picos falsos y explica cómo mostrar el historial completo.
@@ -290,6 +327,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.10.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.0
 [0.9.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.7
 [0.9.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.6
 [0.9.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.5

@@ -1,48 +1,79 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
-import { api } from '../api';
+import { api, peekCache } from '../api';
 import { useApp } from '../store';
+import { useI18n } from '../i18n';
 import {
   fmtDate, fmtHours, fmtInt, fmtMoney, pctLabel, timeAgo,
-  steamCover2xUrl, steamCoverUrl, steamHero2xUrl, steamHeroUrl,
+  steamCoverUrl, steamHeroUrl,
 } from '../format';
 import { getLadder } from '../ladder';
-import { Cover, Empty, Loader, Ring } from '../components/Bits';
+import { BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 
 type RangeKey = 'day' | 'week' | 'month' | 'year';
-const RANGES: { key: RangeKey; tab: string; top: string; unit: string; bestLabel: string; avgLabel: string }[] = [
-  { key: 'day', tab: 'Día', top: 'Top 5 de hoy', unit: 'hoy', bestLabel: 'Mejor día', avgLabel: 'Promedio diario' },
-  { key: 'week', tab: 'Semana', top: 'Top 5 de la semana', unit: 'esta semana', bestLabel: 'Mejor semana', avgLabel: 'Promedio semanal' },
-  { key: 'month', tab: 'Mes', top: 'Top 5 del mes', unit: 'este mes', bestLabel: 'Mejor mes', avgLabel: 'Promedio mensual' },
-  { key: 'year', tab: 'Año', top: 'Top 5 del año', unit: 'este año', bestLabel: 'Mejor año', avgLabel: 'Promedio anual' },
+type TFunc = (key: string, vars?: Record<string, string | number>) => string;
+
+const RANGES: { key: RangeKey; tabKey: string; topKey: string; unitKey: string; bestKey: string; avgKey: string }[] = [
+  { key: 'day', tabKey: 'home.rangeDay', topKey: 'home.topDay', unitKey: 'home.unitDay', bestKey: 'home.bestDay', avgKey: 'home.avgDay' },
+  { key: 'week', tabKey: 'home.rangeWeek', topKey: 'home.topWeek', unitKey: 'home.unitWeek', bestKey: 'home.bestWeek', avgKey: 'home.avgWeek' },
+  { key: 'month', tabKey: 'home.rangeMonth', topKey: 'home.topMonth', unitKey: 'home.unitMonth', bestKey: 'home.bestMonth', avgKey: 'home.avgMonth' },
+  { key: 'year', tabKey: 'home.rangeYear', topKey: 'home.topYear', unitKey: 'home.unitYear', bestKey: 'home.bestYear', avgKey: 'home.avgYear' },
 ];
 
-/** Capa de fondo del carrusel «Casi 100%»: prueba fuentes de mayor a menor resolución y avisa cuando ya puede pintar. */
-function NearBgLayer({ game, active, onReady }: { game: any; active: boolean; onReady: (appid: number) => void }) {
+function addDaysStr(key: string, delta: number): string {
+  const d = new Date(key + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + delta);
+  return d.toISOString().slice(0, 10);
+}
+function dayMonthLabel(key: string, locale: string): string {
+  if (!key) return '';
+  try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(key + 'T12:00:00Z')); } catch { return key; }
+}
+function monthYearLabel(key: string, locale: string): string {
+  if (!key) return '';
+  try {
+    const [y, m] = key.split('-').map(Number);
+    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, Math.max(0, m - 1), 15, 12)));
+  } catch { return key; }
+}
+function rangeCurrentLabel(range: RangeKey, cur: any, locale: string, t: TFunc): string {
+  if (!cur) return '';
+  if (range === 'day') return `${t('home.today')} · ${dayMonthLabel(String(cur.periodStart || ''), locale)}`;
+  if (range === 'week') return t('home.currentWeek');
+  if (range === 'month') return monthYearLabel(String(cur.periodStart || '').slice(0, 7), locale);
+  return String(cur.label || '');
+}
+function rangeBestLabel(range: RangeKey, best: any, locale: string, t: TFunc): string {
+  if (!best) return '';
+  const key = String(best.key || '');
+  if (range === 'day') return dayMonthLabel(key, locale);
+  if (range === 'week') return t('home.weekOf', { start: dayMonthLabel(key, locale), end: dayMonthLabel(addDaysStr(key, 6), locale) });
+  if (range === 'month') return monthYearLabel(key, locale);
+  return key;
+}
+
+/** Capa de fondo del carrusel «Casi 100%»: una sola imagen ligera por juego activo, con fundido al cargar. */
+function NearBgLayer({ game }: { game: any }) {
   const sources = useMemo(() => [
-    steamHero2xUrl(game.appid), steamHeroUrl(game.appid), game.heroImage,
-    steamCover2xUrl(game.appid), steamCoverUrl(game.appid), game.headerImage,
-  ].filter(Boolean) as string[], [game.appid, game.heroImage, game.headerImage]);
+    game.cardImage, game.heroImage, steamHeroUrl(game.appid), game.coverImage, steamCoverUrl(game.appid), game.headerImage,
+  ].filter(Boolean) as string[], [game.appid, game.cardImage, game.heroImage, game.coverImage, game.headerImage]);
   const [idx, setIdx] = useState(0);
   const [loaded, setLoaded] = useState(false);
   useEffect(() => { setIdx(0); setLoaded(false); }, [game.appid, game.heroImage, game.headerImage]);
-  const src = sources[idx] || null;
-  useEffect(() => {
-    if (!src) onReady(Number(game.appid));
-  }, [src, game.appid, onReady]);
-  const shown = active && (loaded || !src);
+  const src = sources[Math.min(idx, sources.length - 1)] || null;
   return (
-    <div className={`near-bg-layer ${shown ? 'on' : ''}`} data-appid={game.appid} data-src={src || ''} aria-hidden="true">
+    <div className={`near-bg-layer ${loaded || !src ? 'on' : ''}`} data-appid={game.appid} data-src={src || ''} aria-hidden="true">
       {src ? (
         <img
           key={src}
           src={src}
           alt=""
+          loading="lazy"
           draggable={false}
           decoding="async"
-          onLoad={() => { setLoaded(true); onReady(Number(game.appid)); }}
+          onLoad={() => setLoaded(true)}
           onError={() => { setLoaded(false); setIdx((i) => i + 1); }}
         />
       ) : (
@@ -54,41 +85,40 @@ function NearBgLayer({ game, active, onReady }: { game: any; active: boolean; on
 
 export default function HomePage() {
   const { me, refreshMe, toast } = useApp();
+  const { t, locale } = useI18n();
   const navigate = useNavigate();
-  const [data, setData] = useState<any>(null);
+  const [data, setData] = useState<any>(() => peekCache('/api/dashboard'));
   const [err, setErr] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [range, setRange] = useState<RangeKey>('month');
   const [nearIdx, setNearIdx] = useState(0);
-  const [nearReady, setNearReady] = useState<Record<number, boolean>>({});
-  const [shownNearIdx, setShownNearIdx] = useState(0);
+  const followUps = useRef(0);
+  const refreshTimer = useRef<number | null>(null);
   const user = me.user;
 
-  const markNearReady = useCallback((appid: number) => {
-    setNearReady((m) => (m[appid] ? m : { ...m, [appid]: true }));
-  }, []);
-
-  function load() {
-    api('/api/dashboard').then((d) => { setData(d); setErr(null); }).catch((e) => setErr(e.message || 'Error al cargar'));
+  function load(fresh = false) {
+    api('/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
+      setData(d); setErr(null);
+      // La sincronización ligera corre en segundo plano: si estaba activa, refrescar una o dos veces al terminar.
+      if (d?.syncing && followUps.current < 2) {
+        followUps.current += 1;
+        if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+        refreshTimer.current = window.setTimeout(() => { load(true); void refreshMe(); }, 2200);
+      }
+    }).catch((e) => setErr(e.message || t('home.errorTitle')));
   }
 
   useEffect(() => {
     load();
-    const t = window.setInterval(() => {
-      if (me?.user?.syncStatus === 'running') { load(); refreshMe(); }
+    const timer = window.setInterval(() => {
+      if (me?.user?.syncStatus === 'running') { load(true); void refreshMe(); }
     }, 5000);
-    return () => window.clearInterval(t);
+    return () => {
+      window.clearInterval(timer);
+      if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.supporter, user.syncStatus]);
-
-  // El fondo del Casi 100% solo hace crossfade cuando la imagen del juego elegido ya está lista
-  useEffect(() => {
-    const list: any[] = data?.nearComplete || [];
-    if (!list.length) return;
-    const idx = ((nearIdx % list.length) + list.length) % list.length;
-    const id = Number(list[idx]?.appid);
-    if (nearReady[id] && shownNearIdx !== idx) setShownNearIdx(idx);
-  }, [nearIdx, nearReady, data?.nearComplete, shownNearIdx]);
 
   async function retrySync() {
     setSyncing(true);
@@ -97,7 +127,7 @@ export default function HomePage() {
       await refreshMe();
       navigate('/onboarding');
     } catch (e: any) {
-      toast(e.message || 'No se pudo sincronizar', 'err');
+      toast(e.message || t('settings.toastSyncError'), 'err');
       setSyncing(false);
     }
   }
@@ -105,11 +135,11 @@ export default function HomePage() {
   if (err && !data) {
     return (
       <div className="panel">
-        <Empty icon={<Lock size={22} />} title="No se pudo cargar tu dashboard" text={err} action={<button className="btn btn-primary" onClick={load}>Reintentar</button>} />
+        <Empty icon={<Lock size={22} />} title={t('home.errorTitle')} text={err} action={<button className="btn btn-primary" onClick={() => load(true)}>{t('common.retry')}</button>} />
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text="Cargando…" /></div>;
+  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
   const { kpis, achievementsByYear, topGames, nearComplete, ranges = {} } = data;
   const isDemoAccount = user.isDemo;
@@ -125,25 +155,21 @@ export default function HomePage() {
   const freeCount = Number(kpis.freeGameCount || 0);
   const dayCount = Math.max(1, Math.floor((Date.now() / 1000 - user.createdAt) / 86400) + 1);
 
-  // Juego estrella = el de más horas; su arte hero decora el spread principal
+  // Juego estrella = el de más horas; su arte hero decora el spread principal (una sola imagen, sin descargar 3 versiones)
   const starGame = topGames?.[0] || null;
-  const starArt = starGame ? [
-    steamHero2xUrl(starGame.appid), steamHeroUrl(starGame.appid), starGame.heroImage, starGame.headerImage,
-  ].filter(Boolean) as string[] : [];
-  const starBg = starArt.length ? `${starArt.map((u) => `url("${u}")`).join(', ')}, linear-gradient(120deg, #2A0C15, #12070A)` : 'linear-gradient(120deg, #2A0C15, #12070A)';
+  const starArt = starGame ? [starGame.cardImage, starGame.heroImage, steamHeroUrl(starGame.appid), starGame.coverImage, starGame.headerImage] : [];
   const stackCovers = topGames ? topGames.slice(0, 3).slice().reverse() : [];
 
   // Casi 100%
   const nearList: any[] = nearComplete || [];
   const activeIdx = nearList.length ? ((nearIdx % nearList.length) + nearList.length) % nearList.length : 0;
   const near0 = nearList[activeIdx] || null;
-  const shownIdx = nearList.length ? Math.min(shownNearIdx, nearList.length - 1) : 0;
-  const shownNearId = nearList.length ? Number(nearList[shownIdx]?.appid) : null;
   function stepNear(delta: number) {
     if (nearList.length) setNearIdx((i) => (i + delta + nearList.length) % nearList.length);
   }
 
   const ladder = near0?.nextAchievement?.globalPercent != null ? getLadder(near0.nextAchievement.globalPercent) : null;
+  const hiddenPlaytime = data?.user?.playtimeHidden || user.playtimeHidden;
 
   return (
     <>
@@ -151,92 +177,92 @@ export default function HomePage() {
         <div className="alert warn">
           <Lock size={15} />
           <div>
-            <b>Tu perfil de Steam está en privado.</b> Pon «Mi perfil» y «Detalles del juego» en Público para que Güire pueda leer tu biblioteca y logros.
-            <button className="btn btn-sm btn-primary" style={{ marginLeft: 10 }} onClick={retrySync} disabled={syncing}><RefreshCw size={12} /> {syncing ? 'Reintentando…' : 'Reintentar sync'}</button>
+            <b>{t('home.privateTitle')}</b> {t('home.privateText')}
+            <button className="btn btn-sm btn-primary" style={{ marginLeft: 10 }} onClick={retrySync} disabled={syncing}><RefreshCw size={12} /> {syncing ? t('home.retrying') : t('home.retrySync')}</button>
           </div>
         </div>
       )}
-      {(data?.user?.playtimeHidden || user.playtimeHidden) && !isDemoAccount && (
+      {hiddenPlaytime && !isDemoAccount && (
         <div className="alert warn">
           <Lock size={15} />
           <div>
-            <b>Steam está ocultando tus horas jugadas.</b> Tu cuenta tiene activada la opción «Mantener siempre privado mi tiempo total de juego». Güire usa las horas que Steam guarda en este PC; para recuperar el historial completo, desactívala en Steam → Ver perfil → Editar perfil → Privacidad.
+            <b>{t('home.hiddenTitle')}</b> {t('home.hiddenText')}
           </div>
         </div>
       )}
       {user.syncStatus === 'running' && !isDemoAccount && (
         <div className="alert info">
-          <span className="mini-spinner" /> Sincronizando tu biblioteca… {user.syncProgress}% · {user.syncMessage || 'trabajando'}
-          <Link to="/onboarding" className="alert-link">Ver progreso</Link>
+          <span className="mini-spinner" /> {t('home.syncing', { pct: user.syncProgress })}
+          <Link to="/onboarding" className="alert-link">{t('home.syncingLink')}</Link>
         </div>
       )}
 
       {/* Masthead */}
       <header className="masthead">
         <div>
-          <div className="kicker">INICIO</div>
-          <h1 className="mast-title">Resumen</h1>
+          <div className="kicker">{t('home.kicker')}</div>
+          <h1 className="mast-title">{t('home.title')}</h1>
           <div className="mast-sub">
             {isDemoAccount
-              ? 'Modo demo · datos de ejemplo'
-              : `Conectado con Steam · Día ${dayCount} de tu historial · actualizado ${timeAgo(user.lastSyncAt)}`}
+              ? t('home.demoSub')
+              : t('home.connectedSub', { day: dayCount, ago: timeAgo(user.lastSyncAt, t) })}
           </div>
         </div>
         <div className="mast-side">
-          <span className="tag">{isDemoAccount ? 'CUENTA DEMO' : 'STEAM CONECTADO'}</span>
+          <span className="tag">{isDemoAccount ? t('home.tagDemo') : t('home.tagSteam')}</span>
         </div>
       </header>
 
       {/* Spread héroe: cifra gigante + juego estrella con arte */}
       <section className={`home-hero ${starGame ? '' : 'solo'}`}>
         <div className="hero-numbers">
-          <div className="kicker">TU BIBLIOTECA EN NÚMEROS</div>
+          <div className="kicker">{t('home.heroKicker')}</div>
           <div className="hero-big">
             <span className="hero-big-num">{fmtInt(Math.round(kpis.totalHours))}</span>
             <span className="hero-big-unit">h</span>
           </div>
-          <div className="hero-big-cap">horas registradas en tu cuenta de Steam</div>
+          <div className="hero-big-cap">{t('home.heroCaption')}</div>
           <div className="hero-ledger">
             <div className="hl-item">
-              <span className="k">JUEGOS</span>
+              <span className="k">{t('home.kpiGames')}</span>
               <span className="v">{fmtInt(Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0))}</span>
-              <span className="s">{freeCount > 0 ? <>de tu cuenta · <em>+{fmtInt(freeCount)} gratis jugados</em></> : 'de tu cuenta de Steam'}</span>
+              <span className="s">{freeCount > 0 ? <>{t('home.kpiOwnedSub')} · <em>{t('home.kpiFreeSub', { n: fmtInt(freeCount) })}</em></> : t('home.kpiOwnedSub')}</span>
             </div>
             <div className="hl-item">
-              <span className="k">LOGROS</span>
+              <span className="k">{t('home.kpiAchievements')}</span>
               <span className="v">{fmtInt(kpis.achievementsUnlocked)}</span>
-              <span className="s">{firstYear ? <>con fecha desde <em>{firstYear}</em></> : 'sincronizando…'}</span>
+              <span className="s">{firstYear ? <>{t('home.kpiAchSubPrefix')} <em>{firstYear}</em></> : t('home.kpiAchievementsSyncing')}</span>
             </div>
             <div className="hl-item">
-              <span className="k">VALOR</span>
+              <span className="k">{t('home.kpiValue')}</span>
               <span className="v">{fmtMoney(kpis.libraryValueCents)}</span>
-              <span className="s">precio en tienda{kpis.costPerHourCents > 0 ? <> · <em>{fmtMoney(kpis.costPerHourCents)}/h</em></> : ''}</span>
+              <span className="s">{kpis.costPerHourCents > 0 ? <>{t('home.kpiValueSub')} · <em>{fmtMoney(kpis.costPerHourCents)}/h</em></> : t('home.kpiValueSub')}</span>
             </div>
           </div>
         </div>
 
         {starGame && (
           <Link to={`/juegos/${starGame.appid}`} className="hero-game">
-            <div className="hero-game-art" style={{ backgroundImage: starBg }} />
+            <BackdropArt className="hero-game-art" sources={starArt} eager />
             <div className="hero-game-shade" />
             <div className="hero-game-copy">
-              <div className="kicker gold">MÁS JUGADO</div>
+              <div className="kicker gold">{t('home.mostPlayed')}</div>
               <div className="hero-game-name">{starGame.name}</div>
               <div className="hero-game-meta">
-                <span><b>{fmtHours(starGame.playtimeHours)} h</b> jugadas</span>
+                <span><b>{fmtHours(starGame.playtimeHours)} h</b> {t('home.hoursPlayedSuffix')}</span>
                 <i />
-                <span><b>{starGame.sharePct}%</b> de tu tiempo</span>
+                <span><b>{starGame.sharePct}%</b> {t('home.shareOfTimeSuffix')}</span>
                 {starGame.completion && (
                   <>
                     <i />
-                    <span><b>{starGame.completion.earned}/{starGame.completion.total}</b> logros · {pctLabel(starGame.completion.pct)}</span>
+                    <span><b>{starGame.completion.earned}/{starGame.completion.total}</b> {t('home.achMetaSuffix')} · {pctLabel(starGame.completion.pct)}</span>
                   </>
                 )}
               </div>
             </div>
             <div className="hero-covers" aria-hidden="true">
               {stackCovers.map((g: any, i: number) => (
-                <Cover key={g.appid} appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className={`hc hc-${i}`} eager />
+                <Cover key={g.appid} appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`hc hc-${i}`} eager />
               ))}
             </div>
           </Link>
@@ -248,13 +274,13 @@ export default function HomePage() {
         <div className="pane">
           <div className="pane-head">
             <div>
-              <div className="kicker">ACTIVIDAD</div>
-              <h2 className="pane-title">Tiempo jugado</h2>
+              <div className="kicker">{t('home.activityKicker')}</div>
+              <h2 className="pane-title">{t('home.timeTitle')}</h2>
             </div>
-            <div className="tabs" role="tablist" aria-label="Intervalo de tiempo">
+            <div className="tabs" role="tablist" aria-label={t('home.rangeAria')}>
               {RANGES.map((r) => (
                 <button key={r.key} role="tab" aria-selected={range === r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
-                  {r.tab}
+                  {t(r.tabKey)}
                 </button>
               ))}
             </div>
@@ -263,31 +289,31 @@ export default function HomePage() {
           {cur && (
             <div className="time-body">
               <div className="time-main">
-                <div className="time-period">{cur.label}</div>
+                <div className="time-period">{rangeCurrentLabel(range, cur, locale, t)}</div>
                 <div className="time-big">{fmtHours(cur.hours)}<small>h</small></div>
-                <div className="time-cap">horas jugadas <span>{rangeMeta.unit}</span></div>
+                <div className="time-cap">{t('home.timeCaption')} <span>{t(rangeMeta.unitKey)}</span></div>
                 {cur.daysTotal > 1 && (
                   <div className="time-progress">
                     <div className="bar-track"><i style={{ width: `${curPct}%` }} /></div>
-                    <span>{cur.daysRegistered} de {cur.daysTotal} días registrados</span>
+                    <span>{t('home.daysRegistered', { n: cur.daysRegistered, m: cur.daysTotal })}</span>
                   </div>
                 )}
                 {cur.daysTotal > 1 && cur.partialFromStart && sinceLabel && (
-                  <div className="time-since">En Güire desde el {sinceLabel}</div>
+                  <div className="time-since">{t('home.inGuireSince', { date: sinceLabel })}</div>
                 )}
               </div>
 
               <div className="time-top">
                 <div className="mini-head">
-                  <span className="kicker">{rangeMeta.top}</span>
-                  <span className="mono-dim">POR HORAS</span>
+                  <span className="kicker">{t(rangeMeta.topKey)}</span>
+                  <span className="mono-dim">{t('home.byHours')}</span>
                 </div>
                 {rtop.length > 0 ? (
                   <div className="rank-list">
                     {rtop.slice(0, 5).map((g: any, i: number) => (
-                      <Link to={`/juegos/${g.appid}`} key={`${g.appid}-${i}`} className="rank-row" title={`${g.name}: ${fmtHours(g.hours)} h en el período`}>
+                      <Link to={`/juegos/${g.appid}`} key={`${g.appid}-${i}`} className="rank-row" title={t('home.rankRowTitle', { name: g.name, hours: fmtHours(g.hours) })}>
                         <span className="rank-idx">{String(i + 1).padStart(2, '0')}</span>
-                        <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-sm" />
+                        <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-sm" />
                         <span className="rank-main">
                           <span className="rank-line">
                             <span className="rank-name">{g.name}</span>
@@ -299,7 +325,7 @@ export default function HomePage() {
                     ))}
                   </div>
                 ) : (
-                  <div className="inline-empty">Sin partidas registradas en este período todavía.</div>
+                  <div className="inline-empty">{t('home.inlineEmpty')}</div>
                 )}
               </div>
             </div>
@@ -308,11 +334,11 @@ export default function HomePage() {
           {rangeData.hasData && st && st.best && (
             <div className="time-stats">
               <div className="ts">
-                <span className="k">{rangeMeta.bestLabel}</span>
-                <span className="v">{st.best.fullLabel || st.best.label} <em>· {fmtHours(st.best.hours)} h</em></span>
+                <span className="k">{t(rangeMeta.bestKey)}</span>
+                <span className="v">{rangeBestLabel(range, st.best, locale, t)} <em>· {fmtHours(st.best.hours)} h</em></span>
               </div>
               <div className="ts">
-                <span className="k">{rangeMeta.avgLabel}</span>
+                <span className="k">{t(rangeMeta.avgKey)}</span>
                 <span className="v"><em>{fmtHours(st.average)} h</em></span>
               </div>
             </div>
@@ -323,16 +349,16 @@ export default function HomePage() {
         <div className="pane pane-years">
           <div className="pane-head">
             <div>
-              <div className="kicker">TRAYECTORIA</div>
-              <h2 className="pane-title">Logros por año</h2>
+              <div className="kicker">{t('home.trajectoryKicker')}</div>
+              <h2 className="pane-title">{t('home.achievementsByYear')}</h2>
             </div>
             <span className="mono-dim">{firstYear}—{data.year}</span>
           </div>
           <YearBars data={achievementsByYear} currentYear={data.year} />
           <p className="note">
             {bestYear
-              ? <><b>{bestYear.count} logros en {bestYear.year}</b>. El medallón ★ indica los platinos de cada año: pasa el cursor para ver la lista.</>
-              : 'Aún no hay logros sincronizados.'}
+              ? <>{t('home.yearsNoteBestPrefix')} <b>{t('home.yearsNoteBestBold', { count: bestYear.count, year: bestYear.year })}</b>{t('home.yearsNoteBestSuffix')}</>
+              : t('home.yearsNoteEmpty')}
           </p>
         </div>
       </section>
@@ -342,84 +368,77 @@ export default function HomePage() {
         <div className="open-section top-games">
           <div className="section-head">
             <div>
-              <div className="kicker">RANKING</div>
-              <h2 className="section-title">Top juegos de tu biblioteca</h2>
+              <div className="kicker">{t('home.rankingKicker')}</div>
+              <h2 className="section-title">{t('home.rankingTitle')}</h2>
             </div>
-            <Link to="/juegos" className="text-link">Ver todos <ArrowRight size={12} /></Link>
+            <Link to="/juegos" className="text-link">{t('common.seeAll')} <ArrowRight size={12} /></Link>
           </div>
           <div className="top-list">
             {topGames.map((g: any, i: number) => (
               <Link to={`/juegos/${g.appid}`} key={g.appid} className="top-row">
                 <span className={`rank-idx big ${i === 0 ? 'gold' : ''}`}>{String(i + 1).padStart(2, '0')}</span>
-                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-lg" />
+                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-lg" />
                 <span className="top-main">
                   <span className="rank-line">
                     <span className="top-name">{g.name}</span>
                     <span className="top-hours">{fmtHours(g.playtimeHours)}<small> h</small></span>
                   </span>
-                  <span className="top-meta">{g.sharePct}% de tu tiempo total</span>
+                  <span className="top-meta">{t('home.shareTotal', { pct: g.sharePct })}</span>
                   <span className="rank-bar"><i style={{ width: `${Math.max(4, Math.min(100, g.sharePct))}%` }} /></span>
                 </span>
               </Link>
             ))}
-            {topGames.length === 0 && <Empty title="Aún no hay juegos" text="Sincroniza tu biblioteca de Steam para verlos aquí." />}
+            {topGames.length === 0 && <Empty title={t('home.noGamesTitle')} text={t('home.noGamesText')} />}
           </div>
         </div>
 
         <div className="near-card">
-          {nearList.length > 0 && (
+          {near0 && (
             <div className="near-bg-stack" aria-hidden="true">
-              {nearList.map((g: any) => (
-                <NearBgLayer
-                  key={g.appid}
-                  game={g}
-                  active={Number(g.appid) === shownNearId && !!nearReady[Number(g.appid)]}
-                  onReady={markNearReady}
-                />
-              ))}
+              <NearBgLayer key={near0.appid} game={near0} />
             </div>
           )}
           <div className="near-bg-fade" />
           <div className="near-head">
             <div>
-              <div className="kicker">TOP 5 · LOS MÁS CERCA DEL PLATINO</div>
-              <h2 className="near-title">Casi 100%</h2>
+              <div className="kicker">{t('home.nearKicker')}</div>
+              <h2 className="near-title">{t('home.nearTitle')}</h2>
             </div>
-            {near0 && <span className="tag gold">A {near0.remaining} LOGRO{near0.remaining === 1 ? '' : 'S'}</span>}
+            {near0 && <span className="tag gold">{near0.remaining === 1 ? t('home.nearLeftTag', { n: near0.remaining }) : t('home.nearLeftTagMany', { n: near0.remaining })}</span>}
           </div>
 
           {near0 ? (
             <>
-              <button type="button" className="near-arrow left" onClick={() => stepNear(-1)} aria-label="Juego anterior" disabled={nearList.length < 2}><ChevronLeft size={17} /></button>
-              <button type="button" className="near-arrow right" onClick={() => stepNear(1)} aria-label="Juego siguiente" disabled={nearList.length < 2}><ChevronRight size={17} /></button>
+              <button type="button" className="near-arrow left" onClick={() => stepNear(-1)} aria-label={t('home.prevGame')} disabled={nearList.length < 2}><ChevronLeft size={17} /></button>
+              <button type="button" className="near-arrow right" onClick={() => stepNear(1)} aria-label={t('home.nextGame')} disabled={nearList.length < 2}><ChevronRight size={17} /></button>
               <div className="near">
                 <Ring pct={near0.pct} size={104} stroke={7}>
                   <b>{pctLabel(near0.pct)}</b>
-                  <span>COMPLETADO</span>
+                  <span>{t('home.completed')}</span>
                 </Ring>
                 <div className="near-game">{near0.name}</div>
-                <div className="near-prog">{near0.earned} de {near0.total} logros desbloqueados</div>
+                <div className="near-prog">{t('home.nearProgress', { earned: near0.earned, total: near0.total })}</div>
                 {near0.nextAchievement && (
                   <div className="near-miss">
-                    <span className="k">TE FALTA</span>
-                    <span className="v">«{near0.nextAchievement.name}»{ladder && near0.nextAchievement.globalPercent != null ? <em> · {ladder.label.toLowerCase()} ({near0.nextAchievement.globalPercent}% global)</em> : null}</span>
+                    <span className="k">{t('home.missingKicker')}</span>
+                    <span className="v">«{near0.nextAchievement.name}»{ladder && near0.nextAchievement.globalPercent != null ? <em>{t('home.missingMeta', { rarity: t(ladder.labelKey).toLowerCase(), pct: near0.nextAchievement.globalPercent })}</em> : null}</span>
                   </div>
                 )}
                 <Link to={`/juegos/${near0.appid}?plan=1`} className="btn btn-accent">
-                  Ver plan de logros <ArrowRight size={13} />
+                  {t('home.seePlan')} <ArrowRight size={13} />
                 </Link>
                 {nearList.length > 1 && (
-                  <div className="near-dots" role="tablist" aria-label="Elegir juego casi al 100%">
+                  <div className="near-dots" role="tablist" aria-label={t('home.nearDotsAria')}>
                     {nearList.map((g, i) => (
                       <button type="button" key={g.appid} className={`near-dot ${i === activeIdx ? 'on' : ''}`} onClick={() => setNearIdx(i)} aria-label={`${g.name} (${pctLabel(g.pct)})`} title={`${g.name} · ${pctLabel(g.pct)}`} />
                     ))}
                   </div>
                 )}
-                <div className="near-count">{activeIdx + 1} de {nearList.length} · falta{near0.remaining === 1 ? '' : 'n'} {near0.remaining} logro{near0.remaining === 1 ? '' : 's'}</div>
+                <div className="near-count">{near0.remaining === 1 ? t('home.nearCount', { i: activeIdx + 1, n: nearList.length, m: near0.remaining }) : t('home.nearCountMany', { i: activeIdx + 1, n: nearList.length, m: near0.remaining })}</div>
               </div>
             </>
           ) : (
-            <Empty icon={<Trophy size={20} />} title="Nada casi al 100% todavía" text="Cuando te falten pocos logros en un juego, aparecerá aquí con su plan." action={<Link to="/logros" className="btn btn-ghost btn-sm">Ver mis logros</Link>} />
+            <Empty icon={<Trophy size={20} />} title={t('home.nearEmptyTitle')} text={t('home.nearEmptyText')} action={<Link to="/logros" className="btn btn-ghost btn-sm">{t('home.seeAchievements')}</Link>} />
           )}
         </div>
       </section>

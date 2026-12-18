@@ -3,8 +3,8 @@ use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
-use std::time::Duration;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -133,6 +133,34 @@ fn active_account_id() -> Option<String> {
     }
 }
 
+fn re_steamid_block() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""(\d{17})"\s*\{([^{}]*)\}"#).unwrap())
+}
+
+fn re_persona() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""PersonaName"\s+"([^"]*)""#).unwrap())
+}
+fn re_account() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""AccountName"\s+"([^"]*)""#).unwrap())
+}
+fn re_recent() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""MostRecent"\s+"([^"]*)""#).unwrap())
+}
+
+fn re_library_path() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""path"\s+"([^"]+)""#).unwrap())
+}
+
+fn re_manifest_name() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""name"\s+"([^"]+)""#).unwrap())
+}
+
 fn local_accounts() -> Vec<SteamAccount> {
     let mut out: Vec<SteamAccount> = Vec::new();
     let active_id = active_account_id();
@@ -143,17 +171,16 @@ fn local_accounts() -> Vec<SteamAccount> {
         ] {
             if cand.exists() {
                 if let Ok(txt) = fs::read_to_string(&cand) {
-                    let re = Regex::new(r#""(\d{17})"\s*\{([^{}]*)\}"#).unwrap();
+                    let re = re_steamid_block();
+                    let re_persona = re_persona();
+                    let re_account = re_account();
+                    let re_recent = re_recent();
                     for cap in re.captures_iter(&txt) {
                         let sid = cap[1].to_string();
                         let body = &cap[2];
-                        let field = |k: &str| -> Option<String> {
-                            let r = Regex::new(&format!(r#""{}"\s+"([^"]*)""#, regex::escape(k))).unwrap();
-                            r.captures(body).map(|c| c[1].to_string())
-                        };
-                        let persona = field("PersonaName").unwrap_or_default();
-                        let account = field("AccountName").unwrap_or_default();
-                        let most = field("MostRecent").unwrap_or_default() == "1";
+                        let persona = re_persona.captures(body).map(|c| c[1].to_string()).unwrap_or_default();
+                        let account = re_account.captures(body).map(|c| c[1].to_string()).unwrap_or_default();
+                        let most = re_recent.captures(body).map(|c| &c[1] == "1").unwrap_or(false);
                         let active = active_id.as_deref() == Some(sid.as_str());
                         out.push(SteamAccount {
                             steamid64: sid,
@@ -172,7 +199,8 @@ fn local_accounts() -> Vec<SteamAccount> {
     out
 }
 
-fn running_game_name() -> Option<String> {
+/// Juego en ejecución (appid, nombre) leído del registro de Steam y su manifiesto.
+fn running_game() -> Option<(u32, String)> {
     #[cfg(windows)]
     {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
@@ -190,7 +218,8 @@ fn running_game_name() -> Option<String> {
             }
         }
         let appid = found_appid?;
-        return game_name(appid).or(Some(format!("App {}", appid)));
+        let name = game_name(appid).unwrap_or_else(|| format!("App {}", appid));
+        return Some((appid, name));
     }
     #[cfg(not(windows))]
     {
@@ -204,7 +233,7 @@ fn game_name(appid: u32) -> Option<String> {
         .join("steamapps")
         .join(format!("appmanifest_{}.acf", appid))];
     if let Ok(txt) = fs::read_to_string(sp.join("steamapps").join("libraryfolders.vdf")) {
-        let re = Regex::new(r#""path"\s+"([^"]+)""#).unwrap();
+        let re = re_library_path();
         for c in re.captures_iter(&txt) {
             let p = c[1].replace("\\\\", "\\");
             manifests.push(
@@ -214,9 +243,9 @@ fn game_name(appid: u32) -> Option<String> {
             );
         }
     }
+    let re = re_manifest_name();
     for m in manifests {
         if let Ok(txt) = fs::read_to_string(&m) {
-            let re = Regex::new(r#""name"\s+"([^"]+)""#).unwrap();
             if let Some(c) = re.captures(&txt) {
                 return Some(c[1].to_string());
             }
@@ -225,14 +254,13 @@ fn game_name(appid: u32) -> Option<String> {
     None
 }
 
-fn status_text() -> String {
-    let accounts = local_accounts();
+fn status_text_from(accounts: &[SteamAccount], running: Option<&(u32, String)>) -> String {
     let active = accounts
         .iter()
         .find(|a| a.active)
         .or_else(|| accounts.iter().find(|a| a.most_recent));
-    match (active, running_game_name()) {
-        (Some(acc), Some(game)) => {
+    match (active, running) {
+        (Some(acc), Some((_, game))) => {
             let name = if acc.persona_name.is_empty() {
                 acc.account_name.clone()
             } else {
@@ -249,6 +277,46 @@ fn status_text() -> String {
             format!("{} · Steam conectado", name)
         }
         (None, _) => "Steam no está abierto".to_string(),
+    }
+}
+
+fn status_text() -> String {
+    let accounts = local_accounts();
+    let running = running_game();
+    status_text_from(&accounts, running.as_ref())
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 8);
+    for ch in s.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Publica el juego en ejecución para que el motor local lo lea sin lanzar `reg query` cada vez.
+fn write_now_playing(path: &Path, running: Option<&(u32, String)>) {
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let payload = match running {
+        Some((appid, name)) => format!(
+            "{{\"game\":{{\"appid\":{},\"name\":\"{}\"}},\"at\":{}}}",
+            appid,
+            json_escape(name),
+            now
+        ),
+        None => format!("{{\"game\":null,\"at\":{}}}", now),
+    };
+    let tmp = path.with_extension("json.tmp");
+    if fs::write(&tmp, payload).is_ok() {
+        let _ = fs::rename(&tmp, path);
     }
 }
 
@@ -508,6 +576,12 @@ pub fn run() {
             .decorations(false)
             .center()
             .visible(false)
+            // La ventana principal solo puede navegar a su propio origen local (evita phishing/XSS remoto).
+            .on_navigation(|url| {
+                matches!(url.scheme(), "tauri" | "about" | "data" | "blob")
+                    || (matches!(url.scheme(), "http" | "https")
+                        && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")))
+            })
             .build()?;
 
             let win_close = win.clone();
@@ -598,12 +672,17 @@ pub fn run() {
                 show_main(&handle);
             }
 
-            // Hilo que actualiza el estado de Steam en la bandeja cada 5 segundos
+            // Hilo que actualiza el estado de Steam en la bandeja y publica now-playing.json cada 5 s.
+            // El motor local lee ese archivo (barato) en lugar de lanzar `reg query` en cada consulta.
             let tray_app = handle.clone();
+            let now_playing_path = data_dir(&handle).join("now-playing.json");
             std::thread::spawn(move || {
                 let mut last = String::new();
                 loop {
-                    let txt = status_text();
+                    let accounts = local_accounts();
+                    let running = running_game();
+                    write_now_playing(&now_playing_path, running.as_ref());
+                    let txt = status_text_from(&accounts, running.as_ref());
                     if txt != last {
                         last = txt.clone();
                         let _ = status_item.set_text(txt.clone());

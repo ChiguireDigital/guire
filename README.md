@@ -18,7 +18,7 @@ Aplicación de escritorio para Windows que reúne tus horas jugadas, logros y bi
 
 Güire se conecta a tu cuenta de Steam mediante **Steam OpenID** y muestra tu actividad en un solo lugar: tiempo jugado por día, semana, mes y año, logros y platinos por año, biblioteca completa, detalle por juego y comparación de bibliotecas con amigos.
 
-También incluye una **cuenta de demostración** con datos de ejemplo para probar la aplicación sin conectar Steam. La interfaz está disponible en español, con ventana propia sin bordes y un tamaño base de 1200 × 740.
+También incluye una **cuenta de demostración** con datos de ejemplo para probar la aplicación sin conectar Steam. La interfaz está disponible en **español, inglés, portugués (Brasil), francés y alemán**, con ventana propia sin bordes y un tamaño base de 1200 × 740.
 
 ## Capturas
 
@@ -56,6 +56,15 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
+
+## Novedades de la 0.10.0
+
+- **Cinco idiomas:** español, inglés, portugués (Brasil), francés y alemán. El selector está en **Ajustes → Idioma de la aplicación**, se guarda en el equipo y cambia al instante toda la interfaz, los números, las fechas y los nombres de países.
+- **Portadas que encajan:** Güire obtiene las cápsulas verticales oficiales de Steam por lotes (incluidos los juegos nuevos con recursos con hash, como *Death Stranding 2* o *Control Resonant*), usa marcos 2:3 y, si solo hay arte horizontal, lo muestra contenido sobre un fondo oscuro sin recortar el título.
+- **Tiempo jugado corregido:** si una cuenta pasó de tener las horas ocultas a públicas, el histórico ya no se cuenta como horas jugadas hoy. La primera vez que aparecen las horas se toma como línea base y los minutos nuevos sí se registran por día. También se limpió el historial inflado en la nube.
+- **Carga más rápida:** Inicio responde al instante sin esperar a Steam, las imágenes usan versiones ligeras (portada 600×900 y cabecera 2x en lugar de fondos 2x de hasta 2 MB), los avatares se cargan en tamaño medio y solo al ser visibles, las pantallas se dividen por rutas y los datos ya visitados se reutilizan.
+- **Seguridad reforzada:** el servidor local solo escucha en `127.0.0.1`, valida `Host` y `Origin`, añade CSP y cabeceras de seguridad, limita el tamaño de las peticiones y protege el inicio de sesión con OpenID y estado de un solo uso. Güire Cloud 1.2.2 añade límites de frecuencia, límites de cuerpo, hash PBKDF2 para el panel de creador y validación estricta de OpenID.
+- **Rendimiento:** el indicador **Jugando** se lee de un archivo que actualiza el proceso nativo (sin lanzar `reg query` cada vez), se reducen las consultas periódicas y el arte que falta se completa en segundo plano.
 
 ## Novedades de la 0.9.7
 

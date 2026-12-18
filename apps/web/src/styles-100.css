@@ -1,0 +1,32 @@
+/* =====================================================================
+   Güire 0.10 — portadas que encajan, arte ligero y selector de idioma
+   ===================================================================== */
+
+/* Portadas: marco 2:3 igual que las cápsulas oficiales de Steam (600×900) */
+.gcell .gcover { aspect-ratio: 2 / 3; }
+.cover img { background: transparent; }
+.cover.is-landscape, .cover.is-icon {
+  background: radial-gradient(circle at 50% 35%, #2B1219, #12070A 78%);
+}
+.cover.is-landscape img, .cover.is-icon img { object-fit: contain; }
+.cover.is-icon img { padding: 8%; }
+
+/* Fondos hero: una sola imagen <img> con carga secuencial y sin recortes raros */
+.backdrop-art { width: 100%; height: 100%; object-fit: cover; object-position: center 34%; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
+img.hero-art { background: #12070A; }
+img.hero-game-art { object-position: center 36%; }
+
+/* ============================ IDIOMA (Ajustes) ============================ */
+.lang-panel { grid-column: 1 / -1; }
+.lang-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.lang-current { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.lang-current b { font-size: 13px; font-weight: 600; color: var(--text); }
+.lang-current span { font-size: 11.5px; color: var(--muted); }
+.lang-select-wrap { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.lang-select-wrap svg { width: 14px; height: 14px; color: var(--gold); flex-shrink: 0; }
+.lang-select {
+  height: 36px; min-width: 190px; padding: 0 10px; border: 1px solid var(--line-gold); border-radius: 0;
+  background: var(--surface-2); color: var(--text); font-family: var(--font-body); font-size: 12.5px; font-weight: 550;
+  cursor: pointer; outline: 0;
+}
+.lang-select:focus-visible { border-color: var(--gold-2); box-shadow: 0 0 0 2px rgba(217, 179, 108, .18); }

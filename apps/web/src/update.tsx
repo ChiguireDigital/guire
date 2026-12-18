@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { APP_VERSION } from './version';
+import { useI18n } from './i18n';
+
+type TFunc = (key: string, vars?: Record<string, string | number>) => string;
 
 export type UpdatePhase = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'restarting' | 'error';
 export type UpdateState = {
@@ -30,44 +33,45 @@ export function isTauriApp(): boolean {
   return typeof window !== 'undefined' && !!(window as any).__TAURI_INTERNALS__;
 }
 
-export function updateButtonLabel(state: UpdateState): string {
+export function updateButtonLabel(state: UpdateState, t: TFunc): string {
   switch (state.phase) {
-    case 'checking': return 'Buscando…';
-    case 'up-to-date': return 'Al día';
-    case 'available': return `Nueva versión v${state.version || ''}`;
-    case 'downloading': return state.progress ? `Descargando ${state.progress}%` : 'Descargando…';
-    case 'restarting': return 'Reiniciando…';
-    case 'error': return 'Reintentar';
-    default: return 'Actualizar';
+    case 'checking': return t('update.checking');
+    case 'up-to-date': return t('update.upToDate');
+    case 'available': return t('update.available', { version: state.version || '' });
+    case 'downloading': return state.progress ? t('update.downloadingPct', { n: state.progress }) : t('update.downloading');
+    case 'restarting': return t('update.restarting');
+    case 'error': return t('update.retry');
+    default: return t('update.update');
   }
 }
 
-export function updateStatusText(state: UpdateState): string {
+export function updateStatusText(state: UpdateState, t: TFunc): string {
   switch (state.phase) {
-    case 'checking': return 'Consultando GitHub Releases…';
-    case 'up-to-date': return `Tienes la última versión (v${APP_VERSION}).`;
-    case 'available': return `Nueva versión v${state.version || ''} disponible. Iniciando descarga…`;
-    case 'downloading': return `Descargando Güire v${state.version || ''}…`;
-    case 'restarting': return 'Instalando y reiniciando Güire. Tus datos se conservan.';
-    case 'error': return state.error || 'No pudimos comprobar la actualización.';
-    default: return 'Comprueba si hay una versión nueva.';
+    case 'checking': return t('update.statusChecking');
+    case 'up-to-date': return t('update.statusUpToDate', { version: APP_VERSION });
+    case 'available': return t('update.statusAvailable', { version: state.version || '' });
+    case 'downloading': return t('update.statusDownloading', { version: state.version || '' });
+    case 'restarting': return t('update.statusRestarting');
+    case 'error': return state.error || t('update.errDefault');
+    default: return t('update.statusIdle');
   }
 }
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-function friendlyUpdateError(e: any): string {
+function friendlyUpdateError(e: any, t: TFunc): string {
   const raw = String(e?.message || e || '').replace(/^Error:\s*/i, '').trim();
   if (/network|fetch|dns|connect|timed? ?out|timeout|offline|unreachable/i.test(raw)) {
-    return 'Sin conexión con GitHub. Revisa tu internet e inténtalo de nuevo.';
+    return t('update.errNetwork');
   }
   if (/signature|firma|verify/i.test(raw)) {
-    return 'La firma de la actualización no es válida. Descárgala manualmente desde GitHub Releases.';
+    return t('update.errSignature');
   }
-  return raw ? raw.slice(0, 180) : 'No pudimos comprobar la actualización. Inténtalo de nuevo.';
+  return raw ? raw.slice(0, 180) : t('update.errRetry');
 }
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
+  const { t } = useI18n();
   const supported = useMemo(() => isTauriApp(), []);
   const [state, setState] = useState<UpdateState>({ phase: 'idle' });
   const busyRef = useRef(false);
@@ -117,11 +121,11 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       } catch { /* la app se cerrará igualmente */ }
     } catch (e: any) {
       try { if (update?.close) await update.close(); } catch { /* noop */ }
-      setState({ phase: 'error', error: friendlyUpdateError(e) });
+      setState({ phase: 'error', error: friendlyUpdateError(e, t) });
     } finally {
       busyRef.current = false;
     }
-  }, [supported]);
+  }, [supported, t]);
 
   const value = useMemo<UpdateCtxValue>(() => ({ supported, state, busy, checkAndUpdate }), [supported, state, busy, checkAndUpdate]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

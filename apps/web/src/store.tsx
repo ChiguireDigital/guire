@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { api } from './api';
 import { AlertCircle, Check, Copy, ExternalLink, Heart, X } from 'lucide-react';
 import { fmtMoney } from './format';
+import { useI18n } from './i18n';
 import FeedbackModal from './components/FeedbackModal';
 
 const Ctx = createContext<any>(null);
@@ -19,7 +20,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const refreshMe = useCallback(async () => {
     try {
-      const d = await api('/api/me');
+      const d = await api('/api/me', { fresh: true });
       setMe(d);
       return d;
     } catch {
@@ -67,6 +68,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 const AMOUNTS = [500, 1000, 2000, 3000];
 
 function SupportModal({ onClose, recordSupport, toast }: { onClose: () => void; recordSupport: (c: number, m: string) => Promise<any>; toast: (t: string, k?: 'ok' | 'err') => void }) {
+  const { t } = useI18n();
   const [info, setInfo] = useState<any>(null);
   const [amount, setAmount] = useState(1000);
   const [busy, setBusy] = useState(false);
@@ -74,7 +76,7 @@ function SupportModal({ onClose, recordSupport, toast }: { onClose: () => void; 
   const [sentAmount, setSentAmount] = useState(1000);
 
   useEffect(() => {
-    api('/api/support/info').then(setInfo).catch(() => setInfo({ configured: false }));
+    api('/api/support/info', { fresh: true }).then(setInfo).catch(() => setInfo({ configured: false }));
   }, []);
 
   useEffect(() => {
@@ -87,8 +89,8 @@ function SupportModal({ onClose, recordSupport, toast }: { onClose: () => void; 
     ? [
         info.yape && { key: 'yape', label: 'Yape', value: info.yape, kind: 'phone' },
         info.plin && { key: 'plin', label: 'Plin', value: info.plin, kind: 'phone' },
-        info.paypal && { key: 'paypal', label: 'PayPal', href: info.paypal, kind: 'link' },
-        info.kofi && { key: 'kofi', label: 'Ko-fi', href: info.kofi, kind: 'link' },
+        info.paypal && { key: 'paypal', label: 'PayPal', value: info.paypal, kind: 'link' },
+        info.kofi && { key: 'kofi', label: 'Ko-fi', value: info.kofi, kind: 'link' },
       ].filter(Boolean)
     : [];
   const configured = methods.length > 0;
@@ -102,44 +104,42 @@ function SupportModal({ onClose, recordSupport, toast }: { onClose: () => void; 
       setSentAmount(refAmount);
       const res = await recordSupport(refAmount, primaryMethod);
       setDone(res);
-      toast('Gracias por tu apoyo.');
+      toast(t('support.recordedToast'));
     } catch (e: any) {
-      toast(e.message || 'No se pudo registrar el apoyo', 'err');
+      toast(e.message || t('support.errorToast'), 'err');
     } finally {
       setBusy(false);
     }
   }
 
   function copyText(text: string, label: string) {
-    navigator.clipboard?.writeText(text).then(() => toast(`${label} copiado`)).catch(() => {});
+    navigator.clipboard?.writeText(text).then(() => toast(t('common.copied', { label }))).catch(() => {});
   }
 
   return (
     <div className="overlay" onClick={onClose}>
       <div className="modal support-modal" role="dialog" aria-modal="true" aria-labelledby="support-title" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="Cerrar"><X size={17} /></button>
+        <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         {done ? (
           <div className="thanks-box">
-            <div className="kicker gold">GRACIAS</div>
-            <h2 id="support-title">Gracias por tu apoyo.</h2>
+            <div className="kicker gold">{t('support.thanksKicker')}</div>
+            <h2 id="support-title">{t('support.thanksTitle')}</h2>
             <p className="modal-lead">
-              {sentAmount > 0 ? `Registramos tu apoyo de ${fmtMoney(sentAmount)}.` : 'Registramos tu apoyo.'} Tu contribución ayuda a mantener Güire.
-              {done.totalCents ? ` Llevas ${fmtMoney(done.totalCents)} en total.` : ''}
+              {sentAmount > 0 ? t('support.thanksText', { amount: fmtMoney(sentAmount) }) : t('support.thanksTextNoAmount')}
+              {done.totalCents ? t('support.thanksTotal', { total: fmtMoney(done.totalCents) }) : ''}
             </p>
-            <button className="btn btn-primary btn-block" onClick={onClose} style={{ marginTop: 16 }}>Cerrar</button>
+            <button className="btn btn-primary btn-block" onClick={onClose} style={{ marginTop: 16 }}>{t('common.close')}</button>
           </div>
         ) : (
           <>
-            <div className="kicker gold">APOYO AL PROYECTO</div>
-            <h2 id="support-title" className="modal-title">Apoyar a Güire</h2>
-            <p className="modal-lead">
-              Güire es gratuito y todas las funciones están disponibles. Si quieres apoyar el proyecto, puedes usar cualquiera de estos medios.
-            </p>
+            <div className="kicker gold">{t('support.kicker')}</div>
+            <h2 id="support-title" className="modal-title">{t('support.title')}</h2>
+            <p className="modal-lead">{t('support.lead')}</p>
             {configured ? (
               <>
                 {hasLocal && (
                   <>
-                    <div className="fb-label">Monto de referencia</div>
+                    <div className="fb-label">{t('support.amountLabel')}</div>
                     <div className="support-amounts">
                       {AMOUNTS.map((a) => (
                         <button type="button" key={a} className={`amount-option ${amount === a ? 'sel' : ''}`} onClick={() => setAmount(a)}>
@@ -152,28 +152,26 @@ function SupportModal({ onClose, recordSupport, toast }: { onClose: () => void; 
                 <div className="support-methods">
                   {methods.map((m) => (
                     <div className="support-method-row" key={m.key}>
-                      <div className="sm-info"><b>{m.label}</b><span>{m.kind === 'phone' ? m.value : m.href.replace(/^https?:\/\//, '')}</span></div>
+                      <div className="sm-info"><b>{m.label}</b><span>{m.kind === 'phone' ? m.value : String(m.value || '').replace(/^https?:\/\//, '')}</span></div>
                       {m.kind === 'phone' ? (
-                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => copyText(m.value, m.label)}><Copy size={12} /> Copiar</button>
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => copyText(m.value, m.label)}><Copy size={12} /> {t('support.copy')}</button>
                       ) : (
-                        <a className="btn btn-ghost btn-sm" href={m.href} target="_blank" rel="noreferrer">Abrir <ExternalLink size={12} /></a>
+                        <a className="btn btn-ghost btn-sm" href={m.value} target="_blank" rel="noreferrer">{t('support.open')} <ExternalLink size={12} /></a>
                       )}
                     </div>
                   ))}
                   <p className="fineprint">
-                    Envía tu apoyo por el medio que prefieras y pulsa el botón para registrarlo.{info.name ? ` A nombre de ${info.name}.` : ''}
+                    {info.name ? t('support.fineprintName', { name: info.name }) : t('support.fineprint')}
                   </p>
                 </div>
               </>
             ) : (
-              <div className="support-note">
-                Los medios de apoyo se publicarán aquí próximamente.
-              </div>
+              <div className="support-note">{t('support.note')}</div>
             )}
             <button type="button" className="btn btn-gold btn-block" onClick={support} disabled={busy || !info || !configured}>
-              <Heart size={13} fill="currentColor" /> {busy ? 'Registrando…' : configured ? (refAmount > 0 ? `Ya apoyé · registrar ${fmtMoney(refAmount)}` : 'Ya apoyé · registrar apoyo') : 'Apoyo aún no disponible'}
+              <Heart size={13} fill="currentColor" /> {busy ? t('support.registering') : configured ? (refAmount > 0 ? t('support.registeredAmount', { amount: fmtMoney(refAmount) }) : t('support.registered')) : t('support.unavailable')}
             </button>
-            <p className="fineprint center">El apoyo es opcional y no desbloquea ninguna función.</p>
+            <p className="fineprint center">{t('support.optionalFineprint')}</p>
           </>
         )}
       </div>

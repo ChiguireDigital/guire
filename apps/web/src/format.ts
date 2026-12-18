@@ -1,5 +1,24 @@
-const nf0 = new Intl.NumberFormat('es-PE', { maximumFractionDigits: 0 });
-const nf1 = new Intl.NumberFormat('es-PE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+let currentLocale = 'es-PE';
+let nf0 = new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 0 });
+let nf1 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+let nf2 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const dateFormats = new Map<string, Intl.DateTimeFormat>();
+let regionNames: Intl.DisplayNames | null = null;
+
+/** Cambia el idioma de números, fechas y nombres de país (lo llama I18nProvider). */
+export function setFormatLocale(locale: string): void {
+  if (!locale || locale === currentLocale) return;
+  currentLocale = locale;
+  nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
+  nf1 = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  nf2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  dateFormats.clear();
+  regionNames = null;
+}
+
+export function getFormatLocale(): string {
+  return currentLocale;
+}
 
 export function fmtInt(n: number | null | undefined): string {
   return nf0.format(Number(n || 0));
@@ -13,25 +32,40 @@ export function fmtHours(h: number | null | undefined): string {
 
 export function fmtMoney(cents: number | null | undefined, currency = 'PEN'): string {
   const v = Number(cents || 0) / 100;
-  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : 'S/';
+  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'PEN' ? 'S/' : `${currency} `;
   const whole = Math.abs(v - Math.round(v)) < 0.005;
-  return `${sym} ${whole ? nf0.format(Math.round(v)) : new Intl.NumberFormat('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v)}`;
+  return `${sym} ${whole ? nf0.format(Math.round(v)) : nf2.format(v)}`;
 }
 
 export function fmtDate(ts: number | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {
   if (!ts) return '—';
-  return new Intl.DateTimeFormat('es-PE', { ...opts, timeZone: 'America/Lima' }).format(new Date(ts * 1000));
+  const key = `${JSON.stringify(opts)}`;
+  let dtf = dateFormats.get(key);
+  if (!dtf) {
+    dtf = new Intl.DateTimeFormat(currentLocale, { ...opts, timeZone: 'America/Lima' });
+    dateFormats.set(key, dtf);
+  }
+  return dtf.format(new Date(ts * 1000));
 }
 
-export function timeAgo(ts: number | null | undefined): string {
-  if (!ts) return 'nunca';
+type TFunc = (key: string, vars?: Record<string, string | number>) => string;
+
+export function timeAgo(ts: number | null | undefined, t?: TFunc): string {
+  const tr: TFunc = t || ((key, vars) => {
+    const es: Record<string, string> = {
+      'time.never': 'nunca', 'time.justNow': 'hace un momento', 'time.minAgo': 'hace {n} min', 'time.hAgo': 'hace {n} h',
+      'time.dAgo': 'hace {n} d', 'time.monthsAgo': 'hace {n} meses', 'time.yearsAgo': 'hace {n} años',
+    };
+    return (es[key] || key).replace(/\{(\w+)\}/g, (_, k) => String(vars?.[k] ?? ''));
+  });
+  if (!ts) return tr('time.never');
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
-  if (diff < 60) return 'hace un momento';
-  if (diff < 3600) return `hace ${Math.floor(diff / 60)} min`;
-  if (diff < 86400) return `hace ${Math.floor(diff / 3600)} h`;
-  if (diff < 86400 * 30) return `hace ${Math.floor(diff / 86400)} d`;
-  if (diff < 86400 * 365) return `hace ${Math.floor(diff / (86400 * 30))} meses`;
-  return `hace ${Math.floor(diff / (86400 * 365))} años`;
+  if (diff < 60) return tr('time.justNow');
+  if (diff < 3600) return tr('time.minAgo', { n: Math.floor(diff / 60) });
+  if (diff < 86400) return tr('time.hAgo', { n: Math.floor(diff / 3600) });
+  if (diff < 86400 * 30) return tr('time.dAgo', { n: Math.floor(diff / 86400) });
+  if (diff < 86400 * 365) return tr('time.monthsAgo', { n: Math.floor(diff / (86400 * 30)) });
+  return tr('time.yearsAgo', { n: Math.floor(diff / (86400 * 365)) });
 }
 
 export function daysSince(ts: number | null | undefined): number {
@@ -58,7 +92,7 @@ const TILE_GRADIENTS = [
   'linear-gradient(135deg,#f59e0b,#b45309)',
 ];
 
-/** Portada vertical de alta calidad de la biblioteca de Steam (library_600x900). null para apps sintéticas de la demo. */
+/** Portada vertical ligera de la biblioteca de Steam (600×900). null para apps sintéticas de la demo. */
 export function steamCoverUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null; // los juegos sintéticos de la demo usan appids 990000000+
@@ -72,32 +106,33 @@ export function steamHeaderUrl(appid: number | string): string | null {
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/header.jpg`;
 }
 
-/** Fondo hero de la biblioteca en máxima calidad (3840×1240). Puede no existir en juegos con assets hasheados. */
+/** Fondo hero 2x (3840×1240). Solo como último recurso: pesa mucho. */
 export function steamHero2xUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero_2x.jpg`;
 }
 
-/** Fondo hero estándar (1920×620). Respaldo de steamHero2xUrl y de juegos como You Know The Drill. */
+/** Fondo hero estándar (1920×620), ligero y suficiente para la interfaz. */
 export function steamHeroUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero.jpg`;
 }
 
-/** Portada vertical 2x (600×900 reales), para fondos grandes. */
+/** Portada vertical 2x (1200×1800 reales), solo como respaldo si falta la de 600×900. */
 export function steamCover2xUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900_2x.jpg`;
 }
 
-/** Nombre del país en español a partir del código ISO de 2 letras (loccountrycode de Steam). */
+/** Nombre del país en el idioma actual a partir del código ISO de 2 letras (loccountrycode de Steam). */
 export function countryName(code?: string | null): string {
   if (!code) return '';
   try {
-    return new Intl.DisplayNames(['es'], { type: 'region' }).of(code.toUpperCase()) || code.toUpperCase();
+    if (!regionNames) regionNames = new Intl.DisplayNames([currentLocale.split('-')[0] || currentLocale], { type: 'region' });
+    return regionNames.of(code.toUpperCase()) || code.toUpperCase();
   } catch {
     return code.toUpperCase();
   }
