@@ -2,6 +2,19 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.7] - 2026-12-18
+
+Small visual design refinements in Settings.
+
+### Changed
+
+- **Design polish:** minor visual cleanup in the Settings panel headers. No functional changes; the interface, language selector, and all five languages work exactly as before.
+
+### Tests
+
+- `smoke-09.mjs` 74/74 (including the five-language selector test); `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots regenerated; `npm audit` 0.
+- Real update **0.11.6 → 0.11.7** from the installed app, keeping Spanish preference and data.
+
 ## [0.11.6] - 2026-12-18
 
 Reliable updates: automatic retries, a Cloudflare mirror for the updater manifest and installer, and clear localized error messages.
@@ -502,6 +515,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.7
 [0.11.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.6
 [0.11.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.5
 [0.11.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.4

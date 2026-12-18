@@ -392,7 +392,6 @@ const pt: Record<string, string> = {
 
   'settings.langKicker': 'INTERFACE · IDIOMA',
   'settings.langTitle': 'Idioma do aplicativo',
-  'settings.langCount': 'IDIOMAS',
   'settings.langHint': 'Mude o idioma de toda a interface na hora. Salvo neste PC.',
   'settings.langSelect': 'Escolher idioma',
   'settings.kicker': 'SISTEMA · CONFIGURAÇÕES',

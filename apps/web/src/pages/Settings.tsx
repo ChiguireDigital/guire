@@ -130,7 +130,6 @@ export default function SettingsPage() {
               <div className="kicker">{t('settings.langKicker')}</div>
               <h2 className="panel-title">{t('settings.langTitle')}</h2>
             </div>
-            <span className="tag gold"><Languages size={12} /> {LANGS.length} {t('settings.langCount')}</span>
           </div>
           <div className="lang-row">
             <div className="lang-current">

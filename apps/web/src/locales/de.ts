@@ -392,7 +392,6 @@ const de: Record<string, string> = {
 
   'settings.langKicker': 'OBERFLÄCHE · SPRACHE',
   'settings.langTitle': 'App-Sprache',
-  'settings.langCount': 'SPRACHEN',
   'settings.langHint': 'Ändere die Sprache der gesamten Oberfläche sofort. Wird auf diesem PC gespeichert.',
   'settings.langSelect': 'Sprache wählen',
   'settings.kicker': 'SYSTEM · EINSTELLUNGEN',
