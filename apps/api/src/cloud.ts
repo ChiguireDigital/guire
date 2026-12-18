@@ -1,7 +1,7 @@
 import { CLOUD_URL } from './env.ts';
 import { get, all, run, tx, nowSec, todayLima } from './db.ts';
 
-/** Sincronización en la nube (Güire Cloud): vinculación de cuenta, eventos canónicos y borrado. */
+/** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
 
 export function cloudEnabled(): boolean {
   return !!CLOUD_URL;
@@ -36,8 +36,8 @@ export type CloudOpenIdResult =
   | { status: 'unavailable' };
 
 /**
- * Pide a Güire Cloud que valide la aserción OpenID contra Steam y emita el token de sincronización.
- * El Worker hace la única verificación contra Steam (evita reutilizar la aserción dos veces).
+ * Asks Güire Cloud to validate the OpenID assertion against Steam and issue the sync token.
+ * The Worker performs the only verification against Steam (avoids reusing the assertion twice).
  */
 export async function linkCloudFromOpenId(query: Record<string, any>): Promise<CloudOpenIdResult> {
   if (!CLOUD_URL) return { status: 'unavailable' };
@@ -50,14 +50,14 @@ export async function linkCloudFromOpenId(query: Record<string, any>): Promise<C
     });
     if (res.status === 400 || res.status === 401 || res.status === 403) return { status: 'invalid' };
     if (!res.ok) {
-      console.warn('[cloud] link falló:', res.status);
+      console.warn('[cloud] link failed:', res.status);
       return { status: 'unavailable' };
     }
     const j: any = await res.json();
     const steamid = String(j?.steamid || '');
     const token = String(j?.token || '');
     if (!j?.ok || !/^\d{17}$/.test(steamid) || !token.startsWith('gsc_')) {
-      console.warn('[cloud] link inesperado');
+      console.warn('[cloud] unexpected link response');
       return { status: 'unavailable' };
     }
     return { status: 'ok', steamid, token };
@@ -67,7 +67,7 @@ export async function linkCloudFromOpenId(query: Record<string, any>): Promise<C
   }
 }
 
-/** Guarda el token de sincronización emitido por Güire Cloud para el usuario local. */
+/** Stores the sync token issued by Güire Cloud for the local user. */
 export function saveCloudLink(userId: number, steamid: string, token: string): void {
   run(
     `INSERT INTO cloud_sync (user_id, steamid, token, linked_at) VALUES (?, ?, ?, ?)
@@ -77,9 +77,9 @@ export function saveCloudLink(userId: number, steamid: string, token: string): v
 }
 
 /**
- * Sube los totales actuales de la biblioteca y los eventos locales; el Worker calcula los deltas
- * canónicos (sin duplicar entre dispositivos) y devuelve todos los eventos del usuario.
- * Después reemplaza play_events local por los eventos de la nube.
+ * Uploads current library totals and local events; the Worker computes canonical deltas
+ * (without duplicating across devices) and returns all of the user's events.
+ * Then replaces local play_events with the cloud events.
  */
 export async function syncCloudPlaytime(userId: number, expectedSteamId?: string, opts: { skipDeltas?: boolean } = {}): Promise<boolean> {
   const sync = getCloudSync(userId);
@@ -96,18 +96,18 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
     const res = await fetch(CLOUD_URL + '/sync/playtime', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
-      // skipDeltas: la primera subida tras recuperar horas ocultas fija la línea base sin contar el histórico como horas de hoy.
+      // skipDeltas: the first upload after recovering hidden hours sets the baseline without counting history as today's hours.
       body: JSON.stringify({ date: todayLima(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined }),
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 401) {
-      // Token revocado (por ejemplo, la cuenta se eliminó desde otro dispositivo): hay que volver a vincular.
+      // Token revoked (for example, the account was deleted from another device): must link again.
       run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
-      console.warn('[cloud] token revocado; se requiere volver a iniciar sesión');
+      console.warn('[cloud] token revoked; sign-in is required again');
       return false;
     }
     if (!res.ok) {
-      console.warn('[cloud] sync falló:', res.status);
+      console.warn('[cloud] sync failed:', res.status);
       return false;
     }
     const j: any = await res.json();
@@ -129,7 +129,7 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
   }
 }
 
-/** Borra los datos de sincronización del usuario en la nube (al eliminar la cuenta). */
+/** Deletes the user's cloud sync data (when deleting the account). */
 export async function deleteCloudAccount(userId: number): Promise<void> {
   const sync = getCloudSync(userId);
   if (CLOUD_URL && sync) {

@@ -1,12 +1,12 @@
-// Fuerza un sync completo de un usuario real (repara catálogo de logros, rarezas, platinos y snapshot).
-// Uso: node scripts/resync-user.mjs <userId>   (con el servidor detenido o encendido; no uses la web mientras corre)
+// Forces a full sync of a real user (repairs achievement catalog, rarities, platinums and snapshot).
+// Usage: node scripts/resync-user.mjs <userId>   (with the server stopped or running; don't use the web app while it runs)
 import { startSync } from '../apps/api/src/sync.ts';
 import { get } from '../apps/api/src/db.ts';
 
 const userId = Number(process.argv[2] || 0);
-if (!userId) { console.log('Uso: node scripts/resync-user.mjs <userId>'); process.exit(1); }
+if (!userId) { console.log('Usage: node scripts/resync-user.mjs <userId>'); process.exit(1); }
 const ok = startSync(userId);
-console.log('sync lanzado:', ok);
+console.log('sync started:', ok);
 const t0 = Date.now();
 const timer = setInterval(() => {
   const u = get('SELECT sync_status, sync_progress, sync_message, sync_error FROM users WHERE id = ?', userId);

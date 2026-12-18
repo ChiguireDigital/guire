@@ -45,7 +45,7 @@ export default function Onboarding() {
           return;
         }
         if (s.status === 'error') return;
-      } catch { /* reintentar */ }
+      } catch { /* retry */ }
       if (!stop) timer.current = window.setTimeout(tick, 1200);
     }
     tick();

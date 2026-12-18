@@ -1,10 +1,10 @@
-/* ---------- v0.4.0: feedback de la sección 0.3 ---------- */
+/* ---------- v0.4.0: feedback from section 0.3 ---------- */
 
-/* Casi 100%: fondo con la portada nítida y opacidad (sin blur), para que se distinga el juego */
+/* Almost 100%: background with the crisp cover and opacity (no blur), so the game is recognizable */
 .near-bg{inset:0; filter:none; transform:none; opacity:.5; background-size:cover; background-position:center 30%; background-repeat:no-repeat;}
 .near-bg-fade{background:linear-gradient(180deg, rgba(8,14,28,.30) 0%, rgba(8,14,28,.55) 45%, rgba(8,14,28,.9) 100%);}
 
-/* Horas: mejor período y promedio según el rango (rescatado de Historial) */
+/* Hours: best period and average by range (rescued from History) */
 .hours-stats{display:flex; gap:10px; flex-wrap:wrap; margin-top:10px;}
 .hs-item{display:flex; align-items:center; gap:8px; padding:7px 11px; border-radius:11px; background:rgba(148,163,184,.045); border:1px solid var(--border); min-width:0;}
 .hs-ic{width:28px; height:28px; border-radius:9px; display:flex; align-items:center; justify-content:center; flex-shrink:0;}
@@ -14,14 +14,14 @@
 .hs-item span{font-size:10px; color:var(--muted); font-weight:600; letter-spacing:.2px;}
 .hs-item b{font-size:12px; color:#e9eefc; font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;}
 
-/* Banderita de país */
+/* Country flag */
 .country-flag{display:inline-flex; align-items:center; gap:5px; vertical-align:-1px;}
 .country-flag .flag{width:19px; height:14px; object-fit:cover; border-radius:3px; box-shadow:0 0 0 1px rgba(255,255,255,.18); display:inline-block; flex-shrink:0;}
 .country-flag .flag-code{font-size:10px; font-weight:700; color:var(--muted);}
 .country-flag .country-name{font-weight:600;}
 .umeta .country-flag .flag{width:15px; height:11px;}
 
-/* Amigos: ventana/modal de comparación de bibliotecas */
+/* Friends: library comparison window/modal */
 .compare-modal{max-width:900px; max-height:88vh; display:flex; flex-direction:column; padding:22px 24px 18px; overflow:hidden;}
 .cmp-tag{display:inline-flex; align-items:center; gap:6px; font-size:10px; font-weight:800; letter-spacing:1.4px; color:#67e8f9;}
 .compare-modal h2{font-size:22px; font-weight:800; letter-spacing:-.4px; margin-top:7px;}

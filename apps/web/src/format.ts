@@ -1,11 +1,11 @@
-let currentLocale = 'es-PE';
+let currentLocale = 'en-US';
 let nf0 = new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 0 });
 let nf1 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 let nf2 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 let regionNames: Intl.DisplayNames | null = null;
 
-/** Cambia el idioma de números, fechas y nombres de país (lo llama I18nProvider). */
+/** Changes the language for numbers, dates and country names (called by I18nProvider). */
 export function setFormatLocale(locale: string): void {
   if (!locale || locale === currentLocale) return;
   currentLocale = locale;
@@ -62,11 +62,11 @@ type TFunc = (key: string, vars?: Record<string, string | number>) => string;
 
 export function timeAgo(ts: number | null | undefined, t?: TFunc): string {
   const tr: TFunc = t || ((key, vars) => {
-    const es: Record<string, string> = {
-      'time.never': 'nunca', 'time.justNow': 'hace un momento', 'time.minAgo': 'hace {n} min', 'time.hAgo': 'hace {n} h',
-      'time.dAgo': 'hace {n} d', 'time.monthsAgo': 'hace {n} meses', 'time.yearsAgo': 'hace {n} años',
+    const en: Record<string, string> = {
+      'time.never': 'never', 'time.justNow': 'just now', 'time.minAgo': '{n} min ago', 'time.hAgo': '{n} h ago',
+      'time.dAgo': '{n} d ago', 'time.monthsAgo': '{n} months ago', 'time.yearsAgo': '{n} years ago',
     };
-    return (es[key] || key).replace(/\{(\w+)\}/g, (_, k) => String(vars?.[k] ?? ''));
+    return (en[key] || key).replace(/\{(\w+)\}/g, (_, k) => String(vars?.[k] ?? ''));
   });
   if (!ts) return tr('time.never');
   const diff = Math.max(0, Math.floor(Date.now() / 1000) - ts);
@@ -102,42 +102,42 @@ const TILE_GRADIENTS = [
   'linear-gradient(135deg,#f59e0b,#b45309)',
 ];
 
-/** Portada vertical ligera de la biblioteca de Steam (600×900). null para apps sintéticas de la demo. */
+/** Lightweight vertical Steam library cover (600×900). null for synthetic demo apps. */
 export function steamCoverUrl(appid: number | string): string | null {
   const id = Number(appid);
-  if (!id || id >= 900000000) return null; // los juegos sintéticos de la demo usan appids 990000000+
+  if (!id || id >= 900000000) return null; // synthetic demo games use appids 990000000+
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900.jpg`;
 }
 
-/** Cabecera de la tienda (460x215), usada como respaldo de las portadas. */
+/** Store header (460x215), used as a fallback for covers. */
 export function steamHeaderUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/header.jpg`;
 }
 
-/** Fondo hero 2x (3840×1240). Solo como último recurso: pesa mucho. */
+/** 2x hero background (3840×1240). Last resort only: it's very heavy. */
 export function steamHero2xUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero_2x.jpg`;
 }
 
-/** Fondo hero estándar (1920×620), ligero y suficiente para la interfaz. */
+/** Standard hero background (1920×620), lightweight and sufficient for the UI. */
 export function steamHeroUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_hero.jpg`;
 }
 
-/** Portada vertical 2x (1200×1800 reales), solo como respaldo si falta la de 600×900. */
+/** 2x vertical cover (actual 1200×1800), only as a fallback if the 600×900 one is missing. */
 export function steamCover2xUrl(appid: number | string): string | null {
   const id = Number(appid);
   if (!id || id >= 900000000) return null;
   return `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/library_600x900_2x.jpg`;
 }
 
-/** Nombre del país en el idioma actual a partir del código ISO de 2 letras (loccountrycode de Steam). */
+/** Country name in the current language from the 2-letter ISO code (Steam's loccountrycode). */
 export function countryName(code?: string | null): string {
   if (!code) return '';
   try {
@@ -148,7 +148,7 @@ export function countryName(code?: string | null): string {
   }
 }
 
-/** URL de la banderita (PNG 40px de ancho) para el código de país. */
+/** Little flag URL (PNG 40px wide) for the country code. */
 export function flagUrl(code?: string | null): string | null {
   if (!code || code.length !== 2) return null;
   return `https://flagcdn.com/w40/${code.toLowerCase()}.png`;

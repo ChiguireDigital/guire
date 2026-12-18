@@ -1,5 +1,5 @@
-// QA visual 0.9.0: capturas a la ventana base 1200×740 con Edge headless (Playwright Core) + móvil 390.
-// Uso: node scripts/shots.mjs   (requiere el servidor en http://127.0.0.1:8787)
+// Visual QA: screenshots at the 1200×740 base window with headless Edge (Playwright Core) + 390 mobile.
+// Usage: node scripts/shots.mjs   (requires the server at http://127.0.0.1:8787)
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -28,28 +28,29 @@ async function elShot(name, locator) {
   console.log('shot', name);
 }
 
+// Fresh context: the default UI language is English.
 await page.goto(BASE + '/login', { waitUntil: 'networkidle' });
 await page.waitForTimeout(900);
 await shot('01-login');
 
-const demoBtn = page.getByRole('button', { name: /Entrar con cuenta demo/i });
+const demoBtn = page.getByRole('button', { name: /Enter demo account/i });
 if (await demoBtn.count()) await demoBtn.first().click();
 else await page.goto(BASE + '/', { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
+await page.waitForSelector('text=Time played', { timeout: 25000 });
 await page.waitForTimeout(2200);
 await shot('02-inicio', { fullPage: true });
 
-// Tiempo jugado: número grande por intervalo + Top 5
-const paneTiempo = page.locator('.split-time .pane').first();
-for (const [tab, name] of [['Día', '03-tiempo-dia'], ['Semana', '04-tiempo-semana'], ['Mes', '05-tiempo-mes'], ['Año', '06-tiempo-anio']]) {
+// Time played: big number per range + Top 5
+const paneTime = page.locator('.split-time .pane').first();
+for (const [tab, name] of [['Day', '03-tiempo-dia'], ['Week', '04-tiempo-semana'], ['Month', '05-tiempo-mes'], ['Year', '06-tiempo-anio']]) {
   await page.getByRole('tab', { name: tab, exact: true }).click();
   await page.waitForTimeout(500);
-  await elShot(name, paneTiempo);
+  await elShot(name, paneTime);
 }
-await page.getByRole('tab', { name: 'Mes', exact: true }).click();
+await page.getByRole('tab', { name: 'Month', exact: true }).click();
 await page.waitForTimeout(300);
 
-// Popover de platinos
+// Platinums popover
 const starBtn = page.locator('.pane-years button.ybar-plat.has').last();
 await starBtn.scrollIntoViewIfNeeded();
 await starBtn.hover();
@@ -59,7 +60,7 @@ await shot('07-platinos-popover');
 await page.mouse.move(8, 8);
 await page.waitForTimeout(300);
 
-// Casi 100%
+// Almost 100%
 const nearCard = page.locator('.near-card').first();
 await nearCard.scrollIntoViewIfNeeded();
 await page.waitForTimeout(1600);
@@ -68,40 +69,41 @@ await page.locator('.near-arrow.right').click();
 await page.waitForTimeout(1500);
 await elShot('08b-casi-100-siguiente', nearCard);
 
-// Logros (página completa)
+// Achievements (full page)
 await page.goto(BASE + '/logros', { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Mis platinos', { timeout: 10000 });
+await page.waitForSelector('text=My platinums', { timeout: 10000 });
 await page.waitForTimeout(1800);
 await shot('09-logros', { fullPage: true });
 
-// Mis juegos
+// My games
 await page.goto(BASE + '/juegos', { waitUntil: 'networkidle' });
 await page.waitForSelector('.gcell', { timeout: 10000 });
 await page.waitForTimeout(1000);
 await shot('10-mis-juegos');
 
-// Detalle (página completa)
+// Detail (full page)
 await page.goto(BASE + '/juegos/1145360?plan=1', { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Plan de logros', { timeout: 10000 });
+await page.waitForSelector('text=Achievement plan', { timeout: 10000 });
 await page.waitForTimeout(1600);
 await shot('11-detalle-juego', { fullPage: true });
 
-// Amigos + comparador
+// Friends + compare
 await page.goto(BASE + '/amigos', { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Tus amigos', { timeout: 10000 });
+await page.waitForSelector('text=Your friends', { timeout: 10000 });
 await page.waitForTimeout(1000);
 await shot('12-amigos');
-await page.getByRole('button', { name: /Comparar bibliotecas/i }).first().click();
+await page.getByRole('button', { name: /Compare libraries/i }).first().click();
 await page.waitForSelector('.compare-modal .cmp-item', { timeout: 15000 });
 await page.waitForTimeout(700);
 await shot('13-comparar-bibliotecas');
 await page.locator('.compare-modal .modal-close').first().click();
 await page.waitForTimeout(300);
 
-// Ajustes + apoyo
+// Settings + support
 await page.goto(BASE + '/ajustes', { waitUntil: 'networkidle' });
-await page.waitForSelector('text=Apoyar a Güire', { timeout: 10000 });
-// Esperar a que /api/support/info termine de cargar en el panel de apoyo antes de decidir si hay medios publicados.
+await page.waitForSelector('.support-panel', { timeout: 15000 });
+await page.waitForSelector('.lang-select', { timeout: 10000 });
+// Wait for /api/support/info to finish loading in the support panel before deciding if methods are published.
 await page.waitForFunction(() => {
   const panel = document.querySelector('.support-panel');
   const btn = panel && panel.querySelector('button');
@@ -110,8 +112,8 @@ await page.waitForFunction(() => {
 }, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(900);
 await shot('14-ajustes', { fullPage: true });
-// La captura del modal de apoyo solo se genera cuando hay medios de pago publicados.
-const supportBtn = page.locator('.support-panel button').filter({ hasText: /Apoyar al proyecto|Apoyar de nuevo/i }).first();
+// The support modal screenshot is only generated when support methods are published.
+const supportBtn = page.locator('.support-panel button').filter({ hasText: /Support the project|Support again/i }).first();
 if (await supportBtn.count() && await supportBtn.isEnabled()) {
   await supportBtn.click();
   await page.waitForSelector('.support-modal .support-method-row', { timeout: 8000 });
@@ -119,28 +121,43 @@ if (await supportBtn.count() && await supportBtn.isEnabled()) {
   await shot('15-apoyo-modal');
   await page.locator('.support-modal .modal-close').first().click();
 } else {
-  console.log('shot 15-apoyo-modal omitido: medios de apoyo aún no configurados');
+  console.log('shot 15-apoyo-modal skipped: support methods are not configured yet');
 }
 await ctx.close();
 
-// Móvil 390×844
+// Mobile 390×844
 const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 });
 const mp = await mctx.newPage();
 mp.on('pageerror', (e) => errors.push('MOBILE PAGEERROR: ' + e.message));
 await mp.goto(BASE + '/login', { waitUntil: 'networkidle' });
-await mp.getByRole('button', { name: /Entrar con cuenta demo/i }).first().click();
-await mp.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
+await mp.getByRole('button', { name: /Enter demo account/i }).first().click();
+await mp.waitForSelector('text=Time played', { timeout: 25000 });
 await mp.waitForTimeout(2000);
 await mp.screenshot({ path: path.join(OUT, '16-inicio-movil.png'), fullPage: true });
 console.log('shot 16-inicio-movil');
 await mp.goto(BASE + '/amigos', { waitUntil: 'networkidle' });
 await mp.waitForTimeout(1000);
-await mp.getByRole('button', { name: /Comparar bibliotecas/i }).first().click();
+await mp.getByRole('button', { name: /Compare libraries/i }).first().click();
 await mp.waitForSelector('.compare-modal .cmp-item', { timeout: 15000 });
 await mp.waitForTimeout(600);
 await mp.screenshot({ path: path.join(OUT, '17-comparar-movil.png') });
 console.log('shot 17-comparar-movil');
 await mctx.close();
+
+// Taskbar game widget preview (mocked local now-playing endpoint, default English UI)
+const wctx = await browser.newContext({ viewport: { width: 244, height: 86 }, deviceScaleFactor: 1 });
+const wp = await wctx.newPage();
+wp.on('pageerror', (e) => errors.push('WIDGET PAGEERROR: ' + e.message));
+const nowSec = Math.floor(Date.now() / 1000);
+await wp.route('**/api/local/now-playing-info', (route) => route.fulfill({
+  json: { game: { appid: 1145360, name: 'Hades', startedAt: nowSec - 754, coverImage: null, cardImage: null, headerImage: null, iconUrl: null } },
+}));
+await wp.goto(BASE + '/widget', { waitUntil: 'networkidle' });
+await wp.waitForSelector('.gw-card', { timeout: 10000 });
+await wp.waitForTimeout(800);
+await wp.screenshot({ path: path.join(OUT, '18-game-widget.png'), omitBackground: true });
+console.log('shot 18-game-widget');
+await wctx.close();
 
 console.log('CONSOLE ERRORS:', JSON.stringify(errors.slice(0, 10)));
 await browser.close();

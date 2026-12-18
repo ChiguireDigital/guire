@@ -1,7 +1,7 @@
-// Genera el backend autocontenido para la app de escritorio:
-//  - apps/desktop/server/guire-server.mjs  (API Hono + UI de apps/web/dist embebida en base64)
-//  - apps/desktop/src-tauri/binaries/node-<target-triple>.exe (sidecar Node)
-// Uso: npm run build && node scripts/build-sidecar.mjs
+// Builds the self-contained backend for the desktop app:
+//  - apps/desktop/server/guire-server.mjs  (Hono API + apps/web/dist UI embedded as base64)
+//  - apps/desktop/src-tauri/binaries/node-<target-triple>.exe (Node sidecar)
+// Usage: npm run build && node scripts/build-sidecar.mjs
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,14 +42,14 @@ function walk(dir, base = dir, out = []) {
 }
 
 if (!fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
-  console.error('Falta apps/web/dist. Ejecuta primero "npm run build".');
+  console.error('Missing apps/web/dist. Run "npm run build" first.');
   process.exit(1);
 }
 
 const embedded = {};
 let totalBytes = 0;
 for (const rel of walk(WEB_DIST).sort()) {
-  // No incrustar restos de depuración que puedan haberse dejado en dist
+  // Don't embed debug leftovers that may have been left in dist
   if (rel === 'worker-deploy.txt' || rel.endsWith('.map')) continue;
   const buf = fs.readFileSync(path.join(WEB_DIST, rel));
   totalBytes += buf.length;
@@ -71,13 +71,13 @@ const result = await build({
   legalComments: 'none',
   define: { __GUIRE_EMBEDDED__: JSON.stringify(embedded) },
   banner: {
-    js: '/* Güire — backend autocontenido (GPL-3.0-only). Incluye Hono y @hono/node-server (MIT); avisos en THIRD_PARTY_NOTICES.md. */',
+    js: '/* Güire — self-contained backend (GPL-3.0-only). Includes Hono and @hono/node-server (MIT); notices in THIRD_PARTY_NOTICES.md. */',
   },
   logLevel: 'info',
 });
 if (result.errors.length) process.exit(1);
 
-// Sidecar Node: copiamos el node.exe actual con el sufijo del target triple que espera Tauri.
+// Node sidecar: copy the current node.exe with the target triple suffix Tauri expects.
 const triple = process.env.TAURI_TARGET_TRIPLE || 'x86_64-pc-windows-msvc';
 const nodeSrc = process.execPath;
 const nodeDst = path.join(BIN_DIR, `node-${triple}.exe`);
@@ -91,6 +91,6 @@ if (fs.existsSync(nodeDst)) {
 if (copyNode) fs.copyFileSync(nodeSrc, nodeDst);
 
 const outStat = fs.statSync(OUT_FILE);
-console.log(`[sidecar] UI embebida: ${Object.keys(embedded).length} archivos (${(totalBytes / 1024).toFixed(0)} KB)`);
+console.log(`[sidecar] embedded UI: ${Object.keys(embedded).length} files (${(totalBytes / 1024).toFixed(0)} KB)`);
 console.log(`[sidecar] backend: ${path.relative(ROOT, OUT_FILE)} (${(outStat.size / 1024).toFixed(0)} KB)`);
-console.log(`[sidecar] node: ${path.relative(ROOT, nodeDst)}${copyNode ? ' (copiado)' : ' (ya estaba)'}`);
+console.log(`[sidecar] node: ${path.relative(ROOT, nodeDst)}${copyNode ? ' (copied)' : ' (already present)'}`);

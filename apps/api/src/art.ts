@@ -3,10 +3,10 @@ import { getStoreItems, storeAssetUrl } from './steam.ts';
 
 const inflight = new Set<number>();
 const ART_TTL = 14 * 86400;
-const ART_SCHEMA = 3; // v3: portada vertical + tarjeta ligera (header_2x) + hero 1920
+const ART_SCHEMA = 3; // v3: vertical cover + lightweight card (header_2x) + 1920 hero
 let queue: Promise<void> = Promise.resolve();
 
-/** true si background_raw es un fondo real de alta resolución (no el placeholder genérico de la tienda). */
+/** true if background_raw is a real high-resolution background (not the generic store placeholder). */
 export function isRealHero(url?: string | null): url is string {
   if (!url) return false;
   if (/\/images\/storepagebackground\//.test(url)) return false;
@@ -16,18 +16,18 @@ export function isRealHero(url?: string | null): url is string {
 function needsArt(g: any, now: number, force: boolean): boolean {
   if (!g || inflight.has(Number(g.appid))) return false;
   if (force) return true;
-  // Versión antigua del arte (sin portada vertical/tarjeta ligera): actualizar una vez con StoreBrowse.
+  // Old art version (no vertical cover/lightweight card): refresh once via StoreBrowse.
   if (Number(g.art_version || 0) < ART_SCHEMA) return true;
-  // Si ya tenemos portada vertical, tarjeta y fondo, no hace falta volver a consultar la tienda.
+  // If we already have a vertical cover, card, and hero background, there is no need to query the store again.
   if (g.cover_image && g.card_image && g.hero_image) return false;
   if (g.art_fetched_at && now - Number(g.art_fetched_at) < ART_TTL) return false;
   return true;
 }
 
 /**
- * Rellena portada vertical, cabecera y fondo hero oficiales usando StoreBrowse por lotes.
- * Imprescindible para juegos nuevos con assets hasheados (Death Stranding 2, Control Resonant,
- * EA FC 27…), cuyas URLs clásicas library_600x900.jpg devuelven 404.
+ * Fills in official vertical cover, header, and hero background using StoreBrowse in batches.
+ * Essential for new games with hashed assets (Death Stranding 2, Control Resonant,
+ * EA FC 27…), whose classic library_600x900.jpg URLs return 404.
  */
 export async function ensureGameArt(appids: number[], opts: { force?: boolean } = {}): Promise<void> {
   const now = nowSec();
@@ -51,17 +51,17 @@ export async function ensureGameArt(appids: number[], opts: { force?: boolean } 
   for (const id of todo) inflight.add(id);
   try {
     const items = await getStoreItems(todo);
-    if (!items) return; // Error de red: se reintenta más tarde sin marcar art_fetched_at.
+    if (!items) return; // Network error: retry later without setting art_fetched_at.
     const fetchedAt = nowSec();
     for (const appid of todo) {
       const item = items.get(appid);
       if (!item) {
-        // La tienda no devolvió el juego: no repetir la consulta en cada carga.
+        // The store did not return the game: do not repeat the query on every load.
         run('UPDATE games SET art_fetched_at = COALESCE(art_fetched_at, ?), art_version = ? WHERE appid = ?', fetchedAt, ART_SCHEMA, appid);
         continue;
       }
       const cover = storeAssetUrl(item, 'library_capsule') || storeAssetUrl(item, 'library_capsule_2x');
-      // Tarjeta/hero de casa: header_2x (920×430) es nítido y pesa 3-5 veces menos que library_hero.
+      // Home card/hero: header_2x (920×430) is sharp and weighs 3-5 times less than library_hero.
       const card = storeAssetUrl(item, 'header_2x') || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'library_hero');
       const hero = storeAssetUrl(item, 'library_hero') || storeAssetUrl(item, 'library_hero_2x') || storeAssetUrl(item, 'raw_page_background');
       const header = storeAssetUrl(item, 'header') || storeAssetUrl(item, 'header_2x');
@@ -82,7 +82,7 @@ export async function ensureGameArt(appids: number[], opts: { force?: boolean } 
   }
 }
 
-/** Encola el arte en segundo plano para que ninguna respuesta HTTP espere a la tienda de Steam. */
+/** Queues art in the background so no HTTP response waits on the Steam store. */
 export function queueGameArt(appids: number[]): void {
   const ids = [...new Set(appids.map(Number).filter((id) => Number.isFinite(id) && id > 0 && id < 900000000))];
   if (!ids.length) return;

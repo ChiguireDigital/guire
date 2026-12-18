@@ -15,19 +15,27 @@ import './styles-091.css';
 import './styles-095.css';
 import './styles-100.css';
 import App from './App';
+import GameWidget from './pages/Widget';
 import { AppProvider } from './store';
 import { UpdateProvider } from './update';
 import { I18nProvider } from './i18n';
+
+// The taskbar widget window only needs the lightweight widget view (no session/update checks).
+const isWidget = window.location.pathname === '/widget';
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <I18nProvider>
-        <UpdateProvider>
-          <AppProvider>
-            <App />
-          </AppProvider>
-        </UpdateProvider>
+        {isWidget ? (
+          <GameWidget />
+        ) : (
+          <UpdateProvider>
+            <AppProvider>
+              <App />
+            </AppProvider>
+          </UpdateProvider>
+        )}
       </I18nProvider>
     </BrowserRouter>
   </React.StrictMode>

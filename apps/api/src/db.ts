@@ -204,7 +204,7 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
 );
 `);
 
-// Migraciones ligeras para bases de datos creadas con versiones anteriores
+// Lightweight migrations for databases created by earlier versions
 {
   const cols = (db.prepare('PRAGMA table_info(users)').all() as any[]).map((r) => r.name);
   if (!cols.includes('supporter')) db.exec('ALTER TABLE users ADD COLUMN supporter INTEGER DEFAULT 0');
@@ -223,7 +223,7 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
   if (!gameCols.includes('art_version')) db.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
 
-  // Precios por país/tienda en tabla propia. Los precios antiguos (siempre cc=pe) se conservan para PE/PEN.
+  // Per-country/store prices in their own table. Old prices (always cc=pe) are preserved for PE/PEN.
   db.exec(`
     INSERT OR IGNORE INTO game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)
     SELECT appid, 'PE', COALESCE(price_currency, 'PEN'), price_cents, price_initial_cents,
@@ -231,7 +231,7 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
            CASE WHEN is_demo = 1 THEN 1 ELSE COALESCE(details_fetched_at, art_fetched_at, CAST(strftime('%s','now') AS INTEGER)) END
     FROM games WHERE price_cents IS NOT NULL
   `);
-  // La tienda de Perú siempre usa soles; así los datos antiguos y la demo no dependen de una consulta de red.
+  // The Peru store always uses soles; this way old data and the demo do not depend on a network query.
   db.exec(`INSERT OR IGNORE INTO app_cache (key, payload, fetched_at) VALUES ('pricecur:v2:PE', '{"currency":"PEN"}', CAST(strftime('%s','now') AS INTEGER))`);
 }
 
@@ -262,7 +262,7 @@ export function nowSec(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-/** YYYY-MM-DD en hora de Lima */
+/** YYYY-MM-DD in Lima time */
 export function todayLima(d: Date = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 }

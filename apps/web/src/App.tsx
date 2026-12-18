@@ -14,6 +14,7 @@ const GamesPage = lazy(() => import('./pages/Games'));
 const GameDetail = lazy(() => import('./pages/GameDetail'));
 const FriendsPage = lazy(() => import('./pages/Friends'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
+const GameWidget = lazy(() => import('./pages/Widget'));
 
 function FullLoader() {
   const { t } = useI18n();
@@ -32,6 +33,7 @@ export default function App() {
   return (
     <Suspense fallback={<FullLoader />}>
       <Routes>
+        <Route path="/widget" element={<GameWidget />} />
         <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <Login />} />
         <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
         <Route element={<Protected><Shell /></Protected>}>

@@ -1,12 +1,12 @@
 /* =====================================================================
-   Güire 0.9.6 — mezcla acordada
-   Se conserva el aspecto 0.9.5 de: Login, menú lateral, barra superior,
-   Amigos/Comparar y Mis juegos (cuadrícula). Inicio, Logros, Detalle,
-   Ajustes y Onboarding vuelven al aspecto 0.9.4 (con paneles sin esquinas
-   redondeadas, dorado y animaciones originales).
+   Güire 0.9.6 — agreed mix
+   The 0.9.5 look is kept for: Login, side menu, top bar,
+   Friends/Compare and My games (grid). Home, Achievements, Detail,
+   Settings and Onboarding return to the 0.9.4 look (with panels without
+   rounded corners, gold and original animations).
    ===================================================================== */
 
-/* Variables nuevas usadas solo por las zonas conservadas */
+/* New variables used only by the preserved areas */
 :root {
   --ink: #090405;
   --shell: #0E0709;
@@ -16,7 +16,7 @@
   --rule-strong: #3A2025;
 }
 
-/* Logo limpio (G con diéresis en crema) y avatares circulares en toda la app */
+/* Clean logo (G with diaeresis in cream) and circular avatars across the app */
 .logo { display: inline-flex; align-items: center; gap: 9px; }
 .logo-mark { display: block; flex-shrink: 0; color: var(--text); }
 .logo-word { font-family: var(--font-logo); font-weight: 690; letter-spacing: -.5px; line-height: 1; color: var(--text); }
@@ -26,7 +26,7 @@
   color: var(--text); box-shadow: inset 0 0 0 1px rgba(239, 230, 218, .16);
 }
 
-/* Paneles, tarjetas, modales y avisos de las pantallas revertidas: sin esquinas redondeadas */
+/* Panels, cards, modals and alerts on the reverted screens: no rounded corners */
 .panel, .hero-game, .spread.split-time, .near-card, .dossier-hero, .dossier-cover,
 .hero-covers .hc, .modal:not(.compare-modal), .alert, .ob-panel, .ob-help, .ob-error-ic,
 .plan-now, .update-state, .support-note, .amount-option, .fb-textarea, .fb-preview-box,
@@ -34,10 +34,10 @@
   border-radius: 0;
 }
 
-/* Un poco de dorado en las etiquetas pequeñas de las pantallas revertidas */
+/* A touch of gold on the small tags of the reverted screens */
 .tag { border-color: var(--line-gold); }
 
-/* Tokens del aspecto 0.9.5 solo en las zonas que se conservan */
+/* 0.9.5 look tokens only in the preserved areas */
 .sidebar, .topbar, .access-page, .page[data-route="/juegos"], .page[data-route="/amigos"] {
   --text: #EFE6DA;
   --text-2: #CCBAB1;
@@ -56,7 +56,7 @@
   line-height: 1.35;
 }
 
-/* ============================ MENÚ LATERAL (0.9.5) ============================ */
+/* ============================ SIDE MENU (0.9.5) ============================ */
 .sidebar {
   width: 224px; flex: 0 0 224px; height: 100vh; position: sticky; top: 0;
   background: var(--shell); border-right: 1px solid var(--line);
@@ -148,7 +148,7 @@
 .uc-name { font-size: 12px; font-weight: 600; }
 .uc-meta { font-size: 10px; color: var(--muted); }
 
-/* ============================ BARRA SUPERIOR (0.9.5) ============================ */
+/* ============================ TOP BAR (0.9.5) ============================ */
 .topbar {
   height: 50px; flex: 0 0 50px; position: sticky; top: 0; z-index: 35;
   display: flex; align-items: center; justify-content: flex-start; gap: 12px; flex-wrap: nowrap;
@@ -182,7 +182,7 @@
 .win-btn:hover { background: rgba(239, 230, 218, .06); color: var(--text); }
 .win-btn.win-close:hover { background: #B3263F; color: #fff; }
 
-/* ============================ PÁGINAS CONSERVADAS (Mis juegos / Amigos) ============================ */
+/* ============================ PRESERVED PAGES (My games / Friends) ============================ */
 .page[data-route="/juegos"], .page[data-route="/amigos"] { padding: 13px 22px 14px; gap: 11px; max-width: none; margin: 0; }
 .page[data-route="/juegos"] .masthead, .page[data-route="/amigos"] .masthead {
   display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; padding-bottom: 8px; border-bottom: 0;
@@ -203,7 +203,7 @@
   font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; flex-shrink: 0;
 }
 
-/* ---------- Mis juegos (cuadrícula 0.9.5) ---------- */
+/* ---------- My games (0.9.5 grid) ---------- */
 .library-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 0 0 9px; border-bottom: 1px solid var(--line); }
 .lib-search { display: flex; align-items: center; gap: 7px; flex: 0 1 236px; width: 236px; min-width: 180px; height: 31px; padding: 0 9px; border-radius: 6px; background: var(--ink); border: 1px solid var(--line); color: var(--faint); font-size: 11.5px; transition: border-color .15s ease; }
 .lib-search:focus-within { border-color: var(--line-2); background: var(--ink); }
@@ -243,7 +243,7 @@
 .page[data-route="/juegos"] .game-empty { margin-top: 4px; }
 .page[data-route="/juegos"] .game-empty .empty { padding: 18px 10px; }
 
-/* ---------- Amigos y comparador (0.9.5) ---------- */
+/* ---------- Friends and compare (0.9.5) ---------- */
 .page[data-route="/amigos"] .kicker { font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .13em; text-transform: uppercase; color: var(--muted); line-height: 1.4; }
 .page[data-route="/amigos"] .ledger { display: grid; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
 .page[data-route="/amigos"] .ledger.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -389,7 +389,7 @@
 .login-report { padding: 0; border: 0; background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 10px; cursor: pointer; text-decoration: none; }
 .login-report:hover { color: var(--text); }
 
-/* ============================ RESPONSIVE (zonas conservadas) ============================ */
+/* ============================ RESPONSIVE (preserved areas) ============================ */
 @media (max-width: 1240px) {
   .search { width: 185px; }
   .tb-now { max-width: 230px; }

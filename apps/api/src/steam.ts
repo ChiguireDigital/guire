@@ -33,7 +33,7 @@ export function sleep(ms: number) {
 }
 
 function apiUrl(path: string, params: Record<string, string | number | undefined>): string {
-  // Con Güire Cloud configurado, las llamadas pasan por el Worker (allí vive la API key).
+  // With Güire Cloud configured, calls go through the Worker (the API key lives there).
   const u = CLOUD_URL ? new URL(`${CLOUD_URL}/steam${path}`) : new URL(API_BASE + path);
   if (!CLOUD_URL) u.searchParams.set('key', STEAM_API_KEY);
   for (const [k, v] of Object.entries(params)) {
@@ -59,7 +59,7 @@ export async function getOwnedGames(steamid: string, includePlayedFree = true): 
   }));
   if (!j || !j.response) return null;
   if (Array.isArray(j.response.games)) return j.response.games;
-  // Sin juegos o perfil privado
+  // No games or private profile
   return null;
 }
 
@@ -102,7 +102,7 @@ export async function getSchemaForGame(appid: number): Promise<any[]> {
 }
 
 export async function getGlobalAchievementPercentages(appid: number): Promise<Record<string, number>> {
-  // Método oficial: GetGlobalAchievementPercentagesForApp (recibe gameid, no appid)
+  // Official method: GetGlobalAchievementPercentagesForApp (takes gameid, not appid)
   const j = await fetchJson(apiUrl('/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v0002/', { gameid: appid }));
   const list = j?.achievementpercentages?.achievements || [];
   const out: Record<string, number> = {};
@@ -110,7 +110,7 @@ export async function getGlobalAchievementPercentages(appid: number): Promise<Re
   return out;
 }
 
-// ---------- Store (endpoints públicos de la tienda; sin key) ----------
+// ---------- Store (public store endpoints; no key) ----------
 let storeNextAt = 0;
 async function storeThrottle(ms = 130) {
   const t = Date.now();
@@ -128,10 +128,10 @@ export async function getAppDetails(appid: number, cc = 'US', lang = 'spanish'):
   return entry.data;
 }
 
-// Appids de referencia (de pago y disponibles en casi todo el mundo) para descubrir la moneda de un país.
+// Reference appids (paid and available almost worldwide) to discover a country's currency.
 const CURRENCY_REF_APPIDS = [1145350, 1245620, 413150, 292030, 1086940];
 
-/** Moneda ISO-4217 que devuelve la tienda de Steam para un país (p. ej. PE→PEN, US→USD, ES→EUR). */
+/** ISO-4217 currency returned by the Steam store for a country (e.g. PE→PEN, US→USD, ES→EUR). */
 export async function getStoreCurrency(country: string): Promise<string | null> {
   const cc = String(country || '').toLowerCase();
   if (!/^[a-z]{2}$/.test(cc)) return null;
@@ -146,7 +146,7 @@ export async function getStoreCurrency(country: string): Promise<string | null> 
   return null;
 }
 
-// ---------- StoreBrowse (arte oficial, incluye juegos con assets hasheados) ----------
+// ---------- StoreBrowse (official art, includes games with hashed assets) ----------
 export type StoreItem = {
   appid: number;
   name?: string;
@@ -154,7 +154,7 @@ export type StoreItem = {
   [key: string]: any;
 };
 
-/** URL completa de un asset de StoreBrowse (p. ej. library_capsule, library_hero). */
+/** Full URL of a StoreBrowse asset (e.g. library_capsule, library_hero). */
 export function storeAssetUrl(item: any, key: string): string | null {
   const assets = item?.assets;
   const fmt = assets?.asset_url_format;
@@ -174,8 +174,8 @@ export type StoreItemsOpts = {
 };
 
 /**
- * Consulta por lotes la información, precios y/o assets oficiales de la tienda (sin clave de API).
- * `country` elige la tienda/región (p. ej. VE devuelve precios en USD; PE en PEN).
+ * Batch-queries official store information, prices, and/or assets (no API key).
+ * `country` selects the store/region (e.g. VE returns USD prices; PE returns PEN).
  */
 export async function getStoreItems(appids: number[], opts: StoreItemsOpts = {}): Promise<Map<number, StoreItem> | null> {
   const out = new Map<number, StoreItem>();

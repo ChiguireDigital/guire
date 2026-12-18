@@ -1,108 +1,115 @@
 <div align="center">
-  <img src="docs/screenshots/02-inicio.png" alt="Güire — Inicio" width="100%">
+  <img src="docs/screenshots/02-inicio.png" alt="Güire — Home" width="100%">
 </div>
 
 # Güire
 
-Aplicación de escritorio para Windows que reúne tus horas jugadas, logros y biblioteca de Steam en una interfaz sobria y ordenada.
+A desktop app for Windows that brings together your Steam playtime, achievements, and library in a clean, orderly interface.
 
-[![Última versión](https://img.shields.io/github/v/release/ChiguireDigital/guire?style=flat-square&color=6E1428&label=descargar)](https://github.com/ChiguireDigital/guire/releases/latest)
-[![Licencia](https://img.shields.io/badge/licencia-GPL--3.0--only-6E1428?style=flat-square)](LICENSE)
-[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-130A0D?style=flat-square)](#descarga-e-instalación)
+[![Latest version](https://img.shields.io/github/v/release/ChiguireDigital/guire?style=flat-square&color=6E1428&label=download)](https://github.com/ChiguireDigital/guire/releases/latest)
+[![License](https://img.shields.io/badge/license-GPL--3.0--only-6E1428?style=flat-square)](LICENSE)
+[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-130A0D?style=flat-square)](#download-and-installation)
 
-[**Descargar para Windows**](https://github.com/ChiguireDigital/guire/releases/latest) · [Guía de uso](docs/GUIA.md) · [Reportar un problema](https://github.com/ChiguireDigital/guire/issues) · [Licencia](LICENSE)
+[**Download for Windows**](https://github.com/ChiguireDigital/guire/releases/latest) · [User guide](docs/GUIA.md) · [Report an issue](https://github.com/ChiguireDigital/guire/issues) · [License](LICENSE)
 
 ---
 
-## Descripción
+## Description
 
-Güire se conecta a tu cuenta de Steam mediante **Steam OpenID** y muestra tu actividad en un solo lugar: tiempo jugado por día, semana, mes y año, logros y platinos por año, biblioteca completa, detalle por juego y comparación de bibliotecas con amigos.
+Güire connects to your Steam account through **Steam OpenID** and shows your activity in one place: playtime by day, week, month, and year, achievements and platinums by year, your full library, per-game details, and library comparison with friends.
 
-También incluye una **cuenta de demostración** con datos de ejemplo para probar la aplicación sin conectar Steam. La interfaz está disponible en **español, inglés, portugués (Brasil), francés y alemán**, con ventana propia sin bordes y un tamaño base de 1200 × 740.
+It also includes a **demo account** with sample data so you can try the app without connecting Steam. The interface is available in **Spanish, English, Portuguese (Brazil), French, and German**; new installations open in English, and any language already saved on the computer (including Spanish) is kept. The app uses its own borderless window with a base size of 1200 × 740.
 
-## Capturas
+## Screenshots
 
-| Inicio | Logros |
+| Home | Achievements |
 |---|---|
-| ![Inicio](docs/screenshots/02-inicio.png) | ![Logros](docs/screenshots/09-logros.png) |
-| **Mis juegos** | **Detalle del juego** |
-| ![Mis juegos](docs/screenshots/10-mis-juegos.png) | ![Detalle](docs/screenshots/11-detalle-juego.png) |
-| **Amigos y comparador** | **Ajustes** |
-| ![Amigos](docs/screenshots/12-amigos.png) | ![Ajustes](docs/screenshots/14-ajustes.png) |
+| ![Home](docs/screenshots/02-inicio.png) | ![Achievements](docs/screenshots/09-logros.png) |
+| **My games** | **Game detail** |
+| ![My games](docs/screenshots/10-mis-juegos.png) | ![Detail](docs/screenshots/11-detalle-juego.png) |
+| **Friends and comparison** | **Settings** |
+| ![Friends](docs/screenshots/12-amigos.png) | ![Settings](docs/screenshots/14-ajustes.png) |
 
-Más capturas en [`docs/screenshots/`](docs/screenshots): acceso, tiempo por día/semana/mes/año, platinos por año, Casi 100%, comparador de bibliotecas y vistas móviles.
+More screenshots in [`docs/screenshots/`](docs/screenshots): sign-in, playtime by day/week/month/year, platinums by year, Almost 100%, library comparison, support modal, mobile views, and the taskbar game widget (`18-game-widget.png`).
 
-## Descarga e instalación
+## Download and installation
 
-1. Entra en [**GitHub Releases**](https://github.com/ChiguireDigital/guire/releases/latest) y descarga `Guire_<versión>_x64-setup.exe`.
-2. Ejecuta el instalador. Se instala solo para tu usuario en `%LOCALAPPDATA%\Güire` y no requiere permisos de administrador.
-3. Abre Güire y elige **Iniciar sesión con Steam** o **Entrar con cuenta demo**.
+1. Go to [**GitHub Releases**](https://github.com/ChiguireDigital/guire/releases/latest) and download `Guire_<version>_x64-setup.exe`.
+2. Run the installer. It installs only for your user in `%LOCALAPPDATA%\Güire` and does not require administrator permissions.
+3. Open Güire and choose **Sign in with Steam** or **Enter with demo account**.
 
-> **SmartScreen:** el instalador no tiene certificado Authenticode de Microsoft, así que Windows puede mostrar un aviso. Pulsa **Más información → Ejecutar de todas formas**. Las actualizaciones automáticas van firmadas y se verifican antes de instalarse.
+> **SmartScreen:** the installer does not have a Microsoft Authenticode certificate, so Windows may show a warning. Click **More info → Run anyway**. Automatic updates are signed and verified before installation.
 
-Requisitos: Windows 10/11 de 64 bits con WebView2. Para sincronizar tu actividad, tu perfil de Steam y los detalles de juego deben estar en **Público** y conviene desactivar **«Mantener siempre privado mi tiempo total de juego»**. Si esa opción está activada, Steam entrega 0 horas a la API: Güire usa entonces las horas que Steam guarda en el equipo y te avisa para que puedas recuperar el historial completo. La guía explica cómo hacerlo.
+Requirements: 64-bit Windows 10/11 with WebView2. To sync your activity, your Steam profile and game details must be set to **Public**, and you should turn off **"Always keep my total playtime private"**. If that option is enabled, Steam returns 0 hours to the API: Güire then uses the hours Steam stores on your computer and notifies you so you can recover the full history. The guide explains how to do this.
 
-### Actualizaciones
+### Updates
 
-Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **Ajustes → 03 Actualizaciones**. Güire comprueba GitHub Releases, descarga el instalador firmado, lo instala y se reinicia conservando tus datos y tu sesión.
+When a new version is available, click **Update** in the sidebar or in **Settings → 03 Updates**. Güire checks GitHub Releases, downloads the signed installer, installs it, and restarts while keeping your data and session.
 
-## Funciones
+## Features
 
-- **Inicio:** resumen con horas totales, juego más jugado, tiempo por día/semana/mes/año con Top 5, logros por año y Casi 100%.
-- **Logros:** Mis platinos, Casi 100%, logros por año con detalle de platinos y tabla de juegos con logros.
-- **Mis juegos:** biblioteca en cuadrícula de portadas con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y progreso de logros.
-- **Detalle:** ficha del juego con arte, plan de logros y lista de logros con iconos reales.
-- **Amigos:** lista con filtro y comparador de bibliotecas (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
-- **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
-- **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
+- **Home:** summary with total hours, most-played game, playtime by day/week/month/year with Top 5, achievements by year, and Almost 100%.
+- **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
+- **My games:** library in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, and achievement progress.
+- **Detail:** game sheet with art, achievement plan, and achievement list with real icons.
+- **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
+- **Settings:** Steam account, optional support, updates, privacy, help, and session.
+- **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer, system tray, automatic start with Windows in the background, and built-in updates.
+- **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
-## Novedades de la 0.10.2
+## What's new in 0.11.0
 
-- **Precios en tu moneda de Steam:** el valor de la biblioteca, el coste por hora y el precio de cada juego se consultan en la tienda del país de tu cuenta de Steam, con su moneda real (soles en Perú, dólares en EE. UU. o Venezuela, euros en España, reales en Brasil, etc.). Si el país no tiene tienda válida o no se puede resolver la moneda, se usa **USD** como moneda global de respaldo.
-- **Precios por país:** los precios se guardan por tienda/región en `game_prices` y se actualizan por lotes cada 7 días; así varios usuarios en el mismo PC no se pisan la moneda. El valor de la biblioteca sigue contando solo tus juegos comprados (sin biblioteca familiar ni juegos gratis) y ahora incluye el precio de todos los juegos de la biblioteca que tengan precio en tu tienda.
+- **English repository and English-first UI:** all documentation, comments, scripts, Worker/admin text, and desktop messages are now in English. Fresh installations open in English; Spanish (and the other languages) remain available in **Settings → App language**, and anyone who already had Spanish saved keeps it after updating.
+- **Taskbar game widget:** while a Steam game is running, a small borderless always-on-top widget docks near the taskbar with the game's cover, its name, a **Playing** indicator, and a live timer for the current session. It hides automatically when the game closes, does not steal focus, and can be toggled from the tray menu (**Game widget**).
+- **Recent screenshots in English:** the repository screenshots have been regenerated with the English interface, including the support modal (Ko-fi) and the game widget.
+- **Ko-fi support:** the support modal publishes the Ko-fi link configured in Güire Cloud.
 
-## Novedades de la 0.10.1
+## What's new in 0.10.2
 
-- **Biblioteca familiar de Steam:** Güire lee el grupo familiar que Steam guarda en el cliente y suma a tu biblioteca los juegos que comparten los demás miembros, con la etiqueta **Familiar** en Mis juegos y en la ficha. Las horas que muestra Güire para esos juegos son las tuyas (del cliente de Steam), nunca las del dueño. Los juegos compartidos nuevos entran como línea base sin contar su histórico como horas de hoy, y sus minutos posteriores se registran por día.
-- **Marcador de tiempo jugado al día:** Inicio se refresca solo cada 30 segundos y al volver a la ventana, sin reiniciar la app. Al cerrar un juego, el motor local sincroniza al instante y vuelve a hacerlo 30 segundos después para registrar cuanto antes los minutos que Steam acaba de guardar.
+- **Prices in your Steam currency:** library value, cost per hour, and the price of each game are looked up in the store of your Steam account's country, in its real currency (soles in Peru, dollars in the U.S. or Venezuela, euros in Spain, reais in Brazil, etc.). If the country has no valid store or the currency cannot be resolved, **USD** is used as the global fallback currency.
+- **Prices by country:** prices are stored per store/region in `game_prices` and updated in batches every 7 days, so multiple users on the same PC don't overwrite each other's currency. Library value still counts only your purchased games (no family library or free games) and now includes the price of every game in the library that has a price in your store.
 
-## Novedades de la 0.10.0
+## What's new in 0.10.1
 
-- **Cinco idiomas:** español, inglés, portugués (Brasil), francés y alemán. El selector está en **Ajustes → Idioma de la aplicación**, se guarda en el equipo y cambia al instante toda la interfaz, los números, las fechas y los nombres de países.
-- **Portadas que encajan:** Güire obtiene las cápsulas verticales oficiales de Steam por lotes (incluidos los juegos nuevos con recursos con hash, como *Death Stranding 2* o *Control Resonant*), usa marcos 2:3 y, si solo hay arte horizontal, lo muestra contenido sobre un fondo oscuro sin recortar el título.
-- **Tiempo jugado corregido:** si una cuenta pasó de tener las horas ocultas a públicas, el histórico ya no se cuenta como horas jugadas hoy. La primera vez que aparecen las horas se toma como línea base y los minutos nuevos sí se registran por día. También se limpió el historial inflado en la nube.
-- **Carga más rápida:** Inicio responde al instante sin esperar a Steam, las imágenes usan versiones ligeras (portada 600×900 y cabecera 2x en lugar de fondos 2x de hasta 2 MB), los avatares se cargan en tamaño medio y solo al ser visibles, las pantallas se dividen por rutas y los datos ya visitados se reutilizan.
-- **Seguridad reforzada:** el servidor local solo escucha en `127.0.0.1`, valida `Host` y `Origin`, añade CSP y cabeceras de seguridad, limita el tamaño de las peticiones y protege el inicio de sesión con OpenID y estado de un solo uso. Güire Cloud 1.2.2 añade límites de frecuencia, límites de cuerpo, hash PBKDF2 para el panel de creador y validación estricta de OpenID.
-- **Rendimiento:** el indicador **Jugando** se lee de un archivo que actualiza el proceso nativo (sin lanzar `reg query` cada vez), se reducen las consultas periódicas y el arte que falta se completa en segundo plano.
+- **Steam Family Library:** Güire reads the family group Steam stores in the client and adds the games shared by the other members to your library, with the **Family** label in My games and on the game page. The hours Güire shows for those games are yours (from the Steam client), never the owner's. New shared games enter as a baseline without counting their history as today's hours, and their subsequent minutes are recorded by day.
+- **Daily playtime counter:** Home refreshes on its own every 30 seconds and when you return to the window, without restarting the app. When a game closes, the local engine syncs immediately and does so again 30 seconds later to record the minutes Steam just saved as soon as possible.
 
-## Novedades de la 0.9.7
+## What's new in 0.10.0
 
-- **Horas visibles en cuentas con el tiempo total privado:** si tu cuenta de Steam tiene activada la opción «Mantener siempre privado mi tiempo total de juego», la API de Steam devuelve 0 horas en todos los juegos. Güire ahora lee las horas que el cliente de Steam guarda en el PC y las usa como respaldo, sin pisar nunca las que entrega la API.
-- **Aviso claro en Inicio:** cuando Steam oculta el tiempo total, la app lo indica y explica cómo desactivarlo en Steam para recuperar el historial completo en todos los equipos.
-- **Sin horas perdidas ni picos falsos:** las horas guardadas ya no pueden retroceder por un fallo puntual de la API, y la primera subida tras recuperar horas ocultas fija la línea base en Güire Cloud sin contarlas como horas jugadas hoy.
-- **Recientes y última vez jugado:** también se recuperan del cliente de Steam cuando la API no los entrega.
+- **Five languages:** Spanish, English, Portuguese (Brazil), French, and German. The selector is in **Settings → App language**, is saved on your computer, and instantly switches the entire interface, numbers, dates, and country names.
+- **Covers that fit:** Güire fetches official Steam vertical capsules in batches (including new games with hashed assets, such as *Death Stranding 2* or *Control Resonant*), uses 2:3 frames, and, if only horizontal art is available, displays it contained on a dark background without cropping the title.
+- **Fixed playtime:** if an account went from hidden hours to public, its history is no longer counted as hours played today. The first time hours appear they are taken as a baseline, and new minutes are recorded by day. The inflated cloud history was also cleaned up.
+- **Faster loading:** Home responds instantly without waiting for Steam, images use lightweight versions (600×900 cover and 2x header instead of 2x backgrounds up to 2 MB), avatars load at medium size and only when visible, screens are split by route, and previously visited data is reused.
+- **Stronger security:** the local server listens only on `127.0.0.1`, validates `Host` and `Origin`, adds CSP and security headers, limits request size, and protects OpenID sign-in with single-use state. Güire Cloud 1.2.2 adds rate limits, body limits, PBKDF2 hashing for the creator panel, and strict OpenID validation.
+- **Performance:** the **Playing** indicator is read from a file updated by the native process (without spawning `reg query` each time), periodic queries are reduced, and missing art is filled in in the background.
 
-## Novedades de la 0.9.6
+## What's new in 0.9.7
 
-- **Mezcla de estilos pedida:** se conserva el aspecto renovado de **Login**, **menú lateral**, **barra superior**, **Amigos/Comparar** y **Mis juegos** en cuadrícula; **Inicio**, **Logros**, **Detalle de juego**, **Ajustes** y **Primera sincronización** vuelven a la composición y el aspecto de la 0.9.4.
-- **Paneles sin esquinas redondeadas:** en las pantallas revertidas las tarjetas, paneles, modales y avisos mantienen la disposición anterior pero con esquinas rectas.
-- **Dorado y animaciones de vuelta:** vuelven los acentos dorados en botones y etiquetas (DEMO, OPCIONAL, versión, medallas, anillos, barras) y las animaciones originales de entrada, barras, anillos y portadas.
-- **Logo y avatares:** se mantiene la G con diéresis limpia en crema y los avatares circulares en toda la app.
-- **Mis juegos en cuadrícula:** se mantiene la vista de portadas en celdas regladas (6 columnas en escritorio, adaptable en móvil) con filtros y barra de progreso.
+- **Visible hours on accounts with total playtime private:** if your Steam account has "Always keep my total playtime private" enabled, the Steam API returns 0 hours for all games. Güire now reads the hours the Steam client stores on the PC and uses them as a fallback, never overwriting the ones the API provides.
+- **Clear notice on Home:** when Steam hides total playtime, the app says so and explains how to turn that option off in Steam to recover the full history on all computers.
+- **No lost hours or false spikes:** stored hours can no longer go backwards due to a one-off API failure, and the first upload after recovering hidden hours sets the baseline in Güire Cloud without counting them as hours played today.
+- **Recent playtime and last played:** they are also recovered from the Steam client when the API does not provide them.
 
-Historial completo en [`CHANGELOG.md`](CHANGELOG.md).
+## What's new in 0.9.6
 
-## Privacidad y datos
+- **Requested style mix:** the refreshed look of **Login**, **sidebar**, **top bar**, **Friends/Compare**, and **My games** in a grid is kept; **Home**, **Achievements**, **Game detail**, **Settings**, and **First sync** return to the layout and look of 0.9.4.
+- **Panels without rounded corners:** on the reverted screens, cards, panels, modals, and notices keep the previous layout but with square corners.
+- **Gold and animations are back:** gold accents return to buttons and labels (DEMO, OPTIONAL, version, medals, rings, bars) along with the original animations for entry, bars, rings, and covers.
+- **Logo and avatars:** the clean cream G with diaeresis and circular avatars are kept throughout the app.
+- **My games in a grid:** the cover view is kept in ruled cells (6 columns on desktop, responsive on mobile) with filters and a progress bar.
 
-- **Inicio de sesión:** Steam OpenID. Güire nunca ve ni guarda tu contraseña.
-- **Datos locales:** la biblioteca, los logros, la sesión y tu configuración se guardan en `%LOCALAPPDATA%\Guire\data`, en tu equipo.
-- **Sincronización:** entre tus dispositivos solo se comparten las horas por día y juego. La biblioteca, los logros y los amigos se leen de Steam en cada equipo.
-- **Eliminar cuenta:** desde **Ajustes → 06 Sesión** se borran los datos locales y los de sincronización.
-- **Steam:** Güire no está afiliado a Valve ni a Steam. Steam es una marca de Valve Corporation. Los datos e imágenes se muestran según la Steam Web API y la tienda de Steam.
+Full history in [`CHANGELOG.md`](CHANGELOG.md).
 
-## Licencia
+## Privacy and data
 
-Güire es software libre bajo **GNU General Public License v3.0-only**. Puedes usar, estudiar, compartir y mejorar el código; las versiones modificadas deben mantenerse bajo la misma licencia. Consulta [`LICENSE`](LICENSE) y [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+- **Sign-in:** Steam OpenID. Güire never sees or stores your password.
+- **Local data:** library, achievements, session, and settings are stored in `%LOCALAPPDATA%\Guire\data`, on your computer.
+- **Sync:** only hours by day and game are shared between your devices. Library, achievements, and friends are read from Steam on each device.
+- **Delete account:** **Settings → 06 Session** deletes local and sync data.
+- **Steam:** Güire is not affiliated with Valve or Steam. Steam is a trademark of Valve Corporation. Data and images are displayed per the Steam Web API and the Steam store.
 
-Hecho por **Chigüire**.
+## License
+
+Güire is free software under **GNU General Public License v3.0-only**. You can use, study, share, and improve the code; modified versions must remain under the same license. See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
+
+Made by **Chigüire**.

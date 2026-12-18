@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { initials, steamCover2xUrl, steamCoverUrl, steamHeaderUrl, flagUrl, countryName } from '../format';
 
 /* ------------------------------------------------------------------ */
-/* Primitivas de la interfaz «Oxblood Ledger» (0.7)                    */
+/* UI primitives for «Oxblood Ledger» (0.7)                            */
 /* ------------------------------------------------------------------ */
 
 export function Logo({ size = 32, withText = false }: { size?: number; withText?: boolean }) {
@@ -20,9 +20,9 @@ export function Logo({ size = 32, withText = false }: { size?: number; withText?
 }
 
 /**
- * Portada vertical 2:3 de un juego. Usa la portada oficial 600×900 (ligera) y solo recurre a
- * cabecera/icono si no existe. Si el arte disponible es horizontal, se muestra contenido sobre
- * un fondo oscuro para no recortar el título ni la ilustración.
+ * Vertical 2:3 cover for a game. Uses the official 600×900 cover (lightweight) and only falls
+ * back to header/icon if it doesn't exist. If the available art is horizontal, it is shown contained
+ * on a dark background so the title and illustration aren't cropped.
  */
 export function Cover({ appid, name, iconUrl, coverUrl, headerImage, className = '', style, eager = false }: {
   appid: number | string; name: string; iconUrl?: string | null; coverUrl?: string | null; headerImage?: string | null;
@@ -60,7 +60,7 @@ export function Cover({ appid, name, iconUrl, coverUrl, headerImage, className =
   );
 }
 
-/** Fondo a pantalla completa que carga una sola imagen y prueba la siguiente solo si falla. */
+/** Full-screen background that loads a single image and tries the next one only if it fails. */
 export function BackdropArt({ sources, className = '', eager = false }: {
   sources: (string | null | undefined)[]; className?: string; eager?: boolean;
 }) {
@@ -87,7 +87,7 @@ export function BackdropArt({ sources, className = '', eager = false }: {
 export function Avatar({ name, url, size = 34, className = '' }: { name: string; url?: string | null; size?: number; className?: string }) {
   const [err, setErr] = useState(false);
   useEffect(() => { setErr(false); }, [url]);
-  // Para avatares pequeños basta la variante medium de Steam (64×64, mucho más ligera que full).
+  // For small avatars, Steam's medium variant is enough (64×64, much lighter than full).
   const src = url ? (size <= 48 ? url.replace(/_full\.(jpg|png)$/i, '_medium.$1') : url) : null;
   return (
     <span
@@ -99,7 +99,7 @@ export function Avatar({ name, url, size = 34, className = '' }: { name: string;
   );
 }
 
-/** Banderita del país (imagen) con nombre opcional. Si la imagen falla, muestra el código. */
+/** Country flag (image) with optional name. If the image fails, it shows the code. */
 export function CountryFlag({ code, showName = false, className = '' }: { code?: string | null; showName?: boolean; className?: string }) {
   const [err, setErr] = useState(false);
   const url = flagUrl(code);
@@ -116,7 +116,7 @@ export function CountryFlag({ code, showName = false, className = '' }: { code?:
   );
 }
 
-/** Anillo de progreso fino con trazo degradado oro→granate y animación de dibujado. */
+/** Thin progress ring with gold→garnet gradient stroke and draw animation. */
 export function Ring({ pct, size = 108, stroke = 6, children, className = '' }: { pct: number; size?: number; stroke?: number; children?: ReactNode; className?: string }) {
   const [uid] = useState(() => Math.random().toString(36).slice(2, 9));
   const r = (size - stroke) / 2 - 1;
@@ -160,7 +160,7 @@ export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: 
   );
 }
 
-export function Loader({ text = 'Cargando…' }: { text?: string }) {
+export function Loader({ text = 'Loading…' }: { text?: string }) {
   return (
     <div className="loader">
       <span className="spinner" />
@@ -169,7 +169,7 @@ export function Loader({ text = 'Cargando…' }: { text?: string }) {
   );
 }
 
-/** Medalla de logro: icono real si existe; si no, placa vino con estrella (desbloqueado) o interrogante. */
+/** Achievement medal: real icon if available; otherwise a wine plate with a star (unlocked) or a question mark. */
 export function AchMedal({ iconUrl, percent, unlocked = true, size = 40 }: { iconUrl?: string | null; percent?: number | null; unlocked?: boolean; size?: number }) {
   const [err, setErr] = useState(false);
   useEffect(() => { setErr(false); }, [iconUrl]);

@@ -1,6 +1,6 @@
-/* ============ Güire 0.6.0 — feedback de la sección 0.5 ============ */
+/* ============ Güire 0.6.0 — feedback from section 0.5 ============ */
 
-/* Casi 100%: capas de fondo con crossfade suave, fundido de entrada y un leve zoom (Ken Burns) */
+/* Almost 100%: background layers with smooth crossfade, fade-in and a slight zoom (Ken Burns) */
 .near-bg-stack{position:absolute; top:0; right:0; bottom:0; left:0; z-index:0; overflow:hidden; border-radius:inherit; pointer-events:none;}
 .near-bg-layer{position:absolute; top:0; right:0; bottom:0; left:0; opacity:0; transition:opacity .9s cubic-bezier(.4,0,.2,1); pointer-events:none; will-change:opacity;}
 .near-bg-layer.on{opacity:.62;}

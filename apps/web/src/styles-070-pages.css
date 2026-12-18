@@ -1,8 +1,8 @@
 /* =====================================================================
-   Güire 0.7 — «Oxblood Ledger» · páginas, modales y responsive
+   Güire 0.7 — «Oxblood Ledger» · pages, modals and responsive
    ===================================================================== */
 
-/* ---------- LOGROS ---------- */
+/* ---------- ACHIEVEMENTS ---------- */
 .ach-split { display: grid; grid-template-columns: minmax(0, 1.24fr) minmax(0, 1fr); gap: 20px; align-items: start; }
 .near-list, .plat-list, .plan-list { display: flex; flex-direction: column; margin: 0 -6px; }
 .near-row { display: flex; align-items: center; gap: 12px; padding: 10px 6px; border-bottom: 1px solid var(--line); min-width: 0; }
@@ -52,7 +52,7 @@
 .num.mono { color: var(--muted); }
 .num.strong { font-family: var(--font-display); font-size: 12.5px; font-weight: 650; color: var(--text); }
 
-/* ---------- MIS JUEGOS ---------- */
+/* ---------- MY GAMES ---------- */
 .library-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .lib-search { display: flex; align-items: center; gap: 8px; flex: 1 1 240px; min-width: 180px; height: 34px; padding: 0 10px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); color: var(--faint); transition: border-color .15s ease, background .15s ease; }
 .lib-search:focus-within { border-color: rgba(224, 82, 108, .55); background: var(--bg-2); }
@@ -98,7 +98,7 @@
 .lib-arrow { color: var(--faint); transition: transform .15s ease, color .15s ease; }
 .lib-row:hover .lib-arrow { transform: translateX(2px); color: var(--gold-2); }
 
-/* ---------- DETALLE ---------- */
+/* ---------- DETAIL ---------- */
 .crumbs { display: flex; align-items: center; gap: 8px; margin-bottom: -8px; min-width: 0; }
 .crumb-link { display: inline-flex; align-items: center; gap: 5px; background: transparent; border: 0; padding: 0; color: var(--muted); font-size: 12px; font-weight: 550; cursor: pointer; white-space: nowrap; transition: color .15s ease; }
 .crumb-link:hover { color: var(--text); }
@@ -152,7 +152,7 @@
 .ach-when.muted { color: var(--faint); }
 .ach-more { margin-top: 14px; }
 
-/* ---------- AMIGOS + COMPARADOR ---------- */
+/* ---------- FRIENDS + COMPARE ---------- */
 .roster-head { align-items: flex-end; }
 .roster-search { flex: 0 1 220px; height: 32px; background: var(--bg-2); }
 .roster-list { display: flex; flex-direction: column; margin: 4px -6px 0; }
@@ -217,7 +217,7 @@
 .cmp-empty { padding: 26px 14px; text-align: center; font-size: 12.5px; color: var(--muted); }
 .cmp-fine { padding: 11px 22px 15px; margin: 0; flex-shrink: 0; font-size: 11px; }
 
-/* ---------- AJUSTES ---------- */
+/* ---------- SETTINGS ---------- */
 .settings-layout { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, .86fr); gap: 20px; align-items: start; }
 .set-panel { padding: 20px 22px; }
 .account-id { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
@@ -328,7 +328,7 @@
 .ob-help ol { margin: 8px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--text-2); line-height: 1.8; }
 .ob-actions { display: flex; gap: 9px; flex-wrap: wrap; margin-top: 18px; }
 
-/* ---------- MODAL DE APOYO ---------- */
+/* ---------- SUPPORT MODAL ---------- */
 .support-amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; margin-top: 16px; }
 .amount-option { height: 42px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-2); color: var(--text-2); font-family: var(--font-display); font-size: 13.5px; font-weight: 650; cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease; padding: 0; }
 .amount-option:hover { border-color: var(--line-2); color: var(--text); }
@@ -566,7 +566,7 @@
   .near-bg-layer.on img { animation: none; }
 }
 
-/* ============================ ACTUALIZACIONES (0.8) ============================ */
+/* ============================ UPDATES (0.8) ============================ */
 .side-update {
   margin-bottom: 8px; padding: 9px 10px; border-radius: 10px;
   border: 1px solid var(--line); background: rgba(19, 10, 13, .55);

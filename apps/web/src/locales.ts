@@ -1,4 +1,4 @@
-import es from './locales/es';
+import en from './locales/en';
 
 export type Lang = 'es' | 'en' | 'pt' | 'fr' | 'de';
 
@@ -10,11 +10,11 @@ export const LANGS: { code: Lang; label: string; locale: string }[] = [
   { code: 'de', label: 'Deutsch', locale: 'de-DE' },
 ];
 
-/** El español va en el paquete principal; el resto de idiomas se cargan bajo demanda. */
-export const MESSAGES_ES: Record<string, string> = es;
+/** English is bundled with the main package (default UI language); the other languages load on demand. */
+export const MESSAGES_EN: Record<string, string> = en;
 
-export const LOCALE_LOADERS: Record<Exclude<Lang, 'es'>, () => Promise<{ default: Record<string, string> }>> = {
-  en: () => import('./locales/en'),
+export const LOCALE_LOADERS: Record<Exclude<Lang, 'en'>, () => Promise<{ default: Record<string, string> }>> = {
+  es: () => import('./locales/es'),
   pt: () => import('./locales/pt'),
   fr: () => import('./locales/fr'),
   de: () => import('./locales/de'),

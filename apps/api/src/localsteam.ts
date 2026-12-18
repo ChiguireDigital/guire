@@ -59,7 +59,7 @@ export function getLocalSteamAccounts(): { steamPath: string | null; accounts: L
         });
       }
     } catch (e) {
-      console.warn('[localsteam] no se pudo leer loginusers.vdf', e);
+      console.warn('[localsteam] could not read loginusers.vdf', e);
     }
   }
   let activeAccountId = 0;
@@ -76,7 +76,7 @@ export function getLocalSteamAccounts(): { steamPath: string | null; accounts: L
 
 export type LocalAppPlaytime = { minutes: number; twoWeeks: number; lastPlayed: number };
 
-/** Parser mínimo de Valve VDF (pares clave/valor y bloques entre llaves). */
+/** Minimal Valve VDF parser (key/value pairs and brace-delimited blocks). */
 function parseVdf(text: string): Record<string, any> | null {
   let i = 0;
   const n = text.length;
@@ -99,24 +99,24 @@ function parseVdf(text: string): Record<string, any> | null {
           i += 2;
         } else out += text[i++];
       }
-      if (text[i] !== '"') throw new Error('comilla sin cerrar');
+      if (text[i] !== '"') throw new Error('unterminated quote');
       i++;
       return out;
     }
     const start = i;
     while (i < n && !/[\s{}]/.test(text[i])) i++;
-    if (i === start) throw new Error('token vacío');
+    if (i === start) throw new Error('empty token');
     return text.slice(start, i);
   };
   const readBlock = (depth: number): Record<string, any> => {
-    if (depth > 64) throw new Error('demasiada profundidad');
+    if (depth > 64) throw new Error('maximum depth exceeded');
     const obj: Record<string, any> = Object.create(null);
     skip();
-    if (text[i] !== '{') throw new Error('se esperaba {');
+    if (text[i] !== '{') throw new Error('expected {');
     i++;
     for (;;) {
       skip();
-      if (i >= n) throw new Error('fin inesperado');
+      if (i >= n) throw new Error('unexpected end');
       if (text[i] === '}') { i++; return obj; }
       const key = readToken();
       skip();
@@ -129,7 +129,7 @@ function parseVdf(text: string): Record<string, any> | null {
     const rootKey = readToken();
     return { [rootKey]: readBlock(0) };
   } catch (e) {
-    console.warn('[localsteam] no se pudo interpretar el VDF', e);
+    console.warn('[localsteam] could not parse the VDF', e);
     return null;
   }
 }
@@ -163,13 +163,13 @@ export type LocalFamilyGroup = { groupId: string | null; name: string | null; me
 export type LocalSteamContext = {
   playtime: Map<number, LocalAppPlaytime> | null;
   family: LocalFamilyGroup | null;
-  /** true si localconfig.vdf se leyó e interpretó correctamente (aunque no haya grupo familiar). */
+  /** true if localconfig.vdf was read and parsed correctly (even if there is no family group). */
   configOk: boolean;
 };
 
 /**
- * Lee una sola vez el localconfig.vdf de la cuenta: horas locales por appid y miembros del grupo
- * familiar de Steam (Steam Families guarda aquí el grupo y sus accountid).
+ * Reads the account's localconfig.vdf once: local hours per appid and Steam family group
+ * members (Steam Families stores the group and its accountids here).
  */
 export function getLocalSteamContext(steamid64: string): LocalSteamContext {
   const empty: LocalSteamContext = { playtime: null, family: null, configOk: false };
@@ -202,8 +202,8 @@ export function getLocalSteamContext(steamid64: string): LocalSteamContext {
     }
 
     let family: LocalFamilyGroup | null = null;
-    // En el localconfig actual Steam guarda FamilyGroup en la raíz de UserLocalConfigStore
-    // (junto a Software), no dentro de Software\Valve\Steam; se busca en todo el árbol.
+    // In the current localconfig Steam stores FamilyGroup at the root of UserLocalConfigStore
+    // (next to Software), not inside Software\Valve\Steam; it is searched across the whole tree.
     const fg = steam.FamilyGroup || findKeyNode(root, 'FamilyGroup');
     if (fg && typeof fg === 'object') {
       const members: LocalFamilyMember[] = [];
@@ -225,23 +225,23 @@ export function getLocalSteamContext(steamid64: string): LocalSteamContext {
     }
     return { playtime, family, configOk: true };
   } catch (e) {
-    console.warn('[localsteam] no se pudo leer la configuración local de Steam', e);
+    console.warn('[localsteam] could not read the local Steam configuration', e);
     return empty;
   }
 }
 
 /**
- * Horas que el cliente de Steam guarda en este PC para la cuenta indicada (minutos por appid).
- * Se usa como respaldo cuando la API devuelve playtime_forever = 0 (horas privadas) y también
- * para las horas del usuario actual en juegos compartidos por el grupo familiar.
+ * Hours that the Steam client stores on this PC for the given account (minutes per appid).
+ * Used as a fallback when the API returns playtime_forever = 0 (private hours) and also
+ * for the current user's hours in games shared by the family group.
  */
 export function getLocalPlaytime(steamid64: string): Map<number, LocalAppPlaytime> | null {
   return getLocalSteamContext(steamid64).playtime;
 }
 
 /**
- * Juego en ejecución. En la app instalada lo publica el proceso Rust cada 5 s en now-playing.json
- * (lectura instantánea); en desarrollo o si el archivo falta, se consulta el registro de Steam.
+ * Running game. In the installed app the Rust process publishes it every 5 s in now-playing.json
+ * (instant read); in development or if the file is missing, the Steam registry is queried.
  */
 export function getRunningGame(): { appid: number; name: string } | null {
   try {
@@ -258,7 +258,7 @@ export function getRunningGame(): { appid: number; name: string } | null {
         }
       }
     }
-  } catch { /* sin archivo del motor: usar el registro */ }
+  } catch { /* no engine file: use the registry */ }
   try {
     const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps', '/s', '/v', 'Running'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
     const lines = out.split(/\r?\n/);
@@ -275,7 +275,7 @@ export function getRunningGame(): { appid: number; name: string } | null {
         }
       }
     }
-  } catch { /* sin juegos */ }
+  } catch { /* no games */ }
   return null;
 }
 

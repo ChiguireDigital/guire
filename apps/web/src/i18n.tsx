@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { setFormatLocale } from './format';
-import { LANGS, LOCALE_LOADERS, MESSAGES_ES } from './locales';
+import { LANGS, LOCALE_LOADERS, MESSAGES_EN } from './locales';
 import type { Lang } from './locales';
 
 export { LANGS };
@@ -18,25 +18,26 @@ type I18nValue = {
 };
 
 const Ctx = createContext<I18nValue | null>(null);
-const tables = new Map<Lang, Record<string, string>>([['es', MESSAGES_ES]]);
+const tables = new Map<Lang, Record<string, string>>([['en', MESSAGES_EN]]);
 
 function detectLang(): Lang {
   try {
+    // Existing users keep whatever language they already chose (including Spanish); new installs open in English.
     const saved = window.localStorage.getItem('guire_lang');
     if (saved && LANGS.some((l) => l.code === saved)) return saved as Lang;
   } catch { /* noop */ }
-  return 'es';
+  return 'en';
 }
 
 async function loadTable(lang: Lang): Promise<Record<string, string>> {
   const cached = tables.get(lang);
   if (cached) return cached;
   try {
-    const mod = await LOCALE_LOADERS[lang as Exclude<Lang, 'es'>]();
+    const mod = await LOCALE_LOADERS[lang as Exclude<Lang, 'en'>]();
     tables.set(lang, mod.default);
     return mod.default;
   } catch {
-    return MESSAGES_ES;
+    return MESSAGES_EN;
   }
 }
 
@@ -46,7 +47,7 @@ setFormatLocale(initialInfo.locale);
 
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(initialLang);
-  const [table, setTable] = useState<Record<string, string>>(() => tables.get(initialLang) || MESSAGES_ES);
+  const [table, setTable] = useState<Record<string, string>>(() => tables.get(initialLang) || MESSAGES_EN);
   const [ready, setReady] = useState<boolean>(() => tables.has(initialLang));
   const info = LANGS.find((l) => l.code === lang) || LANGS[0];
 
@@ -84,7 +85,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const t = useCallback<TFunc>((key, vars) => {
-    const template = table[key] ?? MESSAGES_ES[key] ?? key;
+    const template = table[key] ?? MESSAGES_EN[key] ?? key;
     if (!vars) return template;
     return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
   }, [table]);
@@ -101,6 +102,6 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
 export function useI18n(): I18nValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error('useI18n fuera de I18nProvider');
+  if (!ctx) throw new Error('useI18n used outside I18nProvider');
   return ctx;
 }

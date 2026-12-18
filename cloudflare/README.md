@@ -1,129 +1,129 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
-Worker público que da soporte a la app instalada **sin que el usuario configure claves**:
+Public Worker that supports the installed app **without the user needing to configure keys**:
 
-- **Proxy de Steam Web API** (`/steam/*`): guarda `STEAM_API_KEY` en el servidor y solo reenvía los prefijos de Steam permitidos (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`, `IStoreBrowseService`), con límite de frecuencia por IP.
-- **Vinculación de cuenta** (`POST /auth/link`): re-valida la aserción OpenID de Steam y emite un token de sincronización (`gsc_…`). En D1 solo se guarda su SHA-256.
-- **Horas canónicas multi-dispositivo** (`POST /sync/playtime`): el cliente envía los totales de su biblioteca y sus eventos locales; el Worker calcula una sola vez el delta positivo por `(steamid, appid, día)` y devuelve todos los eventos del usuario para que PC y laptop muestren el mismo historial sin duplicar horas. Con `skipDeltas: true` (primera subida tras recuperar horas que Steam ocultaba) actualiza el estado como línea base sin crear eventos ese día. La clave `meta` `events_reset:<steamid>` permite una reparación puntual: limpia el historial, ignora los eventos locales obsoletos de esa subida y se borra sola.
-- **Endurecimiento (1.2.2):** límites de frecuencia por IP en login admin, reportes, vinculación y proxy; límite de tamaño de cuerpo; validación estricta de campos OpenID (realm/return_to locales); contraseña del panel con PBKDF2-SHA256 (los hashes SHA-256 antiguos se migran al iniciar sesión) y comparaciones en tiempo constante.
-- **Borrado** (`POST /sync/delete`): elimina los datos de sincronización del SteamID y revoca sus tokens.
-- **Medidor de uso** (`GET /usage`): cuenta las solicitudes diarias (día UTC) en `usage_daily` y devuelve usadas, restantes y hora de reinicio del plan gratuito (100 000 solicitudes/día). La app ya no muestra este medidor; se consulta en el panel de creador.
-- **Configuración pública** (`GET /config`): sirve los medios de apoyo desde la tabla `config` (clave `donations`) o variables `DONATE_*` del Worker.
-- **Reportes de problemas** (`POST /feedback`): guarda mensaje, versión, pantalla, SteamID opcional y captura PNG/JPEG/WebP opcional (máx. ~750 KB) en la tabla `feedback`.
-- **Panel de creador** (`GET /admin`): página web privada con el consumo diario del Worker, el historial de 14 días, métricas de uso y la bandeja de reportes con captura, estados (nuevo/resuelto) y borrado. La contraseña se guarda como hash PBKDF2-SHA256 con sal en `meta.admin_password_hash` (formato `pbkdf2_sha256$iteraciones$sal$hash`); los hashes SHA-256 anteriores se migran automáticamente al iniciar sesión. La sesión usa una cookie HMAC `HttpOnly; Secure; SameSite=Strict` de 7 días. Al cerrar sesión o cambiar la contraseña se rota el secreto de sesión.
+- **Steam Web API proxy** (`/steam/*`): stores `STEAM_API_KEY` on the server and only forwards the allowed Steam prefixes (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`, `IStoreBrowseService`), with per-IP rate limiting.
+- **Account linking** (`POST /auth/link`): re-validates the Steam OpenID assertion and issues a sync token (`gsc_…`). Only its SHA-256 is stored in D1.
+- **Multi-device canonical hours** (`POST /sync/playtime`): the client sends its library totals and local events; the Worker computes the positive delta once per `(steamid, appid, day)` and returns all of the user's events so PC and laptop show the same history without duplicating hours. With `skipDeltas: true` (first upload after recovering hours Steam was hiding) it updates the state as a baseline without creating events that day. The `meta` key `events_reset:<steamid>` allows a one-time repair: it clears the history, ignores obsolete local events from that upload, and deletes itself.
+- **Hardening (1.2.2):** per-IP rate limits on admin login, reports, linking, and proxy; body size limit; strict validation of OpenID fields (local realm/return_to); panel password with PBKDF2-SHA256 (old SHA-256 hashes are migrated on login) and constant-time comparisons.
+- **Deletion** (`POST /sync/delete`): deletes the SteamID's sync data and revokes its tokens.
+- **Usage meter** (`GET /usage`): counts daily requests (UTC day) in `usage_daily` and returns used, remaining, and the free plan reset time (100,000 requests/day). The app no longer shows this meter; it is queried in the creator panel.
+- **Public configuration** (`GET /config`): serves support methods from the `config` table (key `donations`) or the Worker's `DONATE_*` variables.
+- **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
+- **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, and the report inbox with screenshot, statuses (new/resolved), and deletion. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
 
-## Producción
+## Production
 
-- Worker: `https://guire-cloud.chiguiredigital.workers.dev` (plan gratuito).
-- Panel de creador: `https://guire-cloud.chiguiredigital.workers.dev/admin`.
-- Base D1: `guire-sync`; el esquema está en [`schema.sql`](schema.sql).
-- La app apunta a esta URL por defecto (`DEFAULT_CLOUD_URL` en `apps/api/src/env.ts`).
+- Worker: `https://guire-cloud.chiguiredigital.workers.dev` (free plan).
+- Creator panel: `https://guire-cloud.chiguiredigital.workers.dev/admin`.
+- D1 database: `guire-sync`; the schema is in [`schema.sql`](schema.sql).
+- The app points to this URL by default (`DEFAULT_CLOUD_URL` in `apps/api/src/env.ts`).
 
-## Editar el panel y desplegar
+## Edit the panel and deploy
 
-El Worker se despliega como un solo archivo. `admin.html` es la fuente del panel y `build.mjs` la inserta en `worker.js`:
+The Worker is deployed as a single file. `admin.html` is the panel source and `build.mjs` inserts it into `worker.js`:
 
 ```powershell
 node cloudflare/build.mjs
 node --check cloudflare/worker.js
 ```
 
-Después se sube `cloudflare/worker.js` al Worker `guire-cloud` con el binding D1 `DB` → base `guire-sync` y `compatibility_date` `2026-12-18`.
+Then upload `cloudflare/worker.js` to the `guire-cloud` Worker with the D1 binding `DB` → database `guire-sync` and `compatibility_date` `2026-12-18`.
 
-Migración aplicada a `feedback` (también incluida en `schema.sql`):
+Migration applied to `feedback` (also included in `schema.sql`):
 
 ```sql
 ALTER TABLE feedback ADD COLUMN status TEXT NOT NULL DEFAULT 'new';
 ALTER TABLE feedback ADD COLUMN resolved_at INTEGER;
 ```
 
-## Configurar el panel por primera vez
+## Configure the panel for the first time
 
-El panel ya está configurado en producción. Para recrearlo desde cero, genera un token de un solo uso, guárdalo en `meta.admin_bootstrap_token` y canjéalo por la contraseña (mínimo 10 caracteres):
+The panel is already configured in production. To recreate it from scratch, generate a single-use token, store it in `meta.admin_bootstrap_token`, and exchange it for the password (minimum 10 characters):
 
 ```sql
-INSERT INTO meta (k, v) VALUES ('admin_bootstrap_token', '<token-largo-aleatorio>')
+INSERT INTO meta (k, v) VALUES ('admin_bootstrap_token', '<long-random-token>')
   ON CONFLICT(k) DO UPDATE SET v = excluded.v;
 ```
 
 ```powershell
 curl.exe -X POST https://guire-cloud.chiguiredigital.workers.dev/admin/set-password `
-  -H "Authorization: Bearer <token-largo-aleatorio>" `
+  -H "Authorization: Bearer <long-random-token>" `
   -H "Content-Type: application/json" `
-  --data '{"password":"<contraseña-nueva>"}'
+  --data '{"password":"<new-password>"}'
 ```
 
-El endpoint guarda el hash, crea `admin_session_secret` y borra el token de arranque. La contraseña se puede cambiar luego desde el propio panel.
+The endpoint stores the hash, creates `admin_session_secret`, and deletes the bootstrap token. The password can be changed later from the panel itself.
 
-## Configurar medios de apoyo
+## Configure support methods
 
-Los medios se leen de la tabla `config` de D1 y se pueden cambiar sin recompilar la app. Ejecuta en D1:
+Support methods are read from the D1 `config` table and can be changed without rebuilding the app. Run in D1:
 
 ```sql
 INSERT INTO config (k, v) VALUES ('donations', '{
   "name": "Chigüire",
   "yape": "999999999",
   "plin": "999999999",
-  "paypal": "https://paypal.me/tuusuario",
-  "kofi": "https://ko-fi.com/tuusuario"
+  "paypal": "https://paypal.me/yourusername",
+  "kofi": "https://ko-fi.com/yourusername"
 }') ON CONFLICT(k) DO UPDATE SET v = excluded.v;
 ```
 
-Deja vacíos los medios que no uses; el modal de la app muestra solo los que tengan valor.
+Leave empty any methods you don't use; the app modal shows only those with a value.
 
-## Leer reportes por SQL (alternativa al panel)
+## Read reports via SQL (alternative to the panel)
 
 ```sql
-SELECT id, datetime(created_at, 'unixepoch') AS fecha, app_version, steamid, page, message,
-       status, resolved_at, screenshot_mime, length(screenshot_b64) AS captura_bytes
+SELECT id, datetime(created_at, 'unixepoch') AS date, app_version, steamid, page, message,
+       status, resolved_at, screenshot_mime, length(screenshot_b64) AS screenshot_bytes
 FROM feedback ORDER BY created_at DESC LIMIT 50;
 ```
 
-La captura se puede recuperar como `data:image/<mime>;base64,<screenshot_b64>`.
+The screenshot can be retrieved as `data:image/<mime>;base64,<screenshot_b64>`.
 
-## Recrear desde cero
+## Recreate from scratch
 
-Requisitos: cuenta de Cloudflare (plan gratuito) y Node.js 24+.
+Requirements: Cloudflare account (free plan) and Node.js 24+.
 
 ```powershell
-# 1) Crear la base D1 y aplicar el esquema
+# 1) Create the D1 database and apply the schema
 npx wrangler d1 create guire-sync
 npx wrangler d1 execute guire-sync --remote --file cloudflare/schema.sql
 
-# 2) Copiar el database_id real en cloudflare/wrangler.jsonc, insertar admin.html y desplegar
+# 2) Copy the real database_id into cloudflare/wrangler.jsonc, insert admin.html, and deploy
 node cloudflare/build.mjs
 npx wrangler deploy --config cloudflare/wrangler.jsonc
 
-# 3) Guardar la Steam API key como secreto del Worker (recomendado)
+# 3) Store the Steam API key as a Worker secret (recommended)
 npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 ```
 
-> El despliegue inicial se hizo por API con la clave en `meta.steam_api_key` de D1 (nunca viaja al cliente ni al repositorio). El Worker prioriza `env.STEAM_API_KEY` si configuras el secreto con Wrangler.
+> The initial deployment was done via API with the key in D1's `meta.steam_api_key` (it never travels to the client or the repository). The Worker prioritizes `env.STEAM_API_KEY` if you configure the secret with Wrangler.
 
 ## Endpoints
 
-| Método | Ruta | Descripción |
+| Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Estado del Worker (`version: 1.2.2`) |
-| GET | `/usage` | Medidor diario: límite, usadas, restantes, porcentaje, día UTC y `resetAt` |
-| GET | `/config` | Configuración pública: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
-| POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → guarda el reporte |
-| GET | `/steam/<prefijo>/...` | Proxy a `api.steampowered.com` (añade la API key en servidor) |
+| GET | `/health` | Worker status (`version: 1.2.2`) |
+| GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
+| GET | `/config` | Public configuration: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
+| POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → stores the report |
+| GET | `/steam/<prefix>/...` | Proxy to `api.steampowered.com` (adds the API key on the server) |
 | POST | `/auth/link` | Body `{ fields: { "openid.*": "..." } }` → `{ ok, steamid, token }` |
 | POST | `/sync/playtime` | Bearer token · body `{ date, games: [{ appid, minutes }], events: [{ appid, date, minutes }], skipDeltas? }` → `{ ok, steamid, events, updated }` |
-| POST | `/sync/delete` | Bearer token · borra los datos del SteamID |
-| GET | `/admin` | Panel de creador (HTML) |
-| POST | `/admin/api/login` | Body `{ password }` → cookie de sesión |
-| POST | `/admin/api/logout` | Cierra sesión y rota el secreto de sesión |
-| GET | `/admin/api/overview` | Resumen: uso, historial de 14 días, totales y reportes |
-| POST | `/admin/api/password` | Body `{ current, next }` → cambia la contraseña |
+| POST | `/sync/delete` | Bearer token · deletes the SteamID's data |
+| GET | `/admin` | Creator panel (HTML) |
+| POST | `/admin/api/login` | Body `{ password }` → session cookie |
+| POST | `/admin/api/logout` | Signs out and rotates the session secret |
+| GET | `/admin/api/overview` | Summary: usage, 14-day history, totals, and reports |
+| POST | `/admin/api/password` | Body `{ current, next }` → changes the password |
 | POST | `/admin/api/feedback/:id/status` | Body `{ status: "new" \| "resolved" }` |
-| GET | `/admin/api/feedback/:id/screenshot` | Captura del reporte |
-| DELETE | `/admin/api/feedback/:id` | Elimina un reporte |
+| GET | `/admin/api/feedback/:id/screenshot` | Report screenshot |
+| DELETE | `/admin/api/feedback/:id` | Deletes a report |
 
-## Límites y privacidad
+## Limits and privacy
 
-- Solo se sincronizan **horas por día y juego**; la biblioteca completa, logros, amigos y el perfil Steam se vuelven a leer desde Steam en cada dispositivo.
-- No se guardan contraseñas ni la API key de Steam en la app.
-- `usage_daily` solo guarda día UTC y número de solicitudes; no registra IPs ni identidades.
-- El panel de creador no está enlazado desde la app ni desde el README público; los reportes y sus capturas solo se muestran tras iniciar sesión.
+- Only **hours by day and game** are synced; the full library, achievements, friends, and Steam profile are re-read from Steam on each device.
+- Passwords and the Steam API key are not stored in the app.
+- `usage_daily` stores only the UTC day and number of requests; it does not record IPs or identities.
+- The creator panel is not linked from the app or the public README; reports and their screenshots are only shown after signing in.

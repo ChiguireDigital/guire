@@ -1,8 +1,8 @@
 /* =====================================================================
    Güire 0.7 — «Oxblood Ledger»
-   Sistema visual: vino casi negro, tinta crema, reglas de 1 px, portadas
-   como material editorial, Bricolage Grotesque (display) + Instrument Sans (UI) + JetBrains Mono
-   (etiquetas, índices y datos). Sin sombras difusas ni tarjetas genéricas.
+   Visual system: near-black wine, cream ink, 1 px rules, covers
+   as editorial material, Bricolage Grotesque (display) + Instrument Sans (UI) + JetBrains Mono
+   (labels, indices and data). No soft shadows or generic cards.
    ===================================================================== */
 
 :root {
@@ -203,7 +203,7 @@ img { max-width: 100%; }
 .mini-spinner { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid rgba(243, 234, 226, .2); border-top-color: var(--ember-2); animation: spin .7s linear infinite; display: inline-block; }
 .spin { animation: spin .9s linear infinite; }
 
-/* ============================ PRIMITIVAS ============================ */
+/* ============================ PRIMITIVES ============================ */
 .cover {
   display: inline-block; position: relative; flex-shrink: 0; overflow: hidden; border-radius: 5px;
   background: var(--surface-2); border: 1px solid var(--line-2); aspect-ratio: 2 / 3; vertical-align: middle; line-height: 0;
@@ -440,7 +440,7 @@ img { max-width: 100%; }
 .ts .v { font-size: 12.5px; font-weight: 600; color: var(--text); }
 .ts .v em { font-style: normal; font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; color: var(--gold-2); }
 
-/* Año: barras + medallón de platinos */
+/* Year: bars + platinums medallion */
 .ybars { display: flex; align-items: stretch; gap: 6px; margin-top: 8px; min-height: 178px; }
 .ybars.big { min-height: 224px; }
 .ybars.big .ybar { max-width: 30px; }
@@ -484,7 +484,7 @@ button.ybar-plat::after { content: ""; position: absolute; left: 50%; bottom: -8
 .ppi-meta { font-family: var(--font-mono); font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; letter-spacing: .01em; }
 .ppi-star { color: var(--gold); font-size: 12px; flex-shrink: 0; }
 
-/* Bottom: Top juegos + Casi 100% */
+/* Bottom: Top games + Almost 100% */
 .home-bottom { display: grid; grid-template-columns: minmax(0, 1.04fr) minmax(0, 1fr); gap: 28px; align-items: stretch; }
 .open-section { min-width: 0; display: flex; flex-direction: column; }
 .section-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); margin-bottom: 2px; }

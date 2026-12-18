@@ -1,380 +1,407 @@
-# Historial de cambios
+# Changelog
 
-Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
+All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
+
+## [0.11.0] - 2026-12-18
+
+English repository and English-first interface, preserving Spanish for existing users; adds the taskbar game widget.
+
+### Added
+
+- **Taskbar game widget:** a second borderless Tauri/WebView2 window (`widget`) that docks at the bottom-right corner of the work area (just above the taskbar/tray), stays always on top, does not appear in the taskbar, and does not steal focus. It shows the game's small cover, name, a **Playing** indicator, and a live timer for the current session (`HH:MM` or `H:MM:SS`). The Rust tray thread now tracks the running appid and `startedAt`, persists it in `now-playing.json`, reuses it once across app restarts, shows the widget automatically when a Steam game starts, hides it when the game stops, and publishes the `Game widget` check item in the tray menu (preference saved in `widget.json`, enabled by default). `/api/local/now-playing-info` (backed by `widgetinfo.ts`) returns the running game with cached cover/header art; the lightweight `/widget` React view renders the card without session/update checks.
+- **English repository:** README, DESIGN, THIRD_PARTY_NOTICES, docs/GUIA, docs/MVP, cloudflare/README, CHANGELOG, all release notes, code comments, console/log/API/Worker messages, Cloudflare admin panel, scripts, desktop tray/status strings, diagnostics page, and demo sample data are now written in English.
+- **English-first interface:** `locales.ts` bundles English (`MESSAGES_EN`) in the main package; Spanish, Portuguese, French, and German load on demand. `detectLang()` falls back to `en` when no valid `guire_lang` value is stored, while any saved language (including `es` for users who already had Spanish) is preserved. `<html lang="en">` and the default `format.ts` locale (`en-US`) match the new default.
+- **Recent English screenshots:** `scripts/shots.mjs` now runs the default English UI, includes the support modal (Ko-fi configured in Güire Cloud) and the game widget preview; repository screenshots regenerated in English.
+- **Ko-fi support:** the production D1 `config['donations']` entry publishes `https://ko-fi.com/chiguirefeo` (name Chigüire), so the optional support modal shows Ko-fi without recompiling.
+
+### Changed
+
+- **Demo data (seed version 8):** sample genres, achievement names, descriptions, and sample status text translated to English; prices remain in the Peru demo store (PEN).
+- **Documentation fixes:** README badge anchor now points to `#download-and-installation`; changelog link points to Keep a Changelog English; localconfig placeholder `<cuenta>` became `<account>`.
+
+### Tests
+
+- `smoke-09.mjs`: **73/73** OK, including fresh-install default English and saved-Spanish preservation, plus the existing Spanish UI coverage.
+- `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10.
+- `shots.mjs`: **19 screenshots** regenerated in English (including `15-apoyo-modal.png` and `18-game-widget.png`).
+- Widget: browser preview verified cover, "Playing" label, and 1-second timer ticks; installed app verified the real floating window docked above the taskbar with the Rust session timer and tray toggle.
+- `npm audit` (production and full): **0 vulnerabilities**.
+- Real update **0.10.2 → 0.11.0** from the installed app, preserving data, session, and the saved Spanish language preference.
 
 ## [0.10.2] - 2026-12-18
 
-Corrección de precios: la tienda y la moneda se adaptan al país de la cuenta de Steam, con respaldo global en dólares.
+Price fix: the store and currency now adapt to the Steam account's country, with a global US-dollar fallback.
 
-### Añadido
+### Added
 
-- **Precios en la moneda de la tienda del usuario:** nueva tabla `game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)` y módulo `prices.ts`. `ensurePrices()` resuelve el país de la cuenta (`users.country`), comprueba que StoreBrowse devuelva precios reales para esa tienda, obtiene la moneda ISO con `getStoreCurrency()` (una consulta de referencia cacheada 30 días) y descarga los precios de toda la biblioteca por lotes de 50 con `getStoreItems({ country, assets:false, basic:true })`. Si el país falta, no tiene tienda válida (p. ej. `XX`) o falla la resolución, se usa **US/USD** como respaldo global (con caché negativa de 6 h para países sin tienda).
-- **Contexto de precios por usuario:** columnas `users.pricing_country` y `users.pricing_currency`; `/api/dashboard` (KPIs), `/api/games`, `/api/games/:appid` y `topGames()` hacen `LEFT JOIN game_prices` con el país del usuario y devuelven `libraryValueCurrency`, `priceCents` y `priceCurrency` correctos. `getKpis()` y los snapshots suman solo juegos propios (`is_family = 0`) con `gp.price_cents > 0` para el país del usuario.
-- **Formato multinacional:** `fmtMoney()` amplía su mapa de símbolos (USD, EUR, PEN, GBP, BRL, MXN, ARS, CLP, COP, JPY, CNY, etc.) y Home pasa `libraryValueCurrency` al valor y al coste por hora; la ficha ya usaba `priceCurrency`.
-- **Migración y demo:** los precios antiguos (siempre `cc=pe`, PEN) se copian a `game_prices` para `PE/PEN` y se siembra la caché `pricecur:v2:PE`. La demo (versión de semilla 7) crea su usuario con `pricing_country='PE'`/`PEN` y sus precios en `game_prices`; los precios de juegos reales que inserta la demo quedan marcados como antiguos para que una cuenta real de Perú los refresque desde Steam.
+- **Prices in the user's store currency:** new `game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)` table and `prices.ts` module. `ensurePrices()` resolves the account's country (`users.country`), verifies that StoreBrowse returns actual prices for that store, gets the ISO currency with `getStoreCurrency()` (one reference lookup cached for 30 days), and downloads prices for the entire library in batches of 50 using `getStoreItems({ country, assets:false, basic:true })`. If the country is missing, has no valid store (e.g., `XX`), or resolution fails, **US/USD** is used as the global fallback (with a 6-hour negative cache for countries without a store).
+- **Per-user pricing context:** `users.pricing_country` and `users.pricing_currency` columns; `/api/dashboard` (KPIs), `/api/games`, `/api/games/:appid`, and `topGames()` perform a `LEFT JOIN game_prices` using the user's country and return the correct `libraryValueCurrency`, `priceCents`, and `priceCurrency`. `getKpis()` and snapshots sum only owned games (`is_family = 0`) with `gp.price_cents > 0` for the user's country.
+- **Multinational formatting:** `fmtMoney()` expands its symbol map (USD, EUR, PEN, GBP, BRL, MXN, ARS, CLP, COP, JPY, CNY, etc.), and Home passes `libraryValueCurrency` to the value and to the cost per hour; the details view already used `priceCurrency`.
+- **Migration and demo:** legacy prices (always `cc=pe`, PEN) are copied to `game_prices` for `PE/PEN`, and the `pricecur:v2:PE` cache is seeded. The demo (seed version 7) creates its user with `pricing_country='PE'`/`PEN` and its prices in `game_prices`; the prices of real games inserted by the demo are marked as legacy so that a real Peruvian account refreshes them from Steam.
 
-### Corregido
+### Fixed
 
-- **Moneda fija en soles:** antes todos los usuarios veían `S/` porque `getAppDetails` usaba `cc=pe` y `fmtMoney` tomaba `PEN` por defecto; ahora los metadatos de `games` se piden con tienda neutral US (sin precios) y los precios van aparte con la tienda del usuario.
-- **Cobertura del valor de la biblioteca:** al descargar precios por lotes se actualizan todos los juegos de la biblioteca (antes solo el top 60 por horas), por lo que el valor refleja todos los juegos propios con precio disponible en la tienda del usuario.
-- **Mezcla de monedas:** al separar los precios por país y filtrar las consultas por `gp.country`, ya no se mezclan precios de distintos países/usuarios en el mismo PC.
+- **Hardcoded soles currency:** previously all users saw `S/` because `getAppDetails` used `cc=pe` and `fmtMoney` defaulted to `PEN`; now `games` metadata is requested from the neutral US store (without prices), and prices are fetched separately using the user's store.
+- **Library value coverage:** batch price downloads now update every game in the library (previously only the top 60 by playtime), so the value reflects all owned games with a price available in the user's store.
+- **Mixed currencies:** by separating prices by country and filtering queries by `gp.country`, prices from different countries/users are no longer mixed on the same PC.
 
-### Pruebas
+### Tests
 
-- `currency-price-test.mjs` (Steam simulado): **9/9** OK — usuario sin país → US/USD y valor 1999; país inválido `XX` → se intenta `XX`, se usa US/USD; usuario de Perú → PE/PEN y valor 3500; detalle con precio inicial/descuento; juegos gratis a 0 en la moneda de cada usuario; `/api/games` con precios por usuario; `game_prices` con filas PE/PEN y US/USD sin pisarse; caché negativa.
-- Cuenta real (`country=VE`): 362 precios en `VE/USD` (314 con precio, 32 sin precio en la región), Hades II `$ 8.99` (inicial `$ 14.99`, 40 %), ARC Raiders `$ 19.99`; Home en `$ 1,648.39` y `$ 0.41/h`; demo de Perú sigue en `S/`.
-- `family-test.mjs` 15/15; `hidden-playtime-test.mjs` 20/20; `zero-baseline-test.mjs` 10/10; `smoke-09.mjs` 71/71; `shots.mjs` 17 capturas.
-- Actualización real **0.10.1 → 0.10.2** desde la app instalada, conservando datos y sesión.
+- `currency-price-test.mjs` (mocked Steam): **9/9** OK — user without a country → US/USD and value 1999; invalid country `XX` → tries `XX`, falls back to US/USD; Peruvian user → PE/PEN and value 3500; details with initial price/discount; free games at 0 in each user's currency; `/api/games` with per-user prices; `game_prices` with PE/PEN and US/USD rows that do not overwrite each other; negative cache.
+- Real account (`country=VE`): 362 prices in `VE/USD` (314 with a price, 32 without a price in the region), Hades II `$ 8.99` (initial `$ 14.99`, 40%), ARC Raiders `$ 19.99`; Home at `$ 1,648.39` and `$ 0.41/h`; Peru demo still in `S/`.
+- `family-test.mjs` 15/15; `hidden-playtime-test.mjs` 20/20; `zero-baseline-test.mjs` 10/10; `smoke-09.mjs` 71/71; `shots.mjs` 17 screenshots.
+- Real update **0.10.1 → 0.10.2** from the installed app, preserving data and session.
 
 ## [0.10.1] - 2026-12-18
 
-Corrección y mejora: biblioteca familiar de Steam y marcador de tiempo jugado que se actualiza solo.
+Fix and improvement: Steam family library and a playtime counter that updates on its own.
 
-### Añadido
+### Added
 
-- **Juegos compartidos en familia (Steam Families):** `getLocalSteamContext()` lee el bloque `FamilyGroup` (grupo, nombre y miembros) desde `localconfig.vdf` y `getFamilyLibrary()` consulta `GetOwnedGames` (solo juegos pagados) de cada miembro con una caché en memoria de 10 minutos. `buildLibrary()` combina los juegos propios con los compartidos que el usuario aún no posee y marca `user_games.is_family = 1` (migración ligera incluida). Las horas del usuario actual en esos juegos salen de su propio `localconfig.vdf`; nunca se usan las horas del dueño. Los juegos compartidos nuevos entran como línea base (no generan un evento ese día), los incrementos posteriores sí se registran en `play_events`, y si un juego deja de compartirse se elimina de la biblioteca; si la biblioteca del familiar es privada o falla la API se conserva la última lista buena. En la interfaz aparecen la etiqueta **Familiar** en la cuadrícula y en la ficha, los recuentos separados (`ownedGameCount`, `freeGameCount`, `familyGameCount`) y textos traducidos en los 5 idiomas (530 claves por idioma). El valor de la biblioteca y el coste por hora siguen contando solo los juegos propios.
-- **Refresco automático en Inicio:** la pantalla de Inicio consulta `/api/dashboard` cada 30 s mientras está visible y al recuperar el foco o la visibilidad, y sigue el estado de la sincronización ligera hasta que termina, para que el marcador de tiempo jugado se actualice sin cambiar de pantalla ni reiniciar la app.
+- **Family-shared games (Steam Families):** `getLocalSteamContext()` reads the `FamilyGroup` block (group, name, and members) from `localconfig.vdf`, and `getFamilyLibrary()` queries `GetOwnedGames` (paid games only) for each member with a 10-minute in-memory cache. `buildLibrary()` combines owned games with shared games the user does not yet own and sets `user_games.is_family = 1` (lightweight migration included). The current user's playtime in those games comes from their own `localconfig.vdf`; the owner's playtime is never used. Newly shared games enter as a baseline (they do not generate an event that day), later increases are recorded in `play_events`, and if a game is no longer shared it is removed from the library; if the family member's library is private or the API fails, the last good list is kept. The UI displays the **Family** label in the grid and on the details view, the separate counts (`ownedGameCount`, `freeGameCount`, `familyGameCount`), and translated text in all 5 languages (530 keys per language). Library value and cost per hour still count owned games only.
+- **Automatic refresh on Home:** the Home screen polls `/api/dashboard` every 30 s while visible and when regaining focus or visibility, and tracks the lightweight sync status until it finishes, so the playtime counter updates without switching screens or restarting the app.
 
-### Corregido
+### Fixed
 
-- **Horas al cerrar un juego:** el bucle de sincronización ligera en segundo plano revisa cada 30 s (sincroniza cada 60 s con un juego abierto y cada 4 min en reposo) y, al detectar que un juego se cerró, fuerza una sincronización inmediata y otra 30 s después. Antes podían pasar hasta 4 minutos antes de registrar los minutos recién guardados por Steam.
-- **Juegos familiares que no subían el marcador:** al añadir la biblioteca familiar, jugar un juego compartido ya genera eventos diarios y suma al total y a los intervalos (día/semana/mes/año), igual que un juego propio.
+- **Playtime after closing a game:** the background lightweight sync loop checks every 30 s (syncing every 60 s while a game is running and every 4 min while idle) and, upon detecting that a game has closed, forces an immediate sync and another one 30 s later. Previously, it could take up to 4 minutes to record the minutes Steam had just saved.
+- **Family games not increasing the counter:** with the family library added, playing a shared game now generates daily events and adds to the total and to the intervals (day/week/month/year), just like an owned game.
 
-### Pruebas
+### Tests
 
-- `family-test.mjs`: **15/15** OK (grupo en `localconfig.vdf`, línea base sin eventos, horas propias y no del dueño, delta de 5 min en Hoy/Semana y nube, eliminación al dejar de compartir, familiar privado conserva datos).
+- `family-test.mjs`: **15/15** OK (group in `localconfig.vdf`, baseline with no events, own playtime rather than the owner's, 5-minute delta in Today/Week and cloud, removal when sharing stops, private family member preserves data).
 - `hidden-playtime-test.mjs`: 20/20 OK; `zero-baseline-test.mjs`: 10/10 OK; `worker-122-test.mjs`: OK.
-- `node scripts/smoke-09.mjs`: **71/71** OK; `node scripts/shots.mjs`: **17 capturas** actualizadas.
-- `npm audit` (producción y completo): 0 vulnerabilidades.
-- Actualización real **0.10.0 → 0.10.1** desde la app instalada, conservando datos y sesión: migración `is_family`, 362 juegos (331 propios pagados + 17 gratis + 14 familiares), 239 804 min y 77 eventos intactos, 0 errores de consola y 2 llamadas a `/api/dashboard` en 33 s (sondeo automático activo).
-- Consumo en reposo de la app instalada 0.10.1: **0,06 s de CPU en 30 s (0,21 % de un núcleo)**, working set ~496 MB (WebView2 ~388 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 12 ms y `/api/local/now-playing` 4 ms, `now-playing.json` actualizado y sin `reg.exe`.
+- `node scripts/smoke-09.mjs`: **71/71** OK; `node scripts/shots.mjs`: **17 screenshots** updated.
+- `npm audit` (production and full): 0 vulnerabilities.
+- Real update **0.10.0 → 0.10.1** from the installed app, preserving data and session: `is_family` migration, 362 games (331 owned paid + 17 free + 14 family), 239,804 min and 77 events intact, 0 console errors and 2 calls to `/api/dashboard` in 33 s (automatic polling active).
+- Idle resource usage of the installed 0.10.1 app: **0.06 s CPU over 30 s (0.21% of one core)**, working set ~496 MB (WebView2 ~388 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 12 ms and `/api/local/now-playing` 4 ms, with `now-playing.json` updated and without running `reg.exe`.
 
 ## [0.10.0] - 2026-12-18
 
-Actualización grande: cinco idiomas, portadas corregidas, tiempo jugado por intervalos arreglado, carga rápida, seguridad y rendimiento.
+Major update: five languages, fixed cover art, fixed playtime by interval, fast loading, security, and performance.
 
-### Añadido
+### Added
 
-- **Idiomas (5):** español, inglés, portugués (Brasil), francés y alemán. El selector está en **Ajustes → Idioma de la aplicación** (`lang-panel`), se guarda en `localStorage.guire_lang`, actualiza `document.documentElement.lang` y cambia al instante toda la interfaz, los formatos de números/fechas y los nombres de países. El español viaja en el paquete principal y los otros cuatro se cargan bajo demanda (~25–28 KB cada uno). 526 claves por idioma verificadas.
-- **Portadas oficiales con StoreBrowse:** `getStoreItems()` consulta `/IStoreBrowseService/GetItems/v1/` por lotes de 50 y `ensureGameArt()` guarda `cover_image` (cápsula vertical 300×450/600×900), `card_image` (cabecera 2x de 920×430 para Inicio) y `hero_image` (hero 1920×620). Cubre los juegos con recursos con hash (Death Stranding 2, Control Resonant…) cuyas URLs clásicas dan 404.
-- **Marco 2:3 y respaldo contenido:** la cuadrícula usa `aspect-ratio: 2 / 3`; `Cover` muestra arte horizontal o icono con `object-fit: contain` sobre fondo oscuro si no hay portada vertical.
-- **Aviso de horas ocultas:** se mantiene el aviso de Inicio cuando Steam oculta el tiempo total de juego, ahora traducido en los cinco idiomas.
+- **Languages (5):** Spanish, English, Portuguese (Brazil), French, and German. The selector is in **Settings → App language** (`lang-panel`), is stored in `localStorage.guire_lang`, updates `document.documentElement.lang`, and instantly switches the entire interface, number/date formats, and country names. Spanish ships in the main bundle, and the other four load on demand (~25–28 KB each). 526 keys per language verified.
+- **Official cover art via StoreBrowse:** `getStoreItems()` queries `/IStoreBrowseService/GetItems/v1/` in batches of 50, and `ensureGameArt()` stores `cover_image` (vertical capsule 300×450/600×900), `card_image` (2x header 920×430 for Home), and `hero_image` (1920×620 hero). It covers games with hashed assets (Death Stranding 2, Control Resonant…) whose legacy URLs return 404.
+- **2:3 frame and contained fallback:** the grid uses `aspect-ratio: 2 / 3`; `Cover` displays horizontal art or an icon with `object-fit: contain` on a dark background when there is no vertical cover.
+- **Hidden playtime notice:** the Home notice shown when Steam hides total playtime is retained, now translated into all five languages.
 
-### Corregido
+### Fixed
 
-- **Tiempo jugado por día/semana/mes/año:** cuando una cuenta pasaba de tener las horas ocultas (todo en 0) a públicas, el histórico completo se contaba como horas jugadas hoy. Ahora la primera aparición de horas desde una biblioteca en cero se trata como línea base (`playtime_zero_baseline`): no genera eventos locales y se sube con `skipDeltas: true`; los minutos nuevos posteriores sí se registran por día.
-- **Historial inflado en la nube:** Worker 1.2.2 añade la marca `meta['events_reset:<steamid>']`, que limpia `play_events`, ignora los eventos locales obsoletos del cliente y se borra sola. Se aplicó a la cuenta de prueba para retirar los 65 538 minutos históricos contados el mismo día.
-- **Carga bloqueante:** `/api/dashboard` ya no espera a Steam (`kickLightSync` en segundo plano + refresco diferido en Inicio), ni a la tienda de arte; `/api/games` y `/api/games/:appid` tampoco esperan a la tienda. Las imágenes usan versiones ligeras (portada 1x, cabecera 2x en lugar de héroes 2x de hasta 2 MB), una sola imagen de fondo por pantalla, avatares medianos 64×64 y carga diferida.
-- **Transiciones de pantalla:** rutas con `React.lazy` + `Suspense`, caché en memoria de respuestas GET (15 s) con `peekCache` para pintar al instante al volver a una pantalla, y arte que falte se completa en segundo plano por lotes (545 juegos en ~3,5 s).
-- **Indicador «Jugando»:** Rust publica `now-playing.json` cada 5 s (regex en `OnceLock`) y el backend lo lee sin lanzar `reg query` en cada consulta; el sondeo baja a 20 s y se pausa con la ventana oculta.
-- **Casi 100% y Logros:** el fondo del carrusel carga una sola capa (sin precargar 5 héroes); `nearCompleteList` solo consulta el siguiente logro de los juegos visibles y `/api/achievements` indexa por appid con un `Map`.
+- **Playtime by day/week/month/year:** when an account went from hidden playtime (everything at 0) to public, the entire history was counted as playtime today. Now the first appearance of playtime from an all-zero library is treated as a baseline (`playtime_zero_baseline`): it generates no local events and is uploaded with `skipDeltas: true`; subsequent new minutes are recorded by day.
+- **Inflated cloud history:** Worker 1.2.2 adds the `meta['events_reset:<steamid>']` flag, which clears `play_events`, ignores obsolete local events from the client, and deletes itself. It was applied to the test account to remove the 65,538 historical minutes counted on the same day.
+- **Blocking load:** `/api/dashboard` no longer waits for Steam (`kickLightSync` in the background + deferred refresh on Home) or for the art store; `/api/games` and `/api/games/:appid` do not wait for the store either. Images use lightweight versions (1x cover, 2x header instead of 2x heroes up to 2 MB), a single background image per screen, medium 64×64 avatars, and lazy loading.
+- **Screen transitions:** routes use `React.lazy` + `Suspense`, an in-memory cache for GET responses (15 s) with `peekCache` to render instantly when returning to a screen, and missing art is filled in the background in batches (545 games in ~3.5 s).
+- **“Playing” indicator:** Rust writes `now-playing.json` every 5 s (regex in `OnceLock`), and the backend reads it without running `reg query` on every request; polling drops to 20 s and pauses when the window is hidden.
+- **Almost 100% and Achievements:** the carousel background loads only one layer (no preloading 5 heroes); `nearCompleteList` only queries the next achievement for visible games, and `/api/achievements` indexes by appid with a `Map`.
 
-### Seguridad
+### Security
 
-- **Servidor local:** `HOST` por defecto `127.0.0.1`; se rechazan `Host` no locales, `Origin` externos y peticiones mutantes `Sec-Fetch-Site: cross-site`; cabeceras CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy` y `Cache-Control: no-store` en API; límite de cuerpo de 2 MB; resolución de estáticos con comprobación de prefijo; URLs externas solo `https://`; endpoints sin uso `/api/desktop/token` y `/api/desktop/sessions` eliminados.
-- **Sesión y OpenID:** cookies `HttpOnly; SameSite=Strict`; inicio de sesión con cookie de estado de un solo uso (`guire_openid_state`), validación estricta de campos OpenID en local y en el Worker y comprobación de que el SteamID emitido coincide con el `claimed_id`.
-- **Escritorio:** la ventana principal de Tauri usa `on_navigation` para permitir solo orígenes locales (más `tauri`/`about`/`data`/`blob`), evitando navegar a sitios externos dentro de la app.
-- **Güire Cloud 1.2.2:** límites de frecuencia por IP (feedback 5/10 min, login admin 8/15 min, auth 20/10 min, proxy 1500/5 min), lectura JSON con límite de tamaño, validación de OpenID, contraseña del panel con PBKDF2-SHA256 (60 000 iteraciones, sal; migración automática de hashes SHA-256) y comparaciones en tiempo constante. Proxy habilitado para `IStoreBrowseService`.
-- **Dependencias:** `@hono/node-server` actualizado a 2.1.13; `html-to-image` sin uso eliminado; `npm audit` (producción y completo): **0 vulnerabilidades**.
+- **Local server:** `HOST` defaults to `127.0.0.1`; non-local `Host` headers, external `Origin` headers, and mutating `Sec-Fetch-Site: cross-site` requests are rejected; CSP, `X-Frame-Options: DENY`, `nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Resource-Policy: same-origin`, `Permissions-Policy`, and `Cache-Control: no-store` headers on the API; 2 MB body limit; static file resolution with a prefix check; external URLs only `https://`; unused `/api/desktop/token` and `/api/desktop/sessions` endpoints removed.
+- **Session and OpenID:** `HttpOnly; SameSite=Strict` cookies; sign-in with a single-use state cookie (`guire_openid_state`), strict validation of OpenID fields locally and in the Worker, and verification that the issued SteamID matches `claimed_id`.
+- **Desktop:** the main Tauri window uses `on_navigation` to allow only local origins (plus `tauri`/`about`/`data`/`blob`), preventing navigation to external sites inside the app.
+- **Güire Cloud 1.2.2:** per-IP rate limits (feedback 5/10 min, admin login 8/15 min, auth 20/10 min, proxy 1500/5 min), JSON reading with a size limit, OpenID validation, panel password hashed with PBKDF2-SHA256 (60,000 iterations, salt; automatic migration from SHA-256 hashes), and constant-time comparisons. Proxy enabled for `IStoreBrowseService`.
+- **Dependencies:** `@hono/node-server` updated to 2.1.13; unused `html-to-image` removed; `npm audit` (production and full): **0 vulnerabilities**.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **71/71** OK (incluye 5 idiomas, persistencia, CSP/cabeceras y rechazo cross-site).
-- `zero-baseline-test.mjs`: **10/10** OK (cuenta que pasa de 0 h a horas reales sin eventos inflados y delta posterior de 60 min).
-- `hidden-playtime-test.mjs`: **20/20** OK; `worker-122-test.mjs`: OK (reset, `skipDeltas`, PBKDF2 y OpenID); prueba de PBKDF2 en producción y restauración del hash.
-- `node scripts/shots.mjs`: **17 capturas** actualizadas.
-- `npm audit` (producción y completo): 0 vulnerabilidades; revisión manual de superficie (API local, Worker, Tauri y OpenID) documentada en `docs/MVP.md`.
-- Actualización real **0.9.7 → 0.10.0** desde la app instalada, conservando datos y sesión.
-- Consumo en reposo de la app instalada: **0,09 s de CPU en 30 s (0,31 % de un núcleo)**, working set ~494 MB (WebView2 ~363 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 11 ms y `/api/local/now-playing` 3 ms sin lanzar `reg.exe`; Inicio 774 KB de imágenes (antes 1 261 KB) y Amigos 128 KB (antes 1 320 KB) con caché fría.
+- `node scripts/smoke-09.mjs`: **71/71** OK (includes 5 languages, persistence, CSP/headers, and cross-site rejection).
+- `zero-baseline-test.mjs`: **10/10** OK (account going from 0 h to real playtime without inflated events and a subsequent 60-min delta).
+- `hidden-playtime-test.mjs`: **20/20** OK; `worker-122-test.mjs`: OK (reset, `skipDeltas`, PBKDF2, and OpenID); PBKDF2 test in production and hash restoration.
+- `node scripts/shots.mjs`: **17 screenshots** updated.
+- `npm audit` (production and full): 0 vulnerabilities; manual surface review (local API, Worker, Tauri, and OpenID) documented in `docs/MVP.md`.
+- Real update **0.9.7 → 0.10.0** from the installed app, preserving data and session.
+- Idle resource usage of the installed app: **0.09 s CPU over 30 s (0.31% of one core)**, working set ~494 MB (WebView2 ~363 MB, Node 69 MB, Rust 39 MB), `/api/dashboard` 11 ms and `/api/local/now-playing` 3 ms without running `reg.exe`; Home 774 KB of images (previously 1,261 KB) and Friends 128 KB (previously 1,320 KB) with a cold cache.
 
 ## [0.9.7] - 2026-12-18
 
-Corrección para cuentas de Steam que ocultaban sus horas jugadas: la app recupera las horas desde el cliente de Steam, evita picos falsos y explica cómo mostrar el historial completo.
+Fix for Steam accounts that hid their playtime: the app recovers playtime from the Steam client, avoids false spikes, and explains how to show the full history.
 
-### Corregido
+### Fixed
 
-- **Horas en 0 en cuentas nuevas:** cuando la cuenta tiene activada la opción de privacidad «Mantener siempre privado mi tiempo total de juego», la Steam Web API devuelve `playtime_forever = 0` en todos los juegos. Hasta ahora la biblioteca se sincronizaba con 0 horas.
-- **Respaldo desde `localconfig.vdf`:** Güire lee las horas que el cliente de Steam guarda en este PC (`Steam/userdata/<cuenta>/config/localconfig.vdf`) y las usa cuando la API no las entrega, sin pisar las de la API (se toma el máximo). También usa `Playtime2wks` y `LastPlayed` como respaldo de recientes y última vez jugado.
-- **Las horas guardadas ya no retroceden:** la sincronización usa el máximo entre lo almacenado y lo recibido, de modo que un fallo puntual de la API o un cambio de privacidad no borra horas.
-- **Sin picos falsos en «Tiempo jugado»:** la primera subida tras recuperar horas ocultas fija la línea base en Güire Cloud (`skipDeltas` en `POST /sync/playtime`, Worker 1.2.1) sin contar el histórico como horas jugadas hoy.
-- **Aviso claro en Inicio:** si Steam oculta el tiempo total de juego, la app muestra un aviso con la ruta para desactivar esa opción y recuperar el historial completo.
+- **Playtime at 0 on new accounts:** when the account has the “Always keep my total playtime private” privacy option enabled, the Steam Web API returns `playtime_forever = 0` for every game. Until now, the library was synced with 0 hours.
+- **Fallback from `localconfig.vdf`:** Güire reads the playtime the Steam client stores on this PC (`Steam/userdata/<account>/config/localconfig.vdf`) and uses it when the API does not provide it, without overwriting API values (the maximum is taken). It also uses `Playtime2wks` and `LastPlayed` as a fallback for recent playtime and last played.
+- **Stored playtime no longer goes backward:** sync uses the maximum of stored and received values, so a temporary API failure or a privacy change does not erase playtime.
+- **No false spikes in “Playtime”:** the first upload after recovering hidden playtime sets the baseline in Güire Cloud (`skipDeltas` in `POST /sync/playtime`, Worker 1.2.1) without counting the history as playtime today.
+- **Clear notice on Home:** if Steam hides total playtime, the app shows a notice with the path to disable that option and recover the full history.
 
-### Pruebas
+### Tests
 
 - `node scripts/smoke-09.mjs`: **65/65** OK.
-- Prueba de integración con nube simulada y `localconfig.vdf` simulado: **20/20** OK (recuperación, línea base sin eventos, delta de 60 min y tolerancia a archivo ausente).
-- Prueba del Worker 1.2.1 con SQLite en memoria: `skipDeltas` fija la línea base sin crear eventos y deja pasar los deltas posteriores.
-- `node scripts/shots.mjs`: **17 capturas** actualizadas.
-- Actualización real **0.9.6 → 0.9.7** desde la app instalada, conservando datos y sesión.
+- Integration test with a mocked cloud and simulated `localconfig.vdf`: **20/20** OK (recovery, baseline with no events, 60-min delta, and tolerance for a missing file).
+- Worker 1.2.1 test with in-memory SQLite: `skipDeltas` sets the baseline without creating events and lets later deltas through.
+- `node scripts/shots.mjs`: **17 screenshots** updated.
+- Real update **0.9.6 → 0.9.7** from the installed app, preserving data and session.
 
 ## [0.9.6] - 2026-12-18
 
-Ajuste de diseño acordado tras probar la 0.9.5: se conserva lo nuevo donde funcionó y se recupera la 0.9.4 en el resto, sin esquinas redondeadas, con dorado y animaciones.
+Design adjustment agreed after testing 0.9.5: new elements are kept where they worked, and 0.9.4 is restored everywhere else, with no rounded corners, and with gold accents and animations back.
 
-### Cambiado
+### Changed
 
-- **Se conserva de 0.9.5:** Login, menú lateral, barra superior (incluido el indicador **Jugando**, búsqueda y controles), Amigos y comparador de bibliotecas, y Mis juegos en cuadrícula de portadas.
-- **Vuelve a 0.9.4:** Inicio (Resumen), Logros, Detalle de juego, Ajustes y Primera sincronización (Onboarding), incluidos sus componentes, disposición, gráficos y textos.
-- **Paneles sin esquinas redondeadas:** las tarjetas, paneles, modales, alertas y el panel de Onboarding de las pantallas revertidas usan la disposición 0.9.4 con `border-radius: 0`.
-- **Dorado de vuelta:** se restauran los tokens dorados originales (`#D9B36C` / `#F0D49A`) en botones, etiquetas, medallas, anillos y barras de las pantallas revertidas; las etiquetas pequeñas llevan borde dorado sutil.
-- **Animaciones restauradas:** vuelven `pageIn`, `barGrowX`, `barGrowY`, `ringDraw`, las barras animadas de Logros por año, el dibujado del anillo, el crossfade/Ken Burns de Casi 100% y las transiciones de portadas.
-- **Logo y avatares:** se mantienen la G con diéresis limpia en crema y los avatares circulares en toda la aplicación.
-- **`styles-095.css` reescrito:** las reglas 0.9.5 quedan limitadas a menú lateral, barra superior, Login, Amigos/comparador y Mis juegos; el resto usa los estilos base 0.9.4.
+- **Kept from 0.9.5:** Login, sidebar, top bar (including the **Playing** indicator, search, and controls), Friends and library comparison, and My games in a cover grid.
+- **Back to 0.9.4:** Home (Overview), Achievements, Game details, Settings, and First sync (Onboarding), including their components, layout, charts, and text.
+- **Panels without rounded corners:** cards, panels, modals, alerts, and the Onboarding panel on reverted screens use the 0.9.4 layout with `border-radius: 0`.
+- **Gold returns:** the original gold tokens (`#D9B36C` / `#F0D49A`) are restored on buttons, labels, medals, rings, and bars on reverted screens; small labels get a subtle gold border.
+- **Animations restored:** `pageIn`, `barGrowX`, `barGrowY`, `ringDraw`, the animated bars in Achievements by year, the ring draw, the crossfade/Ken Burns in Almost 100%, and cover transitions are back.
+- **Logo and avatars:** the clean cream G with diaeresis and circular avatars are kept throughout the app.
+- **`styles-095.css` rewritten:** 0.9.5 rules are limited to the sidebar, top bar, Login, Friends/comparison, and My games; the rest uses the 0.9.4 base styles.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **64/64** OK (incluye Mis juegos en cuadrícula, Ajustes 0.9.4 con 6 paneles, responsive 1024×660 y 390×844 y comparador móvil).
-- `node scripts/shots.mjs`: **17 capturas** actualizadas.
-- Animaciones verificadas por estilo calculado (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`) y paneles con `border-radius: 0px`.
-- Actualización real **0.9.5 → 0.9.6** desde la app instalada, conservando datos y sesión.
+- `node scripts/smoke-09.mjs`: **64/64** OK (includes My games in a grid, 0.9.4 Settings with 6 panels, 1024×660 and 390×844 responsive layouts, and mobile comparison).
+- `node scripts/shots.mjs`: **17 screenshots** updated.
+- Animations verified via computed style (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`) and panels with `border-radius: 0px`.
+- Real update **0.9.5 → 0.9.6** from the installed app, preserving data and session.
 
 ## [0.9.5] - 2026-12-18
 
-Nueva capa visual **Ledger Folio** aplicada a todas las pantallas, desde el acceso hasta Ajustes, con la biblioteca en cuadrícula de portadas.
+New **Ledger Folio** visual layer applied to every screen, from sign-in to Settings, with the library in a cover grid.
 
-### Añadido
+### Added
 
-- **Ledger Folio (`styles-095.css`):** hoja contable continua con reglas de 1 px, columnas y bandas, portadas como láminas con keyline y sombra dura, oxblood (`#6A1B24`) reservado para estados activos y progreso, y tipografías Bricolage Grotesque + Instrument Sans + JetBrains Mono.
-- **Logo y avatares:** `Logo` pasa a la G con diéresis limpia en crema sin placa de fondo; `Avatar` usa discos circulares.
-- **Acceso:** portadas en fila con cabecera editorial y pie «214 JUEGOS / STEAM», cuentas locales en filas regladas y pie de privacidad; se conserva el avatar real de Steam y los controles de ventana.
-- **Primera sincronización:** `Onboarding` reorganizado como hoja abierta con porcentaje, barra, etapa actual y las seis etapas; incluye controles de ventana y arrastre.
-- **Mis juegos en cuadrícula:** `Games.tsx` pasa de tabla a cuadrícula de portadas en celdas regladas (6 columnas en escritorio, 4/3/2 en anchos menores), con celda activa en Ledger, barra de progreso y porcentaje; los filtros usan subrayado oxblood.
-- **Inicio y Logros:** resumen con cifras en columnas, «Más jugado» como lámina con sombra dura, barras finas en Logros por año, Casi 100% como pieza editorial; Logros con Casi 100% y Mis platinos enfrentados, y abajo trayectoria anual + Juegos con logros (6 filas).
-- **Detalle de juego:** arte hero con borde de 1 px, ficha compacta con anillo, plan de logros a la izquierda y logros en lista densa a la derecha.
-- **Amigos y comparador:** roster reglado con fila activa en Ledger, botones «Comparar bibliotecas →» y comparador como hoja flotante con sombra dura de 4 px (sin desenfoque) en escritorio; en móvil conserva las tarjetas.
-- **Ajustes:** seis bandas horizontales numeradas (01–06) con los datos de cuenta en dos columnas y el pie GPL/Chigüire.
-- **Barra superior:** indicador **Jugando** con punto crema y pastilla de borde fino; búsqueda y chip de usuario en el mismo lenguaje.
+- **Ledger Folio (`styles-095.css`):** continuous ledger sheet with 1 px rules, columns, and bands; covers as plates with a keyline and hard shadow; oxblood (`#6A1B24`) reserved for active states and progress; and Bricolage Grotesque + Instrument Sans + JetBrains Mono typefaces.
+- **Logo and avatars:** `Logo` becomes the clean cream G with diaeresis and no background plate; `Avatar` uses circular discs.
+- **Sign-in:** covers in a row with an editorial header and the footer “214 GAMES / STEAM”, local accounts in ruled rows, and a privacy footer; the real Steam avatar and window controls are kept.
+- **First sync:** `Onboarding` reorganized as an open sheet with percentage, bar, current stage, and all six stages; includes window controls and dragging.
+- **My games in a grid:** `Games.tsx` changes from a table to a cover grid in ruled cells (6 columns on desktop, 4/3/2 at narrower widths), with an active cell in Ledger style, progress bar, and percentage; filters use an oxblood underline.
+- **Home and Achievements:** summary with figures in columns, “Most played” as a plate with a hard shadow, thin bars in Achievements by year, Almost 100% as an editorial piece; Achievements with Almost 100% and My platinums facing each other, and below, annual trajectory + Games with achievements (6 rows).
+- **Game details:** hero art with a 1 px border, compact card with ring, achievement plan on the left, and achievements in a dense list on the right.
+- **Friends and comparison:** ruled roster with an active row in Ledger style, “Compare libraries →” buttons, and the comparison as a floating sheet with a 4 px hard shadow (no blur) on desktop; mobile keeps the cards.
+- **Settings:** six numbered horizontal bands (01–06) with account data in two columns and the GPL/Chigüire footer.
+- **Top bar:** **Playing** indicator with a cream dot and a thin-bordered pill; search and user chip in the same language.
 
-### Cambiado
+### Changed
 
-- **`Charts.tsx`:** altura máxima de las barras ajustada (118/100 px) para el trazado compacto de Ledger; el popover de platinos mantiene su tamaño fijo 288×236.
-- **`Ring`:** trazo degradado crema → plomo → oxblood.
-- **Capturas:** `docs/screenshots/` regenerado con las 17 capturas a 1200×740 y móvil.
-- **Documentación:** README, guía de uso y `docs/MVP.md` actualizados a 0.9.5.
+- **`Charts.tsx`:** maximum bar height adjusted (118/100 px) for Ledger's compact layout; the platinums popover keeps its fixed 288×236 size.
+- **`Ring`:** gradient stroke cream → lead gray → oxblood.
+- **Screenshots:** `docs/screenshots/` regenerated with the 17 screenshots at 1200×740 and mobile.
+- **Documentation:** README, user guide, and `docs/MVP.md` updated for 0.9.5.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **64/64** OK; se actualizaron las pruebas de Mis juegos (cuadrícula de 6 columnas, búsqueda por celdas), del indicador «Jugando» y de la versión 0.9.5.
-- `node scripts/shots.mjs`: **17 capturas** actualizadas sin errores de consola.
-- Actualización real **0.9.4 → 0.9.5** desde la app instalada, conservando datos y sesión.
+- `node scripts/smoke-09.mjs`: **64/64** OK; tests were updated for My games (6-column grid, search by cell), the “Playing” indicator, and version 0.9.5.
+- `node scripts/shots.mjs`: **17 screenshots** updated without console errors.
+- Real update **0.9.4 → 0.9.5** from the installed app, preserving data and session.
 
 ## [0.9.4] - 2026-12-18
 
-Actualización centrada en el inicio automático con Windows, el registro de horas en segundo plano y el traslado del uso del servicio a un panel privado del creador.
+Update focused on auto-start with Windows, background playtime tracking, and moving service usage to a private creator panel.
 
-### Añadido
+### Added
 
-- **Inicio automático con Windows:** la app activa el inicio con Windows la primera vez que se abre (o si nunca se desactivó desde la bandeja) usando `tauri-plugin-autostart` con el argumento `--minimized`; al encender el equipo Güire arranca oculto en la bandeja. El menú de la bandeja permite activarlo o desactivarlo y guarda la preferencia en `%LOCALAPPDATA%\Guire\data\autostart.json`.
-- **Registro en segundo plano:** el motor local mantiene la sincronización ligera automática con la ventana oculta; cada minuto si hay un juego abierto en Steam y cada cuatro minutos en reposo.
-- **Panel de creador (`/admin`):** el Worker 1.2.0 sirve una página web privada con el consumo diario del Worker (límite, usadas, restantes, porcentaje), historial de 14 días, métricas de cuentas y eventos, y bandeja de reportes con captura, estados nuevo/resuelto, reapertura y borrado. Login con contraseña (hash SHA-256 en `meta`), cookie HMAC `HttpOnly; Secure; SameSite=Strict` de 7 días; cerrar sesión y cambiar la contraseña rotan el secreto de sesión.
-- **Esquema D1:** `feedback` añade `status` (por defecto `new`) y `resolved_at`; migración aplicada en producción y reflejada en `schema.sql`.
-- **`cloudflare/admin.html` y `cloudflare/build.mjs`:** fuente del panel e inserción en `worker.js` de un solo archivo.
+- **Auto-start with Windows:** the app enables auto-start with Windows the first time it opens (or if it was never disabled from the tray) using `tauri-plugin-autostart` with the `--minimized` argument; when the computer starts, Güire launches hidden in the tray. The tray menu lets users enable or disable it and saves the preference in `%LOCALAPPDATA%\Guire\data\autostart.json`.
+- **Background tracking:** the local engine keeps lightweight sync running automatically while the window is hidden; every minute if a game is open in Steam, and every four minutes while idle.
+- **Creator panel (`/admin`):** Worker 1.2.0 serves a private web page with daily Worker usage (limit, used, remaining, percentage), 14-day history, account and event metrics, and a report inbox with screenshot, new/resolved statuses, reopening, and deletion. Password login (SHA-256 hash in `meta`), 7-day `HttpOnly; Secure; SameSite=Strict` HMAC cookie; signing out and changing the password rotate the session secret.
+- **D1 schema:** `feedback` adds `status` (default `new`) and `resolved_at`; migration applied in production and reflected in `schema.sql`.
+- **`cloudflare/admin.html` and `cloudflare/build.mjs`:** panel source and injection into the single-file `worker.js`.
 
-### Cambiado
+### Changed
 
-- **Ajustes:** se eliminó el panel «04 — Uso del servicio», sus estados y el endpoint local `GET /api/usage`; Ajustes queda con seis secciones (01 Cuenta, 02 Apoyo, 03 Actualizaciones, 04 Privacidad, 05 Ayuda, 06 Sesión) y nuevo subtítulo.
-- **Primer inicio:** la primera ejecución de la 0.9.4 activa el inicio con Windows también para quienes vienen de versiones anteriores.
-- **Capturas:** `scripts/shots.mjs` espera a que carguen los medios de apoyo antes de decidir si genera la captura del modal.
+- **Settings:** the “04 — Service usage” panel, its states, and the local `GET /api/usage` endpoint were removed; Settings now has six sections (01 Account, 02 Support, 03 Updates, 04 Privacy, 05 Help, 06 Session) and a new subtitle.
+- **First launch:** the first run of 0.9.4 enables auto-start with Windows for users coming from earlier versions as well.
+- **Screenshots:** `scripts/shots.mjs` waits for support media to load before deciding whether to generate the modal screenshot.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **64/64** OK (se reemplazaron las dos pruebas del medidor por una comprobación de panel eliminado y `/api/usage` 404).
-- `node scripts/shots.mjs`: **17 capturas** actualizadas a 1200 × 740 y móvil; modal de apoyo omitido mientras no haya medios configurados.
-- Panel de creador 1.2.0 probado en producción: login, overview, captura, cambio de estado, borrado, 401 sin sesión, cookie invalidada tras cerrar sesión y datos de prueba eliminados.
-- Inicio automático y actualización instalada 0.9.3 → 0.9.4 verificados en Windows (registro Run con `--minimized`, arranque oculto, sincronización en segundo plano y actualización desde la app).
+- `node scripts/smoke-09.mjs`: **64/64** OK (the two usage-meter tests were replaced with a check that the panel is gone and `/api/usage` returns 404).
+- `node scripts/shots.mjs`: **17 screenshots** updated for 1200 × 740 and mobile; support modal omitted while no media is configured.
+- Creator panel 1.2.0 tested in production: login, overview, screenshot, status change, deletion, 401 without a session, cookie invalidated after signing out, and test data removed.
+- Auto-start and installed update 0.9.3 → 0.9.4 verified on Windows (Run registry entry with `--minimized`, hidden launch, background sync, and in-app update).
 
 ## [0.9.3] - 2026-12-18
 
-Actualización de tipografía elegida tras la comparativa de fuentes: **Bricolage Grotesque + Instrument Sans + JetBrains Mono**.
+Typeface update chosen after comparing fonts: **Bricolage Grotesque + Instrument Sans + JetBrains Mono**.
 
-### Cambiado
+### Changed
 
-- **Nueva tipografía en toda la app:** Bricolage Grotesque Variable para títulos, cifras y logo; Instrument Sans Variable para navegación, texto, botones y formularios; JetBrains Mono Variable se mantiene para etiquetas, índices y datos. Pesos de títulos ajustados a 650 y logo a 690 con tracking de -0,5 px.
-- **Dependencias de fuentes:** se añadieron `@fontsource-variable/bricolage-grotesque` e `@fontsource-variable/instrument-sans`; se retiraron `sora`, `inter` y `manrope`.
-- **Tokens y estilos:** `--font-display`, `--font-body` y `--font-logo` actualizados en `styles-070.css` y `styles-090.css`; bloque de pesos de títulos/cifras para Bricolage.
-- **Capturas:** `docs/screenshots/` regenerado con la nueva tipografía.
+- **New typefaces across the app:** Bricolage Grotesque Variable for headings, figures, and the logo; Instrument Sans Variable for navigation, body text, buttons, and forms; JetBrains Mono Variable remains for labels, indices, and data. Heading weights adjusted to 650 and logo to 690 with -0.5 px tracking.
+- **Font dependencies:** added `@fontsource-variable/bricolage-grotesque` and `@fontsource-variable/instrument-sans`; removed `sora`, `inter`, and `manrope`.
+- **Tokens and styles:** `--font-display`, `--font-body`, and `--font-logo` updated in `styles-070.css` and `styles-090.css`; heading/figure weight block for Bricolage.
+- **Screenshots:** `docs/screenshots/` regenerated with the new typefaces.
 
-### Eliminado
+### Removed
 
-- **Video de recorrido:** se borró `docs/media/guire-recorrido.mp4`, su sección del README, las referencias en notas de versión y el asset `Guire-0.9.0-recorrido.mp4` de la release v0.9.0 en GitHub.
+- **Walkthrough video:** removed `docs/media/guire-recorrido.mp4`, its section from the README, references in release notes, and the `Guire-0.9.0-recorrido.mp4` asset from the v0.9.0 GitHub release.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **65/65** OK, con nueva comprobación de familias tipográficas cargadas y aplicadas (Bricolage Grotesque, Instrument Sans, JetBrains Mono).
-- Capturas revisadas a 1200 × 740, 1024 × 660 y 390 × 844 sin desbordes.
+- `node scripts/smoke-09.mjs`: **65/65** OK, with a new check for loaded and applied font families (Bricolage Grotesque, Instrument Sans, JetBrains Mono).
+- Screenshots reviewed at 1200 × 740, 1024 × 660, and 390 × 844 with no overflow.
 
 ## [0.9.2] — 2026-12-18
 
-Versión recomendada. Incluye la pantalla de acceso minimalista de la 0.9.1 y añade los controles de ventana en el acceso.
+Recommended version. Includes the minimalist sign-in screen from 0.9.1 and adds window controls to sign-in.
 
-### Añadido
+### Added
 
-- **Controles de ventana en el acceso:** componente `WindowControls` reutilizable (extraído de `Shell.tsx`) montado también en la pantalla de inicio de sesión, con una franja superior arrastrable (`data-tauri-drag-region`) y botones flotantes de minimizar, maximizar/restaurar y cerrar. En la ventana sin bordes ya se puede arrastrar, minimizar, maximizar y cerrar desde el login.
-- **Icono en la barra de tareas:** la ventana Tauri asigna explícitamente `default_window_icon()`; el instalador NSIS fija `installerIcon`/`uninstallerIcon` a `icons/icon.ico` y añade `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) para refrescar la caché de iconos de Windows tras actualizar.
+- **Window controls on sign-in:** reusable `WindowControls` component (extracted from `Shell.tsx`), also mounted on the login screen, with a draggable top strip (`data-tauri-drag-region`) and floating minimize, maximize/restore, and close buttons. In the borderless window, users can now drag, minimize, maximize, and close from login.
+- **Taskbar icon:** the Tauri window explicitly sets `default_window_icon()`; the NSIS installer sets `installerIcon`/`uninstallerIcon` to `icons/icon.ico` and adds `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) to refresh the Windows icon cache after updating.
 
-### Verificado
+### Verified
 
 - `node scripts/smoke-09.mjs`: **64/64** OK.
-- Pantalla de acceso instalada 0.9.1 comprobada con 4 avatares reales cargados y sin el texto anterior; en 0.9.2 se añaden y prueban los controles de ventana en el login.
-- Actualización automática real 0.9.0 → 0.9.1 → 0.9.2 mediante el botón **Actualizar**.
+- Installed 0.9.1 sign-in screen verified with 4 real avatars loaded and without the previous text; in 0.9.2, window controls are added and tested on the login screen.
+- Real automatic update 0.9.0 → 0.9.1 → 0.9.2 via the **Update** button.
 
 ## [0.9.1] — 2026-12-18
 
-Actualización de la pantalla de acceso: más minimalista y con avatares reales para las cuentas locales de Steam.
+Sign-in screen update: more minimalist and with real avatars for local Steam accounts.
 
-### Cambiado
+### Changed
 
-- **Pantalla de acceso rediseñada:** se eliminaron el titular «Tu cuenta de Steam, en orden», el kicker, el párrafo descriptivo y la cuadrícula 01–04 de funciones. La columna izquierda queda con la marca, una fila de portadas y el aviso legal; la derecha es un panel sin tarjeta ni borde con «Iniciar sesión», una línea breve y las acciones.
-- **Lista de cuentas locales:** filas simples con avatar, nombre y un discreto «En línea» para la cuenta activa; sin subtítulos, iconos de flecha ni caja con borde. Se muestran cuatro cuentas por defecto y «Ver todas (N)» despliega la lista completa con scroll interno.
-- **Acciones y pie:** botón «Iniciar sesión con Steam», enlace de texto «Entrar con cuenta demo» y pie discreto con «Güire nunca ve tu contraseña» y «Reportar un problema».
+- **Sign-in screen redesigned:** the headline “Your Steam account, in order”, the kicker, the descriptive paragraph, and the 01–04 feature grid were removed. The left column now has the brand, a row of covers, and the legal notice; the right column is a panel with no card or border containing “Sign in”, a short line, and the actions.
+- **Local account list:** simple rows with avatar, name, and a discreet “Online” label for the active account; no subtitles, arrow icons, or bordered box. Four accounts are shown by default, and “View all (N)” expands the full list with internal scrolling.
+- **Actions and footer:** “Sign in with Steam” button, “Continue with demo account” text link, and a discreet footer with “Güire never sees your password” and “Report a problem”.
 
-### Añadido
+### Added
 
-- **Avatares de cuentas locales:** `GET /api/local/steam-accounts` consulta `GetPlayerSummaries` a través de Güire Cloud para obtener el avatar público de cada cuenta detectada en el equipo, con caché en memoria de 5 minutos; si la imagen falla o no hay conexión, se muestran las iniciales.
-- Hoja `styles-091.css` con estilos propios de la nueva pantalla de acceso (clase `access-page` para no colisionar con estilos heredados).
-- **Icono en la barra de tareas:** la ventana Tauri asigna explícitamente `default_window_icon()`; el instalador NSIS fija `installerIcon`/`uninstallerIcon` a `icons/icon.ico` y añade `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) para refrescar la caché de iconos de Windows tras actualizar.
+- **Local account avatars:** `GET /api/local/steam-accounts` queries `GetPlayerSummaries` through Güire Cloud to get the public avatar for each account detected on the machine, with a 5-minute in-memory cache; if the image fails or there is no connection, initials are shown.
+- `styles-091.css` stylesheet with styles specific to the new sign-in screen (`access-page` class to avoid colliding with inherited styles).
+- **Taskbar icon:** the Tauri window explicitly sets `default_window_icon()`; the NSIS installer sets `installerIcon`/`uninstallerIcon` to `icons/icon.ico` and adds `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) to refresh the Windows icon cache after updating.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **64/64** OK; nueva comprobación de título «Iniciar sesión», ausencia de textos anteriores y avatares reales en las cuentas locales.
-- Capturas actualizadas a 1200 × 740; la captura del modal de apoyo se omite mientras no haya medios publicados.
+- `node scripts/smoke-09.mjs`: **64/64** OK; new check for the “Sign in” title, absence of previous texts, and real avatars on local accounts.
+- Screenshots updated to 1200 × 740; the support modal screenshot is omitted while no media is published.
 
 ## [0.9.0] — 2026-12-18
 
-Versión de interfaz y soporte: tono más sobrio, mejor legibilidad, ventana compacta sin bordes, logo nuevo, reportes de problemas, medidor de uso y apoyo configurable.
+UI and support release: more restrained tone, improved legibility, compact borderless window, new logo, issue reports, usage meter, and configurable support.
 
-### Añadido
+### Added
 
-- **Ventana sin bordes y más compacta:** tamaño base **1200 × 740** (mínimo 1024 × 660), sin barra de título del sistema; la barra superior es arrastrable y se añadieron controles propios de minimizar, maximizar/restaurar y cerrar en la esquina superior derecha.
-- **Now Playing en la barra superior:** nuevo endpoint local `GET /api/local/now-playing`; la interfaz muestra «Now playing · <juego>» cuando Steam tiene un juego en ejecución en esta PC.
-- **Reporte de problemas desde la app:** modal con descripción (hasta 2000 caracteres) y captura opcional (PNG/JPG/WebP, comprimida en el cliente a JPEG). Se abre desde **Ajustes → 06 Ayuda** y desde la pantalla de acceso. Backend local `POST /api/feedback` y Worker `POST /feedback`; los reportes se guardan en la tabla D1 `feedback` con versión, pantalla y SteamID si hay sesión.
-- **Medidor de uso diario:** el Worker cuenta las solicitudes por día UTC en `usage_daily` y expone `GET /usage`; el backend local lo publica en `GET /api/usage`; **Ajustes → 04 Uso del servicio** muestra porcentaje disponible, solicitudes usadas/restantes, barra de progreso y hora de reinicio (19:00 en Perú).
-- **Apoyo configurable sin recompilar:** Worker `GET /config` sirve los medios de apoyo guardados en D1 (`config`, clave `donations`) con respaldo de variables `DONATE_*`; `GET /api/support/info` los consulta. El modal admite Yape, Plin, PayPal y Ko-fi, con monto de referencia para Yape/Plin y botones para copiar número o abrir enlace.
-- **Logo e iconos nuevos:** monograma G con diéresis sobre fondo vino, wordmark «Güire» en Manrope Variable; iconos de la app, favicon y página de diagnóstico actualizados.
+- **Borderless, more compact window:** base size **1200 × 740** (minimum 1024 × 660), with no system title bar; the top bar is draggable, and custom minimize, maximize/restore, and close controls were added in the top-right corner.
+- **Now Playing in the top bar:** new local `GET /api/local/now-playing` endpoint; the UI displays “Now playing · <game>” when Steam has a game running on this PC.
+- **In-app issue reporting:** modal with a description (up to 2000 characters) and an optional screenshot (PNG/JPG/WebP, compressed client-side to JPEG). It opens from **Settings → 06 Help** and from the sign-in screen. Local backend `POST /api/feedback` and Worker `POST /feedback`; reports are stored in the D1 `feedback` table with version, screen, and SteamID if signed in.
+- **Daily usage meter:** the Worker counts requests per UTC day in `usage_daily` and exposes `GET /usage`; the local backend publishes it at `GET /api/usage`; **Settings → 04 Service usage** shows available percentage, used/remaining requests, progress bar, and reset time (19:00 in Peru).
+- **Configurable support without rebuilding:** Worker `GET /config` serves support media stored in D1 (`config`, key `donations`) with `DONATE_*` variables as fallback; `GET /api/support/info` fetches it. The modal supports Yape, Plin, PayPal, and Ko-fi, with a reference amount for Yape/Plin and buttons to copy the number or open the link.
+- **New logo and icons:** G monogram with diaeresis on a wine background, “Güire” wordmark in Manrope Variable; app icons, favicon, and diagnostics page updated.
 
-### Cambiado
+### Changed
 
-- **Tono y microcopy:** se eliminaron «Tu historia gamer», «Steam olvida tus horas…», «sin planes ni candados», «año a año» y textos promocionales similares en la interfaz, la pantalla de acceso, el onboarding y la documentación pública. Inicio pasa a titularse **Resumen**.
-- **Legibilidad:** se incrementaron los tamaños de fuente pequeños en las hojas «Oxblood Ledger» (mínimo 10–11 px para etiquetas y metadatos) y se ajustaron columnas y cabeceras del comparador para evitar solapamientos.
-- **Inicio:** sin punto verde antes de «Conectado con Steam…»; sin la nota técnica bajo «Tiempo jugado»; la etiqueta del juego destacado pasa a «Más jugado».
-- **Menú lateral:** sin bandera de país en el chip de usuario (se conserva en **Ajustes → Cuenta de Steam**); bloque de apoyo con texto sobrio; botón de navegador «Descargar app».
-- **Ajustes:** siete secciones numeradas (01 Cuenta, 02 Apoyo, 03 Actualizaciones, 04 Uso del servicio, 05 Privacidad, 06 Ayuda, 07 Sesión); pie sobrio con «Hecho por Chigüire», sin el nombre personal ni frases cliché.
-- **Marca:** biografía y README del repositorio orientados al usuario, sin secciones técnicas de arquitectura, desarrollo local ni referencias a Güire Cloud; descripción del repositorio más breve. Metadatos de autoría y publisher pasan a «Chigüire».
-- **Cloudflare Worker 1.1.0:** nuevas rutas `/usage`, `/config` y `/feedback`; tablas D1 `usage_daily`, `config` y `feedback`; el contador diario se incrementa en cada solicitud.
+- **Tone and microcopy:** “Your gamer story”, “Steam forgets your hours…”, “no plans or locks”, “year after year”, and similar promotional copy were removed from the UI, sign-in screen, onboarding, and public documentation. Home is now titled **Overview**.
+- **Legibility:** small font sizes were increased in the “Oxblood Ledger” stylesheets (minimum 10–11 px for labels and metadata), and comparison columns and headers were adjusted to prevent overlap.
+- **Home:** no green dot before “Connected to Steam…”; no technical note under “Playtime”; the featured game label becomes “Most played”.
+- **Sidebar:** no country flag in the user chip (it is kept in **Settings → Steam account**); support block with restrained copy; browser button “Download app”.
+- **Settings:** seven numbered sections (01 Account, 02 Support, 03 Updates, 04 Service usage, 05 Privacy, 06 Help, 07 Session); restrained footer with “Made by Chigüire”, without the personal name or clichés.
+- **Brand:** user-oriented repository bio and README, with no technical architecture or local development sections and no references to Güire Cloud; shorter repository description. Author and publisher metadata become “Chigüire”.
+- **Cloudflare Worker 1.1.0:** new `/usage`, `/config`, and `/feedback` routes; D1 `usage_daily`, `config`, and `feedback` tables; the daily counter increments on every request.
 
-### Corregido
+### Fixed
 
-- **Valor de la biblioteca truncado** en la ventana base de 1200 px: se redistribuyeron las columnas del libro mayor del héroe y se ajustó la cifra.
-- **Login en 740 px de alto:** se compactó el panel de acceso y se muestran tres cuentas locales por defecto (con opción de ver todas) para que toda la pantalla entre sin scroll en la ventana base.
-- **Cabeceras del comparador:** «Horas» y «Trofeos» ya no se solapan con nombres de amigo largos.
+- **Truncated library value** in the base 1200 px window: the hero ledger columns were redistributed and the figure was adjusted.
+- **Login at 740 px height:** the sign-in panel was compacted, and three local accounts are shown by default (with an option to view all) so the entire screen fits without scrolling in the base window.
+- **Comparison headers:** “Hours” and “Trophies” no longer overlap with long friend names.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-09.mjs`: **63/63** pruebas OK a 1200 × 740 y responsive 1024 × 660 / 390 × 844; sin errores de consola; sin textos menores a 10 px en Inicio y Ajustes.
-- Capturas actualizadas a 1200 × 740 en `docs/screenshots/` (la captura del modal de apoyo se genera cuando hay medios publicados).
-- App de escritorio compilada y verificada en WebView2: ventana 1200 × 740 sin bordes, controles propios (maximizar/restaurar, minimizar, cerrar a bandeja) y botón Actualizar en modo Tauri.
-- Worker probado con `/feedback` (con y sin captura, validación de imagen), `/usage`, `/config` y sincronización; reportes de prueba eliminados de D1.
+- `node scripts/smoke-09.mjs`: **63/63** tests OK at 1200 × 740 and responsive 1024 × 660 / 390 × 844; no console errors; no text smaller than 10 px on Home and Settings.
+- Screenshots updated to 1200 × 740 in `docs/screenshots/` (the support modal screenshot is generated when media is published).
+- Desktop app built and verified in WebView2: borderless 1200 × 740 window, custom controls (maximize/restore, minimize, close to tray), and Update button in Tauri mode.
+- Worker tested with `/feedback` (with and without a screenshot, image validation), `/usage`, `/config`, and sync; test reports removed from D1.
 
-## [0.8.2] — «Actualizador blindado» — 2026-12-18
+## [0.8.2] — “Hardened Updater” — 2026-12-18
 
-Versión de mantenimiento **recomendada para instalar**. Corrige el bloqueo de `node.exe` durante la actualización automática y deja el canal de actualizaciones verificado de extremo a extremo.
+Maintenance release **recommended for installation**. Fixes `node.exe` being locked during automatic updates and leaves the update channel verified end to end.
 
-### Corregido
+### Fixed
 
-- **Bloqueo de `node.exe` al instalar una actualización:** el actualizador oficial de Tauri sale en Windows con `std::process::exit(0)`, que no ejecuta los manejadores de cierre normales, y el comando Tauri para detener el motor local estaba bloqueado por ACL desde el origen `127.0.0.1`. El sidecar Node seguía vivo y el instalador NSIS fallaba con «Error abriendo archivo para escritura: `node.exe`». Ahora el shell adjunta el sidecar a un **Job Object de Windows con `KILL_ON_JOB_CLOSE`**: al terminar el proceso de Güire por cualquier vía (actualización, cierre forzado o caída), Windows mata automáticamente al sidecar y libera `node.exe` y `Guire.exe` para el instalador.
-- **Flujo de actualización simplificado:** se retiró el comando `stop_backend` y su invocación desde la UI; el frontend descarga, muestra «Reiniciando…» y llama a `install({ restartAfterInstall: true })`. El instalador actualiza en modo pasivo y reabre Güire.
-- **Empaquetado 0.8.2:** versiones sincronizadas en app, backend, Cargo y NSIS; firma Ed25519 y `latest.json` regenerados.
+- **`node.exe` lock when installing an update:** Tauri's official updater exits on Windows via `std::process::exit(0)`, which does not run normal shutdown handlers, and the Tauri command to stop the local engine was blocked by ACL from the `127.0.0.1` origin. The Node sidecar stayed alive, and the NSIS installer failed with “Error opening file for writing: `node.exe`”. Now the shell attaches the sidecar to a **Windows Job Object with `KILL_ON_JOB_CLOSE`**: when the Güire process exits by any means (update, forced close, or crash), Windows automatically kills the sidecar and frees `node.exe` and `Guire.exe` for the installer.
+- **Simplified update flow:** the `stop_backend` command and its invocation from the UI were removed; the frontend downloads, shows “Restarting…”, and calls `install({ restartAfterInstall: true })`. The installer updates in passive mode and reopens Güire.
+- **0.8.2 packaging:** versions synchronized across app, backend, Cargo, and NSIS; Ed25519 signature and `latest.json` regenerated.
 
-### Verificado
+### Verified
 
-- El Job Object mata al sidecar Node aunque `guire.exe` reciba un cierre forzado (sin procesos huérfanos).
-- Salto real **0.8.1 → 0.8.2** con el botón **Actualizar** de la barra lateral: descarga firmada, instalación sin bloqueos, reinicio automático y conservación de sesión, SQLite y vínculo con Güire Cloud.
-- La app instalada 0.8.2 responde `/api/health` con versión 0.8.2 y muestra `v0.8.2`.
+- The Job Object kills the Node sidecar even if `guire.exe` is force-closed (no orphan processes).
+- Real **0.8.1 → 0.8.2** update with the **Update** button in the sidebar: signed download, installation without locks, automatic restart, and preservation of session, SQLite, and Güire Cloud link.
+- The installed 0.8.2 app responds on `/api/health` with version 0.8.2 and displays `v0.8.2`.
 
-## [0.8.1] — «Actualizador verificado» — 2026-12-18
+## [0.8.1] — “Verified Updater” — 2026-12-18
 
-Versión de mantenimiento que habilita el actualizador integrado en la app instalada. Incluye todo lo de la 0.8.0.
+Maintenance release that enables the built-in updater in the installed app. Includes everything from 0.8.0.
 
-### Corregido
+### Fixed
 
-- **Actualizador bloqueado por ACL en la app instalada:** la capability de Tauri otorgaba `updater:default` y `process:default` solo a orígenes locales, pero la ventana carga la UI desde el motor local (`http://127.0.0.1:<puerto>`), que Tauri considera origen remoto. Se añadió `remote.urls: ["http://127.0.0.1:*"]` con `local: false` para que `plugin:updater|check`, descarga e instalación funcionen en la app instalada.
-- **Empaquetado 0.8.1:** versiones sincronizadas en app, backend, Cargo y NSIS; `latest.json` y firma Ed25519 regenerados.
+- **Updater blocked by ACL in the installed app:** the Tauri capability granted `updater:default` and `process:default` only to local origins, but the window loads the UI from the local engine (`http://127.0.0.1:<puerto>`), which Tauri treats as a remote origin. `remote.urls: ["http://127.0.0.1:*"]` was added with `local: false` so that `plugin:updater|check`, download, and installation work in the installed app.
+- **0.8.1 packaging:** versions synchronized across app, backend, Cargo, and NSIS; `latest.json` and Ed25519 signature regenerated.
 
-### Verificado
+### Verified
 
-- La app instalada 0.8.1 consulta GitHub Releases y muestra el estado «Al día» cuando no hay versión nueva.
-- Al probar el salto 0.8.0 → 0.8.1 se detectó el bloqueo de `node.exe` descrito en la 0.8.2, que se corrigió con el Job Object y se volvió a verificar en el salto 0.8.1 → 0.8.2.
+- The installed 0.8.1 app checks GitHub Releases and shows the “Up to date” state when there is no new version.
+- When testing the 0.8.0 → 0.8.1 update, the `node.exe` lock described in 0.8.2 was detected; it was fixed with the Job Object and re-verified in the 0.8.1 → 0.8.2 update.
 
-## [0.8.0] — «Autocontenida» — 2026-12-18
+## [0.8.0] — “Self-contained” — 2026-12-18
 
-Primera versión pública de Güire. La app de escritorio ya no depende de un servidor local ni de configurar una clave de Steam: se instala, se abre y funciona.
+First public release of Güire. The desktop app no longer depends on a local server or configuring a Steam API key: install it, open it, and it works.
 
-### Añadido
+### Added
 
-- **App de escritorio autocontenida:** el instalador incluye el shell Tauri 2, la UI React compilada, el backend Hono y un sidecar Node 24 con SQLite. Al abrirse, Güire extrae su motor local en `%LOCALAPPDATA%\Guire\data`, elige un puerto libre en `127.0.0.1` y carga la interfaz embebida. No requiere Node, npm ni una API key en el equipo del usuario.
-- **Güire Cloud (Cloudflare Worker + D1):** Worker público `https://guire-cloud.chiguiredigital.workers.dev` con proxy de la Steam Web API (la API key de Steam vive solo en el servidor), vinculación mediante Steam OpenID y sincronización de horas por día/juego entre dispositivos.
-- **Sincronización multi-dispositivo sin duplicados:** el Worker mantiene el mayor total de minutos por `(steamid, appid)` y calcula un único delta positivo por día; el cliente sube sus eventos locales (importación idempotente por máximo) y reemplaza su historial por el canónico. Funciona entre PC y laptop y al reinstalar.
-- **Tokens de sincronización:** se emiten al validar OpenID en el Worker; en D1 solo se guarda su hash SHA-256. El token viaja en `Authorization: Bearer` y se revoca al eliminar la cuenta.
-- **Actualizador oficial de Tauri:** plugins `updater` + `process`, artefactos firmados con Ed25519 (`createUpdaterArtifacts`) y manifiesto `latest.json` publicado en GitHub Releases.
-- **Botón Actualizar en la barra lateral**, encima de Apoyo: comprueba GitHub Releases, muestra los estados «Buscando», «Al día», «Nueva versión», «Descargando %», «Reiniciando» y error con reintento. En modo navegador funciona como enlace de descarga a Releases.
-- **Panel «03 — Actualizaciones» en Ajustes:** estado del canal estable, versión instalada, botón de actualización, notas de versión y enlace de descarga de respaldo.
-- **Estado de nube en Ajustes:** fila «Sincronización en la nube» y explicación; `/api/me` expone `cloud: { enabled, linked, steamid }`.
-- **Repositorio público y licencia:** código bajo **GNU GPL v3.0-only** (`LICENSE`, metadatos en `package.json`, Cargo y bundle), `CHANGELOG.md`, guía de usuario, avisos de terceros, política de secretos y `.dev.vars.example`.
-- **Instalador NSIS en español** (con inglés como alternativa), por usuario, con página de licencia GPL y publisher `ChiguireDigital`.
-- **Página de diagnóstico** en la UI embebida si el motor local no llega a arrancar, con indicaciones y ruta de logs (`%LOCALAPPDATA%\Guire\data\backend.log`).
+- **Self-contained desktop app:** the installer includes the Tauri 2 shell, the compiled React UI, the Hono backend, and a Node 24 sidecar with SQLite. On launch, Güire extracts its local engine to `%LOCALAPPDATA%\Guire\data`, picks a free port on `127.0.0.1`, and loads the embedded interface. It requires no Node, npm, or API key on the user's machine.
+- **Güire Cloud (Cloudflare Worker + D1):** public Worker at `https://guire-cloud.chiguiredigital.workers.dev` with a Steam Web API proxy (the Steam API key lives only on the server), linking via Steam OpenID, and playtime sync by day/game across devices.
+- **Duplicate-free multi-device sync:** the Worker keeps the highest total minutes per `(steamid, appid)` and computes a single positive delta per day; the client uploads its local events (idempotent import by maximum) and replaces its history with the canonical one. It works between PC and laptop and when reinstalling.
+- **Sync tokens:** issued when OpenID is validated in the Worker; in D1 only their SHA-256 hash is stored. The token travels in `Authorization: Bearer` and is revoked when the account is deleted.
+- **Official Tauri updater:** `updater` + `process` plugins, artifacts signed with Ed25519 (`createUpdaterArtifacts`), and a `latest.json` manifest published in GitHub Releases.
+- **Update button in the sidebar**, above Support: checks GitHub Releases and shows the states “Checking”, “Up to date”, “New version”, “Downloading %”, “Restarting”, and an error state with retry. In browser mode, it works as a download link to Releases.
+- **“03 — Updates” panel in Settings:** stable channel status, installed version, update button, release notes, and backup download link.
+- **Cloud status in Settings:** “Cloud sync” row and explanation; `/api/me` exposes `cloud: { enabled, linked, steamid }`.
+- **Public repository and license:** code under **GNU GPL v3.0-only** (`LICENSE`, metadata in `package.json`, Cargo, and bundle), `CHANGELOG.md`, user guide, third-party notices, secrets policy, and `.dev.vars.example`.
+- **NSIS installer in Spanish** (with English as an alternative), per-user, with a GPL license page and publisher `ChiguireDigital`.
+- **Diagnostics page** in the embedded UI if the local engine fails to start, with instructions and the log path (`%LOCALAPPDATA%\Guire\data\backend.log`).
 
-### Cambiado
+### Changed
 
-- **Datos locales:** la app instalada guarda SQLite, sesión, logs y el token de nube en `%LOCALAPPDATA%\Guire\data`. El servidor de desarrollo sigue usando `apps/api/data`.
-- **Steam Web API:** con `CLOUD_URL` configurado (por defecto en producción), todas las llamadas pasan por Güire Cloud; `STEAM_API_KEY` local queda solo como respaldo de desarrollo/offline.
-- **Login con Steam:** la aserción OpenID se valida una sola vez contra Steam a través del Worker (que además emite el token de nube). Si la nube no responde, se valida en local para permitir el acceso.
-- **Eliminar cuenta:** además de borrar los datos locales, revoca los tokens y elimina los datos de sincronización en Güire Cloud.
-- **Sincronización completa y ligera:** ambas ejecutan el paso de nube antes de terminar; si el token fue revocado (401), se desvincula la nube y se pide volver a iniciar sesión con Steam.
-- **UI:** se conserva el sistema «Oxblood Ledger»; se añaden el bloque de actualizaciones en la barra lateral y el panel en Ajustes con el mismo lenguaje visual (mono, reglas de 1 px, acento granate).
-- **Ventana principal:** se muestra automáticamente al abrir Güire; con `--minimized` (autostart) queda solo en la bandeja.
+- **Local data:** the installed app stores SQLite, session, logs, and the cloud token in `%LOCALAPPDATA%\Guire\data`. The development server still uses `apps/api/data`.
+- **Steam Web API:** with `CLOUD_URL` configured (the default in production), all calls go through Güire Cloud; a local `STEAM_API_KEY` remains only as a development/offline fallback.
+- **Steam login:** the OpenID assertion is validated once against Steam through the Worker (which also issues the cloud token). If the cloud does not respond, it is validated locally to allow access.
+- **Delete account:** in addition to deleting local data, it revokes tokens and deletes sync data in Güire Cloud.
+- **Full and lightweight sync:** both run the cloud step before finishing; if the token was revoked (401), the cloud is unlinked and the user is asked to sign in with Steam again.
+- **UI:** the “Oxblood Ledger” system is retained; the updates block in the sidebar and the Settings panel are added in the same visual language (mono, 1 px rules, burgundy accent).
+- **Main window:** shown automatically when Güire opens; with `--minimized` (autostart), it stays in the tray only.
 
-### Corregido
+### Fixed
 
-- La ventana principal no se mostraba al iniciar manualmente la app (quedaba oculta esperando un clic en la bandeja).
-- El orden de fusión de horas en la nube ya no puede contar dos veces un delta registrado offline: primero se calcula el delta contra el total canónico y después se importan los eventos locales por máximo.
-- La app instalada ya no depende de que exista un servidor de desarrollo en `localhost:8787` ni de la carpeta del código fuente.
+- The main window did not appear when the app was started manually (it stayed hidden waiting for a click in the tray).
+- The cloud playtime merge order can no longer double-count a delta recorded offline: the delta is calculated against the canonical total first, and then local events are imported by maximum.
+- The installed app no longer depends on a development server running at `localhost:8787` or on the source code folder.
 
-### Seguridad y privacidad
+### Security and privacy
 
-- `.dev.vars`, bases SQLite, instaladores, notas internas y clave privada del actualizador quedan fuera del repositorio.
-- La clave de Steam no se incluye en la app ni en el repositorio; el proxy del Worker limita los prefijos de Steam permitidos y no expone la clave en respuestas ni logs.
-- Las actualizaciones se verifican con la clave pública Ed25519 incluida en la app antes de instalar.
-- Solo se comparten con la nube las horas por día y juego; logros, amigos, biblioteca y perfil se vuelven a leer de Steam en cada dispositivo.
+- `.dev.vars`, SQLite databases, installers, internal notes, and the updater private key stay out of the repository.
+- The Steam key is not included in the app or the repository; the Worker proxy restricts the allowed Steam prefixes and does not expose the key in responses or logs.
+- Updates are verified with the Ed25519 public key bundled in the app before installing.
+- Only playtime by day and game is shared with the cloud; achievements, friends, library, and profile are read again from Steam on each device.
 
-### Pruebas
+### Tests
 
-- `node scripts/smoke-08.mjs`: **48/48** pruebas funcionales, visuales y responsive (1440, 768 y 390 px).
-- `npm run shots`: 18 capturas actualizadas en `docs/screenshots/` (16 escritorio + 2 móvil).
-- Probado el sidecar embebido, el instalador NSIS, el arranque real de la app en WebView2 (vía CDP), la sincronización canónica del Worker con cuentas sintéticas y el flujo de actualización firmada.
+- `node scripts/smoke-08.mjs`: **48/48** functional, visual, and responsive tests (1440, 768, and 390 px).
+- `npm run shots`: 18 screenshots updated in `docs/screenshots/` (16 desktop + 2 mobile).
+- Tested the embedded sidecar, NSIS installer, actual app launch in WebView2 (via CDP), the Worker's canonical sync with synthetic accounts, and the signed update flow.
 
-## [0.7.0] — «Oxblood Ledger» — 2026-12-17
+## [0.7.0] — “Oxblood Ledger” — 2026-12-17
 
-- Rediseño profundo de toda la interfaz con el sistema editorial «Oxblood Ledger» (`DESIGN.md`): Sora, Inter y JetBrains Mono; paleta vino/crema con dorado reservado para logros y platinos.
-- Páginas reescritas: Inicio (spread héroe, tiempo jugado por día/semana/mes/año, Top 5, logros por año, Casi 100%), Logros (libro mayor, Mis platinos, años con popover, tabla), Mis juegos (índice tabular y filtros), Detalle (dossier y plan de logros), Amigos (roster y comparador), Ajustes, Login, Onboarding y modal de apoyo.
-- `/api/me` añade `vitrine`; `/api/achievements` añade fechas de platinos; iconos de logros reparados (URLs absolutas de `GetSchemaForGame`).
-- Capturas y pruebas visuales en 1440×900, 768×1024 y 390×844.
+- Deep redesign of the entire interface with the “Oxblood Ledger” editorial system (`DESIGN.md`): Sora, Inter, and JetBrains Mono; wine/cream palette with gold reserved for achievements and platinums.
+- Rewritten pages: Home (hero spread, playtime by day/week/month/year, Top 5, achievements by year, Almost 100%), Achievements (ledger, My platinums, years with popover, table), My games (tabular index and filters), Details (dossier and achievement plan), Friends (roster and comparison), Settings, Login, Onboarding, and support modal.
+- `/api/me` adds `vitrine`; `/api/achievements` adds platinum dates; achievement icons fixed (absolute URLs from `GetSchemaForGame`).
+- Screenshots and visual tests at 1440×900, 768×1024, and 390×844.
 
 ## [0.6.0] — 2026-12-17
 
-- Animación de fondo en Casi 100% (capas precargadas, crossfade y Ken Burns), campanita eliminada, tarjetas retiradas, corrección del comparador de bibliotecas y demo regenerada a diario.
+- Background animation in Almost 100% (preloaded layers, crossfade, and Ken Burns), notification bell removed, cards removed, library comparison fixed, and demo regenerated daily.
 
 ## [0.5.0] — 2026-12-16
 
-- Popover de platinos por año, Inicio con número grande por intervalo y Top 5, responsive completo, Casi 100% con arte hero nítido y sección «Mis platinos».
+- Platinums popover by year, Home with large number per interval and Top 5, full responsive layout, Almost 100% with crisp hero art, and “My platinums” section.
 
 ## [0.4.0] — 2026-12-15
 
-- Platino por año corregido, sync ligero automático, comparador de bibliotecas completo y banderita del país.
+- Platinum by year fixed, automatic lightweight sync, full library comparison, and country flag icon.
 
 ## [0.3.0] / [0.2.0] / [0.1.0] — 2026-12-14
 
-- Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
+- Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.0
 [0.10.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.1
 [0.10.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.0

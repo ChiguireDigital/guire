@@ -3,7 +3,7 @@ type ApiOpts = { method?: string; body?: any; fresh?: boolean };
 const cache = new Map<string, { at: number; data: any }>();
 const NO_CACHE = [/^\/api\/me\b/, /^\/api\/sync\/status\b/, /^\/api\/health\b/, /^\/api\/local\//];
 
-/** Último dato en memoria para pintar una pantalla al instante mientras se revalida. */
+/** Last in-memory data to paint a screen instantly while revalidating. */
 export function peekCache<T = any>(path: string): T | null {
   const hit = cache.get(path);
   if (!hit) return null;

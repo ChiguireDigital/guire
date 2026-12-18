@@ -20,6 +20,7 @@ import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit,
 } from './steam.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
+import { getNowPlayingInfo } from './widgetinfo.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -44,18 +45,18 @@ function hostnameOf(value: string): string {
   try { return new URL(value.includes('://') ? value : 'http://' + value).hostname.toLowerCase(); } catch { return ''; }
 }
 
-// Endurecimiento del servidor local: solo loopback, sin orígenes externos ni peticiones mutantes cross-site.
+// Local server hardening: loopback only, no external origins or cross-site mutating requests.
 app.use('*', async (c, next) => {
   if (!LOCAL_HOSTNAMES.has(hostnameOf(c.req.header('host') || ''))) {
-    return c.json({ error: 'Host no permitido' }, 403);
+    return c.json({ error: 'Host not allowed' }, 403);
   }
   const origin = c.req.header('origin');
   if (origin && !LOCAL_HOSTNAMES.has(hostnameOf(origin))) {
-    return c.json({ error: 'Origen no permitido' }, 403);
+    return c.json({ error: 'Origin not allowed' }, 403);
   }
   const method = c.req.method.toUpperCase();
   if (c.req.header('sec-fetch-site') === 'cross-site' && method !== 'GET' && method !== 'HEAD') {
-    return c.json({ error: 'Origen no permitido' }, 403);
+    return c.json({ error: 'Origin not allowed' }, 403);
   }
   await next();
   c.header('X-Content-Type-Options', 'nosniff');
@@ -68,10 +69,10 @@ app.use('*', async (c, next) => {
 });
 app.use('/api/*', bodyLimit({
   maxSize: 2 * 1024 * 1024,
-  onError: (c) => c.json({ error: 'Solicitud demasiado grande' }, 413),
+  onError: (c) => c.json({ error: 'Request too large' }, 413),
 }));
-const MONTHS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-const FULL_MONTHS = ['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const YEAR = Number(todayLima().slice(0, 4));
 
 // ---------- helpers ----------
@@ -150,8 +151,8 @@ function ageYears(ts: number | null | undefined): number | null {
 }
 
 function getMonthlySeries(userId: number, limit = 12) {
-  // Las horas registradas por período salen de play_events (los deltas detectados en cada sync),
-  // así el día, la semana, el mes y el año siempre son consistentes desde el primer día.
+  // Hours recorded per period come from play_events (the deltas detected on each sync),
+  // so the day, week, month, and year always stay consistent from day one.
   let arr = all(
     `SELECT substr(date, 1, 7) AS month, SUM(minutes_delta) AS minutes
      FROM play_events WHERE user_id = ? AND minutes_delta > 0
@@ -171,7 +172,7 @@ function getMonthlySeries(userId: number, limit = 12) {
   return arr;
 }
 
-// ---------- rangos de horas: día / semana / mes / año ----------
+// ---------- hour ranges: day / week / month / year ----------
 function addDaysStr(dateStr: string, delta: number): string {
   const d = new Date(dateStr + 'T12:00:00Z');
   d.setUTCDate(d.getUTCDate() + delta);
@@ -187,7 +188,7 @@ function shortDay(dateStr: string): string {
 }
 function weekStartStr(dateStr: string): string {
   const p = dateParts(dateStr);
-  const back = (p.dow + 6) % 7; // lunes = inicio de semana
+  const back = (p.dow + 6) % 7; // Monday = start of week
   return addDaysStr(dateStr, -back);
 }
 function daysBetweenInclusive(a: string, b: string): number {
@@ -197,7 +198,7 @@ function daysBetweenInclusive(a: string, b: string): number {
 }
 function round1(n: number) { return Math.round(n * 10) / 10; }
 
-/** Top de juegos jugados (por minutos registrados) en un intervalo de fechas inclusive */
+/** Top games played (by recorded minutes) in an inclusive date range */
 function topGamesInPeriod(userId: number, start: string, end: string, limit = 5) {
   const rows = all(
     `SELECT e.appid, SUM(e.minutes_delta) AS mins, g.name, g.icon_url, g.cover_image, g.header_image
@@ -214,7 +215,7 @@ function topGamesInPeriod(userId: number, start: string, end: string, limit = 5)
   }));
 }
 
-/** Estadísticas de un rango: mejor período y promedio entre los períodos elegibles */
+/** Range stats: best period and average across eligible periods */
 function rangeStats(eligible: any[]) {
   if (!eligible.length) return { best: null, average: 0, periods: 0 };
   let best = eligible[0];
@@ -239,7 +240,7 @@ function getHourRanges(userId: number, createdTs: number) {
   const minutesOn = (dateStr: string) => ev.get(dateStr) || 0;
   const tp = dateParts(today);
 
-  // Día: últimos 14 días
+  // Day: last 14 days
   const dayPoints: any[] = [];
   let daySum = 0;
   for (let i = 13; i >= 0; i--) {
@@ -247,20 +248,20 @@ function getHourRanges(userId: number, createdTs: number) {
     const mins = minutesOn(ds);
     daySum += mins;
     const p = dateParts(ds);
-    dayPoints.push({ key: ds, label: shortDay(ds), fullLabel: `${p.d} de ${FULL_MONTHS[p.m - 1].toLowerCase()}`, hours: round1(mins / 60) });
+    dayPoints.push({ key: ds, label: shortDay(ds), fullLabel: `${FULL_MONTHS[p.m - 1]} ${p.d}`, hours: round1(mins / 60) });
   }
   const dayWindowStart = addDaysStr(today, -13);
   const dayEligible = dayPoints.filter((p: any) => p.key >= (createdDate > dayWindowStart ? createdDate : dayWindowStart));
   const day = {
     points: dayPoints, hasData: daySum > 0, stats: rangeStats(dayEligible),
     current: {
-      label: `Hoy · ${tp.d} de ${FULL_MONTHS[tp.m - 1].toLowerCase()}`, hours: round1(minutesOn(today) / 60),
+      label: `Today · ${FULL_MONTHS[tp.m - 1]} ${tp.d}`, hours: round1(minutesOn(today) / 60),
       daysRegistered: 1, daysTotal: 1, periodStart: today, periodEnd: today, partialFromStart: false,
       topGames: topGamesInPeriod(userId, today, today),
     },
   };
 
-  // Semana: últimas 12 semanas (lunes a domingo)
+  // Week: last 12 weeks (Monday to Sunday)
   const curWeekStart = weekStartStr(today);
   const weekPoints: any[] = [];
   let weekSum = 0;
@@ -278,7 +279,7 @@ function getHourRanges(userId: number, createdTs: number) {
     const a = dateParts(ws); const b = dateParts(weClamped);
     weekPoints.push({
       key: ws, label: shortDay(ws),
-      fullLabel: `Semana del ${a.d} de ${FULL_MONTHS[a.m - 1].toLowerCase()} al ${b.d} de ${FULL_MONTHS[b.m - 1].toLowerCase()}`,
+      fullLabel: `Week of ${FULL_MONTHS[a.m - 1]} ${a.d} to ${FULL_MONTHS[b.m - 1]} ${b.d}`,
       hours: round1(mins / 60),
     });
   }
@@ -290,13 +291,13 @@ function getHourRanges(userId: number, createdTs: number) {
   const week = {
     points: weekPoints, hasData: weekSum > 0, stats: rangeStats(weekEligible),
     current: {
-      label: 'Semana actual', hours: round1(thisWeekMins / 60), daysRegistered: wkDaysReg, daysTotal: 7,
+      label: 'Current week', hours: round1(thisWeekMins / 60), daysRegistered: wkDaysReg, daysTotal: 7,
       periodStart: curWeekStart, periodEnd: addDaysStr(curWeekStart, 6), partialFromStart: createdDate > curWeekStart,
       topGames: topGamesInPeriod(userId, curWeekStart, today),
     },
   };
 
-  // Mes: últimos 12 meses (desde snapshots)
+  // Month: last 12 months (from snapshots)
   const monthly = getMonthlySeries(userId, 12);
   const monthPoints = monthly.map((m: any) => ({ key: m.month, label: m.label, fullLabel: m.fullLabel, hours: m.hours }));
   const monthStart = `${YEAR}-${today.slice(5, 7)}-01`;
@@ -313,7 +314,7 @@ function getHourRanges(userId: number, createdTs: number) {
     },
   };
 
-  // Año: todos los años con datos
+  // Year: all years with data
   const allMonthly = getMonthlySeries(userId, 0);
   const byYear = new Map<number, number>();
   for (const m of allMonthly) {
@@ -343,8 +344,8 @@ function getAchByYear(userId: number) {
      FROM user_achievements WHERE user_id = ? AND unlocktime > 0 GROUP BY year ORDER BY year`,
     userId
   );
-  // Juegos platinados (100% de sus logros) por año: año en que se desbloqueó el último logro del juego.
-  // Se usa game_sync_state (total/ganados del juego) + user_achievements para no depender del catálogo.
+  // Completed games (100% of achievements) per year: year when the game's last achievement was unlocked.
+  // Uses game_sync_state (game total/earned) + user_achievements so it does not depend on the catalog.
   const platRows = all(
     `WITH earned AS (
        SELECT appid, COUNT(*) AS c, MAX(unlocktime) AS last_ts
@@ -488,12 +489,12 @@ function nearCompleteList(userId: number, limit = 12) {
     }
   }
   items.sort((a, b) => b.pct - a.pct);
-  // Solo se consulta el siguiente logro para los juegos que realmente se van a mostrar.
+  // The next achievement is only fetched for games that will actually be shown.
   return items.slice(0, limit).map((it) => ({ ...it, nextAchievement: nextUnlockedAchievement(userId, it.appid) }));
 }
 
-// ---------- sincronización ligera automática ----------
-// Registra las horas del día (play_events) sin esperar a que el usuario pulse «Sincronizar ahora».
+// ---------- automatic light sync ----------
+// Records the day's hours (play_events) without waiting for the user to press "Sync now".
 const lastLight = new Map<number, number>();
 const lightInFlight = new Set<number>();
 async function maybeLightSync(user: any, maxAgeSec = 60) {
@@ -506,12 +507,12 @@ async function maybeLightSync(user: any, maxAgeSec = 60) {
   try {
     const okRun = await lightSync(id);
     if (okRun) lastLight.set(id, Math.floor(Date.now() / 1000));
-  } catch { /* silencioso */ } finally {
+  } catch { /* silent */ } finally {
     lightInFlight.delete(id);
   }
 }
 
-/** Lanza la sincronización ligera sin bloquear la respuesta HTTP. Devuelve true si hay sincronización en curso o recién iniciada. */
+/** Starts light sync without blocking the HTTP response. Returns true if a sync is in progress or was just started. */
 function kickLightSync(user: any, maxAgeSec = 30): boolean {
   if (!user || user.is_demo || user.is_private) return false;
   const id = Number(user.id);
@@ -522,7 +523,7 @@ function kickLightSync(user: any, maxAgeSec = 30): boolean {
   return true;
 }
 
-/** Encola el arte que falte de la biblioteca sin retrasar la respuesta. */
+/** Queues missing library art without delaying the response. */
 function enqueueOwnedArt(userId: number): void {
   try {
     const missing = get(
@@ -538,10 +539,10 @@ function enqueueOwnedArt(userId: number): void {
 // ---------- auth ----------
 app.get('/api/health', (c) => c.json({ ok: true, name: 'Güire', version: APP_VERSION, cloud: cloudEnabled() }));
 
-// Avatares de cuentas locales de Steam (caché en memoria 5 min para no repetir la consulta).
+// Local Steam account avatars (5 min in-memory cache to avoid repeating the query).
 const localAvatarCache = new Map<string, { url: string | null; at: number }>();
 
-/** Cuentas de Steam detectadas en esta PC (registro + loginusers.vdf) con su avatar público. */
+/** Steam accounts detected on this PC (registry + loginusers.vdf) with their public avatar. */
 app.get('/api/local/steam-accounts', async (c) => {
   try {
     const local = getLocalSteamAccounts();
@@ -561,7 +562,7 @@ app.get('/api/local/steam-accounts', async (c) => {
             const s = byId.get(id);
             localAvatarCache.set(id, { url: s?.avatarfull || s?.avatarmedium || null, at: now });
           }
-        } catch { /* si Steam no responde, se usa el avatar de iniciales */ }
+        } catch { /* if Steam does not respond, fall back to the initials avatar */ }
       }
       accounts = accounts.map((a: any) => ({ ...a, avatarUrl: localAvatarCache.get(String(a.steamid64))?.url || null }));
     }
@@ -571,7 +572,7 @@ app.get('/api/local/steam-accounts', async (c) => {
   }
 });
 
-/** Juego de Steam en ejecución en esta PC (para el indicador Now Playing de la barra superior). */
+/** Steam game currently running on this PC (for the Now Playing indicator in the top bar). */
 app.get('/api/local/now-playing', (c) => {
   try {
     return c.json({ game: getRunningGame() || null });
@@ -580,16 +581,25 @@ app.get('/api/local/now-playing', (c) => {
   }
 });
 
-/** Reporte de problemas: texto + captura opcional. Se reenvía a la nube y queda asociado al SteamID si hay sesión. */
+/** Running game with session start and cached art (used by the small taskbar game widget). */
+app.get('/api/local/now-playing-info', (c) => {
+  try {
+    return c.json({ game: getNowPlayingInfo() });
+  } catch {
+    return c.json({ game: null });
+  }
+});
+
+/** Problem report: text + optional screenshot. Forwarded to the cloud and associated with the SteamID if there is a session. */
 app.post('/api/feedback', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   const message = String(body?.message || '').trim();
-  if (message.length < 10) return c.json({ error: 'Describe el problema con un poco más de detalle.' }, 400);
-  if (message.length > 2500) return c.json({ error: 'El mensaje es demasiado largo (máximo 2500 caracteres).' }, 400);
+  if (message.length < 10) return c.json({ error: 'Describe the problem with a bit more detail.' }, 400);
+  if (message.length > 2500) return c.json({ error: 'The message is too long (maximum 2500 characters).' }, 400);
   const user = currentUser(c);
   const screenshot = typeof body?.screenshot === 'string' && body.screenshot ? body.screenshot : null;
-  if (screenshot && screenshot.length > 1000000) return c.json({ error: 'La captura es demasiado grande. Prueba con una imagen más pequeña.' }, 400);
-  if (!CLOUD_URL) return c.json({ error: 'El envío de reportes no está disponible en este momento.' }, 503);
+  if (screenshot && screenshot.length > 1000000) return c.json({ error: 'The screenshot is too large. Try a smaller image.' }, 400);
+  if (!CLOUD_URL) return c.json({ error: 'Report submission is not available right now.' }, 503);
   const payload = {
     message,
     screenshot,
@@ -605,10 +615,10 @@ app.post('/api/feedback', async (c) => {
       signal: AbortSignal.timeout(20000),
     });
     const j: any = await res.json().catch(() => null);
-    if (!res.ok || !j?.ok) return c.json({ error: j?.error || 'No pudimos enviar el reporte. Inténtalo de nuevo.' }, 502);
+    if (!res.ok || !j?.ok) return c.json({ error: j?.error || 'We could not send the report. Please try again.' }, 502);
     return c.json({ ok: true });
   } catch {
-    return c.json({ error: 'No pudimos enviar el reporte. Revisa tu conexión e inténtalo de nuevo.' }, 502);
+    return c.json({ error: 'We could not send the report. Check your connection and try again.' }, 502);
   }
 });
 
@@ -653,8 +663,8 @@ app.get('/api/auth/steam/callback', async (c) => {
     if (!m) return c.redirect('/login?error=steam');
     const claimedSteamId = m[1];
 
-    // Güire Cloud valida la aserción contra Steam y emite el token de sincronización.
-    // Si la nube no responde, se valida en local para poder entrar igualmente (modo offline).
+    // Güire Cloud validates the assertion against Steam and issues the sync token.
+    // If the cloud does not respond, validate locally so sign-in still works (offline mode).
     let steamid: string | null = null;
     let cloudToken: string | null = null;
     const cloud = await linkCloudFromOpenId(query);
@@ -679,7 +689,7 @@ app.get('/api/auth/steam/callback', async (c) => {
 
     let user = get('SELECT * FROM users WHERE steamid64 = ?', steamid);
     if (!user) {
-      const r = run('INSERT INTO users (steamid64, created_at, sync_status, sync_progress, sync_message) VALUES (?, ?, ?, 0, ?)', steamid, nowSec(), 'running', 'Preparando tu perfil…');
+      const r = run('INSERT INTO users (steamid64, created_at, sync_status, sync_progress, sync_message) VALUES (?, ?, ?, 0, ?)', steamid, nowSec(), 'running', 'Preparing your profile…');
       user = get('SELECT * FROM users WHERE id = ?', Number(r.lastInsertRowid));
     }
     if (cloudToken) saveCloudLink(Number(user.id), steamid, cloudToken);
@@ -702,7 +712,7 @@ app.post('/api/auth/logout', (c) => {
 // ---------- me / sync ----------
 app.get('/api/me', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const friends: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', user.id);
   const badges: any = get('SELECT COUNT(*) AS c FROM badges WHERE user_id = ?', user.id);
   const supportRow: any = get('SELECT COALESCE(SUM(amount_cents), 0) AS v FROM supports WHERE user_id = ?', user.id);
@@ -728,7 +738,7 @@ app.get('/api/me', (c) => {
 
 app.post('/api/sync', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   if (!user.is_demo) startSync(Number(user.id));
   const fresh = get('SELECT * FROM users WHERE id = ?', user.id);
   return c.json({ ok: true, status: { status: fresh.sync_status, progress: fresh.sync_progress, message: fresh.sync_message, error: fresh.sync_error, isPrivate: !!fresh.is_private } });
@@ -736,7 +746,7 @@ app.post('/api/sync', (c) => {
 
 app.get('/api/sync/status', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   return c.json({
     status: user.sync_status, progress: user.sync_progress, message: user.sync_message, error: user.sync_error,
     isPrivate: !!user.is_private, lastSyncAt: user.last_sync_at, running: isSyncRunning(Number(user.id)),
@@ -746,9 +756,9 @@ app.get('/api/sync/status', (c) => {
 // ---------- dashboard ----------
 app.get('/api/dashboard', async (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
-  // La sincronización ligera y el arte corren en segundo plano: la pantalla de Inicio responde al instante.
+  // Light sync and art run in the background: the Home screen responds instantly.
   const syncing = kickLightSync(user, 30);
   if (!user.is_demo) enqueueOwnedArt(userId);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
@@ -767,10 +777,10 @@ app.get('/api/dashboard', async (c) => {
   });
 });
 
-// ---------- juegos ----------
+// ---------- games ----------
 app.get('/api/games', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
   const pricing = pricingOfUser(user);
   const pm = progressMap(userId);
@@ -803,10 +813,10 @@ app.get('/api/games', (c) => {
 
 app.get('/api/games/:appid', async (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
   const appid = Number(c.req.param('appid'));
-  if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
+  if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Game not found in your library' }, 404);
   const pricing = pricingOfUser(user);
   const row = get(
     `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*,
@@ -816,7 +826,7 @@ app.get('/api/games/:appid', async (c) => {
      LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
      WHERE ug.user_id = ? AND ug.appid = ?`, pricing.country, userId, appid
   );
-  if (!row) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
+  if (!row) return c.json({ error: 'Game not found in your library' }, 404);
   if (!user.is_demo && (!row.cover_image || !row.card_image || !row.hero_image)) queueGameArt([appid]);
   const st = get('SELECT total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
   const achRows = all(
@@ -854,10 +864,10 @@ app.get('/api/games/:appid', async (c) => {
   });
 });
 
-// ---------- logros / platinos ----------
+// ---------- achievements / platinums ----------
 app.get('/api/achievements', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
   const pm = progressMap(userId);
   const gamesRows = all('SELECT ug.appid, g.name, g.icon_url, g.cover_image, g.header_image, g.genres FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?', userId);
@@ -892,10 +902,10 @@ app.get('/api/achievements', (c) => {
   });
 });
 
-// ---------- amigos ----------
+// ---------- friends ----------
 app.get('/api/friends', (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const rows = all('SELECT friend_steamid, persona_name, avatar_url, friend_since FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC', user.id);
   const friends = rows.map((f: any) => ({
     steamid: f.friend_steamid, personaName: f.persona_name, avatarUrl: f.avatar_url,
@@ -906,10 +916,10 @@ app.get('/api/friends', (c) => {
 
 app.post('/api/friends/:steamid/compare', async (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const friendId = c.req.param('steamid');
   const friend = get('SELECT * FROM friends WHERE user_id = ? AND friend_steamid = ?', user.id, friendId);
-  if (!friend) return c.json({ error: 'Amigo no encontrado' }, 404);
+  if (!friend) return c.json({ error: 'Friend not found' }, 404);
   const userId = Number(user.id);
 
   if (user.is_demo) {
@@ -950,7 +960,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
 
   try {
     const friendGames = await getOwnedGames(friendId, true);
-    if (!friendGames) return c.json({ error: 'El perfil de tu amigo es privado o no tiene los detalles de juego públicos.' }, 422);
+    if (!friendGames) return c.json({ error: "Your friend's profile is private or their game details are not public." }, 422);
     const mine = all(
       `SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, gs.total AS ach_total, gs.earned AS ach_earned
        FROM user_games ug JOIN games g ON g.appid = ug.appid
@@ -975,7 +985,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
     let friendOnly = 0;
     for (const appid of friendMap.keys()) if (!myMap.has(appid)) friendOnly++;
 
-    // Trofeos del amigo en cada juego en común (1 llamada por juego, con paralelismo limitado; se cachea 6 h)
+    // Friend's achievements in each common game (1 call per game, limited concurrency; cached for 6 h)
     const friendAch = new Map<number, any>();
     await mapLimit(commonIds, 5, async (appid: number) => {
       const ach = await getPlayerAchievements(friendId, appid);
@@ -1013,11 +1023,11 @@ app.post('/api/friends/:steamid/compare', async (c) => {
     return c.json(payload);
   } catch (e) {
     console.error('[compare]', e);
-    return c.json({ error: 'No se pudo comparar las bibliotecas (¿perfil privado?).' }, 422);
+    return c.json({ error: 'Could not compare libraries (private profile?).' }, 422);
   }
 });
 
-// ---------- apoyo al creador (donaciones) ----------
+// ---------- creator support (donations) ----------
 app.get('/api/support/info', async (c) => {
   const envInfo = {
     name: process.env.DONATE_NAME || '',
@@ -1041,7 +1051,7 @@ app.get('/api/support/info', async (c) => {
           kofi: String(d.kofi || envInfo.kofi || ''),
         };
       }
-    } catch { /* usar configuración local si la nube no responde */ }
+    } catch { /* use local config if the cloud does not respond */ }
   }
   const phone = (v: any) => { const s = String(v || '').trim(); return /^[0-9+\s()-]{6,20}$/.test(s) ? s : ''; };
   const info = {
@@ -1056,7 +1066,7 @@ app.get('/api/support/info', async (c) => {
 
 app.post('/api/support/thanks', async (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   const amount = Math.max(0, Math.min(100000, Math.round(Number(body.amountCents || 0))));
   const method = ['yape', 'plin', 'paypal', 'kofi', 'simulado'].includes(body.method) ? body.method : 'simulado';
@@ -1070,21 +1080,21 @@ app.post('/api/support/thanks', async (c) => {
 
 app.delete('/api/account', async (c) => {
   const user = currentUser(c);
-  if (!user) return c.json({ error: 'No autenticado' }, 401);
-  if (user.is_demo) return c.json({ error: 'La cuenta demo no se puede eliminar' }, 400);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  if (user.is_demo) return c.json({ error: 'The demo account cannot be deleted' }, 400);
   if (!user.is_demo) await deleteCloudAccount(Number(user.id));
   run('DELETE FROM users WHERE id = ?', user.id);
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
   return c.json({ ok: true });
 });
 
-// ---------- manejo de errores ----------
+// ---------- error handling ----------
 app.onError((err, c) => {
   console.error('[api error]', err);
-  return c.json({ error: 'Error interno del servidor' }, 500);
+  return c.json({ error: 'Internal server error' }, 500);
 });
 
-// ---------- estáticos (SPA) ----------
+// ---------- static files (SPA) ----------
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
   '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.ico': 'image/x-icon',
@@ -1093,9 +1103,9 @@ const MIME: Record<string, string> = {
 
 app.get('*', (c) => {
   let urlPath: string;
-  try { urlPath = decodeURIComponent(new URL(c.req.url).pathname); } catch { return c.text('Solicitud inválida', 400); }
-  if (urlPath.includes('\0')) return c.text('Solicitud inválida', 400);
-  if (urlPath.startsWith('/api/')) return c.json({ error: 'No encontrado' }, 404);
+  try { urlPath = decodeURIComponent(new URL(c.req.url).pathname); } catch { return c.text('Invalid request', 400); }
+  if (urlPath.includes('\0')) return c.text('Invalid request', 400);
+  if (urlPath.startsWith('/api/')) return c.json({ error: 'Not found' }, 404);
   if (hasEmbeddedWebDist()) {
     const embedded = serveEmbeddedWeb(urlPath);
     if (embedded) return embedded;
@@ -1115,22 +1125,22 @@ app.get('*', (c) => {
         },
       });
     }
-    if (/\.[a-z0-9]+$/i.test(urlPath)) return c.text('No encontrado', 404);
+    if (/\.[a-z0-9]+$/i.test(urlPath)) return c.text('Not found', 404);
     const idx = path.join(distRoot, 'index.html');
     if (fs.existsSync(idx)) return new Response(fs.readFileSync(idx), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
   }
-  return c.text('Frontend no compilado. Ejecuta "npm run build" o "npm run dev".', 200);
+  return c.text('Frontend not built. Run "npm run build" or "npm run dev".', 200);
 });
 
 const serveOpts: any = { fetch: app.fetch, port: PORT, hostname: HOST };
 serve(serveOpts, (info) => {
-  console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, nube ${cloudEnabled() ? 'activa' : 'apagada'})`);
+  console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, cloud ${cloudEnabled() ? 'enabled' : 'disabled'})`);
 });
 
-// Auto-sync ligero en segundo plano: cada 30 s revisa usuarios reales.
-// Con un juego abierto en Steam sincroniza cada minuto; en reposo, cada 4 minutos.
-// Al cerrar un juego fuerza dos sincronizaciones seguidas (al detectar el cierre y 30 s después)
-// para registrar enseguida las horas que Steam acaba de guardar.
+// Automatic light sync in the background: checks real users every 30 s.
+// With a game open in Steam it syncs every minute; at rest, every 4 minutes.
+// When a game closes it forces two syncs in a row (when the close is detected and 30 s later)
+// to quickly record the hours Steam just saved.
 let wasPlaying = false;
 let postPlayTicks = 0;
 setInterval(() => {

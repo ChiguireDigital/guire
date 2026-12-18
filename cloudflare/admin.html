@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Güire · Panel de creador</title>
+<title>Güire · Creator Dashboard</title>
 <style>
   :root { color-scheme: dark; --bg:#090405; --bg2:#0E0709; --surface:#130A0D; --surface2:#1A0D12; --line:rgba(243,234,226,.10); --line2:rgba(243,234,226,.18); --text:#F3EAE2; --muted:#B6A2A6; --faint:#806C70; --wine:#6E1428; --ember:#C22B4C; --ember2:#E0526C; --green:#7BC9A0; --red:#E06C75; --gold:#D9B36C; }
   * { box-sizing:border-box; }
@@ -107,14 +107,14 @@
 <body>
 <div id="loginView" class="login-wrap">
   <form id="loginForm" class="login-card" autocomplete="off">
-    <div class="kicker">GÜIRE · ADMINISTRACIÓN</div>
-    <h1>Panel de creador</h1>
-    <p>Uso del servicio y reportes de problemas.</p>
+    <div class="kicker">GÜIRE · ADMIN</div>
+    <h1>Creator Dashboard</h1>
+    <p>Service usage and problem reports.</p>
     <div class="field">
-      <label for="password">Contraseña</label>
+      <label for="password">Password</label>
       <input id="password" type="password" autocomplete="current-password" required autofocus>
     </div>
-    <button id="loginBtn" type="submit" class="btn primary" style="width:100%;height:38px">Entrar</button>
+    <button id="loginBtn" type="submit" class="btn primary" style="width:100%;height:38px">Sign in</button>
     <div id="loginErr" class="err" hidden></div>
   </form>
 </div>
@@ -126,64 +126,64 @@
         <div class="mark" aria-hidden="true">
           <svg width="22" height="22" viewBox="0 0 64 64"><path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="#F3EAE2" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="38.4" cy="12.2" r="2.7" fill="#F3EAE2"/><circle cx="46.6" cy="12.2" r="2.7" fill="#F3EAE2"/></svg>
         </div>
-        <div><h1>Güire · Panel de creador</h1><small>Uso del servicio y reportes</small></div>
+        <div><h1>Güire · Creator Dashboard</h1><small>Service usage and reports</small></div>
       </div>
       <div class="top-actions">
-        <button id="refreshBtn" class="btn sm" type="button">Actualizar</button>
-        <button id="logoutBtn" class="btn sm" type="button">Cerrar sesión</button>
+        <button id="refreshBtn" class="btn sm" type="button">Refresh</button>
+        <button id="logoutBtn" class="btn sm" type="button">Sign out</button>
       </div>
     </header>
 
     <main>
-      <section class="stats" aria-label="Resumen">
-        <div class="stat"><div class="k">Solicitudes hoy</div><div class="v" id="statUsed">—</div><div class="s">de <span id="statLimit">100,000</span> del plan gratuito</div></div>
-        <div class="stat"><div class="k">Disponibles hoy</div><div class="v" id="statRemaining">—</div><div class="s" id="statPercent">—</div></div>
-        <div class="stat"><div class="k">Reportes nuevos</div><div class="v" id="statNew">—</div><div class="s" id="statTotalReports">—</div></div>
-        <div class="stat"><div class="k">Cuentas vinculadas</div><div class="v" id="statUsers">—</div><div class="s" id="statStates">—</div></div>
+      <section class="stats" aria-label="Summary">
+        <div class="stat"><div class="k">Requests today</div><div class="v" id="statUsed">—</div><div class="s">of <span id="statLimit">100,000</span> on the free plan</div></div>
+        <div class="stat"><div class="k">Available today</div><div class="v" id="statRemaining">—</div><div class="s" id="statPercent">—</div></div>
+        <div class="stat"><div class="k">New reports</div><div class="v" id="statNew">—</div><div class="s" id="statTotalReports">—</div></div>
+        <div class="stat"><div class="k">Linked accounts</div><div class="v" id="statUsers">—</div><div class="s" id="statStates">—</div></div>
       </section>
 
       <section class="panel">
         <div class="panel-head">
           <div>
-            <div class="kicker">CONSUMO · PLAN GRATUITO</div>
-            <h2>Límite diario de solicitudes</h2>
-            <p class="sub">Cada solicitud al Worker cuenta para el límite de 100 000 al día. El contador se reinicia a medianoche UTC (19:00 en Perú).</p>
+            <div class="kicker">USAGE · FREE PLAN</div>
+            <h2>Daily request limit</h2>
+            <p class="sub">Each request to the Worker counts toward the 100,000-per-day limit. The counter resets at midnight UTC (19:00 in Peru).</p>
           </div>
         </div>
         <div class="usage-top">
-          <div class="usage-big"><span class="usage-pct" id="usagePct">—</span><span class="usage-cap">disponible hoy</span></div>
-          <div class="usage-nums"><div><b id="usageUsed">—</b> usadas de <span id="usageLimit">100,000</span></div><div>Quedan <b id="usageRemaining">—</b> solicitudes</div></div>
+          <div class="usage-big"><span class="usage-pct" id="usagePct">—</span><span class="usage-cap">available today</span></div>
+          <div class="usage-nums"><div><b id="usageUsed">—</b> used of <span id="usageLimit">100,000</span></div><div><b id="usageRemaining">—</b> requests remaining</div></div>
         </div>
         <div class="bar" id="usageBar"><i id="usageFill" style="width:0%"></i></div>
         <div class="usage-foot"><span id="usageReset">—</span><span class="mono" id="usageDay">—</span></div>
-        <div class="hist" id="history" aria-label="Solicitudes de los últimos 14 días"></div>
-        <div class="usage-foot"><span>Últimos 14 días</span><span id="historyTotal">—</span></div>
+        <div class="hist" id="history" aria-label="Requests over the last 14 days"></div>
+        <div class="usage-foot"><span>Last 14 days</span><span id="historyTotal">—</span></div>
       </section>
 
       <section class="panel">
         <div class="panel-head">
           <div>
-            <div class="kicker">SOPORTE</div>
-            <h2>Reportes de usuarios</h2>
-            <p class="sub">Mensajes enviados desde la app, con captura opcional. Se muestran del más reciente al más antiguo.</p>
+            <div class="kicker">SUPPORT</div>
+            <h2>User reports</h2>
+            <p class="sub">Messages sent from the app, with an optional screenshot. Shown newest first.</p>
           </div>
           <div class="filters" id="filters">
-            <button type="button" class="filter on" data-filter="all">Todos</button>
-            <button type="button" class="filter" data-filter="new">Nuevos</button>
-            <button type="button" class="filter" data-filter="resolved">Resueltos</button>
+            <button type="button" class="filter on" data-filter="all">All</button>
+            <button type="button" class="filter" data-filter="new">New</button>
+            <button type="button" class="filter" data-filter="resolved">Resolved</button>
           </div>
         </div>
-        <div id="fbList" class="fb-list"><div class="loading">Cargando…</div></div>
+        <div id="fbList" class="fb-list"><div class="loading">Loading…</div></div>
       </section>
 
       <section class="panel">
         <details>
-          <summary>Cambiar contraseña del panel</summary>
+          <summary>Change dashboard password</summary>
           <div class="inner">
             <form id="passForm" class="settings-row" autocomplete="off">
-              <div class="field"><label for="curPass">Contraseña actual</label><input id="curPass" type="password" required autocomplete="current-password"></div>
-              <div class="field"><label for="newPass">Contraseña nueva (mín. 10)</label><input id="newPass" type="password" required minlength="10" autocomplete="new-password"></div>
-              <button class="btn sm accent" type="submit">Actualizar contraseña</button>
+              <div class="field"><label for="curPass">Current password</label><input id="curPass" type="password" required autocomplete="current-password"></div>
+              <div class="field"><label for="newPass">New password (min. 10)</label><input id="newPass" type="password" required minlength="10" autocomplete="new-password"></div>
+              <button class="btn sm accent" type="submit">Update password</button>
             </form>
             <div id="passMsg" class="ok-msg" hidden></div>
             <div id="passErr" class="err" hidden></div>
@@ -200,7 +200,7 @@
   'use strict';
   var state = { data: null, filter: 'all' };
   var $ = function (id) { return document.getElementById(id); };
-  var nf = new Intl.NumberFormat('es-PE');
+  var nf = new Intl.NumberFormat('en-US');
 
   function toast(text) {
     var el = $('toast');
@@ -245,18 +245,18 @@
 
   function timeAgo(ts) {
     var diff = Math.max(0, Math.floor(Date.now() / 1000) - Number(ts || 0));
-    if (diff < 60) return 'hace ' + diff + ' s';
-    if (diff < 3600) return 'hace ' + Math.floor(diff / 60) + ' min';
-    if (diff < 86400) return 'hace ' + Math.floor(diff / 3600) + ' h';
-    return 'hace ' + Math.floor(diff / 86400) + ' d';
+    if (diff < 60) return diff + 's ago';
+    if (diff < 3600) return Math.floor(diff / 60) + ' min ago';
+    if (diff < 86400) return Math.floor(diff / 3600) + 'h ago';
+    return Math.floor(diff / 86400) + 'd ago';
   }
   function fmtDate(ts) {
-    try { return new Intl.DateTimeFormat('es-PE', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }).format(new Date(ts * 1000)); }
+    try { return new Intl.DateTimeFormat('en-US', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'America/Lima' }).format(new Date(ts * 1000)); }
     catch (e) { return new Date(ts * 1000).toLocaleString(); }
   }
   function fmtReset(iso) {
-    try { return 'Se reinicia a las ' + new Intl.DateTimeFormat('es-PE', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) + ' (hora Perú)'; }
-    catch (e) { return 'Se reinicia a medianoche UTC'; }
+    try { return 'Resets at ' + new Intl.DateTimeFormat('en-US', { timeZone: 'America/Lima', hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(iso)) + ' (Peru time)'; }
+    catch (e) { return 'Resets at midnight UTC'; }
   }
 
   function renderStats(d) {
@@ -265,11 +265,11 @@
     $('statUsed').textContent = nf.format(u.used);
     $('statLimit').textContent = nf.format(u.limit);
     $('statRemaining').textContent = nf.format(u.remaining);
-    $('statPercent').textContent = pctRemain.toFixed(pctRemain < 10 ? 1 : 0) + '% disponible';
+    $('statPercent').textContent = pctRemain.toFixed(pctRemain < 10 ? 1 : 0) + '% available';
     $('statNew').textContent = nf.format(d.totals.feedbackNew);
-    $('statTotalReports').textContent = nf.format(d.totals.feedbackTotal) + ' en total · ' + nf.format(d.totals.feedbackResolved) + ' resueltos';
+    $('statTotalReports').textContent = nf.format(d.totals.feedbackTotal) + ' total · ' + nf.format(d.totals.feedbackResolved) + ' resolved';
     $('statUsers').textContent = nf.format(d.totals.users);
-    $('statStates').textContent = nf.format(d.totals.playtimeStates) + ' estados de juego · ' + nf.format(d.totals.playEvents) + ' eventos';
+    $('statStates').textContent = nf.format(d.totals.playtimeStates) + ' game states · ' + nf.format(d.totals.playEvents) + ' events';
   }
 
   function renderUsage(d) {
@@ -291,7 +291,7 @@
     hist.forEach(function (h) {
       var col = document.createElement('div');
       col.className = 'hist-col' + (h.day === u.day ? ' today' : '');
-      col.title = h.day + ': ' + nf.format(h.requests) + ' solicitudes';
+      col.title = h.day + ': ' + nf.format(h.requests) + ' requests';
       var bar = document.createElement('div');
       bar.className = 'hist-bar';
       bar.style.height = Math.max(2, Math.round((h.requests / max) * 92)) + 'px';
@@ -299,7 +299,7 @@
       lab.textContent = h.day.slice(8, 10);
       col.appendChild(bar); col.appendChild(lab); box.appendChild(col);
     });
-    $('historyTotal').textContent = nf.format(total) + ' solicitudes';
+    $('historyTotal').textContent = nf.format(total) + ' requests';
   }
 
   function badge(text, cls) {
@@ -317,7 +317,7 @@
     if (!filtered.length) {
       var emp = document.createElement('div');
       emp.className = 'empty';
-      emp.textContent = state.filter === 'new' ? 'No hay reportes nuevos.' : (state.filter === 'resolved' ? 'Todavía no hay reportes resueltos.' : 'Aún no has recibido reportes.');
+      emp.textContent = state.filter === 'new' ? 'No new reports.' : (state.filter === 'resolved' ? 'No resolved reports yet.' : 'No reports received yet.');
       box.appendChild(emp);
       return;
     }
@@ -332,38 +332,38 @@
       if (f.page) { var p = document.createElement('span'); p.textContent = f.page; meta.appendChild(p); }
       if (f.steamid) { var sid = document.createElement('span'); sid.textContent = 'SteamID ' + f.steamid; meta.appendChild(sid); }
       head.appendChild(meta);
-      head.appendChild(badge(f.status === 'resolved' ? 'Resuelto' : 'Nuevo', f.status === 'resolved' ? 'resolved' : 'new'));
+      head.appendChild(badge(f.status === 'resolved' ? 'Resolved' : 'New', f.status === 'resolved' ? 'resolved' : 'new'));
       card.appendChild(head);
       var msg = document.createElement('p'); msg.className = 'fb-msg'; msg.textContent = f.message; card.appendChild(msg);
       if (f.hasScreenshot) {
         var wrap = document.createElement('div'); wrap.className = 'fb-img';
         var img = document.createElement('img');
-        img.loading = 'lazy'; img.alt = 'Captura del reporte #' + f.id;
+        img.loading = 'lazy'; img.alt = 'Screenshot for report #' + f.id;
         var src = '/admin/api/feedback/' + f.id + '/screenshot';
         img.src = src;
-        img.title = 'Abrir captura completa';
+        img.title = 'Open full screenshot';
         img.addEventListener('click', function () { window.open(src, '_blank', 'noopener'); });
-        img.addEventListener('error', function () { wrap.textContent = 'No se pudo cargar la captura.'; });
+        img.addEventListener('error', function () { wrap.textContent = 'Could not load the screenshot.'; });
         wrap.appendChild(img); card.appendChild(wrap);
       }
       var actions = document.createElement('div'); actions.className = 'fb-actions';
       var toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'btn sm' + (f.status === 'resolved' ? '' : ' accent');
-      toggle.textContent = f.status === 'resolved' ? 'Reabrir' : 'Marcar como resuelto';
+      toggle.textContent = f.status === 'resolved' ? 'Reopen' : 'Mark as resolved';
       toggle.addEventListener('click', async function () {
         toggle.disabled = true;
         try {
           await api('/admin/api/feedback/' + f.id + '/status', { method: 'POST', body: { status: f.status === 'resolved' ? 'new' : 'resolved' } });
           await load(true);
-          toast(f.status === 'resolved' ? 'Reporte reabierto.' : 'Reporte marcado como resuelto.');
-        } catch (e) { toast(e.message || 'No se pudo actualizar.'); toggle.disabled = false; }
+          toast(f.status === 'resolved' ? 'Report reopened.' : 'Report marked as resolved.');
+        } catch (e) { toast(e.message || 'Could not update.'); toggle.disabled = false; }
       });
       actions.appendChild(toggle);
-      var del = document.createElement('button'); del.type = 'button'; del.className = 'btn sm danger'; del.textContent = 'Eliminar';
+      var del = document.createElement('button'); del.type = 'button'; del.className = 'btn sm danger'; del.textContent = 'Delete';
       del.addEventListener('click', async function () {
-        if (!window.confirm('¿Eliminar el reporte #' + f.id + '? Esta acción no se puede deshacer.')) return;
+        if (!window.confirm('Delete report #' + f.id + '? This action cannot be undone.')) return;
         del.disabled = true;
-        try { await api('/admin/api/feedback/' + f.id, { method: 'DELETE' }); await load(true); toast('Reporte eliminado.'); }
-        catch (e) { toast(e.message || 'No se pudo eliminar.'); del.disabled = false; }
+        try { await api('/admin/api/feedback/' + f.id, { method: 'DELETE' }); await load(true); toast('Report deleted.'); }
+        catch (e) { toast(e.message || 'Could not delete.'); del.disabled = false; }
       });
       actions.appendChild(del);
       card.appendChild(actions);
@@ -382,8 +382,8 @@
       renderFeedback();
     } catch (e) {
       if (e.status === 401) { showLogin(''); return; }
-      if (!silent) toast(e.message || 'No se pudo cargar el panel.');
-      else if (state.data) toast('No se pudo actualizar.');
+      if (!silent) toast(e.message || 'Could not load the dashboard.');
+      else if (state.data) toast('Could not refresh.');
     } finally {
       $('refreshBtn').disabled = false;
     }
@@ -400,12 +400,12 @@
       $('password').value = '';
       await load(false);
     } catch (e) {
-      err.textContent = e.status === 401 ? 'Contraseña incorrecta.' : (e.message || 'No se pudo iniciar sesión.');
+      err.textContent = e.status === 401 ? 'Incorrect password.' : (e.message || 'Could not sign in.');
       err.hidden = false;
     } finally { btn.disabled = false; }
   });
 
-  $('refreshBtn').addEventListener('click', function () { load(false).then(function () { toast('Panel actualizado.'); }); });
+  $('refreshBtn').addEventListener('click', function () { load(false).then(function () { toast('Dashboard refreshed.'); }); });
   $('logoutBtn').addEventListener('click', async function () {
     try { await api('/admin/api/logout', { method: 'POST' }); } catch (e) {}
     state.data = null; showLogin('');
@@ -423,15 +423,15 @@
     var msg = $('passMsg'); var err = $('passErr');
     msg.hidden = true; err.hidden = true;
     var current = $('curPass').value; var next = $('newPass').value;
-    if (next.length < 10) { err.textContent = 'La contraseña nueva debe tener al menos 10 caracteres.'; err.hidden = false; return; }
+    if (next.length < 10) { err.textContent = 'The new password must be at least 10 characters long.'; err.hidden = false; return; }
     try {
       await api('/admin/api/password', { method: 'POST', body: { current: current, next: next } });
       $('curPass').value = ''; $('newPass').value = '';
-      msg.textContent = 'Contraseña actualizada. Vuelve a iniciar sesión.'; msg.hidden = false;
-      toast('Contraseña actualizada.');
+      msg.textContent = 'Password updated. Please sign in again.'; msg.hidden = false;
+      toast('Password updated.');
       setTimeout(function () { showLogin(''); }, 1400);
     } catch (e) {
-      err.textContent = e.status === 401 ? 'La contraseña actual no es correcta.' : (e.message || 'No se pudo cambiar la contraseña.');
+      err.textContent = e.status === 401 ? 'The current password is incorrect.' : (e.message || 'Could not change the password.');
       err.hidden = false;
     }
   });

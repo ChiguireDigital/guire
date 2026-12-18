@@ -16,8 +16,8 @@ const POP_W = 288;
 const POP_H = 236;
 
 /**
- * Barras de logros por año con medallón de platinos. El medallón ★ abre una pestañita
- * de tamaño fijo con la lista desplazable de platinos de ese año.
+ * Achievement bars by year with a platinums medallion. The ★ medallion opens a fixed-size
+ * popover with the scrollable list of that year's platinums.
  */
 export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]; big?: boolean; currentYear?: number }) {
   const { t } = useI18n();

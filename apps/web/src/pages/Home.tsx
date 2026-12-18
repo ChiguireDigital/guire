@@ -54,7 +54,7 @@ function rangeBestLabel(range: RangeKey, best: any, locale: string, t: TFunc): s
   return key;
 }
 
-/** Capa de fondo del carrusel «Casi 100%»: una sola imagen ligera por juego activo, con fundido al cargar. */
+/** Background layer for the «Almost 100%» carousel: a single lightweight image per active game, with fade-in on load. */
 function NearBgLayer({ game }: { game: any }) {
   const sources = useMemo(() => [
     game.cardImage, game.heroImage, steamHeroUrl(game.appid), game.coverImage, steamCoverUrl(game.appid), game.headerImage,
@@ -100,7 +100,7 @@ export default function HomePage() {
     if (!follow) followUps.current = 0;
     api('/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
       setData(d); setErr(null);
-      // La sincronización ligera corre en segundo plano: si estaba activa, refrescar hasta que termine.
+      // Lightweight sync runs in the background: if it was active, refresh until it finishes.
       if (d?.syncing && followUps.current < 3) {
         followUps.current += 1;
         if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
@@ -111,8 +111,8 @@ export default function HomePage() {
 
   useEffect(() => {
     load();
-    // Mientras Inicio esté visible, refresca cada 30 s para que el tiempo jugado suba solo
-    // cuando Steam registra los minutos (al cerrar el juego o durante la partida).
+    // While Home is visible, refresh every 30 s so playtime updates on its own
+    // when Steam records the minutes (on game close or during the session).
     const liveTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 30000);
@@ -173,12 +173,12 @@ export default function HomePage() {
   const valueCurrency = String(kpis.libraryValueCurrency || 'USD');
   const dayCount = Math.max(1, Math.floor((Date.now() / 1000 - user.createdAt) / 86400) + 1);
 
-  // Juego estrella = el de más horas; su arte hero decora el spread principal (una sola imagen, sin descargar 3 versiones)
+  // Star game = the one with the most hours; its hero art decorates the main spread (a single image, without downloading 3 versions)
   const starGame = topGames?.[0] || null;
   const starArt = starGame ? [starGame.cardImage, starGame.heroImage, steamHeroUrl(starGame.appid), starGame.coverImage, starGame.headerImage] : [];
   const stackCovers = topGames ? topGames.slice(0, 3).slice().reverse() : [];
 
-  // Casi 100%
+  // Almost 100%
   const nearList: any[] = nearComplete || [];
   const activeIdx = nearList.length ? ((nearIdx % nearList.length) + nearList.length) % nearList.length : 0;
   const near0 = nearList[activeIdx] || null;
@@ -231,7 +231,7 @@ export default function HomePage() {
         </div>
       </header>
 
-      {/* Spread héroe: cifra gigante + juego estrella con arte */}
+      {/* Hero spread: giant figure + star game with art */}
       <section className={`home-hero ${starGame ? '' : 'solo'}`}>
         <div className="hero-numbers">
           <div className="kicker">{t('home.heroKicker')}</div>
@@ -290,7 +290,7 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Spread dividido: Tiempo jugado | Logros por año */}
+      {/* Split spread: Playtime | Achievements by year */}
       <section className="spread split-time">
         <div className="pane">
           <div className="pane-head">
@@ -384,7 +384,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      {/* Ranking abierto + Casi 100% */}
+      {/* Open ranking + Almost 100% */}
       <section className="home-bottom">
         <div className="open-section top-games">
           <div className="section-head">

@@ -2,7 +2,7 @@ import { Minus, Square, X } from 'lucide-react';
 import { isTauriApp } from '../update';
 import { useI18n } from '../i18n';
 
-/** Controles propios de la ventana sin bordes (solo visibles en la app Tauri). */
+/** Custom borderless window controls (only visible in the Tauri app). */
 export default function WindowControls({ className = '' }: { className?: string }) {
   const { t } = useI18n();
   if (!isTauriApp()) return null;
@@ -13,7 +13,7 @@ export default function WindowControls({ className = '' }: { className?: string 
       if (action === 'min') await w.minimize();
       else if (action === 'max') await w.toggleMaximize();
       else await w.close();
-    } catch { /* sin ventana Tauri */ }
+    } catch { /* no Tauri window */ }
   }
   return (
     <div className={`win-controls ${className}`.trim()}>

@@ -1,8 +1,8 @@
-// Prepara los artefactos de una release de Güire a partir del build de Tauri:
-//   .release/Guire_<version>_x64-setup.exe   (instalador con nombre ASCII para la URL)
+// Prepares Güire release artifacts from the Tauri build:
+//   .release/Guire_<version>_x64-setup.exe   (installer with an ASCII name for the URL)
 //   .release/Guire_<version>_x64-setup.exe.sig
-//   .release/latest.json                     (manifiesto del actualizador oficial de Tauri)
-// Uso: node scripts/make-release-assets.mjs [--version 0.8.0] [--notes docs/releases/v0.8.0.md]
+//   .release/latest.json                     (official Tauri updater manifest)
+// Usage: node scripts/make-release-assets.mjs [--version 0.8.0] [--notes docs/releases/v0.8.0.md]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,13 +22,13 @@ const nsisDir = path.join(ROOT, 'apps/desktop/src-tauri/target/release/bundle/ns
 const installerSrc = path.join(nsisDir, `Güire_${version}_x64-setup.exe`);
 const sigSrc = `${installerSrc}.sig`;
 if (!fs.existsSync(installerSrc) || !fs.existsSync(sigSrc)) {
-  console.error(`Faltan artefactos de build para v${version} en ${nsisDir}`);
-  console.error('Ejecuta primero "npm run desktop:build" con TAURI_SIGNING_PRIVATE_KEY configurada.');
+  console.error(`Missing build artifacts for v${version} in ${nsisDir}`);
+  console.error('Run "npm run desktop:build" first with TAURI_SIGNING_PRIVATE_KEY configured.');
   process.exit(1);
 }
 let notes = `Güire ${version}`;
 if (fs.existsSync(notesPath)) notes = fs.readFileSync(notesPath, 'utf8').trim();
-else console.warn(`Aviso: no existe ${path.relative(ROOT, notesPath)}; latest.json usará una nota breve.`);
+else console.warn(`Warning: ${path.relative(ROOT, notesPath)} does not exist; latest.json will use a short note.`);
 
 const outDir = path.join(ROOT, '.release');
 fs.mkdirSync(outDir, { recursive: true });
@@ -52,6 +52,6 @@ fs.writeFileSync(path.join(outDir, 'latest.json'), JSON.stringify(manifest, null
 
 const sizeMb = (fs.statSync(installerSrc).size / (1024 * 1024)).toFixed(2);
 console.log(`[release] v${version} · ${assetName} (${sizeMb} MiB)`);
-console.log(`[release] firma: ${signature.slice(0, 24)}… (${signature.length} caracteres)`);
-console.log(`[release] manifiesto: .release/latest.json`);
-console.log(`[release] URL de descarga: ${manifest.platforms['windows-x86_64'].url}`);
+console.log(`[release] signature: ${signature.slice(0, 24)}… (${signature.length} characters)`);
+console.log(`[release] manifest: .release/latest.json`);
+console.log(`[release] download URL: ${manifest.platforms['windows-x86_64'].url}`);

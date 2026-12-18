@@ -25,18 +25,18 @@ export function startSync(userId: number) {
   if (!user || user.is_demo) return false;
   if (running.has(userId)) return false;
   running.add(userId);
-  run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = NULL WHERE id = ?', 'running', 'Iniciando sincronización…', userId);
+  run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = NULL WHERE id = ?', 'running', 'Starting sync…', userId);
   runSync(userId)
     .then(() => {
-      run('UPDATE users SET sync_status = ?, sync_progress = 100, sync_message = ?, sync_error = NULL, last_sync_at = ? WHERE id = ?', 'done', 'Listo', nowSec(), userId);
+      run('UPDATE users SET sync_status = ?, sync_progress = 100, sync_message = ?, sync_error = NULL, last_sync_at = ? WHERE id = ?', 'done', 'Ready', nowSec(), userId);
     })
     .catch((e: any) => {
       const msg = String(e?.message || e);
       if (msg === 'PRIVATE_PROFILE') {
-        run('UPDATE users SET is_private = 1, sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Perfil privado', 'Tu perfil o los detalles de juego están en privado. Cámbialos a público en Steam y vuelve a intentarlo.', userId);
+        run('UPDATE users SET is_private = 1, sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Private profile', 'Your profile or game details are private. Set them to public on Steam and try again.', userId);
       } else {
         console.error('[sync] error', msg);
-        run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Error de sincronización', 'No se pudo completar la sincronización: ' + msg, userId);
+        run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Sync error', 'Could not complete sync: ' + msg, userId);
       }
     })
     .finally(() => running.delete(userId));
@@ -67,11 +67,11 @@ type LocalPlaytimeMerge = {
 };
 
 /**
- * Steam devuelve playtime_forever = 0 en todos los juegos cuando la cuenta tiene activado
- * «Mantener siempre privado mi tiempo total de juego». El cliente de Steam sí guarda las horas
- * reales de este PC en localconfig.vdf: las usamos como respaldo sin pisar las de la API.
- * Además, si la biblioteca venía guardada con 0 h en todo y ahora aparecen horas (por ejemplo al
- * hacer público el tiempo total), esa primera aparición es una línea base, no horas jugadas hoy.
+ * Steam returns playtime_forever = 0 for all games when the account has enabled
+ * "Always keep my total playtime private". The Steam client does store the real hours
+ * from this PC in localconfig.vdf: we use them as a fallback without overwriting API values.
+ * Also, if the library was stored with 0 h everywhere and hours now appear (for example when
+ * making total playtime public), that first appearance is a baseline, not hours played today.
  */
 function mergeLocalPlaytime(
   user: any,
@@ -103,26 +103,26 @@ function mergeLocalPlaytime(
   const recoveredNow = hiddenNow && !wasHidden;
   const wasZeroBaseline = !!user.playtime_zero_baseline || (prevInfo.hadRows && prevInfo.prevTotal === 0);
   const zeroBaselineJump = effectiveTotal > 0 && owned.length > 0 && wasZeroBaseline;
-  // La primera subida tras recuperar horas ocultas (o desde una biblioteca en cero) solo fija la línea base.
-  // Los reintentos pendientes ya parten de los totales recuperados, así que solo se omiten los eventos locales en la transición.
+  // The first upload after recovering hidden hours (or from a zeroed library) only sets the baseline.
+  // Pending retries already start from the recovered totals, so local events are only skipped during the transition.
   const pendingBaseline = alreadyPending || (hiddenNow && recoveredNow) || zeroBaselineJump;
   const skipLocalEvents = recoveredNow || zeroBaselineJump;
   const zeroBaselineNow = effectiveTotal === 0 && owned.length > 0;
   if (recoveredNow || zeroBaselineJump) {
-    console.log(`[sync] línea base de horas recuperada (${localUsed} juegos locales, ${localTotal} min locales, ${apiTotal} min API); sin eventos de hoy`);
+    console.log(`[sync] playtime baseline recovered (${localUsed} local games, ${localTotal} local min, ${apiTotal} API min); no events for today`);
   }
   return {
     games, local, hiddenNow, skipDeltas: pendingBaseline, skipLocalEvents, pendingBaseline, zeroBaselineNow,
   };
 }
 
-// ---------- biblioteca familiar (Steam Families) ----------
-// GetOwnedGames solo devuelve los juegos comprados por la cuenta. Los juegos que comparten los
-// demás miembros del grupo familiar se descubren leyendo el grupo en localconfig.vdf y consultando
-// la biblioteca pública de cada miembro. Las horas del usuario actual en esos juegos salen de su
-// propio localconfig.vdf (nunca se usan las horas del dueño).
+// ---------- family library (Steam Families) ----------
+// GetOwnedGames only returns games purchased by the account. Games shared by the
+// other family group members are discovered by reading the group in localconfig.vdf and querying
+// each member's public library. The current user's hours in those games come from their own
+// localconfig.vdf (the owner's hours are never used).
 const familyLibCache = new Map<string, { at: number; games: any[] }>();
-const FAMILY_LIB_TTL = 600; // 10 min: la biblioteca de un familiar cambia poco
+const FAMILY_LIB_TTL = 600; // 10 min: a family member's library changes rarely
 
 type FamilyLibraryResult = { games: any[]; complete: boolean };
 
@@ -150,11 +150,11 @@ async function getFamilyLibrary(selfSteamId: string, family: LocalFamilyGroup | 
           .filter((g: any) => Number.isInteger(g.appid) && g.appid > 0 && g.appid < 900000000);
         familyLibCache.set(m.steamid64, { at: now, games: list });
       } else if (cached) {
-        // Fallo temporal de la API: conservamos la última lista buena para no vaciar la biblioteca.
+        // Temporary API failure: keep the last good list so we do not empty the library.
         list = cached.games;
       } else {
         complete = false;
-        console.warn('[sync] biblioteca familiar no disponible para', m.steamid64.slice(-4));
+        console.warn('[sync] family library unavailable for', m.steamid64.slice(-4));
       }
     }
     if (!list) continue;
@@ -193,7 +193,7 @@ type BuiltLibrary = {
   familyComplete: boolean;
 };
 
-/** Biblioteca combinada: juegos propios (API + horas locales) + juegos compartidos por la familia. */
+/** Combined library: owned games (API + local hours) + games shared by the family. */
 async function buildLibrary(
   user: any,
   ownedRaw: any[],
@@ -209,7 +209,7 @@ async function buildLibrary(
     merge,
     games: [...merge.games.map((g: any) => ({ ...g, is_family: false })), ...familyGames],
     familyGames,
-    // Si localconfig.vdf no se pudo leer (bloqueado, ausente), no se poda nada: se conserva lo guardado.
+    // If localconfig.vdf could not be read (locked, missing), nothing is pruned: saved data is kept.
     familyComplete: family.complete && ctx.configOk,
   };
 }
@@ -226,16 +226,16 @@ async function ensureAchCatalog(appid: number) {
   const marker = `achcat:${appid}`;
   const cached = cacheGet(marker, 30 * 86400);
   if (cached) {
-    if (!cached.count) return; // el juego no tiene logros (ya comprobado)
+    if (!cached.count) return; // the game has no achievements (already checked)
     const existing: any = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid);
     if (Number(existing?.c || 0) > 0) return;
-    // La caché decía que había logros pero faltan en la tabla: se vuelve a descargar
+    // The cache said there were achievements but they are missing from the table: download again
   }
   const [schema, globals] = await Promise.all([getSchemaForGame(appid), getGlobalAchievementPercentages(appid)]);
   if (schema.length) {
     tx(() => {
       for (const a of schema) {
-        // GetSchemaForGame puede devolver URLs absolutas o solo el hash; normalizamos ambos casos
+        // GetSchemaForGame may return absolute URLs or just the hash; normalize both cases
         const iconAbs = (v: any): string | null => {
           if (!v) return null;
           const s = String(v).trim();
@@ -262,18 +262,18 @@ async function runSync(userId: number) {
   const user = get('SELECT * FROM users WHERE id = ?', userId)!;
   const steamid = String(user.steamid64);
 
-  // 1. Perfil
-  setSync(userId, 'running', 3, 'Conectando con Steam…');
+  // 1. Profile
+  setSync(userId, 'running', 3, 'Connecting to Steam…');
   const profiles = await getPlayerSummaries([steamid]);
   const p = profiles[0];
-  if (!p) throw new Error('No se encontró el perfil de Steam.');
+  if (!p) throw new Error('Steam profile not found.');
   run(
     `UPDATE users SET persona_name = ?, avatar_url = ?, profile_url = ?, country = ?, account_created = ?, visibility_state = ? WHERE id = ?`,
     p.personaname || user.persona_name, p.avatarfull || null, p.profileurl || null, p.loccountrycode || null, p.timecreated || null, p.communityvisibilitystate ?? null, userId
   );
 
-  // 2. Biblioteca (con y sin juegos gratis jugados, para separar los "gratis jugados" del conteo de la cuenta)
-  setSync(userId, 'running', 10, 'Leyendo tu biblioteca…');
+  // 2. Library (with and without free games played, to separate "free played" from account count)
+  setSync(userId, 'running', 10, 'Reading your library…');
   const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
   const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
@@ -327,7 +327,7 @@ async function runSync(userId: number) {
       );
       const before = prev.get(appid);
       const after = Number(g.playtime_forever || 0);
-      // before === undefined (juego nuevo, p. ej. compartido en familia): las horas locales son línea base, no evento de hoy.
+      // before === undefined (new game, e.g. shared in family): local hours are a baseline, not today's event.
       if (before !== undefined && after > before && !merge.skipLocalEvents) {
         run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
       }
@@ -342,7 +342,7 @@ async function runSync(userId: number) {
     }
   });
 
-  // 3. Recientes (ventana de 2 semanas): API y, si Steam oculta las horas, respaldo de localconfig.vdf
+  // 3. Recent (2-week window): API and, if Steam hides hours, localconfig.vdf fallback
   try {
     const recent = await getRecentlyPlayed(steamid);
     const recentMap = new Map<number, number>();
@@ -361,10 +361,10 @@ async function runSync(userId: number) {
         run('UPDATE user_games SET playtime_2weeks = ? WHERE user_id = ? AND appid = ?', value, userId, appid);
       }
     });
-  } catch (e) { console.warn('[sync] recientes', e); }
+  } catch (e) { console.warn('[sync] recent', e); }
 
-  // 4. Insignias / nivel
-  setSync(userId, 'running', 20, 'Revisando insignias y amigos…');
+  // 4. Badges / level
+  setSync(userId, 'running', 20, 'Checking badges and friends…');
   try {
     const b = await getBadges(steamid);
     if (b) {
@@ -377,9 +377,9 @@ async function runSync(userId: number) {
       });
       if (b.player_level) run('UPDATE users SET steam_level = ?, steam_xp = ? WHERE id = ?', Number(b.player_level), Number(b.player_xp || 0), userId);
     }
-  } catch (e) { console.warn('[sync] insignias', e); }
+  } catch (e) { console.warn('[sync] badges', e); }
 
-  // 5. Amigos
+  // 5. Friends
   try {
     const fl = await getFriendList(steamid);
     if (fl) {
@@ -398,14 +398,14 @@ async function runSync(userId: number) {
         }
       });
     }
-  } catch (e) { console.warn('[sync] amigos (privado?)', e); }
+  } catch (e) { console.warn('[sync] friends (private?)', e); }
 
-  // 6. Logros
+  // 6. Achievements
   const statGames = owned
     .filter((g: any) => g.has_community_visible_stats)
     .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
     .slice(0, 100);
-  setSync(userId, 'running', 28, `Sincronizando logros (0/${statGames.length})…`);
+  setSync(userId, 'running', 28, `Syncing achievements (0/${statGames.length})…`);
 
   let doneCount = 0;
   await mapLimit(statGames, 4, async (g: any) => {
@@ -439,16 +439,16 @@ async function runSync(userId: number) {
         }
       }
     } catch (e) {
-      console.warn('[sync] logros', appid, e);
+      console.warn('[sync] achievements', appid, e);
     }
     doneCount++;
     if (doneCount % 3 === 0 || doneCount === statGames.length) {
       const pct = 28 + Math.round((doneCount / Math.max(1, statGames.length)) * 40);
-      setSync(userId, 'running', pct, `Sincronizando logros (${doneCount}/${statGames.length})…`);
+      setSync(userId, 'running', pct, `Syncing achievements (${doneCount}/${statGames.length})…`);
     }
   });
 
-  // 7. Catálogo: géneros, descripción y portadas (solo top 60 por horas; metadatos con tienda neutral US)
+  // 7. Catalog: genres, description, and cover art (top 60 by hours only; metadata with neutral US store)
   const freshCutoff = now - 7 * 86400;
   const topForCatalog = [...owned]
     .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
@@ -457,11 +457,11 @@ async function runSync(userId: number) {
     const row = get('SELECT details_fetched_at FROM games WHERE appid = ?', Number(g.appid)) as any;
     return !row || !row.details_fetched_at || Number(row.details_fetched_at) < freshCutoff;
   });
-  setSync(userId, 'running', 70, `Actualizando géneros y detalles (${toEnrich.length} juegos)…`);
+  setSync(userId, 'running', 70, `Updating genres and details (${toEnrich.length} games)…`);
   await mapLimit(toEnrich, 3, async (g: any) => {
     const appid = Number(g.appid);
     try {
-      // Los metadatos (géneros, descripción, imágenes) no dependen del país de la tienda; los precios van aparte.
+      // Metadata (genres, description, images) does not depend on the store country; prices are handled separately.
       const d = await getAppDetails(appid, 'US', 'spanish');
       if (!d) {
         run('UPDATE games SET details_fetched_at = ? WHERE appid = ?', now, appid);
@@ -481,20 +481,20 @@ async function runSync(userId: number) {
     } catch (e) { console.warn('[sync] appdetails', appid, e); }
   });
 
-  // 7b. Arte oficial de toda la biblioteca (StoreBrowse por lotes: portada vertical y hero ligeros)
+  // 7b. Official art for the whole library (StoreBrowse in batches: vertical cover and lightweight hero)
   try {
     await ensureGameArt(owned.map((g: any) => Number(g.appid)));
-  } catch (e) { console.warn('[sync] arte', e); }
+  } catch (e) { console.warn('[sync] art', e); }
 
-  // 7c. Precios de tienda en la moneda/región del usuario (StoreBrowse por lotes; respaldo global USD)
-  setSync(userId, 'running', 88, 'Actualizando precios de tienda…');
+  // 7c. Store prices in the user's currency/region (StoreBrowse in batches; global USD fallback)
+  setSync(userId, 'running', 88, 'Updating store prices…');
   try {
     const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
     await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
-  } catch (e) { console.warn('[sync] precios', e); }
+  } catch (e) { console.warn('[sync] prices', e); }
 
-  // 8. Snapshot del día
-  setSync(userId, 'running', 94, 'Guardando tu snapshot diario…');
+  // 8. Daily snapshot
+  setSync(userId, 'running', 94, 'Saving your daily snapshot…');
   const pricing = getUserPricing(userId);
   const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
   const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
@@ -511,17 +511,17 @@ async function runSync(userId: number) {
     userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
   );
 
-  // 9. Nube: totales canónicos y eventos de juego compartidos entre dispositivos
-  setSync(userId, 'running', 97, 'Sincronizando con la nube…');
+  // 9. Cloud: canonical totals and play events shared across devices
+  setSync(userId, 'running', 97, 'Syncing with the cloud…');
   await syncPlaytimeToCloud(userId, steamid, merge);
   await sleep(50);
 }
 
-/** Sincronización ligera y frecuente: horas jugadas, eventos del día y snapshot. No toca logros ni catálogo. */
+/** Light, frequent sync: playtime, daily events, and snapshot. Does not touch achievements or catalog. */
 export async function lightSync(userId: number): Promise<boolean> {
   const user = get('SELECT * FROM users WHERE id = ?', userId);
   if (!user || user.is_demo) return false;
-  if (running.has(userId)) return false; // hay un sync completo en curso
+  if (running.has(userId)) return false; // a full sync is in progress
   const steamid = String(user.steamid64);
   try {
     const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
@@ -587,13 +587,13 @@ export async function lightSync(userId: number): Promise<boolean> {
       'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
       merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
     );
-    // Arte oficial en segundo plano: no retrasa la sincronización de horas ni bloquea la UI.
+    // Official art in the background: does not delay playtime sync or block the UI.
     queueGameArt(owned.map((g: any) => Number(g.appid)));
-    // Precios de tienda: solo consulta los que faltan o tienen más de 7 días para la región/moneda del usuario.
+    // Store prices: only queries those missing or older than 7 days for the user's region/currency.
     try {
       const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
       await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
-    } catch (e) { console.warn('[lightsync] precios', e); }
+    } catch (e) { console.warn('[lightsync] prices', e); }
     const pricing = getUserPricing(userId);
     const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
     const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
@@ -609,7 +609,7 @@ export async function lightSync(userId: number): Promise<boolean> {
        ON CONFLICT(user_id, date) DO UPDATE SET total_minutes = excluded.total_minutes, game_count = excluded.game_count, achievements_unlocked = excluded.achievements_unlocked, library_value_cents = excluded.library_value_cents`,
       userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
     );
-    // Nube: fusiona los deltas de horas con los demás dispositivos antes de devolver el dashboard.
+    // Cloud: merges playtime deltas with other devices before returning the dashboard.
     await syncPlaytimeToCloud(userId, steamid, merge);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
     return true;
@@ -619,7 +619,7 @@ export async function lightSync(userId: number): Promise<boolean> {
   }
 }
 
-/** Sincronización ligera para pruebas (solo perfil + biblioteca + snapshot) */
+/** Light sync for tests (profile + library + snapshot only) */
 export async function quickSync(userId: number) {
   const user = get('SELECT * FROM users WHERE id = ?', userId)!;
   const steamid = String(user.steamid64);

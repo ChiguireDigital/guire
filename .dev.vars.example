@@ -1,17 +1,17 @@
-# Copia este archivo como .dev.vars (ignorado por git) solo si desarrollas en local.
-# La app instalada NO necesita ninguna clave: usa Güire Cloud por defecto.
+# Copy this file as .dev.vars (ignored by git) only if you develop locally.
+# The installed app does NOT need any keys: it uses Güire Cloud by default.
 
-# Clave de la Steam Web API (https://steamcommunity.com/dev/apikey).
-# En la app instalada la clave vive únicamente como variable del Worker de Cloudflare.
-STEAM_API_KEY=tu_clave_de_steam_aqui
+# Steam Web API key (https://steamcommunity.com/dev/apikey).
+# In the installed app the key lives only as a Cloudflare Worker variable.
+STEAM_API_KEY=your_steam_key_here
 
-# URL de Güire Cloud. Por defecto apunta al Worker público de producción;
-# cámbiala solo si despliegas tu propio Worker (cloudflare/README.md).
+# Güire Cloud URL. By default it points to the public production Worker;
+# change it only if you deploy your own Worker (cloudflare/README.md).
 # GUIRE_CLOUD_URL=https://guire-cloud.chiguiredigital.workers.dev
 
-# Opcionales: métodos de donación que se muestran en el modal «Apoyar a Güire».
+# Optional: donation methods shown in the "Support Güire" modal.
 # DONATE_NAME=Diego Mayora
 # DONATE_YAPE=999999999
 # DONATE_PLIN=999999999
-# DONATE_PAYPAL_URL=https://paypal.me/tuusuario
-# DONATE_KOFI_URL=https://ko-fi.com/tuusuario
+# DONATE_PAYPAL_URL=https://paypal.me/yourusername
+# DONATE_KOFI_URL=https://ko-fi.com/yourusername

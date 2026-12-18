@@ -2,10 +2,10 @@ import { all, get, run, tx, nowSec, cacheGet, cacheSet } from './db.ts';
 import { getStoreItems, getStoreCurrency } from './steam.ts';
 
 /**
- * Precios de tienda por país/región.
- * - Se usa la tienda del país de la cuenta de Steam (users.country → cc) y su moneda real.
- * - Si el país no tiene tienda válida o no se puede resolver la moneda, se usa la tienda de EE. UU. (USD) como respaldo global.
- * - Los precios se guardan por (appid, country) para que varios usuarios en el mismo PC no se pisen.
+ * Store prices by country/region.
+ * - Uses the Steam account's country store (users.country → cc) and its actual currency.
+ * - If the country has no valid store or the currency cannot be resolved, the US store (USD) is used as the global fallback.
+ * - Prices are stored per (appid, country) so multiple users on the same PC do not overwrite each other.
  */
 
 const CURRENCY_TTL = 30 * 86400;
@@ -28,7 +28,7 @@ export function cachedCurrency(country: string): string | null {
   return validCurrency(hit?.currency);
 }
 
-/** Contexto de precios que debe usar la interfaz para un usuario (sin red; usa lo último resuelto). */
+/** Pricing context the UI should use for a user (offline; uses the latest resolved values). */
 export function pricingOfUser(user: any): { country: string; currency: string } {
   const country = normalizeCountry(user?.pricing_country) || normalizeCountry(user?.country) || 'US';
   let currency = validCurrency(user?.pricing_currency) || cachedCurrency(country);
@@ -43,7 +43,7 @@ export function getUserPricing(userId: number): { country: string; currency: str
   return pricingOfUser(get('SELECT * FROM users WHERE id = ?', userId) || {});
 }
 
-/** Comprueba que StoreBrowse devuelva precios reales para ese país (descarta códigos inventados como XX). */
+/** Checks that StoreBrowse returns real prices for that country (discards made-up codes like XX). */
 async function storeHasPrices(country: string): Promise<boolean> {
   try {
     const items = await getStoreItems(REF_APPIDS, { country, assets: false, basic: true, strict: false });
@@ -54,13 +54,13 @@ async function storeHasPrices(country: string): Promise<boolean> {
       const final = Number(it?.best_purchase_option?.final_price_in_cents);
       if (it?.best_purchase_option && Number.isFinite(final) && final > 0) return true;
     }
-  } catch { /* sin red */ }
+  } catch { /* no network */ }
   return false;
 }
 
 /**
- * País/moneda efectivos para un usuario:
- * su país de Steam si la tienda responde con precios y moneda; si no, US/USD (global).
+ * Effective country/currency for a user:
+ * their Steam country if the store responds with prices and currency; otherwise US/USD (global).
  */
 async function resolvePricingContext(user: any): Promise<{ country: string; currency: string }> {
   const desired = normalizeCountry(user?.country) || 'US';
@@ -77,15 +77,15 @@ async function resolvePricingContext(user: any): Promise<{ country: string; curr
       }
     }
     cacheSet(`pricefail:v1:${desired}`, { failedAt: nowSec() });
-  } catch { /* usar respaldo global */ }
+  } catch { /* use global fallback */ }
   return { country: 'US', currency: 'USD' };
 }
 
 export type PriceContext = { country: string; currency: string };
 
 /**
- * Asegura los precios (StoreBrowse por lotes de 50) para los appids indicados en la tienda/moneda del usuario.
- * Solo consulta los que faltan o superaron `maxAgeSec`. Si falla la red, no marca nada como consultado.
+ * Ensures prices (StoreBrowse in batches of 50) for the given appids in the user's store/currency.
+ * Only queries those missing or older than `maxAgeSec`. If the network fails, nothing is marked as fetched.
  */
 export async function ensurePrices(user: any, appids: number[], opts: { maxAgeSec?: number } = {}): Promise<PriceContext> {
   const userId = Number(user?.id);
@@ -115,7 +115,7 @@ export async function ensurePrices(user: any, appids: number[], opts: { maxAgeSe
   if (!todo.length) return ctx;
 
   const items = await getStoreItems(todo, { country: ctx.country, assets: false, basic: true, strict: true });
-  if (!items) return ctx; // red caída: se reintenta en la próxima sincronización
+  if (!items) return ctx; // network down: retry on next sync
 
   const ts = nowSec();
   tx(() => {

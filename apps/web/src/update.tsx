@@ -25,7 +25,7 @@ const Ctx = createContext<UpdateCtxValue | null>(null);
 
 export function useUpdate(): UpdateCtxValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error('useUpdate fuera de UpdateProvider');
+  if (!ctx) throw new Error('useUpdate outside UpdateProvider');
   return ctx;
 }
 
@@ -108,17 +108,17 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         }
       }, { timeout: 180000 });
 
-      // En Windows, install() lanza el instalador y sale con std::process::exit(0). El Job Object
-      // KILL_ON_JOB_CLOSE del shell mata automáticamente al sidecar Node al morir el proceso, así que
-      // el instalador puede reemplazar node.exe y Güire.exe sin archivos bloqueados.
+      // On Windows, install() launches the installer and exits with std::process::exit(0). The shell's
+      // KILL_ON_JOB_CLOSE Job Object automatically kills the Node sidecar when the process dies, so
+      // the installer can replace node.exe and Güire.exe without locked files.
       setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100 });
       await update.install({ restartAfterInstall: true });
 
-      // En Windows install cierra Güire y el instalador lo vuelve a abrir; en otras plataformas relanzamos.
+      // On Windows, install closes Güire and the installer reopens it; on other platforms we relaunch.
       try {
         const { relaunch } = await import('@tauri-apps/plugin-process');
         await relaunch();
-      } catch { /* la app se cerrará igualmente */ }
+      } catch { /* the app will close anyway */ }
     } catch (e: any) {
       try { if (update?.close) await update.close(); } catch { /* noop */ }
       setState({ phase: 'error', error: friendlyUpdateError(e, t) });

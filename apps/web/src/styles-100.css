@@ -1,8 +1,8 @@
 /* =====================================================================
-   Güire 0.10 — portadas que encajan, arte ligero y selector de idioma
+   Güire 0.10 — fitting covers, lightweight art and language selector
    ===================================================================== */
 
-/* Portadas: marco 2:3 igual que las cápsulas oficiales de Steam (600×900) */
+/* Covers: 2:3 frame matching official Steam capsules (600×900) */
 .gcell .gcover { aspect-ratio: 2 / 3; }
 .cover img { background: transparent; }
 .cover.is-landscape, .cover.is-icon {
@@ -11,12 +11,12 @@
 .cover.is-landscape img, .cover.is-icon img { object-fit: contain; }
 .cover.is-icon img { padding: 8%; }
 
-/* Fondos hero: una sola imagen <img> con carga secuencial y sin recortes raros */
+/* Hero backgrounds: a single <img> with sequential loading and no odd cropping */
 .backdrop-art { width: 100%; height: 100%; object-fit: cover; object-position: center 34%; display: block; user-select: none; -webkit-user-drag: none; pointer-events: none; }
 img.hero-art { background: #12070A; }
 img.hero-game-art { object-position: center 36%; }
 
-/* ============================ IDIOMA (Ajustes) ============================ */
+/* ============================ LANGUAGE (Settings) ============================ */
 .lang-panel { grid-column: 1 / -1; }
 .lang-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .lang-current { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
@@ -31,7 +31,7 @@ img.hero-game-art { object-position: center 36%; }
 }
 .lang-select:focus-visible { border-color: var(--gold-2); box-shadow: 0 0 0 2px rgba(217, 179, 108, .18); }
 
-/* ============================ BIBLIOTECA FAMILIAR (0.10.1) ============================ */
+/* ============================ FAMILY LIBRARY (0.10.1) ============================ */
 .gcover-wrap { position: relative; }
 .family-pill {
   position: absolute; top: 6px; left: 6px; z-index: 2; pointer-events: none;
@@ -42,3 +42,31 @@ img.hero-game-art { object-position: center 36%; }
 .tag.family {
   color: #F0D49A; background: rgba(217, 179, 108, .12); border-color: rgba(217, 179, 108, .42);
 }
+
+/* ============================ GAME WIDGET (0.11.0) ============================ */
+html.widget-body, body.widget-body { background: transparent !important; overflow: hidden; }
+body.widget-body #root { min-height: 0; }
+.gw-root { width: 100vw; height: 100vh; padding: 6px; display: flex; align-items: stretch; justify-content: stretch; }
+.gw-card {
+  display: flex; align-items: center; gap: 10px; width: 100%; height: 100%; padding: 6px 12px 6px 6px;
+  background: rgba(14, 7, 9, .97); border: 1px solid rgba(217, 179, 108, .42); border-radius: 12px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .55); overflow: hidden;
+}
+.gw-cover {
+  display: block; width: 40px; height: 60px; flex: 0 0 40px; aspect-ratio: 2 / 3; border-radius: 5px;
+  border: 1px solid rgba(243, 234, 226, .14); background: #1A0D12; overflow: hidden;
+}
+.gw-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.gw-info { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+.gw-kicker {
+  display: flex; align-items: center; gap: 5px; font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 10px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: #F0D49A;
+  line-height: 1.2; white-space: nowrap;
+}
+.gw-dot { width: 6px; height: 6px; border-radius: 50%; background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, .9); display: inline-block; flex-shrink: 0; animation: gwPulse 1.8s ease-in-out infinite; }
+.gw-name {
+  font-family: var(--font-display, inherit); font-size: 13px; font-weight: 650; letter-spacing: -.1px;
+  color: #F3EAE2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.25;
+}
+.gw-time { font-family: var(--font-mono, ui-monospace, monospace); font-size: 18px; font-weight: 600; color: #FFF5EB; line-height: 1.15; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+@keyframes gwPulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }

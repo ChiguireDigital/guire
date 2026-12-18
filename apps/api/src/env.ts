@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(__dirname, '../../..');
 
-/** Carpeta de datos de la app (en la app instalada: %LOCALAPPDATA%\\Guire\\data; en desarrollo: apps/api/data) */
+/** App data folder (in the installed app: %LOCALAPPDATA%\Guire\data; in development: apps/api/data) */
 export const DATA_DIR = process.env.GUIRE_DATA_DIR || path.join(ROOT, 'apps/api/data');
 
 export function loadEnvFile() {
@@ -23,7 +23,7 @@ export function loadEnvFile() {
 
 loadEnvFile();
 
-/** Güire Cloud (Cloudflare Worker): proxy de Steam + sincronización. La app instalada no necesita API key propia. */
+/** Güire Cloud (Cloudflare Worker): Steam proxy + synchronization. The installed app does not need its own API key. */
 export const DEFAULT_CLOUD_URL = 'https://guire-cloud.chiguiredigital.workers.dev';
 
 export const STEAM_API_KEY = process.env.STEAM_API_KEY || '';
@@ -34,4 +34,4 @@ export const BASE_URL = process.env.BASE_URL || `http://${HOST || 'localhost'}:$
 export const WEB_DIST = process.env.GUIRE_WEB_DIST || path.join(ROOT, 'apps/web/dist');
 export const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'guire.db');
 export const TZ = 'America/Lima';
-export const APP_VERSION = '0.10.2';
+export const APP_VERSION = '0.11.0';

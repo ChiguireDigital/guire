@@ -1,122 +1,122 @@
-# Güire — Sistema de diseño «Oxblood Ledger» (0.7)
+# Güire — "Oxblood Ledger" design system (0.7)
 
-> Un registro editorial de tu biblioteca de Steam: tinta crema sobre papel vino casi negro, reglas finas, números de índice y portadas tratadas como objetos físicos. Nada de tarjetas flotantes, neones ni plantillas SaaS.
+> An editorial ledger of your Steam library: cream ink on near-black wine paper, thin rules, index numbers, and covers treated as physical objects. No floating cards, no neon, no SaaS templates.
 
-## 1. Referencias y principios (una sola dirección, no una mezcla)
+## 1. References and principles (one direction, not a mix)
 
-La dirección toma **principios concretos** de productos reales sin copiar su piel:
+The direction takes **concrete principles** from real products without copying their skin:
 
-- **Linear** → densidad precisa, bordes de un solo píxel, jerarquía por tipografía y no por cajas, transiciones cortas y sobrias.
-- **Raycast** → chrome mínimo, atajos de teclado (`/` para buscar), etiquetas en monoespaciada, foco visible e impecable.
-- **Arc** → uso editorial y descarado del arte (portadas) como material gráfico principal, titulares grandes, color con intención.
-- **Vercel** → restricción: una paleta corta, sin sombras decorativas, sin gradientes porque sí, contraste alto.
+- **Linear** → precise density, single-pixel borders, hierarchy through typography rather than boxes, short and restrained transitions.
+- **Raycast** → minimal chrome, keyboard shortcuts (`/` to search), monospace labels, visible and impeccable focus.
+- **Arc** → editorial, bold use of art (covers) as the main graphic material, large headlines, color with intent.
+- **Vercel** → restraint: a short palette, no decorative shadows, no arbitrary gradients, high contrast.
 
-Regla madre: **si un elemento no comunica jerarquía, estado o dato, se elimina**.
+Core rule: **if an element does not communicate hierarchy, state, or data, it is removed**.
 
-### Patrones prohibidos (lo que parecía «interfaz generada por IA»)
-- Rejillas de tarjetas idénticas con icono en cuadradito de color + título + número + barra.
-- Radios de 16–24 px en todo (contenedores, botones, inputs, avatares).
-- Gradientes cian→violeta, orbes de neón, brillos y sombras difusas por todos lados.
-- Iconos decorativos junto a cada título o etiqueta.
-- Pills redondeadas para todo (filtros, estados, etiquetas).
-- Secciones que repiten la misma estructura (`card-head` + `pill` + contenido).
-- Espacio vacío sin intención o hileras interminables de botones iguales.
-- Colores semánticos sin significado (arcoíris de avatares y KPIs).
+### Prohibited patterns (what looked like an "AI-generated interface")
+- Grids of identical cards with an icon in a colored square + title + number + bar.
+- 16–24 px radii on everything (containers, buttons, inputs, avatars).
+- Cyan→violet gradients, neon orbs, glows, and diffuse shadows everywhere.
+- Decorative icons next to every title or label.
+- Rounded pills for everything (filters, statuses, labels).
+- Sections that repeat the same structure (`card-head` + `pill` + content).
+- Empty space without purpose or endless rows of identical buttons.
+- Semantic colors without meaning (rainbow of avatars and KPIs).
 
-## 2. Paleta (reducida y con significado)
+## 2. Palette (reduced and meaningful)
 
-| Token | Valor | Uso |
+| Token | Value | Use |
 |---|---|---|
-| `--bg` | `#090405` | Lienzo base (vino casi negro) |
+| `--bg` | `#090405` | Base canvas (near-black wine) |
 | `--bg-2` | `#0E0709` | Sidebar / topbar |
-| `--surface` | `#130A0D` | Paneles y superficies elevadas |
-| `--surface-2` | `#1A0D12` | Hover, inputs, filas alternas |
-| `--line` | `rgba(243,234,226,.09)` | Reglas y bordes de 1 px |
-| `--line-2` | `rgba(243,234,226,.16)` | Bordes enfatizados |
-| `--line-gold` | `rgba(217,179,108,.28)` | Bordes de platinos/logros |
-| `--text` | `#F3EAE2` | Texto principal (crema) |
-| `--text-2` | `#CDBAB6` | Texto secundario |
-| `--muted` | `#9B8589` | Metadatos |
-| `--faint` | `#6E5B5F` | Texto terciario, placeholders |
-| `--wine` | `#6E1428` | Superficie de marca / botones de acento |
-| `--wine-2` | `#4A0D1B` | Fondos de énfasis |
-| `--ember` | `#C22B4C` | Acción, foco, dato activo |
-| `--ember-2` | `#E0526C` | Hover de acento |
-| `--gold` | `#D9B36C` | **Solo** platinos, logros y cifras trofeo |
-| `--gold-2` | `#F0D49A` | Texto/realce dorado |
-| `--green` | `#7BC9A0` | Solo estado positivo pequeño |
-| `--red` | `#E06C75` | Solo errores / acciones destructivas |
+| `--surface` | `#130A0D` | Panels and elevated surfaces |
+| `--surface-2` | `#1A0D12` | Hover, inputs, alternating rows |
+| `--line` | `rgba(243,234,226,.09)` | 1 px rules and borders |
+| `--line-2` | `rgba(243,234,226,.16)` | Emphasized borders |
+| `--line-gold` | `rgba(217,179,108,.28)` | Platinum/achievement borders |
+| `--text` | `#F3EAE2` | Primary text (cream) |
+| `--text-2` | `#CDBAB6` | Secondary text |
+| `--muted` | `#9B8589` | Metadata |
+| `--faint` | `#6E5B5F` | Tertiary text, placeholders |
+| `--wine` | `#6E1428` | Brand surface / accent buttons |
+| `--wine-2` | `#4A0D1B` | Emphasis backgrounds |
+| `--ember` | `#C22B4C` | Action, focus, active data |
+| `--ember-2` | `#E0526C` | Accent hover |
+| `--gold` | `#D9B36C` | **Only** platinums, achievements, and trophy figures |
+| `--gold-2` | `#F0D49A` | Gold text/highlight |
+| `--green` | `#7BC9A0` | Small positive status only |
+| `--red` | `#E06C75` | Errors / destructive actions only |
 
-- Acento interactivo: **ember/vino**. El dorado nunca se usa para botones genéricos: solo trofeos, platinos y la cifra estrella.
-- Sin degradados decorativos: los únicos degradados permitidos son **scrims** sobre arte (para legibilidad) y el relleno de una barra de progreso.
-- Sin sombras difusas: solo `box-shadow` de 1 px interior para bisel y sombras de portada muy contenidas.
+- Interactive accent: **ember/wine**. Gold is never used for generic buttons: only trophies, platinums, and the hero number.
+- No decorative gradients: the only allowed gradients are **scrims** over art (for legibility) and the fill of a progress bar.
+- No diffuse shadows: only a 1 px inner `box-shadow` for beveling and very restrained cover shadows.
 
-## 3. Tipografía
+## 3. Typography
 
-- **Display y logo:** `Bricolage Grotesque Variable` (600–690) — titulares, cifras grandes, nombres de juego destacados y wordmark «Güire».
-- **UI / cuerpo:** `Instrument Sans Variable` (400–650) — navegación, párrafos, tablas y botones.
-- **Mono:** `JetBrains Mono Variable` (500/600) — etiquetas de sección en mayúsculas, índices (`01`, `02`), fechas, horas, SteamID, porcentajes, columnas de tabla.
+- **Display and logo:** `Bricolage Grotesque Variable` (600–690) — headlines, large figures, featured game names, and the "Güire" wordmark.
+- **UI / body:** `Instrument Sans Variable` (400–650) — navigation, paragraphs, tables, and buttons.
+- **Mono:** `JetBrains Mono Variable` (500/600) — uppercase section labels, indices (`01`, `02`), dates, times, SteamID, percentages, table columns.
 
-| Nivel | Tamaño / peso | Uso |
+| Level | Size / weight | Use |
 |---|---|---|
-| Display XL | 68–86 px · Bricolage 650 · tracking −3 px | Cifra de horas en Inicio |
-| Display L | 40–46 px · Bricolage 650 · tracking −1.4 px | Titular de masthead |
-| Display M | 28–34 px · Bricolage 650 · tracking −0.8 px | Héroe de juego, nombre en Casi 100% |
-| Título de panel | 19–22 px · Bricolage 650 | Títulos de sección |
-| Título de fila | 13–14 px · Instrument Sans 600 | Juegos, amigos, logros |
-| Cuerpo | 13.5 px · Instrument Sans 450–500 · 1.5 | Texto general |
-| Metadato | 11.5–12.5 px · Instrument Sans 500 · `--muted` | Descripciones cortas |
-| Etiqueta mono | 10–11 px · JetBrains Mono 600 · uppercase · tracking .12em | Kickers, cabeceras de tabla, cifras |
+| Display XL | 68–86 px · Bricolage 650 · tracking −3 px | Hours figure on Home |
+| Display L | 40–46 px · Bricolage 650 · tracking −1.4 px | Masthead headline |
+| Display M | 28–34 px · Bricolage 650 · tracking −0.8 px | Game hero, name in Almost 100% |
+| Panel title | 19–22 px · Bricolage 650 | Section titles |
+| Row title | 13–14 px · Instrument Sans 600 | Games, friends, achievements |
+| Body | 13.5 px · Instrument Sans 450–500 · 1.5 | General text |
+| Metadata | 11.5–12.5 px · Instrument Sans 500 · `--muted` | Short descriptions |
+| Mono label | 10–11 px · JetBrains Mono 600 · uppercase · tracking .12em | Kickers, table headers, figures |
 
-Reglas: una sola idea grande por pantalla; los números siempre tabulares; nunca más de 3 tamaños compitiendo en la misma franja.
+Rules: one big idea per screen; numbers always tabular; never more than 3 sizes competing in the same band.
 
-## 4. Espaciado, retícula y radios
+## 4. Spacing, grid, and radii
 
-- Base 4 px. Padding de `main`: 24–32 px. Separación entre secciones: 22–28 px.
-- Retícula editorial de 12 columnas con composiciones asimétricas (p. ej. 1.7fr / 1fr, 55/45). No todo son 4 columnas iguales.
-- Radios: paneles `14px`; controles (botones, inputs, selects) `8px`; portadas/miniaturas `6px`; etiquetas `4px`. Nada de pills salvo contadores puntuales (`999px` solo en tags de estado de 20 px de alto).
-- Bordes: 1 px `--line`; los paneles no llevan sombra exterior, solo una línea de luz superior opcional con `::before` muy sutil o nada.
-- Sidebar fija de 224 px (panel deslizable en ≤1024 px). Barra superior de 52 px, pegajosa, con ruta mono, buscador y avatar.
-- Cada página tiene su **masthead** propio (kicker + titular + subtítulo + meta a la derecha) en lugar de repetir un encabezado genérico.
+- 4 px base. `main` padding: 24–32 px. Spacing between sections: 22–28 px.
+- 12-column editorial grid with asymmetric compositions (e.g., 1.7fr / 1fr, 55/45). Not everything is 4 equal columns.
+- Radii: panels `14px`; controls (buttons, inputs, selects) `8px`; covers/thumbnails `6px`; labels `4px`. No pills except for occasional counters (`999px` only on 20 px-high status tags).
+- Borders: 1 px `--line`; panels have no outer shadow, only an optional very subtle top light line with `::before`, or nothing.
+- Fixed 224 px sidebar (slide-out panel at ≤1024 px). Sticky 52 px top bar with mono breadcrumb, search, and avatar.
+- Each page has its own **masthead** (kicker + headline + subtitle + meta on the right) instead of repeating a generic header.
 
-## 5. Componentes
+## 5. Components
 
-- **Portada (`Cover`)**: imagen 2:3 (`library_600x900_2x` → `library_600x900` → `headerImage` → `header` → `hero` → icono). Si no hay arte (juegos sintéticos de la demo), se muestra una **placa tipográfica** vino con iniciales en Bricolage Grotesque (como un lomo de libro), nunca un gradiente arcoíris.
-- **Libro mayor (`Ledger`)**: franja única con divisores verticales de 1 px para KPIs. Sin iconos en cuadraditos, sin tarjetas individuales.
-- **Paneles (`Panel`)**: superficie `--surface` + borde `--line` + radio 14; cabecera con kicker mono y título Bricolage Grotesque; acciones como texto mono o botón pequeño.
-- **Pestañas**: texto con subrayado deslizante (2 px) en ember/gold; sin píldoras contenedoras.
-- **Botones**: `btn` base 34 px alto, radio 8, Instrument Sans 600 12 px. Primario = papel crema (`--text`) con texto oscuro; acento = vino/ember con borde dorado tenue; fantasma = transparente con borde `--line`; peligro = borde y texto rojo. Hover: cambio de superficie/borde en 140 ms; activo: `translateY(1px)`.
-- **Inputs**: fondo `--surface-2`, borde `--line`, radio 8, foco con borde ember y `outline` de 2 px translúcido. Sin sombras.
-- **Etiquetas**: rectangulares radio 4, mono 9.5 px uppercase; doradas solo para platinos/100%.
-- **Tablas**: cabecera mono sticky con borde inferior; filas con separadores de 1 px; hover `--surface-2`; números alineados a la derecha y en mono/Bricolage tabular.
-- **Filas de juego**: portada 2:3, índice mono, nombre Instrument Sans 600, meta 11.5 px, barra de 2 px, cifra a la derecha.
-- **Modal**: superficie `--surface`, borde `--line-2`, radio 14, sin blur pesado; cabecera con kicker mono; cierre cuadrado de 32 px.
-- **Estados vacíos**: título Bricolage Grotesque 15 px, texto muted 12 px, acción de texto; sin ilustraciones ni círculos gigantes.
-- **Carga**: spinner de 1.5 px ember + etiqueta mono parpadeante suave.
+- **Cover (`Cover`)**: 2:3 image (`library_600x900_2x` → `library_600x900` → `headerImage` → `header` → `hero` → icon). If there is no art (synthetic demo games), a **typographic plate** in wine with Bricolage Grotesque initials is shown (like a book spine), never a rainbow gradient.
+- **Ledger (`Ledger`)**: single strip with 1 px vertical dividers for KPIs. No icons in squares, no individual cards.
+- **Panels (`Panel`)**: `--surface` surface + `--line` border + 14 radius; header with mono kicker and Bricolage Grotesque title; actions as mono text or a small button.
+- **Tabs**: text with a sliding underline (2 px) in ember/gold; no container pills.
+- **Buttons**: `btn` base 34 px high, 8 radius, Instrument Sans 600 12 px. Primary = cream paper (`--text`) with dark text; accent = wine/ember with subtle gold border; ghost = transparent with `--line` border; danger = red border and text. Hover: surface/border change in 140 ms; active: `translateY(1px)`.
+- **Inputs**: `--surface-2` background, `--line` border, 8 radius, ember border focus and translucent 2 px `outline`. No shadows.
+- **Labels**: rectangular with 4 radius, mono 9.5 px uppercase; gold only for platinums/100%.
+- **Tables**: sticky mono header with bottom border; rows with 1 px separators; hover `--surface-2`; numbers right-aligned and in tabular mono/Bricolage.
+- **Game rows**: 2:3 cover, mono index, Instrument Sans 600 name, 11.5 px meta, 2 px bar, figure on the right.
+- **Modal**: `--surface` surface, `--line-2` border, 14 radius, no heavy blur; header with mono kicker; 32 px square close button.
+- **Empty states**: Bricolage Grotesque 15 px title, muted 12 px text, text action; no illustrations or giant circles.
+- **Loading**: 1.5 px ember spinner + softly blinking mono label.
 
-## 6. Movimiento e interacción
+## 6. Motion and interaction
 
-- Duraciones: 120–180 ms para hover/foco; 280–420 ms para entrada de página; 600–900 ms para arte (crossfade Casi 100%).
-- Curvas: `cubic-bezier(.2,.7,.2,1)` (salida suave) para todo.
-- Entrada de página: `fade + translateY(6px)` en el contenedor `.page` al cambiar de ruta.
-- Filas: hover ilumina la superficie y la portada se eleva 2 px (`translateY(-2px)`) en 180 ms.
-- Barras: crecen con `scaleX/scaleY` al montar (stagger por índice con `--i`).
-- Casi 100%: capas precargadas con crossfade de 0.9 s + Ken Burns de 11 s; respeta `prefers-reduced-motion`.
-- Foco visible siempre (`:focus-visible` con borde ember y halo de 2 px).
-- Atajo `/` enfoca el buscador global; `Esc` lo limpia/desenfoca.
+- Durations: 120–180 ms for hover/focus; 280–420 ms for page entry; 600–900 ms for art (Almost 100% crossfade).
+- Curves: `cubic-bezier(.2,.7,.2,1)` (smooth easing) for everything.
+- Page entry: `fade + translateY(6px)` on the `.page` container when changing routes.
+- Rows: hover lights up the surface and the cover lifts 2 px (`translateY(-2px)`) in 180 ms.
+- Bars: grow with `scaleX/scaleY` on mount (stagger by index with `--i`).
+- Almost 100%: preloaded layers with a 0.9 s crossfade + 11 s Ken Burns; respects `prefers-reduced-motion`.
+- Focus always visible (`:focus-visible` with ember border and 2 px halo).
+- `/` shortcut focuses the global search; `Esc` clears/blurs it.
 
-## 7. Voz y microcopy
+## 7. Voice and microcopy
 
-- Español directo, sin signos de admiración decorativos ni emojis en la UI.
-- Etiquetas en mono mayúsculas para secciones y datos; frases cortas para descripciones.
-- Errores en primera persona del producto («No pudimos…») y siempre con acción siguiente.
+- Direct Spanish, without decorative exclamation marks or emojis in the UI.
+- Uppercase mono labels for sections and data; short sentences for descriptions.
+- Errors in the product's first-person plural ("We couldn't…") and always with a next action.
 
-## 8. Reglas de composición por pantalla
+## 8. Composition rules per screen
 
-- **Inicio:** masthead → spread héroe (cifra gigante + juego estrella con arte) → spread dividido (Tiempo jugado | Logros por año) → ranking abierto (Top juegos) + feature Casi 100% con arte. Nunca 4 tarjetas KPI iguales.
-- **Logros:** masthead → libro mayor de 3 cifras → Casi 100% (lista) | Mis platinos (estantería) → Logros por año (gráfico + columna de hitos) → tabla de juegos con logros.
-- **Mis juegos:** masthead → barra de filtros/orden compacta → índice tabular con portadas y columnas alineadas.
-- **Detalle:** migas → dossier héroe con arte + portada + progreso → plan de logros (columna) + logros (lista).
-- **Amigos:** masthead → libro mayor de 2 cifras → roster tabular con búsqueda → modal comparador tipo hoja de cálculo.
-- **Ajustes:** masthead → secciones numeradas en dos columnas asimétricas (cuenta, apoyo, privacidad, sesión) → pie editorial.
-- **Login:** póster editorial a la izquierda (titular, índice de funciones, estantería de portadas) + panel de acceso a la derecha.
+- **Home:** masthead → hero spread (giant figure + featured game with art) → split spread (Playtime | Achievements by year) → open ranking (Top games) + Almost 100% feature with art. Never 4 identical KPI cards.
+- **Achievements:** masthead → ledger of 3 figures → Almost 100% (list) | My platinums (shelf) → Achievements by year (chart + milestone column) → table of games with achievements.
+- **My games:** masthead → compact filter/sort bar → tabular index with covers and aligned columns.
+- **Detail:** breadcrumbs → hero dossier with art + cover + progress → achievement plan (column) + achievements (list).
+- **Friends:** masthead → ledger of 2 figures → tabular roster with search → spreadsheet-style comparison modal.
+- **Settings:** masthead → numbered sections in two asymmetric columns (account, support, privacy, session) → editorial footer.
+- **Login:** editorial poster on the left (headline, feature index, cover shelf) + sign-in panel on the right.

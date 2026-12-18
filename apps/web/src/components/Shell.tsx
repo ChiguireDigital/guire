@@ -54,7 +54,7 @@ export default function Shell() {
     return () => { document.body.style.overflow = ''; };
   }, [menuOpen]);
 
-  // Juego de Steam en ejecución en esta PC (se muestra en la barra superior como «Now playing»).
+  // Steam game currently running on this PC (shown in the top bar as «Now playing»).
   useEffect(() => {
     let alive = true;
     async function poll() {
@@ -64,7 +64,7 @@ export default function Shell() {
         const d = await r.json();
         if (!alive) return;
         setNowPlaying(d?.game?.name ? { appid: Number(d.game.appid || 0), name: String(d.game.name) } : null);
-      } catch { /* sin juego o sin motor local */ }
+      } catch { /* no game or no local engine */ }
     }
     poll();
     const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 20000);

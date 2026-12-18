@@ -1,7 +1,7 @@
 /* =====================================================================
-   Güire 0.9 — Ajustes de interfaz
-   Logo nuevo, ventana sin bordes, Now Playing, medidor de uso, reportes,
-   apoyo y refuerzo de legibilidad sobre el sistema «Oxblood Ledger».
+   Güire 0.9 — Interface tweaks
+   New logo, borderless window, Now Playing, usage meter, reports,
+   support and readability reinforcement on the «Oxblood Ledger» system.
    ===================================================================== */
 
 :root {
@@ -21,11 +21,11 @@ body { font-size: 13.5px; }
 .side-logo .logo { gap: 11px; }
 .settings-about .logo { gap: 11px; }
 
-/* ---------- Tipografía 0.9.3: Bricolage Grotesque + Instrument Sans ---------- */
+/* ---------- Typography 0.9.3: Bricolage Grotesque + Instrument Sans ---------- */
 .mast-title, .section-title, .pane-title, .panel-title, .hero-game-name, .login-title, .account-name, .ob-title, .auth-h2, .modal-title { font-weight: 650; }
 .hero-big-num, .time-big, .usage-pct { font-weight: 650; }
 
-/* ---------- Barra superior sin bordes + Now Playing ---------- */
+/* ---------- Borderless top bar + Now Playing ---------- */
 .topbar {
   height: 50px; padding: 0 8px 0 24px; gap: 12px; justify-content: flex-start;
   user-select: none; -webkit-user-select: none;
@@ -60,7 +60,7 @@ body { font-size: 13.5px; }
 .win-btn.win-close:hover { background: #B3263F; color: #fff; }
 .win-btn:focus-visible { outline-offset: -2px; }
 
-/* ---------- Página y sidebar compactos para la ventana base 1200×740 ---------- */
+/* ---------- Compact page and sidebar for the 1200×740 base window ---------- */
 .page { padding: 20px 26px 40px; gap: 20px; max-width: 1280px; }
 .hero-ledger { grid-template-columns: minmax(0, .82fr) minmax(0, .9fr) minmax(0, 1.3fr); }
 .hl-item { padding: 13px 13px 0; }
@@ -87,7 +87,7 @@ body { font-size: 13.5px; }
 .vitrine .mono-label { font-size: 10px; }
 .side-spacer { min-height: 8px; }
 
-/* ---------- Ajustes: apoyo, uso, ayuda ---------- */
+/* ---------- Settings: support, usage, help ---------- */
 .set-panel-wide { grid-column: 1 / -1; }
 .set-panel .panel-actions .btn { min-height: 34px; }
 .support-mini-list { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin: 12px 0 14px; min-height: 24px; }
@@ -117,7 +117,7 @@ body { font-size: 13.5px; }
 .settings-about .fineprint { max-width: 760px; }
 .settings-about .logo { margin-top: 2px; }
 
-/* ---------- Comparador de bibliotecas: cabeceras legibles ---------- */
+/* ---------- Library compare: readable headers ---------- */
 .cmp-header {
   height: 38px; align-items: end; padding-bottom: 5px; white-space: normal; overflow: visible;
   font-size: 10px; letter-spacing: .05em; line-height: 1.15;
@@ -125,7 +125,7 @@ body { font-size: 13.5px; }
 .cmp-header > span { display: block; text-align: right; white-space: normal; overflow-wrap: anywhere; }
 .cmp-header .cmp-game { text-align: left; font-size: 10px; letter-spacing: .08em; }
 
-/* ---------- Modal de reporte ---------- */
+/* ---------- Report modal ---------- */
 .feedback-modal { max-width: 540px; }
 .fb-label {
   display: block; margin: 15px 0 6px; font-family: var(--font-mono); font-size: 10.5px; font-weight: 600;
@@ -181,7 +181,7 @@ body { font-size: 13.5px; }
 }
 .auth-report:hover { color: var(--ember-2); }
 
-/* ---------- Responsive para la barra superior y ventana base ---------- */
+/* ---------- Responsive for the top bar and base window ---------- */
 @media (max-width: 1180px) {
   .search { width: 185px; }
   .tb-now { max-width: 230px; }

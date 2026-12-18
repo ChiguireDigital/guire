@@ -1,6 +1,6 @@
-// Rellena cabecera y fondo hero (appdetails de la tienda) para los juegos reales que no tienen
-// la portada clásica library_600x900.jpg (juegos nuevos con assets hasheados, p. ej. You Know The Drill).
-// Uso: node scripts/backfill-art.mjs   (se puede repetir; omite juegos que ya tengan cabecera y hero)
+// Fills in header and hero background (store appdetails) for real games that don't have
+// the classic library_600x900.jpg cover (new games with hashed assets, e.g. You Know The Drill).
+// Usage: node scripts/backfill-art.mjs   (safe to re-run; skips games that already have header and hero)
 import { DatabaseSync } from 'node:sqlite';
 import '../apps/api/src/db.ts';
 import { ensureGameArt } from '../apps/api/src/art.ts';
@@ -13,7 +13,7 @@ async function hasCover(id) {
     const r = await fetch(`${base}/${id}/library_600x900.jpg`, { headers: { Range: 'bytes=0-1023' }, signal: AbortSignal.timeout(12000) });
     await r.arrayBuffer().catch(() => {});
     return r.status === 200 || r.status === 206;
-  } catch { return true; } // ante error de red, no gastar una consulta a la tienda
+  } catch { return true; } // on network error, don't spend a store query
 }
 const map = new Map();
 for (const u of users) {
@@ -31,7 +31,7 @@ await Promise.all(Array.from({ length: 10 }, async () => {
     if (!(await hasCover(ids[i]))) missing.push(ids[i]);
   }
 }));
-console.log(`Juegos reales sin portada clásica: ${missing.length} de ${ids.length}`);
+console.log(`Real games without classic cover: ${missing.length} of ${ids.length}`);
 if (!missing.length) process.exit(0);
 const t0 = Date.now();
 await ensureGameArt(missing);
@@ -42,6 +42,6 @@ for (const id of missing) {
   if (g.header_image) withHeader++;
   if (g.hero_image) withHero++;
 }
-console.log(`Arte actualizado en ${((Date.now() - t0) / 1000).toFixed(1)} s: ${ok}/${missing.length} con arte · cabecera ${withHeader} · hero ${withHero}`);
+console.log(`Art updated in ${((Date.now() - t0) / 1000).toFixed(1)} s: ${ok}/${missing.length} with art · header ${withHeader} · hero ${withHero}`);
 const still = missing.map((id) => db.prepare('SELECT name, header_image, hero_image FROM games WHERE appid = ?').get(id)).filter((g) => !g.header_image && !g.hero_image).map((g) => g.name);
-console.log('Sin cabecera ni hero:', still.length ? still.join(' | ') : '(ninguno)');
+console.log('No header or hero:', still.length ? still.join(' | ') : '(none)');

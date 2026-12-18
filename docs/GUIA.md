@@ -1,239 +1,245 @@
-# Guía de uso de Güire
+# Güire User Guide
 
-Güire es una aplicación de escritorio para Windows que reúne tus horas jugadas, logros y biblioteca de Steam en una interfaz sobria y ordenada. Es gratuita y de código abierto.
+Güire is a free, open-source desktop app for Windows that brings together your Steam playtime, achievements, and library in a clean, orderly interface.
 
-- **Descarga:** [última versión en GitHub Releases](https://github.com/ChiguireDigital/guire/releases/latest)
-- **Código fuente:** [github.com/ChiguireDigital/guire](https://github.com/ChiguireDigital/guire)
-- **Licencia:** GNU GPL v3.0-only
-
----
-
-## 1. Instalación
-
-1. Descarga `Guire_<versión>_x64-setup.exe` desde [Releases](https://github.com/ChiguireDigital/guire/releases/latest).
-2. Ejecuta el instalador. Se instala solo para tu usuario en `%LOCALAPPDATA%\Güire` y no pide permisos de administrador.
-3. Abre Güire desde el menú Inicio o el acceso directo del escritorio.
-
-> **Aviso de SmartScreen:** el instalador no tiene certificado Authenticode de Microsoft, así que Windows puede mostrar «Windows protegió tu PC». Pulsa **Más información → Ejecutar de todas formas**. Las actualizaciones automáticas van firmadas y se verifican antes de instalarse.
-
-Requisitos: Windows 10/11 de 64 bits con WebView2. No necesitas instalar Node.js, npm ni configurar claves de API.
+- **Download:** [latest version on GitHub Releases](https://github.com/ChiguireDigital/guire/releases/latest)
+- **Source code:** [github.com/ChiguireDigital/guire](https://github.com/ChiguireDigital/guire)
+- **License:** GNU GPL v3.0-only
 
 ---
 
-## 2. Primeros pasos
+## 1. Installation
 
-Al abrir Güire por primera vez verás la pantalla de acceso:
+1. Download `Guire_<version>_x64-setup.exe` from [Releases](https://github.com/ChiguireDigital/guire/releases/latest).
+2. Run the installer. It installs only for your user in `%LOCALAPPDATA%\Güire` and does not ask for administrator permissions.
+3. Open Güire from the Start menu or the desktop shortcut.
 
-- **Entrar con cuenta demo:** abre una cuenta de demostración con 214 juegos, logros y amigos de ejemplo para probar todas las pantallas sin conectar Steam.
-- **Iniciar sesión con Steam:** usa **Steam OpenID**. Güire nunca ve ni guarda tu contraseña; solo recibe tu SteamID64.
-- Si Güire detecta cuentas de Steam en este equipo, también aparecerán como acceso directo.
+> **SmartScreen notice:** the installer does not have a Microsoft Authenticode certificate, so Windows may show "Windows protected your PC". Click **More info → Run anyway**. Automatic updates are signed and verified before installation.
 
-### Tu perfil de Steam debe ser público
-
-Para que la sincronización lea tu biblioteca y tus logros:
-
-1. En Steam: tu nombre → **Ver perfil** → **Editar perfil**.
-2. En **Privacidad**, pon **Mi perfil** en **Público**.
-3. En la misma página, pon **Detalles del juego** en **Público**.
-4. En **Detalles del juego**, desmarca también **«Mantener siempre privado mi tiempo total de juego»**. Si está activada, Steam entrega 0 horas a cualquier aplicación; Güire puede usar las horas que Steam guarda en este PC y te muestra un aviso, pero para recuperar el historial completo en todos los equipos conviene desmarcarla.
-
-Güire solo lee datos públicos a través de la Steam Web API. Si tu perfil está privado, la aplicación te lo indicará con un aviso. Si solo está oculto el tiempo total de juego, Güire usa las horas locales de Steam en este PC y te avisa en Inicio para que puedas desactivar esa opción.
-
-### Primera sincronización
-
-Después de iniciar sesión con Steam, Güire abre la pantalla de progreso y sincroniza tu perfil, biblioteca, horas totales, insignias, amigos, logros, precios y arte de los juegos más jugados. La primera vez puede tardar uno o dos minutos según el tamaño de tu biblioteca.
-
-Las sincronizaciones siguientes son automáticas y registran las horas nuevas del día. También puedes forzar una sincronización completa desde **Ajustes → Sincronizar ahora**.
+Requirements: 64-bit Windows 10/11 with WebView2. You don't need to install Node.js or npm, or set up API keys.
 
 ---
 
-## 3. La interfaz
+## 2. Getting started
 
-La barra lateral izquierda contiene:
+When you open Güire for the first time, you'll see the sign-in screen:
 
-- **Principal:** Inicio, Logros y Amigos.
-- **Colección:** Mis juegos y Ajustes.
-- **Vitrina:** las portadas de tus cinco juegos más jugados.
-- **Actualizaciones:** el botón **Actualizar** (ver sección 5).
-- **Apoyo al proyecto:** acceso al apoyo opcional.
-- **Tu usuario:** nombre, años en Steam y acceso a Ajustes.
+- **Enter with demo account:** opens a demo account with 214 games, achievements, and friends as sample data so you can try every screen without connecting Steam.
+- **Sign in with Steam:** uses **Steam OpenID**. Güire never sees or stores your password; it only receives your SteamID64.
+- If Güire detects Steam accounts on this computer, they will also appear as quick sign-in options.
 
-La barra superior muestra la ruta actual, el buscador de juegos y, cuando tienes un juego de Steam abierto, un indicador **Jugando** con el nombre del juego. Pulsa `/` para enfocar el buscador y `Esc` para limpiar o salir.
+### Your Steam profile must be public
 
-Cada página tiene su propio encabezado y composición:
+For sync to read your library and achievements:
 
-- **Inicio (Resumen):** cifra de horas totales, juego más jugado, tiempo jugado por día/semana/mes/año con Top 5, logros por año, ranking de juegos y Casi 100%.
-- **Logros:** resumen, Mis platinos, Casi 100%, logros por año (pasa el cursor sobre el medallón ★ para ver los platinos del año) y tabla de juegos con logros.
-- **Mis juegos:** biblioteca en cuadrícula de portadas con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y barra de progreso de logros en cada celda.
-- **Detalle del juego:** portada, arte, descripción, plan de logros y lista de logros con iconos reales.
-- **Amigos:** roster reglado con filtro y **Comparar bibliotecas** como hoja flotante (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** idioma, cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
+1. In Steam: your name → **View profile** → **Edit profile**.
+2. Under **Privacy**, set **My profile** to **Public**.
+3. On the same page, set **Game details** to **Public**.
+4. Under **Game details**, also uncheck **"Always keep my total playtime private"**. If it is enabled, Steam returns 0 hours to any application; Güire can use the hours Steam stores on this PC and shows you a notice, but to recover the full history on all devices you should uncheck it.
 
-### Idioma
+Güire only reads public data through the Steam Web API. If your profile is private, the app will tell you with a notice. If only total playtime is hidden, Güire uses local Steam hours on this PC and notifies you on Home so you can turn that option off.
 
-En **Ajustes → Idioma de la aplicación** puedes cambiar el idioma de toda la interfaz entre **español, inglés, portugués (Brasil), francés y alemán**. El cambio es inmediato y se guarda en este equipo. Los nombres de juegos y descripciones que entrega Steam se muestran en el idioma en que Steam los devuelve.
+### First sync
 
-La ventana de Güire no tiene barra de título del sistema. Su tamaño base es **1200 × 740** y puedes moverla arrastrando la barra superior. En la esquina superior derecha están los controles de **minimizar**, **maximizar o restaurar** y **cerrar**. En ventanas estrechas o en móvil, la barra lateral se abre como panel deslizable.
+After signing in with Steam, Güire opens the progress screen and syncs your profile, library, total hours, badges, friends, achievements, prices, and art for your most-played games. The first time may take one or two minutes depending on the size of your library.
+
+Subsequent syncs are automatic and record new hours for the day. You can also force a full sync from **Settings → Sync now**.
 
 ---
 
-## 4. Horas y sincronización
+## 3. The interface
 
-### Cómo se registran tus horas
+The left sidebar contains:
 
-Steam guarda el total histórico de minutos por juego, pero no un desglose diario. Güire guarda un resumen de tus totales y, cada vez que detecta que un juego subió, registra la diferencia en el día correspondiente. Así obtienes horas por día, semana, mes y año, además de tu historial persistente aunque Steam olvide detalles.
+- **Main:** Home, Achievements, and Friends.
+- **Collection:** My games and Settings.
+- **Showcase:** the covers of your five most-played games.
+- **Updates:** the **Update** button (see section 5).
+- **Support the project:** access to optional support.
+- **Your user:** name, years on Steam, and access to Settings.
 
-Si tu cuenta tiene activada la opción **«Mantener siempre privado mi tiempo total de juego»**, la Steam Web API devuelve 0 horas en todos los juegos. En ese caso Güire lee las horas que el cliente de Steam mantiene en este PC (`Steam/userdata/<cuenta>/config/localconfig.vdf`) y las usa como respaldo; las horas ya guardadas nunca retroceden. La primera sincronización tras recuperarlas fija la línea base en la nube sin contarlas como horas jugadas hoy. Para recuperar el historial completo (incluidas horas jugadas en otros equipos) desactiva esa opción en Steam.
+The top bar shows the current path, the game search, and, when you have a Steam game open, a **Playing** indicator with the game name. Press `/` to focus the search and `Esc` to clear or exit.
 
-### Juegos compartidos en familia (Steam Families)
+Each page has its own header and composition:
 
-Si tu cuenta pertenece a un grupo familiar de Steam, Güire lee el grupo que el cliente de Steam guarda en `localconfig.vdf` y consulta la biblioteca pública de cada miembro para añadir a **Mis juegos** los juegos que compartes, marcados con la etiqueta **Familiar**. Las horas que muestra Güire para un juego compartido son las tuyas propias (las que Steam guarda en tu cuenta); nunca suma las horas del dueño del juego. La primera vez que aparece un juego compartido con horas ya jugadas se toma como línea base y no se cuentan como horas de hoy; a partir de ahí, cada minuto nuevo se registra por día. Si un miembro deja de compartir un juego o se vuelve privado, Güire conserva lo guardado y actualiza la lista en la siguiente sincronización.
+- **Home (Summary):** total hours figure, most-played game, playtime by day/week/month/year with Top 5, achievements by year, game ranking, and Almost 100%.
+- **Achievements:** summary, My platinums, Almost 100%, achievements by year (hover over the ★ medallion to see the year's platinums), and table of games with achievements.
+- **My games:** library in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, and an achievement progress bar in each cell.
+- **Game detail:** cover, art, description, achievement plan, and achievement list with real icons.
+- **Friends:** ruled roster with filter and **Compare libraries** as a floating sheet (shared games, hours and trophies for both).
+- **Settings:** language, account, support, updates, privacy, help, and session.
 
-### Moneda y precio de tienda
+### Language
 
-El **valor de tu biblioteca**, el **coste por hora** y el **precio de cada juego** se muestran en la moneda de la tienda de Steam que corresponde al país de tu cuenta:
+In **Settings → App language** you can change the language of the entire interface between **Spanish, English, Portuguese (Brazil), French, and German**. New installations open in English; Güire keeps whatever language is already saved on the computer, so anyone who already had Spanish configured continues to see Spanish after updating. The change is immediate and saved on this computer. Game names and descriptions provided by Steam are shown in the language in which Steam returns them.
 
-- Güire detecta el país de tu cuenta de Steam y consulta los precios en esa tienda (por ejemplo, `S/` en Perú, `$` en Estados Unidos o Venezuela, `€` en España, `R$` en Brasil).
-- Si el país no tiene una tienda válida o Steam no devuelve una moneda reconocible, Güire usa **dólares estadounidenses (USD)** como moneda global de respaldo.
-- Los precios se guardan por país/región y se actualizan por lotes; un mismo juego puede tener precios distintos para usuarios de países distintos en el mismo PC.
-- El valor de la biblioteca y el coste por hora cuentan **solo tus juegos comprados**: no incluyen la biblioteca familiar ni los juegos gratis. Es una estimación con el precio actual de tienda, no lo que pagaste en su momento.
-- La demo usa la tienda de Perú (soles) como ejemplo.
+### Game widget
 
-### ¿Cuándo sube el marcador de tiempo jugado?
+While a Steam game is running, Güire can show a small borderless, always-on-top widget docked near the taskbar (bottom-right corner, just above the tray). It displays the game's small cover, its name, a **Playing** indicator, and a live timer for the current session. It appears automatically when the game starts and hides when the game closes; it does not steal focus and does not appear as a separate taskbar button. You can turn it on or off from the tray menu: right-click the Güire icon → **Game widget**.
 
-Steam no escribe las horas segundo a segundo: actualiza el tiempo jugado cuando cierras el juego o, durante la partida, en cuanto el cliente de Steam guarda el avance. Güire sincroniza automáticamente cada minuto mientras hay un juego abierto, al detectar que lo cerraste (y otra vez 30 segundos después) y cada cuatro minutos en reposo. La pantalla de **Inicio** se refresca sola cada 30 segundos mientras está visible y al volver a la ventana, así que **no hace falta reiniciar Güire** para ver subir el marcador; si acabas de cerrar un juego, los minutos suelen aparecer en menos de un minuto.
-
-### Sincronización entre dispositivos (PC ↔ laptop)
-
-Güire sincroniza **horas por día y juego** entre todos los equipos donde inicies sesión con la misma cuenta de Steam:
-
-- La primera vez que una cuenta se vincula, se guardan tus totales actuales como línea base y no se inventan horas pasadas.
-- Cuando juegas en un equipo, la siguiente sincronización envía los totales y se calcula un único incremento positivo por juego y día.
-- Si dos equipos ven el mismo aumento, el incremento se cuenta una sola vez.
-- Los eventos locales se importan por el máximo por día/juego, de modo que reintentos y sincronizaciones repetidas no duplican horas.
-- Al sincronizar, Güire reemplaza su historial local por el consolidado, así ambos equipos muestran las mismas horas.
-
-Solo se comparten con la nube las horas agregadas por día y juego. La biblioteca, logros, amigos, precios y arte se vuelven a leer de Steam en cada dispositivo. En **Ajustes → Cuenta de Steam** verás **Sincronización en la nube: Activa** cuando la vinculación está funcionando.
-
-### Si no hay internet
-
-Güire sigue funcionando con los datos locales y reintenta la sincronización en la siguiente ocasión. Si la nube no está disponible durante el inicio de sesión, la aplicación valida OpenID en local para que puedas entrar; al volver la conexión se sincronizará.
-
-Si eliminas tu cuenta desde Ajustes en un dispositivo, se borran también los datos de sincronización en la nube y se revocan los tokens. Para volver a usar la sincronización en los demás equipos, cierra sesión e inicia sesión de nuevo con Steam.
+Güire's window has no system title bar. Its base size is **1200 × 740** and you can move it by dragging the top bar. The top-right corner has the **minimize**, **maximize or restore**, and **close** controls. In narrow windows or on mobile, the sidebar opens as a slide-out panel.
 
 ---
 
-## 5. Actualizaciones
+## 4. Hours and sync
 
-La app instalada comprueba e instala versiones nuevas desde GitHub Releases sin que tengas que descargar nada manualmente:
+### How your hours are recorded
 
-1. Pulsa **Actualizar** en la barra lateral o el botón del panel **Ajustes → 03 Actualizaciones**.
-2. Verás el estado: **Buscando…** → **Al día** si ya tienes la última versión, o **Nueva versión vX** → **Descargando N%** → **Reiniciando…**.
-3. Güire descarga el instalador firmado, cierra su motor local para liberar archivos, lo instala y se vuelve a abrir solo. Tus datos y tu sesión se conservan.
+Steam stores the all-time total minutes per game, but not a daily breakdown. Güire stores a summary of your totals and, whenever it detects that a game has increased, records the difference on the corresponding day. That gives you hours by day, week, month, and year, plus a persistent history even if Steam forgets details.
 
-Detalles importantes:
+If your account has **"Always keep my total playtime private"** enabled, the Steam Web API returns 0 hours for all games. In that case Güire reads the hours the Steam client keeps on this PC (`Steam/userdata/<account>/config/localconfig.vdf`) and uses them as a fallback; hours already stored never go backwards. The first sync after recovering them sets the baseline in the cloud without counting them as hours played today. To recover the full history (including hours played on other computers), turn that option off in Steam.
 
-- Las actualizaciones se verifican con **firma Ed25519**. Si la firma no es válida, Güire no instala nada.
-- Si estás usando Güire en el navegador (modo desarrollo), el botón de la barra lateral y el panel de Ajustes son enlaces a **GitHub Releases** para descargar el instalador.
-- Si prefieres reinstalar a mano, descarga el instalador desde [Releases](https://github.com/ChiguireDigital/guire/releases/latest); tus datos en `%LOCALAPPDATA%\Guire\data` no se borran.
+### Family-shared games (Steam Families)
 
----
+If your account belongs to a Steam family group, Güire reads the group the Steam client stores in `localconfig.vdf` and queries each member's public library to add the games you share to **My games**, marked with the **Family** label. The hours Güire shows for a shared game are your own (the ones Steam stores in your account); it never adds the game owner's hours. The first time a shared game appears with hours already played, it is taken as a baseline and not counted as today's hours; from then on, every new minute is recorded by day. If a member stops sharing a game or becomes private, Güire keeps what is stored and updates the list on the next sync.
 
-## 6. Apoyo al proyecto (opcional)
+### Store currency and price
 
-Güire es gratuito y todas las funciones están disponibles. Si quieres apoyar el proyecto, puedes hacerlo desde el bloque **Apoyo al proyecto** de la barra lateral o desde **Ajustes → 02 Apoyo**.
+Your **library value**, **cost per hour**, and **price of each game** are shown in the currency of the Steam store that corresponds to your account's country:
 
-Los medios de apoyo publicados (Yape, Plin, PayPal o Ko-fi) aparecen en el modal con su número o enlace y, cuando corresponde, un monto de referencia. Si envías tu apoyo, pulsa **Ya apoyé** para registrarlo en tu perfil. El apoyo es opcional y no desbloquea ninguna función.
+- Güire detects your Steam account's country and checks prices in that store (for example, `S/` in Peru, `$` in the United States or Venezuela, `€` in Spain, `R$` in Brazil).
+- If the country does not have a valid store or Steam does not return a recognizable currency, Güire uses **US dollars (USD)** as the global fallback currency.
+- Prices are stored per country/region and updated in batches; the same game can have different prices for users in different countries on the same PC.
+- Library value and cost per hour count **only your purchased games**: they do not include the family library or free games. It is an estimate using current store prices, not what you paid at the time.
+- The demo uses the Peru store (soles) as an example.
 
----
+### When does the playtime counter update?
 
-## 7. Inicio automático y registro en segundo plano
+Steam does not write hours second by second: it updates playtime when you close the game or, during a session, as soon as the Steam client saves progress. Güire syncs automatically every minute while a game is open, when it detects that you closed it (and again 30 seconds later), and every four minutes while idle. The **Home** screen refreshes on its own every 30 seconds while visible and when you return to the window, so **you don't need to restart Güire** to see the counter go up; if you just closed a game, the minutes usually appear in less than a minute.
 
-Güire se activa con Windows la primera vez que lo abres. Al encender el equipo, la aplicación arranca oculta en la bandeja del sistema y su motor local queda en ejecución para registrar las horas de Steam aunque no abras la ventana:
+### Cross-device sync (PC ↔ laptop)
 
-- Si hay un juego abierto en Steam, la sincronización ligera se hace cada minuto.
-- Al cerrar un juego, Güire sincroniza al instante y repite a los 30 segundos para registrar cuanto antes las horas recién guardadas por Steam.
-- En reposo, la sincronización se hace cada cuatro minutos.
-- Mientras Inicio está visible, el marcador de tiempo jugado se refresca solo cada 30 segundos.
-- Al abrir Güire manualmente, la ventana aparece con normalidad.
+Güire syncs **hours by day and game** across all computers where you sign in with the same Steam account:
 
-Puedes activar o desactivar el inicio automático desde el menú de la bandeja: clic derecho en el icono de Güire → **Iniciar con Windows**. Si lo desactivas, Güire recuerda esa preferencia y no vuelve a activarlo por su cuenta.
+- The first time an account is linked, your current totals are stored as a baseline and past hours are not invented.
+- When you play on one device, the next sync sends the totals and a single positive increase per game and day is computed.
+- If two devices see the same increase, the increase is counted only once.
+- Local events are imported by the maximum per day/game, so retries and repeated syncs do not duplicate hours.
+- When syncing, Güire replaces its local history with the consolidated one, so both devices show the same hours.
 
----
+Only aggregated hours by day and game are shared with the cloud. Library, achievements, friends, prices, and art are re-read from Steam on each device. In **Settings → Steam account** you'll see **Cloud sync: On** when linking is working.
 
-## 8. Reportar un problema
+### If there is no internet
 
-Puedes enviar un reporte desde **Ajustes → 05 Ayuda → Reportar un problema** o desde el enlace **¿Problemas para entrar? Enviar un reporte** de la pantalla de acceso.
+Güire keeps working with local data and retries sync the next time. If the cloud is unavailable during sign-in, the app validates OpenID locally so you can sign in; sync will resume when the connection returns.
 
-El formulario es simple:
-
-1. Describe lo que ocurrió o lo que te gustaría mejorar (hasta 2000 caracteres).
-2. Si quieres, adjunta una captura de pantalla (PNG, JPG o WebP; se comprime automáticamente).
-3. Pulsa **Enviar reporte**.
-
-El reporte se envía junto con la versión de la aplicación, la pantalla desde la que lo enviaste y tu SteamID si tienes sesión iniciada. Al terminar verás una confirmación.
+If you delete your account from Settings on one device, the cloud sync data is also deleted and tokens are revoked. To use sync again on other devices, sign out and sign in again with Steam.
 
 ---
 
-## 9. Bandeja del sistema y ventana
+## 5. Updates
 
-Al cerrar la ventana con el botón **Cerrar** de la barra superior, Güire se oculta en la bandeja del sistema (icono junto al reloj) y sigue disponible para sincronizar. En la bandeja:
+The installed app checks for and installs new versions from GitHub Releases without you having to download anything manually:
 
-- **Clic izquierdo:** muestra u oculta la ventana.
-- **Clic derecho:** estado de Steam, Abrir Güire, Abrir y sincronizar, Iniciar con Windows y Salir de Güire.
+1. Click **Update** in the sidebar or the button in the **Settings → 03 Updates** panel.
+2. You'll see the status: **Checking…** → **Up to date** if you already have the latest version, or **New version vX** → **Downloading N%** → **Restarting…**.
+3. Güire downloads the signed installer, closes its local engine to release files, installs it, and reopens by itself. Your data and session are preserved.
 
-Usa **Salir de Güire** cuando quieras cerrar la aplicación por completo (y antes de actualizarla manualmente).
+Important details:
+
+- Updates are verified with an **Ed25519 signature**. If the signature is not valid, Güire installs nothing.
+- If you're using Güire in the browser (development mode), the sidebar button and the Settings panel are links to **GitHub Releases** to download the installer.
+- If you prefer to reinstall manually, download the installer from [Releases](https://github.com/ChiguireDigital/guire/releases/latest); your data in `%LOCALAPPDATA%\Guire\data` is not deleted.
 
 ---
 
-## 10. Privacidad, datos y desinstalación
+## 6. Supporting the project (optional)
 
-### Datos locales
+Güire is free and all features are available. If you want to support the project, you can do so from the **Support the project** block in the sidebar or from **Settings → 02 Support**.
 
-La app instalada guarda todo en `%LOCALAPPDATA%\Guire\data`:
+The published support methods (Yape, Plin, PayPal, or Ko-fi) appear in the modal with their number or link and, where applicable, a reference amount. If you send support, click **I've supported** to record it in your profile. Support is optional and does not unlock any features.
 
-| Archivo | Contenido |
+---
+
+## 7. Autostart and background tracking
+
+Güire is set to start with Windows the first time you open it. When you turn on your computer, the app starts hidden in the system tray and its local engine keeps running to record Steam hours even if you don't open the window:
+
+- If a game is open in Steam, light sync runs every minute.
+- When a game closes, Güire syncs immediately and repeats 30 seconds later to record the hours Steam just saved as soon as possible.
+- While idle, sync runs every four minutes.
+- While Home is visible, the playtime counter refreshes on its own every 30 seconds.
+- When you open Güire manually, the window appears normally.
+
+You can turn autostart on or off from the tray menu: right-click the Güire icon → **Start with Windows**. If you turn it off, Güire remembers that preference and does not turn it back on by itself.
+
+---
+
+## 8. Reporting a problem
+
+You can send a report from **Settings → 05 Help → Report a problem** or from the **Trouble signing in? Send a report** link on the sign-in screen.
+
+The form is simple:
+
+1. Describe what happened or what you'd like to improve (up to 2000 characters).
+2. Optionally attach a screenshot (PNG, JPG, or WebP; it is compressed automatically).
+3. Click **Send report**.
+
+The report is sent along with the app version, the screen you sent it from, and your SteamID if you are signed in. You'll see a confirmation when it's done.
+
+---
+
+## 9. System tray and window
+
+When you close the window with the **Close** button in the top bar, Güire hides in the system tray (icon next to the clock) and remains available for syncing. In the tray:
+
+- **Left click:** shows or hides the window.
+- **Right click:** Steam status, Open Güire, Open and sync, Start with Windows, Game widget, and Quit Güire.
+
+Use **Quit Güire** when you want to close the app completely (and before updating it manually).
+
+---
+
+## 10. Privacy, data, and uninstallation
+
+### Local data
+
+The installed app stores everything in `%LOCALAPPDATA%\Guire\data`:
+
+| File | Contents |
 |---|---|
-| `guire.db` (con `-wal`/`-shm`) | Base SQLite: usuarios, biblioteca, logros, amigos, horas, sesión y token de sincronización. |
-| `server\guire-server.mjs` | Motor local extraído del instalador. |
-| `autostart.json` | Preferencia del inicio con Windows (si lo desactivaste desde la bandeja). |
-| `backend.log` | Registro técnico del motor local para diagnóstico. |
-| `backend-error.txt` | Solo si el motor no pudo arrancar. |
+| `guire.db` (with `-wal`/`-shm`) | SQLite database: users, library, achievements, friends, hours, session, and sync token. |
+| `server\guire-server.mjs` | Local engine extracted from the installer. |
+| `autostart.json` | Start with Windows preference (if you turned it off from the tray). |
+| `widget.json` | Game widget preference (enabled by default; toggled from the tray). |
+| `now-playing.json` | Running Steam game and current session start time, updated by the desktop process every 5 seconds. |
+| `backend.log` | Technical log of the local engine for diagnostics. |
+| `backend-error.txt` | Only if the engine failed to start. |
 
-Para hacer una copia de seguridad, cierra Güire desde la bandeja y copia la carpeta `data` (con la aplicación cerrada). Para eliminar los datos por completo, desinstala Güire y borra `%LOCALAPPDATA%\Guire`.
+To make a backup, quit Güire from the tray and copy the `data` folder (with the app closed). To delete the data completely, uninstall Güire and delete `%LOCALAPPDATA%\Guire`.
 
-### Qué se sincroniza en la nube
+### What is synced to the cloud
 
-- Tu SteamID64 y un token de sincronización (en la nube solo se guarda el hash SHA-256 del token).
-- Eventos de minutos jugados por día y juego, y el último total de minutos por juego para calcular incrementos.
-- Al eliminar tu cuenta desde Ajustes, se borran los datos de sincronización y se revocan los tokens.
+- Your SteamID64 and a sync token (only the SHA-256 hash of the token is stored in the cloud).
+- Played-minute events by day and game, and the latest total minutes per game to compute increases.
+- When you delete your account from Settings, the sync data is deleted and tokens are revoked.
 
-La clave de la Steam Web API vive únicamente en el servidor; **nunca** se incluye en la aplicación ni en el repositorio. Güire no vende datos ni muestra publicidad.
+The Steam Web API key lives only on the server; it is **never** included in the app or the repository. Güire does not sell data or show advertising.
 
-### Desinstalación
+### Uninstallation
 
-1. Cierra Güire desde la bandeja (**Salir de Güire**).
-2. Ve a **Configuración → Aplicaciones → Güire instalado → Desinstalar** (o ejecuta el desinstalador en `%LOCALAPPDATA%\Güire`).
-3. Si quieres borrar también tus datos locales, elimina `%LOCALAPPDATA%\Guire` y, si existe, la caché de WebView2 en `%LOCALAPPDATA%\com.guire.desktop`.
-
----
-
-## 11. Solución de problemas
-
-- **«Tu perfil o los detalles de juego están en privado»:** pon tu perfil y los detalles de juego en Público en Steam y pulsa **Sincronizar ahora** en Ajustes.
-- **El inicio de sesión con Steam vuelve a la pantalla de acceso:** comprueba tu conexión e inténtalo de nuevo. Güire no pide tu contraseña en ningún caso.
-- **«No pudimos iniciar el motor local»:** cierra Güire desde la bandeja o el Administrador de tareas y vuelve a abrirlo. Si persiste, reinstala la última versión desde Releases. Revisa `%LOCALAPPDATA%\Guire\data\backend.log` y `backend-error.txt`; si tu antivirus bloqueó un archivo incluido, añade una exclusión para la carpeta de instalación.
-- **La actualización no avanza o falla:** revisa tu conexión a GitHub. El mensaje de error indicará si es un problema de red o de firma; también puedes descargar el instalador desde Releases.
-- **Las horas de otro dispositivo no aparecen:** pulsa **Sincronizar ahora** en Ajustes; si el token se revocó (por ejemplo, tras eliminar la cuenta en otro equipo), cierra sesión y vuelve a iniciar sesión con Steam para reactivar la sincronización.
-- **La ventana está en la bandeja:** haz clic izquierdo en el icono de Güire junto al reloj o abre Güire de nuevo desde el menú Inicio.
-- **Güire no se abre al encender el equipo:** abre Güire, haz clic derecho en el icono de la bandeja y comprueba que **Iniciar con Windows** esté marcado. Si lo desmarcaste antes, esa preferencia se conserva en `%LOCALAPPDATA%\Guire\data\autostart.json`.
-
-¿Encontraste un fallo o tienes una idea? Usa **Ajustes → 05 Ayuda → Reportar un problema** o abre un issue en [github.com/ChiguireDigital/guire/issues](https://github.com/ChiguireDigital/guire/issues).
+1. Quit Güire from the tray (**Quit Güire**).
+2. Go to **Settings → Apps → Güire installed → Uninstall** (or run the uninstaller in `%LOCALAPPDATA%\Güire`).
+3. If you also want to delete your local data, remove `%LOCALAPPDATA%\Guire` and, if it exists, the WebView2 cache in `%LOCALAPPDATA%\com.guire.desktop`.
 
 ---
 
-## 12. Licencia y créditos
+## 11. Troubleshooting
 
-Güire es software libre bajo **GNU General Public License v3.0-only**. Puedes usar, estudiar, compartir y mejorar el código; si distribuyes versiones modificadas, deben mantenerse bajo la misma licencia y con el código fuente disponible. Consulta [`LICENSE`](../LICENSE) y [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+- **"Your profile or game details are private":** set your profile and game details to Public in Steam and click **Sync now** in Settings.
+- **Steam sign-in returns to the sign-in screen:** check your connection and try again. Güire never asks for your password under any circumstances.
+- **"We couldn't start the local engine":** quit Güire from the tray or Task Manager and open it again. If it persists, reinstall the latest version from Releases. Check `%LOCALAPPDATA%\Guire\data\backend.log` and `backend-error.txt`; if your antivirus blocked an included file, add an exclusion for the installation folder.
+- **The update doesn't progress or fails:** check your connection to GitHub. The error message will indicate whether it's a network or signature problem; you can also download the installer from Releases.
+- **Hours from another device don't appear:** click **Sync now** in Settings; if the token was revoked (for example, after deleting the account on another device), sign out and sign in again with Steam to reactivate sync.
+- **The window is in the tray:** left-click the Güire icon next to the clock or open Güire again from the Start menu.
+- **Güire doesn't open when you turn on the computer:** open Güire, right-click the tray icon, and check that **Start with Windows** is checked. If you unchecked it earlier, that preference is kept in `%LOCALAPPDATA%\Guire\data\autostart.json`.
 
-Hecho por **Chigüire**. Güire no está afiliado a Valve ni a Steam; Steam es una marca de Valve Corporation. Los datos e imágenes de juegos se muestran según la Steam Web API y la tienda de Steam.
+Found a bug or have an idea? Use **Settings → 05 Help → Report a problem** or open an issue at [github.com/ChiguireDigital/guire/issues](https://github.com/ChiguireDigital/guire/issues).
+
+---
+
+## 12. License and credits
+
+Güire is free software under **GNU General Public License v3.0-only**. You can use, study, share, and improve the code; if you distribute modified versions, they must remain under the same license and with the source code available. See [`LICENSE`](../LICENSE) and [`THIRD_PARTY_NOTICES.md`](../THIRD_PARTY_NOTICES.md).
+
+Made by **Chigüire**. Güire is not affiliated with Valve or Steam; Steam is a trademark of Valve Corporation. Game data and images are displayed per the Steam Web API and the Steam store.

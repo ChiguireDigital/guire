@@ -1,4 +1,4 @@
-// Repara URLs de iconos de logros duplicadas por el sync antiguo:
+// Repairs achievement icon URLs duplicated by the old sync:
 // https://steamcdn-a.akamaihd.net/.../apps/<id>/https://steamcdn-a.akamaihd.net/.../apps/<id>/<hash>.jpg
 // → https://media.steampowered.com/steamcommunity/public/images/apps/<id>/<hash>.jpg
 import { DatabaseSync } from 'node:sqlite';
@@ -22,5 +22,5 @@ try {
   db.exec('COMMIT');
 } catch (e) { db.exec('ROLLBACK'); throw e; }
 const left = db.prepare("SELECT COUNT(*) c FROM achievements_catalog WHERE icon_url LIKE '%/http%' OR icongray_url LIKE '%/http%'").get().c;
-console.log('Iconos reparados:', fixed, '| URLs duplicadas restantes:', left);
-console.log('Muestra:', JSON.stringify(db.prepare("SELECT icon_url FROM achievements_catalog WHERE appid = 1808500 LIMIT 1").get()));
+console.log('Icons repaired:', fixed, '| duplicate URLs remaining:', left);
+console.log('Sample:', JSON.stringify(db.prepare("SELECT icon_url FROM achievements_catalog WHERE appid = 1808500 LIMIT 1").get()));
