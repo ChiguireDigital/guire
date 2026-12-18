@@ -17,7 +17,7 @@ Reliable updates: automatic retries, a Cloudflare mirror for the updater manifes
 - Worker 1.2.3 live: `/health` → `1.2.3`; `/updates/latest.json` → current manifest with mirror URL and signature; `/updates/download/0.11.5` HEAD `200` (`content-length: 27422114`) and GET starts with the PE `MZ` header; in-memory test simulated a GitHub outage and the Worker served the D1-cached manifest (`x-guire-update-source: cache`); `/config` (Ko-fi) and `/steam/*` proxy verified.
 - `update-errors` unit tests 9/9.
 - `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots; `npm audit` 0.
-- Real update **0.11.5 → 0.11.6** from the installed app through the Worker mirror, preserving Spanish preference and data.
+- Real update **0.11.5 → 0.11.6** from the installed app (Worker mirror endpoints, `content-length` matches GitHub asset `27417558`): status sequence `Nueva versión v0.11.6 disponible` → `Descargando Güire v0.11.6…` → `Instalando y reiniciando Güire. Tus datos se conservan.`; after restart `v0.11.6`, Spanish kept (`lang=es`, "Resumen"), prefs `{"language":"es","widgetEnabled":true}`, data preserved (362 games, 239,878 min); clicking Update on 0.11.6 shows the localized up-to-date message (`Tienes la última versión (v0.11.6).`) with 0 console errors; Worker daily usage incremented 2940→2948 across startup/update; normal relaunch v0.11.6 with 9222 closed and widget hidden.
 
 ## [0.11.5] - 2026-12-18
 
