@@ -2,6 +2,20 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.3] - 2026-12-18
+
+Alt+Z reliability fix: the widget shortcut works even when another app already owns Alt+Z.
+
+### Fixed
+
+- **Alt+Z taken by another app (NVIDIA overlay, etc.):** Windows `RegisterHotKey(MOD_ALT|MOD_NOREPEAT, VK_Z)` returned error 1409 on the test PC because the NVIDIA overlay already registered Alt+Z. `spawn_widget_hotkey_thread()` now falls back to a low-level keyboard hook (`SetWindowsHookExW(WH_KEYBOARD_LL)`) when the standard hotkey cannot be registered: Alt+Z toggles the widget while a game runs (`enabled && running`), consumes the key while handling so the other overlay does not open simultaneously, ignores key repeats via `HOTKEY_Z_DOWN`, and passes Alt+Z through when no game is running or the widget is disabled.
+
+### Tests
+
+- Installed 0.11.3 (real NVIDIA hotkey conflict reproduced and handled): Alt+Z hides the widget (`Visible=False`) and shows it again; widget geometry fixed at `L=1453 T=816 R=1697 B=902` inside the `1707×912` logical work area at 150% scaling; Settings switch writes `widget.json` and the tray sync hides/shows the widget within 5 s; support modal Ko-fi link opens the default browser via `open_external`.
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots; `npm audit` 0.
+- Real update **0.11.2 → 0.11.3** from the installed app, preserving Spanish preference and data.
+
 ## [0.11.2] - 2026-12-18
 
 Widget positioning, global Alt+Z shortcut, widget toggle in Settings, external links in the default browser, and support modal cleanup.
@@ -440,6 +454,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.3
 [0.11.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.2
 [0.11.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.1
 [0.11.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.0

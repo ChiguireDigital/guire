@@ -57,6 +57,10 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.3
+
+- **Alt+Z works even when another app owns it:** if Windows reports Alt+Z as already registered (for example by the NVIDIA overlay), Güire uses a low-level keyboard hook while a game is running so Alt+Z still shows/hides the widget and does not open the other overlay at the same time.
+
 ## What's new in 0.11.2
 
 - **Widget fits on screen:** the floating game widget now uses the real physical size of the window (including Windows display scaling) to dock at the bottom-right corner inside the work area, so it no longer clips off the right edge on HiDPI displays.

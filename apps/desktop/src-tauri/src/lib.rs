@@ -442,35 +442,98 @@ fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
     }
 }
 
+#[cfg(windows)]
+static HOTKEY_CTX: OnceLock<(AppHandle, std::sync::Arc<WidgetRuntime>)> = OnceLock::new();
+#[cfg(windows)]
+static HOTKEY_Z_DOWN: AtomicBool = AtomicBool::new(false);
+
+#[cfg(windows)]
+fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &WidgetRuntime) {
+    if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
+        let hidden = runtime.hidden_by_hotkey.load(Ordering::SeqCst);
+        runtime.hidden_by_hotkey.store(!hidden, Ordering::SeqCst);
+        apply_widget_visibility(app, runtime);
+    }
+}
+
+/// Low-level keyboard hook used only when another app in Windows already owns the Alt+Z hotkey
+/// (for example the NVIDIA overlay). It consumes Alt+Z while a game is running so Güire's widget still toggles.
+#[cfg(windows)]
+unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam: isize) -> isize {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CallNextHookEx, KBDLLHOOKSTRUCT};
+    const WM_KEYDOWN: usize = 0x0100;
+    const WM_KEYUP: usize = 0x0101;
+    const WM_SYSKEYDOWN: usize = 0x0104;
+    const WM_SYSKEYUP: usize = 0x0105;
+    if code >= 0 {
+        let info = *(lparam as *const KBDLLHOOKSTRUCT);
+        if info.vkCode == 0x5A {
+            if wparam == WM_KEYUP || wparam == WM_SYSKEYUP {
+                HOTKEY_Z_DOWN.store(false, Ordering::SeqCst);
+            } else if wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN {
+                let first_press = !HOTKEY_Z_DOWN.swap(true, Ordering::SeqCst);
+                if first_press {
+                    let alt_down = (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
+                    let ctrl_down = (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
+                    let shift_down = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
+                    if alt_down && !ctrl_down && !shift_down {
+                        if let Some((app, runtime)) = HOTKEY_CTX.get() {
+                            if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
+                                toggle_widget_with_hotkey(app, runtime);
+                                return 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    CallNextHookEx(std::ptr::null_mut(), code, wparam, lparam)
+}
+
 /// Registers the global Alt+Z shortcut to show/hide the widget while a game is running.
+/// Falls back to a low-level keyboard hook if another app (e.g. the NVIDIA overlay) already owns Alt+Z.
 #[cfg(windows)]
 fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRuntime>) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
-    use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WM_HOTKEY,
+    };
+    let _ = HOTKEY_CTX.set((app, runtime));
     std::thread::spawn(move || unsafe {
         const HOTKEY_ID: i32 = 0x475A;
         const MOD_ALT: u32 = 0x0001;
         const MOD_NOREPEAT: u32 = 0x4000;
         const VK_Z: u32 = 0x5A;
-        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_Z) == 0 {
-            // Alt+Z is already registered by another application on this PC.
+        let mut msg: MSG = std::mem::zeroed();
+        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_Z) != 0 {
+            loop {
+                let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+                if r <= 0 {
+                    break;
+                }
+                if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID as usize {
+                    if let Some((app, runtime)) = HOTKEY_CTX.get() {
+                        toggle_widget_with_hotkey(app, runtime);
+                    }
+                }
+            }
+            UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
             return;
         }
-        let mut msg: MSG = std::mem::zeroed();
+        // Alt+Z is already registered by another application: use a low-level hook instead.
+        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(widget_keyboard_hook), std::ptr::null_mut(), 0);
+        if hook.is_null() {
+            return;
+        }
         loop {
             let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
             if r <= 0 {
                 break;
             }
-            if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID as usize {
-                if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
-                    let hidden = runtime.hidden_by_hotkey.load(Ordering::SeqCst);
-                    runtime.hidden_by_hotkey.store(!hidden, Ordering::SeqCst);
-                    apply_widget_visibility(&app, &runtime);
-                }
-            }
         }
-        UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
+        UnhookWindowsHookEx(hook);
     });
 }
 
