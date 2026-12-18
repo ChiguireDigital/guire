@@ -1,4 +1,4 @@
-// Smoke test funcional y visual de Güire 0.9.0 (Edge headless + Playwright Core).
+// Smoke test funcional y visual de Güire 0.9.1 (Edge headless + Playwright Core).
 // Uso: node scripts/smoke-09.mjs   (requiere servidor en :8787)
 import { chromium } from 'playwright-core';
 
@@ -58,7 +58,11 @@ await page.route(NOW_ROUTE, (route) => route.fulfill({ json: { game: { appid: 11
 await page.goto(BASE + '/login', { waitUntil: 'networkidle' });
 const loginText = await page.evaluate(() => document.body.innerText);
 const loginDims = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, iw: innerWidth, sh: document.documentElement.scrollHeight, ih: innerHeight }));
-ok('Login: diseño sobrio, logo sin tagline, portadas y sin textos cliché', (await page.locator('.auth-title').innerText()).includes('Tu cuenta de Steam') && (await page.locator('.shelf-cover').count()) === 5 && !/historia gamer|steam olvida|sin planes|ni candados|año a año/i.test(loginText) && (await page.locator('.logo-sub').count()) === 0, (await page.locator('.auth-title').innerText()).replace(/\n/g, ' '));
+ok('Login: minimalista, sin «Tu cuenta de Steam, en orden», logo sin tagline y portadas', (await page.locator('.login-title').innerText()).trim() === 'Iniciar sesión' && !/Tu cuenta de Steam|en orden|historia gamer|steam olvida|sin planes|ni candados|año a año/i.test(loginText) && (await page.locator('.login-cover').count()) === 5 && (await page.locator('.logo-sub').count()) === 0, (await page.locator('.login-title').innerText()).trim());
+await page.waitForTimeout(1200);
+const localAccCount = await page.locator('.login-acc').count();
+const localAccAvatars = await page.locator('.login-acc-avatar img').count();
+ok('Login: cuentas locales con avatar real de Steam (o iniciales como respaldo)', localAccCount === 0 || localAccAvatars >= 1, `${localAccCount} cuenta(s) visibles · ${localAccAvatars} avatar(es)`);
 ok('Login: entra completo en la ventana base 1200×740 sin scroll', loginDims.sw <= 1200 && loginDims.sh <= 740, JSON.stringify(loginDims));
 await page.getByRole('button', { name: /Entrar con cuenta demo/i }).first().click();
 await page.waitForSelector('text=Tiempo jugado', { timeout: 25000 });
@@ -66,7 +70,7 @@ await page.waitForTimeout(1700);
 
 const bodyText = () => page.evaluate(() => document.body.innerText);
 const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
-ok('API /health responde versión 0.9.0 con nube activa', health.version === '0.9.0' && health.cloud === true, JSON.stringify(health));
+ok('API /health responde versión 0.9.1 con nube activa', health.version === '0.9.1' && health.cloud === true, JSON.stringify(health));
 const nowInfo = await page.evaluate(() => { const e = document.querySelector('.tb-now'); return e ? { text: e.innerText, label: e.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, iw: innerWidth } : null; });
 ok('Barra superior: indicador Now Playing cuando Steam tiene un juego abierto', !!nowInfo && /Now playing/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
 
@@ -82,7 +86,7 @@ const updateBox = await page.evaluate(() => {
   const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
   return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
 });
-ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.0 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.0') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.1 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.1') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
 ok('Sidebar: chip de usuario sin bandera de país', (await page.locator('.user-chip .country-flag').count()) === 0 && (await page.locator('.uc-meta').innerText()).includes('Steam'));
 const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
 ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
@@ -258,7 +262,7 @@ const flagImg = page.locator('.kv .country-flag img.flag').first();
 const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
 const setText = await bodyText();
 const setKickers = await page.locator('.set-panel .kicker').allInnerTexts();
-ok('Ajustes: secciones 01–07, banderita (Perú) en Cuenta, versión 0.9.0, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.0') && (await page.locator('.set-panel').count()) === 7 && setKickers.join('|').includes('04 — USO DEL SERVICIO') && setKickers.join('|').includes('06 — AYUDA') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: secciones 01–07, banderita (Perú) en Cuenta, versión 0.9.1, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.1') && (await page.locator('.set-panel').count()) === 7 && setKickers.join('|').includes('04 — USO DEL SERVICIO') && setKickers.join('|').includes('06 — AYUDA') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
 ok('Ajustes: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
 ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));

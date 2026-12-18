@@ -63,8 +63,9 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Now Playing** cuando hay un juego abierto, bandeja del sistema, inicio con Windows y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
-## Novedades de la 0.9.0
+## Novedades de la 0.9.1
 
+- **Acceso minimalista:** nueva pantalla de inicio de sesión, sin titulares ni cuadrícula de funciones. Las cuentas de Steam detectadas en el equipo aparecen en una lista simple con su **foto de perfil real** (o iniciales si no está disponible); la cuenta activa se marca con «En línea».
 - **Interfaz más sobria y legible:** textos y etiquetas más grandes, microcopy más directo, sin frases promocionales ni clichés.
 - **Logo nuevo:** marca de Güire con monograma G y diéresis, wordmark en Manrope y nuevos iconos de la aplicación.
 - **Ventana rediseñada:** tamaño base 1200 × 740, sin barra de título del sistema y con controles propios de minimizar, maximizar y cerrar.

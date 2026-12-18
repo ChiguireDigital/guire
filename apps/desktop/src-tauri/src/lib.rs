@@ -463,6 +463,7 @@ pub fn run() {
             // Ventana principal: se crea oculta y se muestra desde la bandeja
             let win = WebviewWindowBuilder::new(app, "main", window_url)
             .title("Güire")
+            .icon(app.default_window_icon().unwrap().clone())?
             .inner_size(1200.0, 740.0)
             .min_inner_size(1024.0, 660.0)
             .decorations(false)

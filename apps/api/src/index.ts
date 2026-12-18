@@ -15,7 +15,7 @@ import {
   linkCloudFromOpenId, saveCloudLink,
 } from './cloud.ts';
 import {
-  getOwnedGames, getPlayerAchievements, mapLimit,
+  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit,
 } from './steam.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 
@@ -427,12 +427,34 @@ async function maybeLightSync(user: any, maxAgeSec = 60) {
 // ---------- auth ----------
 app.get('/api/health', (c) => c.json({ ok: true, name: 'Güire', version: APP_VERSION, cloud: cloudEnabled() }));
 
-/** Cuentas de Steam detectadas en esta PC (registro + loginusers.vdf). Solo funciona en el servidor local. */
-app.get('/api/local/steam-accounts', (c) => {
+// Avatares de cuentas locales de Steam (caché en memoria 5 min para no repetir la consulta).
+const localAvatarCache = new Map<string, { url: string | null; at: number }>();
+
+/** Cuentas de Steam detectadas en esta PC (registro + loginusers.vdf) con su avatar público. */
+app.get('/api/local/steam-accounts', async (c) => {
   try {
     const local = getLocalSteamAccounts();
     const running = getRunningGame();
-    return c.json({ ...local, runningGame: running, platform: process.platform });
+    let accounts: any[] = local.accounts;
+    if (accounts.length) {
+      const now = nowSec();
+      const stale = accounts
+        .map((a: any) => String(a.steamid64))
+        .filter((id: string) => { const hit = localAvatarCache.get(id); return !hit || now - hit.at > 300; });
+      if (stale.length) {
+        try {
+          const summaries = await getPlayerSummaries(stale.slice(0, 100));
+          const byId = new Map<string, any>();
+          for (const s of summaries) byId.set(String(s.steamid), s);
+          for (const id of stale) {
+            const s = byId.get(id);
+            localAvatarCache.set(id, { url: s?.avatarfull || s?.avatarmedium || null, at: now });
+          }
+        } catch { /* si Steam no responde, se usa el avatar de iniciales */ }
+      }
+      accounts = accounts.map((a: any) => ({ ...a, avatarUrl: localAvatarCache.get(String(a.steamid64))?.url || null }));
+    }
+    return c.json({ ...local, accounts, runningGame: running, platform: process.platform });
   } catch (e) {
     return c.json({ steamPath: null, accounts: [], activeSteamId: null, runningGame: null, platform: process.platform });
   }

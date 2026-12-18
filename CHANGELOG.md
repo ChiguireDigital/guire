@@ -2,6 +2,27 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.1] — 2026-12-18
+
+Actualización de la pantalla de acceso: más minimalista y con avatares reales para las cuentas locales de Steam.
+
+### Cambiado
+
+- **Pantalla de acceso rediseñada:** se eliminaron el titular «Tu cuenta de Steam, en orden», el kicker, el párrafo descriptivo y la cuadrícula 01–04 de funciones. La columna izquierda queda con la marca, una fila de portadas y el aviso legal; la derecha es un panel sin tarjeta ni borde con «Iniciar sesión», una línea breve y las acciones.
+- **Lista de cuentas locales:** filas simples con avatar, nombre y un discreto «En línea» para la cuenta activa; sin subtítulos, iconos de flecha ni caja con borde. Se muestran cuatro cuentas por defecto y «Ver todas (N)» despliega la lista completa con scroll interno.
+- **Acciones y pie:** botón «Iniciar sesión con Steam», enlace de texto «Entrar con cuenta demo» y pie discreto con «Güire nunca ve tu contraseña» y «Reportar un problema».
+
+### Añadido
+
+- **Avatares de cuentas locales:** `GET /api/local/steam-accounts` consulta `GetPlayerSummaries` a través de Güire Cloud para obtener el avatar público de cada cuenta detectada en el equipo, con caché en memoria de 5 minutos; si la imagen falla o no hay conexión, se muestran las iniciales.
+- Hoja `styles-091.css` con estilos propios de la nueva pantalla de acceso (clase `access-page` para no colisionar con estilos heredados).
+- **Icono en la barra de tareas:** la ventana Tauri asigna explícitamente `default_window_icon()`; el instalador NSIS fija `installerIcon`/`uninstallerIcon` a `icons/icon.ico` y añade `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) para refrescar la caché de iconos de Windows tras actualizar.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **64/64** OK; nueva comprobación de título «Iniciar sesión», ausencia de textos anteriores y avatares reales en las cuentas locales.
+- Capturas actualizadas a 1200 × 740; la captura del modal de apoyo se omite mientras no haya medios publicados.
+
 ## [0.9.0] — 2026-12-18
 
 Versión de interfaz y soporte: tono más sobrio, mejor legibilidad, ventana compacta sin bordes, logo nuevo, reportes de problemas, medidor de uso y apoyo configurable.
@@ -139,6 +160,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.0
 [0.8.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.2
 [0.8.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.1
