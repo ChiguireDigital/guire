@@ -129,7 +129,7 @@ If you delete your account from Settings on one device, the cloud sync data is a
 
 ## 5. Updates
 
-The installed app checks for and installs new versions from GitHub Releases without you having to download anything manually:
+The installed app checks for and installs new versions without you having to download anything manually (it checks Güire Cloud's mirror first, with GitHub Releases as fallback):
 
 1. Click **Update** in the sidebar or the button in the **Settings → 03 Updates** panel.
 2. You'll see the status: **Checking…** → **Up to date** if you already have the latest version, or **New version vX** → **Downloading N%** → **Restarting…**.
@@ -229,7 +229,7 @@ The Steam Web API key lives only on the server; it is **never** included in the 
 - **"Your profile or game details are private":** set your profile and game details to Public in Steam and click **Sync now** in Settings.
 - **Steam sign-in returns to the sign-in screen:** check your connection and try again. Güire never asks for your password under any circumstances.
 - **"We couldn't start the local engine":** quit Güire from the tray or Task Manager and open it again. If it persists, reinstall the latest version from Releases. Check `%LOCALAPPDATA%\Guire\data\backend.log` and `backend-error.txt`; if your antivirus blocked an included file, add an exclusion for the installation folder.
-- **The update doesn't progress or fails:** check your connection to GitHub. The error message will indicate whether it's a network or signature problem; you can also download the installer from Releases.
+- **The update doesn't progress or fails:** Güire retries transient connection errors automatically (3 attempts for the check and 3 for the download). If it still fails, check your internet connection; the message will indicate whether it's a network or signature problem. You can also download the installer from Releases.
 - **Hours from another device don't appear:** click **Sync now** in Settings; if the token was revoked (for example, after deleting the account on another device), sign out and sign in again with Steam to reactivate sync.
 - **The window is in the tray:** left-click the Güire icon next to the clock or open Güire again from the Start menu.
 - **Güire doesn't open when you turn on the computer:** open Güire, right-click the tray icon, and check that **Start with Windows** is checked. If you unchecked it earlier, that preference is kept in `%LOCALAPPDATA%\Guire\data\autostart.json`.

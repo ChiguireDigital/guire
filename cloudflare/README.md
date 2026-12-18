@@ -9,6 +9,7 @@ Public Worker that supports the installed app **without the user needing to conf
 - **Deletion** (`POST /sync/delete`): deletes the SteamID's sync data and revokes its tokens.
 - **Usage meter** (`GET /usage`): counts daily requests (UTC day) in `usage_daily` and returns used, remaining, and the free plan reset time (100,000 requests/day). The app no longer shows this meter; it is queried in the creator panel.
 - **Public configuration** (`GET /config`): serves support methods from the `config` table (key `donations`) or the Worker's `DONATE_*` variables.
+- **Updater mirror (1.2.3):** `GET /updates/latest.json` proxies the latest GitHub release manifest, rewrites its installer URL to the Worker, and caches the manifest in `config['updater_manifest']` (served if GitHub is unreachable); `GET /updates/download/<version>` streams the signed installer from GitHub Releases. Tauri still verifies the Ed25519 signature locally.
 - **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
 - **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, and the report inbox with screenshot, statuses (new/resolved), and deletion. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
 
@@ -104,9 +105,11 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.2.2`) |
+| GET | `/health` | Worker status (`version: 1.2.3`) |
 | GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
 | GET | `/config` | Public configuration: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
+| GET | `/updates/latest.json` | Updater manifest mirror (GitHub first, D1 cache on failure; installer URL points to this Worker) |
+| GET | `/updates/download/:version` | Streams `Guire_<version>_x64-setup.exe` from GitHub Releases |
 | POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → stores the report |
 | GET | `/steam/<prefix>/...` | Proxy to `api.steampowered.com` (adds the API key on the server) |
 | POST | `/auth/link` | Body `{ fields: { "openid.*": "..." } }` → `{ ok, steamid, token }` |

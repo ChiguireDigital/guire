@@ -2,6 +2,23 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.6] - 2026-12-18
+
+Reliable updates: automatic retries, a Cloudflare mirror for the updater manifest and installer, and clear localized error messages.
+
+### Fixed
+
+- **Updater network failures and raw error text:** `check()` failed with `error sending request for url (https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json)` when GitHub was transiently unreachable, and the UI printed that raw reqwest error because `friendlyUpdateError` did not match "error sending request". `apps/web/src/update.tsx` now retries the check 3 times (15 s timeout, 900/2200 ms backoff) and the download 3 times (800/2000 ms backoff, resetting progress); `apps/web/src/update-errors.ts` classifies errors (signature → `update.errSignature`, network/reqwest/JSON/timeout/TLS failures → `update.errNetwork`, unknown → `update.errRetry`) and never shows raw errors; the raw failure is logged with `console.warn('[update] failed', e)`.
+- **Updater mirror (Worker 1.2.3):** new `GET /updates/latest.json` fetches the latest GitHub manifest, validates it, rewrites the installer URL to the Worker, and caches the manifest in D1 `config['updater_manifest']`; if GitHub fails it serves the cached manifest with `x-guire-update-source: cache`. New `GET /updates/download/<version>` streams `Guire_<version>_x64-setup.exe` from GitHub Releases with immutable cache headers. `tauri.conf.json` lists the Worker endpoint first and GitHub Releases second. Tauri still verifies the Ed25519 signature of every installer locally.
+- **Localized update copy:** `update.statusChecking` now says "Checking for updates…" and `update.errNetwork` refers to the update server instead of only GitHub, in all 5 languages.
+
+### Tests
+
+- Worker 1.2.3 live: `/health` → `1.2.3`; `/updates/latest.json` → current manifest with mirror URL and signature; `/updates/download/0.11.5` HEAD `200` (`content-length: 27422114`) and GET starts with the PE `MZ` header; in-memory test simulated a GitHub outage and the Worker served the D1-cached manifest (`x-guire-update-source: cache`); `/config` (Ko-fi) and `/steam/*` proxy verified.
+- `update-errors` unit tests 9/9.
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots; `npm audit` 0.
+- Real update **0.11.5 → 0.11.6** from the installed app through the Worker mirror, preserving Spanish preference and data.
+
 ## [0.11.5] - 2026-12-18
 
 Compact game widget: 20% smaller, no green dot, and a small Alt+Z hint.
@@ -485,6 +502,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.6
 [0.11.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.5
 [0.11.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.4
 [0.11.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.3

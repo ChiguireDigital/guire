@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useMemo, useRef, useState } fro
 import type { ReactNode } from 'react';
 import { APP_VERSION } from './version';
 import { useI18n } from './i18n';
+import { updateErrorMessage } from './update-errors';
 
 type TFunc = (key: string, vars?: Record<string, string | number>) => string;
 
@@ -59,15 +60,58 @@ export function updateStatusText(state: UpdateState, t: TFunc): string {
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-function friendlyUpdateError(e: any, t: TFunc): string {
-  const raw = String(e?.message || e || '').replace(/^Error:\s*/i, '').trim();
-  if (/network|fetch|dns|connect|timed? ?out|timeout|offline|unreachable/i.test(raw)) {
-    return t('update.errNetwork');
+const CHECK_TIMEOUT_MS = 15000;
+const CHECK_RETRY_DELAYS = [900, 2200];
+const DOWNLOAD_TIMEOUT_MS = 180000;
+const DOWNLOAD_RETRY_DELAYS = [800, 2000];
+
+/** GitHub (and the mirror) can fail transiently; retry the manifest check before giving up. */
+async function checkWithRetry(check: (options: { timeout: number }) => Promise<any>) {
+  let lastError: any = null;
+  for (let attempt = 0; attempt <= CHECK_RETRY_DELAYS.length; attempt++) {
+    try {
+      return await check({ timeout: CHECK_TIMEOUT_MS });
+    } catch (e) {
+      lastError = e;
+      if (attempt < CHECK_RETRY_DELAYS.length) await sleep(CHECK_RETRY_DELAYS[attempt]);
+    }
   }
-  if (/signature|firma|verify/i.test(raw)) {
-    return t('update.errSignature');
+  throw lastError;
+}
+
+/** Downloads with retries and resets progress when an attempt restarts. */
+async function downloadWithRetry(
+  update: any,
+  nextVersion: string,
+  setState: (value: UpdateState | ((prev: UpdateState) => UpdateState)) => void,
+) {
+  let lastError: any = null;
+  for (let attempt = 0; attempt <= DOWNLOAD_RETRY_DELAYS.length; attempt++) {
+    let total = 0;
+    let downloaded = 0;
+    try {
+      setState({ phase: 'downloading', version: nextVersion, progress: 0 });
+      await update.download((event: any) => {
+        if (event?.event === 'Started') {
+          total = Number(event.data?.contentLength || 0);
+        } else if (event?.event === 'Progress') {
+          downloaded += Number(event.data?.chunkLength || 0);
+          const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((downloaded / total) * 100))) : null;
+          setState((prev) => prev.phase === 'downloading' ? { ...prev, progress: pct ?? prev.progress ?? 0 } : prev);
+        } else if (event?.event === 'Finished') {
+          setState({ phase: 'restarting', version: nextVersion, progress: 100 });
+        }
+      }, { timeout: DOWNLOAD_TIMEOUT_MS });
+      return;
+    } catch (e) {
+      lastError = e;
+      if (attempt < DOWNLOAD_RETRY_DELAYS.length) {
+        setState({ phase: 'downloading', version: nextVersion, progress: 0 });
+        await sleep(DOWNLOAD_RETRY_DELAYS[attempt]);
+      }
+    }
   }
-  return raw ? raw.slice(0, 180) : t('update.errRetry');
+  throw lastError;
 }
 
 export function UpdateProvider({ children }: { children: ReactNode }) {
@@ -84,7 +128,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     let update: any = null;
     try {
       const { check } = await import('@tauri-apps/plugin-updater');
-      update = await check({ timeout: 20000 });
+      update = await checkWithRetry(check);
       if (!update) {
         setState({ phase: 'up-to-date', version: APP_VERSION, checkedAt: Date.now() });
         return;
@@ -93,20 +137,7 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       setState({ phase: 'available', version: nextVersion });
       await sleep(700);
 
-      let total = 0;
-      let downloaded = 0;
-      setState({ phase: 'downloading', version: nextVersion, progress: 0 });
-      await update.download((event: any) => {
-        if (event?.event === 'Started') {
-          total = Number(event.data?.contentLength || 0);
-        } else if (event?.event === 'Progress') {
-          downloaded += Number(event.data?.chunkLength || 0);
-          const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((downloaded / total) * 100))) : null;
-          setState((prev) => prev.phase === 'downloading' ? { ...prev, progress: pct ?? prev.progress ?? 0 } : prev);
-        } else if (event?.event === 'Finished') {
-          setState({ phase: 'restarting', version: nextVersion, progress: 100 });
-        }
-      }, { timeout: 180000 });
+      await downloadWithRetry(update, nextVersion, setState as any);
 
       // On Windows, install() launches the installer and exits with std::process::exit(0). The shell's
       // KILL_ON_JOB_CLOSE Job Object automatically kills the Node sidecar when the process dies, so
@@ -121,7 +152,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       } catch { /* the app will close anyway */ }
     } catch (e: any) {
       try { if (update?.close) await update.close(); } catch { /* noop */ }
-      setState({ phase: 'error', error: friendlyUpdateError(e, t) });
+      console.warn('[update] failed', e);
+      setState({ phase: 'error', error: updateErrorMessage(String(e?.message || e || ''), t) });
     } finally {
       busyRef.current = false;
     }

@@ -44,7 +44,7 @@ Requirements: 64-bit Windows 10/11 with WebView2. To sync your activity, your St
 
 ### Updates
 
-When a new version is available, click **Update** in the sidebar or in **Settings → 03 Updates**. Güire checks GitHub Releases, downloads the signed installer, installs it, and restarts while keeping your data and session.
+When a new version is available, click **Update** in the sidebar or in **Settings → 03 Updates**. Güire checks for updates (through Güire Cloud's mirror first, with GitHub Releases as fallback), downloads the signed installer, installs it, and restarts while keeping your data and session. Transient connection errors are retried automatically, and any network error is shown in your language instead of as a raw technical message.
 
 ## Features
 
@@ -56,6 +56,10 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.11.6
+
+- **Reliable updates:** the updater retries transient network failures (3 attempts for the check and for the download), uses a Cloudflare Worker mirror for the update manifest and installer with a D1-cached fallback manifest, and shows clear localized error messages instead of raw `error sending request for url (...)` text.
 
 ## What's new in 0.11.5
 

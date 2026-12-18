@@ -1,4 +1,4 @@
-# Güire 0.11.5 - Scope, architecture, and status
+# Güire 0.11.6 - Scope, architecture, and status
 
 Güire is a free, open-source desktop app for Windows that brings together the playtime, achievements, and library of a Steam account (hours by day/week/month/year, achievements, platinums, library, and comparison with friends). **0.8.0 "Self-contained"** was the first public release, **0.8.1** enabled the updater in the installed app, **0.8.2** fixed the `node.exe` lock on update, and **0.9.0** renews the interface and adds support features: borderless window at 1200 × 740, new logo, more legible typography, Now Playing, daily usage meter, problem reports with screenshots, and configurable support (Yape, Plin, PayPal, Ko-fi).
 
@@ -20,7 +20,7 @@ Güire is a free, open-source desktop app for Windows that brings together the p
 │   │     ├─ Hono API (/api/*) + static files of the React UI embedded in base64      │
 │   │     └─ SQLite (node:sqlite) in %LOCALAPPDATA%\Guire\data\guire.db               │
 │   ├─ system tray, autostart, single instance, local Steam detection                 │
-│   └─ updater + process plugin (Ed25519 signature, latest.json from GitHub Releases) │
+│   └─ updater + process plugin (Ed25519 signature, latest.json from Güire Cloud mirror, GitHub fallback) │
 └─────────────────────────────────────────────────────────────────────────────────────┘
                     │ HTTPS (Steam Web API proxy + sync)
                     ▼
@@ -29,7 +29,9 @@ Güire is a free, open-source desktop app for Windows that brings together the p
 │   ├─ /steam/*            proxy to api.steampowered.com (stores STEAM_API_KEY)       │
 │   ├─ /auth/link          validates OpenID against Steam and issues gsc_… token      │
 │   ├─ /sync/playtime      canonical deltas per (steamid, appid, day)                 │
-│   └─ /sync/delete        deletes data and revokes tokens for the SteamID            │
+│   ├─ /sync/delete        deletes data and revokes tokens for the SteamID            │
+│   ├─ /updates/latest.json  updater manifest mirror (D1-cached fallback)             │
+│   └─ /updates/download/:v  streams the signed installer from GitHub Releases        │
 └─────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -101,7 +103,10 @@ On each `POST /sync/playtime` (Bearer token):
 
 Full and light sync both call this step. If the Worker responds 401 (revoked token), the client deletes its local link and Settings invites the user to sign in with Steam again.
 
-### Support services (Worker 1.2.2)
+### Support services (Worker 1.2.3)
+
+- **Updater mirror 1.2.3:** `GET /updates/latest.json` fetches `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`, validates `version`/`platforms.windows-x86_64.signature`, rewrites the platform URL to `/updates/download/<version>`, and stores the upstream manifest in `config['updater_manifest']`. If GitHub fails, it serves the last valid cached manifest with header `x-guire-update-source: cache`. `GET /updates/download/<version>` (strict `\d+\.\d+\.\d+` check) proxies `Guire_<version>_x64-setup.exe` from GitHub Releases with `content-length`, `content-disposition`, and immutable caching. Installation still requires Tauri's Ed25519 signature verification on the client.
+
 
 - `GET /usage`: daily counter (UTC day) in `usage_daily`; each Worker request increments the row with an UPSERT. Returns limit 100,000, used, remaining, percentage, and `resetAt` (UTC midnight = 19:00 in Peru). The app no longer shows it; the creator panel consumes it.
 - `GET /config`: returns `donations { name, yape, plin, paypal, kofi, configured }` from the `config` table (key `donations`, JSON) or from the Worker's `DONATE_*` variables. It can be updated without rebuilding the app.
@@ -113,8 +118,8 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 - Rust plugins: `tauri-plugin-updater` (2.14), `tauri-plugin-process` (2.4), and `tauri-plugin-shell` (2.6, sidecar).
 - Keys: Ed25519 key pair generated with `tauri signer generate`; the public key is in `tauri.conf.json → plugins.updater.pubkey`; the private key lives outside the repository (`~/.tauri/guire.key`).
 - `bundle.createUpdaterArtifacts: true` produces `Güire_<version>_x64-setup.exe.sig`.
-- `scripts/make-release-assets.mjs` renames the installer to `Guire_<version>_x64-setup.exe`, generates `latest.json` (version, notes, pub_date, platforms.windows-x86_64.signature/url), and everything is uploaded to GitHub Releases. The app's endpoint is `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`.
-- UI flow: `check()` → if a version is available, `download()` with progress → `install({ restartAfterInstall: true })` (on Windows the plugin launches the NSIS installer and exits with `std::process::exit(0)`; the Job Object kills the sidecar and the installer reopens Güire). States: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`.
+- `scripts/make-release-assets.mjs` renames the installer to `Guire_<version>_x64-setup.exe`, generates `latest.json` (version, notes, pub_date, platforms.windows-x86_64.signature/url), and everything is uploaded to GitHub Releases. The app's endpoints (tried in order by the Tauri updater) are `https://guire-cloud.chiguiredigital.workers.dev/updates/latest.json` and `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`.
+- UI flow (0.11.6): `checkWithRetry()` tries `check()` up to 3 times (15 s timeout, 900/2200 ms backoff) → if a version is available, `downloadWithRetry()` with progress up to 3 times (800/2000 ms backoff, progress reset per attempt) → `install({ restartAfterInstall: true })` (on Windows the plugin launches the NSIS installer and exits with `std::process::exit(0)`; the Job Object kills the sidecar and the installer reopens Güire). States: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`. `apps/web/src/update-errors.ts` maps raw updater/reqwest errors to `update.errSignature`, `update.errNetwork`, or `update.errRetry`; raw errors are never displayed.
 - Tauri's `default` capability uses `local: false` and `remote.urls: ["http://127.0.0.1:*"]` to authorize `updater:default`, `process:default`, and `core:default` for the UI served by the local engine (Tauri treats that HTTP origin as remote). Without that entry, `plugin:updater|check` is blocked by ACL in the installed app. Custom app commands are not used from the remote UI; that is why sidecar shutdown is handled in Rust with the Job Object rather than with a Tauri command.
 - Per-user NSIS installer, Spanish/English languages, GPL license page, and publisher `Chigüire`.
 

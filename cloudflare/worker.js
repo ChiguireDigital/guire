@@ -4,6 +4,7 @@
  *  - Multi-device sync: playtime per day/game (canonical) by SteamID.
  *  - Account linking: validates the Steam OpenID assertion and issues a sync token.
  *  - Public configuration (support methods), problem reports, and daily usage meter.
+ *  - Updater mirror: latest.json proxy with D1 fallback and installer download proxy.
  *
  * Variables/bindings: DB (D1), STEAM_API_KEY (optional secret; otherwise read from meta.steam_api_key)
  * Internal route: POST /admin/set-key with Bearer <meta.bootstrap_token> (single use)
@@ -201,6 +202,113 @@ async function handleConfig(request, env) {
   };
   donations.configured = !!(donations.yape || donations.plin || donations.paypal || donations.kofi);
   return json({ ok: true, donations });
+}
+
+// ---------- updater mirror (Tauri manifest + installer fallback) ----------
+// GitHub is not always reachable from every network. The app asks this Worker first for the
+// updater manifest and downloads the installer through it; Cloudflare fetches from GitHub and
+// keeps the last good manifest in D1 as a fallback. The installer is still verified locally by
+// Tauri's Ed25519 public key, so proxying it does not weaken update security.
+const UPDATER_REPO = 'ChiguireDigital/guire';
+const UPDATER_PLATFORM = 'windows-x86_64';
+const UPDATER_VERSION_RE = /^\d+\.\d+\.\d+$/;
+
+function validUpdaterManifest(m) {
+  const p = m && m.platforms && m.platforms[UPDATER_PLATFORM];
+  return !!(
+    m && typeof m.version === 'string' && UPDATER_VERSION_RE.test(m.version) &&
+    p && typeof p.signature === 'string' && p.signature &&
+    typeof p.url === 'string' && p.url
+  );
+}
+
+function updaterManifestResponse(manifest, requestUrl, source) {
+  const copy = JSON.parse(JSON.stringify(manifest));
+  copy.platforms[UPDATER_PLATFORM].url = `${requestUrl.origin}/updates/download/${manifest.version}`;
+  return new Response(JSON.stringify(copy), {
+    status: 200,
+    headers: {
+      'content-type': 'application/json; charset=utf-8',
+      'cache-control': 'no-store',
+      'access-control-allow-origin': '*',
+      'x-content-type-options': 'nosniff',
+      'x-guire-update-source': source,
+    },
+  });
+}
+
+async function handleUpdateManifest(request, env, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return err('Method not allowed', 405);
+  let manifest = null;
+  let cached = null;
+  try {
+    const res = await fetch(`https://github.com/${UPDATER_REPO}/releases/latest/download/latest.json`, {
+      headers: { accept: 'application/json', 'user-agent': 'Guire-Cloud/1.2.3 (+https://github.com/ChiguireDigital/guire)' },
+      cf: { cacheTtl: 30, cacheEverything: true },
+    });
+    if (res.ok) {
+      const data = await res.json();
+      if (validUpdaterManifest(data)) {
+        manifest = data;
+        try {
+          await env.DB.prepare(
+            "INSERT INTO config (k, v) VALUES ('updater_manifest', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v"
+          ).bind(JSON.stringify(data)).run();
+        } catch (e) {
+          console.error('[updater manifest cache write]', e);
+        }
+      } else {
+        console.error('[updater manifest] invalid manifest payload');
+      }
+    } else {
+      console.error('[updater manifest] upstream status', res.status);
+    }
+  } catch (e) {
+    console.error('[updater manifest fetch]', e);
+  }
+  if (!manifest) {
+    try {
+      const row = await env.DB.prepare("SELECT v FROM config WHERE k = 'updater_manifest'").first();
+      if (row && row.v) {
+        const parsed = JSON.parse(row.v);
+        if (validUpdaterManifest(parsed)) cached = parsed;
+      }
+    } catch (e) {
+      console.error('[updater manifest cache read]', e);
+    }
+  }
+  if (!manifest && !cached) return err('Update manifest is not available right now', 502);
+  return updaterManifestResponse(manifest || cached, url, manifest ? 'github' : 'cache');
+}
+
+async function handleUpdateDownload(request, version) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return err('Method not allowed', 405);
+  if (!UPDATER_VERSION_RE.test(version)) return err('Invalid version', 400);
+  const asset = `Guire_${version}_x64-setup.exe`;
+  const target = `https://github.com/${UPDATER_REPO}/releases/download/v${version}/${asset}`;
+  try {
+    const res = await fetch(target, {
+      method: request.method === 'HEAD' ? 'HEAD' : 'GET',
+      redirect: 'follow',
+      headers: { 'user-agent': 'Guire-Cloud/1.2.3 (+https://github.com/ChiguireDigital/guire)' },
+    });
+    if (!res.ok) {
+      return err(`Update package not available (${res.status})`, res.status === 404 ? 404 : 502);
+    }
+    const headers = {
+      'content-type': 'application/octet-stream',
+      'cache-control': 'public, max-age=31536000, immutable',
+      'content-disposition': `attachment; filename="${asset}"`,
+      'access-control-allow-origin': '*',
+      'x-content-type-options': 'nosniff',
+    };
+    const len = res.headers.get('content-length');
+    if (len) headers['content-length'] = len;
+    return new Response(request.method === 'HEAD' ? null : res.body, { status: 200, headers });
+  } catch (e) {
+    console.error('[updater download]', e);
+    return err('Could not fetch the update package', 502);
+  }
 }
 
 // ---------- problem reports ----------
@@ -717,7 +825,10 @@ export default {
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       await bumpUsage(env);
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.2' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.3' });
+      if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
+      const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
+      if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);
       if (path === '/admin' || path === '/admin/') {
         if (request.method !== 'GET') return err('Method not allowed', 405);
         return new Response(ADMIN_HTML, {
