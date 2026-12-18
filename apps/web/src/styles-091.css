@@ -8,6 +8,14 @@
   grid-template-columns: 1.05fr .95fr;
   background: var(--bg);
 }
+.access-drag { position: fixed; top: 0; left: 0; right: 0; height: 40px; z-index: 55; }
+.win-controls-float {
+  position: fixed; top: 8px; right: 8px; z-index: 70;
+  align-self: auto; margin: 0; height: 34px; align-items: center; gap: 2px;
+}
+.win-controls-float .win-btn { width: 34px; height: 30px; min-height: 0; border-radius: 6px; }
+.win-controls-float .win-btn:hover { background: rgba(243, 234, 226, .07); }
+.win-controls-float .win-btn.win-close:hover { background: #B3263F; color: #fff; }
 
 .login-left {
   display: flex;

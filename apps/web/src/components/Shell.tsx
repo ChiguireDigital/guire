@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Home, Trophy, Users, Library, Settings as SettingsIcon,
-  Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, Minus, Square,
+  Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle,
 } from 'lucide-react';
 import { useApp } from '../store';
 import { Avatar, Cover, Logo } from './Bits';
-import { useUpdate, updateButtonLabel, updateStatusText, isTauriApp } from '../update';
+import WindowControls from './WindowControls';
+import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, RELEASES_URL } from '../version';
 
 const NAV_MAIN = [
@@ -196,26 +197,6 @@ export default function Shell() {
           <Outlet />
         </div>
       </main>
-    </div>
-  );
-}
-
-function WindowControls() {
-  if (!isTauriApp()) return null;
-  async function run(action: 'min' | 'max' | 'close') {
-    try {
-      const { getCurrentWindow } = await import('@tauri-apps/api/window');
-      const w = getCurrentWindow();
-      if (action === 'min') await w.minimize();
-      else if (action === 'max') await w.toggleMaximize();
-      else await w.close();
-    } catch { /* sin ventana Tauri */ }
-  }
-  return (
-    <div className="win-controls">
-      <button type="button" className="win-btn" aria-label="Minimizar" title="Minimizar" onClick={() => run('min')}><Minus size={14} /></button>
-      <button type="button" className="win-btn" aria-label="Maximizar o restaurar" title="Maximizar o restaurar" onClick={() => run('max')}><Square size={10} /></button>
-      <button type="button" className="win-btn win-close" aria-label="Cerrar" title="Cerrar" onClick={() => run('close')}><X size={14} /></button>
     </div>
   );
 }

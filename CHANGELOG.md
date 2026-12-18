@@ -2,6 +2,21 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.2] — 2026-12-18
+
+Versión recomendada. Incluye la pantalla de acceso minimalista de la 0.9.1 y añade los controles de ventana en el acceso.
+
+### Añadido
+
+- **Controles de ventana en el acceso:** componente `WindowControls` reutilizable (extraído de `Shell.tsx`) montado también en la pantalla de inicio de sesión, con una franja superior arrastrable (`data-tauri-drag-region`) y botones flotantes de minimizar, maximizar/restaurar y cerrar. En la ventana sin bordes ya se puede arrastrar, minimizar, maximizar y cerrar desde el login.
+- **Icono en la barra de tareas:** la ventana Tauri asigna explícitamente `default_window_icon()`; el instalador NSIS fija `installerIcon`/`uninstallerIcon` a `icons/icon.ico` y añade `installer-hooks.nsh` (`SHChangeNotify` + `ie4uinit.exe -show`) para refrescar la caché de iconos de Windows tras actualizar.
+
+### Verificado
+
+- `node scripts/smoke-09.mjs`: **64/64** OK.
+- Pantalla de acceso instalada 0.9.1 comprobada con 4 avatares reales cargados y sin el texto anterior; en 0.9.2 se añaden y prueban los controles de ventana en el login.
+- Actualización automática real 0.9.0 → 0.9.1 → 0.9.2 mediante el botón **Actualizar**.
+
 ## [0.9.1] — 2026-12-18
 
 Actualización de la pantalla de acceso: más minimalista y con avatares reales para las cuentas locales de Steam.
@@ -160,6 +175,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.0
 [0.8.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.2

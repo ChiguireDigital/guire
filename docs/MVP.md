@@ -1,4 +1,4 @@
-# Güire 0.9.1 — Alcance, arquitectura y estado
+# Güire 0.9.2 — Alcance, arquitectura y estado
 
 Güire es una app de escritorio libre y gratuita para Windows que reúne las horas jugadas, logros y biblioteca de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1** habilitó el actualizador en la app instalada, la **0.8.2** corrigió el bloqueo de `node.exe` al actualizar y la **0.9.0** renueva la interfaz y añade soporte: ventana sin bordes de 1200 × 740, logo nuevo, tipografía más legible, Now Playing, medidor de uso diario, reportes de problemas con captura y apoyo configurable (Yape, Plin, PayPal, Ko-fi).
 
@@ -50,7 +50,8 @@ Güire es una app de escritorio libre y gratuita para Windows que reúne las hor
 - **Endpoints locales 0.9.0:** `GET /api/local/now-playing` (juego en ejecución según el registro de Steam), `GET /api/usage` (proxy del medidor diario del Worker), `POST /api/feedback` (reenvía texto + captura opcional a la nube, con SteamID si hay sesión) y `GET /api/support/info` (lee los medios de apoyo desde `GET /config` del Worker, con respaldo de `DONATE_*`).
 - **Interfaz 0.9.0:** `styles-090.css` añade logo en Manrope Variable + SVG, barra superior con Now Playing/controles, panel de uso, formulario de reporte (`FeedbackModal.tsx`), apoyo con Yape/Plin/PayPal/Ko-fi y ajustes de legibilidad; los tamaños pequeños de `styles-070*.css` se elevaron a un mínimo de 10–11 px. Fuente `@fontsource-variable/manrope`.
 - **Acceso 0.9.1:** `styles-091.css` define la pantalla minimalista (`access-page`, sin colisión con `.login-page` heredado): izquierda con marca, portadas y aviso legal; derecha sin tarjeta con «Iniciar sesión», lista de cuentas locales con avatar real (`avatarUrl` desde `GetPlayerSummaries`, caché de 5 min), «Ver todas (N)» con lista desplazable, botón de Steam, enlace a demo y pie discreto. Si el avatar falla se muestran las iniciales.
-- **Icono de Windows 0.9.1:** `WebviewWindowBuilder::icon(app.default_window_icon())` fija el icono de la ventana; `bundle.windows.nsis` usa `installerIcon`/`uninstallerIcon` (`icons/icon.ico`) y `installerHooks: installer-hooks.nsh`, que ejecuta `SHChangeNotify` e `ie4uinit.exe -show` al terminar la instalación para refrescar la caché de iconos del Explorador y la barra de tareas.
+- **Icono de Windows 0.9.1/0.9.2:** `WebviewWindowBuilder::icon(app.default_window_icon())` fija el icono de la ventana; `bundle.windows.nsis` usa `installerIcon`/`uninstallerIcon` (`icons/icon.ico`) y `installerHooks: installer-hooks.nsh`, que ejecuta `SHChangeNotify` e `ie4uinit.exe -show` al terminar la instalación para refrescar la caché de iconos del Explorador y la barra de tareas.
+- **Controles en el acceso 0.9.2:** `WindowControls.tsx` se comparte entre `Shell.tsx` y `Login.tsx`; en el login se monta como `win-controls-float` junto a una franja fija `access-drag` con `data-tauri-drag-region`, de modo que la ventana sin bordes también se puede arrastrar, minimizar, maximizar y cerrar antes de iniciar sesión.
 
 ## 4. Güire Cloud
 

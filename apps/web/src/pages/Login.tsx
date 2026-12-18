@@ -4,6 +4,7 @@ import { ArrowRight } from 'lucide-react';
 import { api } from '../api';
 import { useApp } from '../store';
 import { Cover, Logo } from '../components/Bits';
+import WindowControls from '../components/WindowControls';
 import { initials } from '../format';
 
 const SHELF = [
@@ -43,6 +44,8 @@ export default function Login() {
 
   return (
     <div className="access-page">
+      <div className="access-drag" data-tauri-drag-region="" aria-hidden="true" />
+      <WindowControls className="win-controls-float" />
       <section className="login-left">
         <div className="login-brand"><Logo size={32} withText /></div>
 
