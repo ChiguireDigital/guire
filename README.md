@@ -54,8 +54,16 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Detail:** game sheet with art, achievement plan, and achievement list with real icons.
 - **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
-- **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer, system tray, automatic start with Windows in the background, and built-in updates.
+- **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.11.2
+
+- **Widget fits on screen:** the floating game widget now uses the real physical size of the window (including Windows display scaling) to dock at the bottom-right corner inside the work area, so it no longer clips off the right edge on HiDPI displays.
+- **Alt+Z shortcut:** a global **Alt+Z** hotkey shows or hides the widget instantly while a game is running.
+- **Settings switch:** new **Settings → Game widget** option (enabled by default) to turn the widget on or off, synced with the tray menu and saved in `widget.json`.
+- **External links open in the browser:** Ko-fi, PayPal, Steam, GitHub, and guide links now open in the system default browser from the installed app.
+- **Support modal simplified:** removed the “I already supported / record support” action and reference amounts; the modal only lists the available support methods with Copy/Open buttons.
 
 ## What's new in 0.11.1
 

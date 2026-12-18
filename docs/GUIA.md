@@ -75,7 +75,7 @@ In **Settings → App language** you can change the language of the entire inter
 
 ### Game widget
 
-While a Steam game is running, Güire can show a small borderless, always-on-top widget docked near the taskbar (bottom-right corner, just above the tray). It displays the game's small cover, its name, a **Playing** indicator, and a live timer for the current session. It appears automatically when the game starts and hides when the game closes; it does not steal focus and does not appear as a separate taskbar button. You can turn it on or off from the tray menu: right-click the Güire icon → **Game widget**.
+While a Steam game is running, Güire shows (by default) a small borderless, always-on-top widget docked in the bottom-right corner of the screen, just above the taskbar and tray. It displays the game's small cover, its name, a **Playing** indicator, and a live timer for the current session. It appears automatically when the game starts and hides when the game closes; it does not steal focus and does not appear as a separate taskbar button. Press **Alt+Z** while playing to show or hide it at any time. You can also disable the feature from **Settings → Game widget** (switch on by default) or from the tray menu: right-click the Güire icon → **Game widget**.
 
 Güire's window has no system title bar. Its base size is **1200 × 740** and you can move it by dragging the top bar. The top-right corner has the **minimize**, **maximize or restore**, and **close** controls. In narrow windows or on mobile, the sidebar opens as a slide-out panel.
 
@@ -147,7 +147,7 @@ Important details:
 
 Güire is free and all features are available. If you want to support the project, you can do so from the **Support the project** block in the sidebar or from **Settings → 02 Support**.
 
-The published support methods (Yape, Plin, PayPal, or Ko-fi) appear in the modal with their number or link and, where applicable, a reference amount. If you send support, click **I've supported** to record it in your profile. Support is optional and does not unlock any features.
+The published support methods (Yape, Plin, PayPal, or Ko-fi) appear in the modal with their number or link. Use **Copy** for phone numbers or **Open** to launch the link in your default browser. Support is optional and does not unlock any features; Güire does not register or track contributions.
 
 ---
 
@@ -201,7 +201,7 @@ The installed app stores everything in `%LOCALAPPDATA%\Guire\data`:
 | `guire.db` (with `-wal`/`-shm`) | SQLite database: users, library, achievements, friends, hours, session, and sync token. |
 | `server\guire-server.mjs` | Local engine extracted from the installer. |
 | `autostart.json` | Start with Windows preference (if you turned it off from the tray). |
-| `widget.json` | Game widget preference (enabled by default; toggled from the tray). |
+| `widget.json` | Game widget preference (enabled by default; toggled from Settings or the tray). |
 | `now-playing.json` | Running Steam game and current session start time, updated by the desktop process every 5 seconds. |
 | `backend.log` | Technical log of the local engine for diagnostics. |
 | `backend-error.txt` | Only if the engine failed to start. |

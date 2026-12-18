@@ -5,7 +5,7 @@ import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
-import { APP_VERSION, BASE_URL, CLOUD_URL, HOST, PORT, WEB_DIST, TZ } from './env.ts';
+import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, PORT, WEB_DIST, TZ } from './env.ts';
 import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 import { seedDemo } from './demo.ts';
 import { startSync, isSyncRunning, lightSync } from './sync.ts';
@@ -604,14 +604,46 @@ function initialUiLanguage(): string {
   return lang;
 }
 
-app.get('/api/prefs', (c) => c.json({ language: initialUiLanguage() }));
+function widgetPrefPath(): string {
+  return path.join(DATA_DIR, 'widget.json');
+}
+
+/** Shared with the desktop tray thread: widget enabled by default, persisted in widget.json. */
+function readWidgetEnabled(): boolean {
+  try {
+    const raw = fs.readFileSync(widgetPrefPath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (typeof parsed?.enabled === 'boolean') return parsed.enabled;
+  } catch { /* default enabled */ }
+  return true;
+}
+
+function writeWidgetEnabled(enabled: boolean): void {
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(widgetPrefPath(), JSON.stringify({ enabled }), 'utf8');
+  } catch (e) {
+    console.warn('[prefs] could not write widget preference', e);
+  }
+}
+
+app.get('/api/prefs', (c) => c.json({ language: initialUiLanguage(), widgetEnabled: readWidgetEnabled() }));
 
 app.post('/api/prefs', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
-  const language = String(body?.language || '');
-  if (!UI_LANGS.includes(language)) return c.json({ error: 'Invalid language' }, 400);
-  cacheSet(UI_LANG_KEY, { language });
-  return c.json({ ok: true, language });
+  const hasLanguage = body?.language !== undefined;
+  const hasWidget = body?.widgetEnabled !== undefined;
+  if (!hasLanguage && !hasWidget) return c.json({ error: 'No preferences to update' }, 400);
+  if (hasLanguage) {
+    const language = String(body.language || '');
+    if (!UI_LANGS.includes(language)) return c.json({ error: 'Invalid language' }, 400);
+    cacheSet(UI_LANG_KEY, { language });
+  }
+  if (hasWidget) {
+    if (typeof body.widgetEnabled !== 'boolean') return c.json({ error: 'Invalid widget preference' }, 400);
+    writeWidgetEnabled(body.widgetEnabled);
+  }
+  return c.json({ ok: true, language: initialUiLanguage(), widgetEnabled: readWidgetEnabled() });
 });
 
 /** Problem report: text + optional screenshot. Forwarded to the cloud and associated with the SteamID if there is a session. */

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ExternalLink } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { openExternal } from '../external';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtHours, fmtMoney, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
@@ -115,7 +116,7 @@ export default function GameDetail() {
                     </div>
                     <div className="plan-side">
                       <span className="rarity" style={{ color: lad.color }}>{p.globalPercent != null ? `${pctLabel(p.globalPercent)} · ${t(lad.labelKey).toLowerCase()}` : t(lad.labelKey)}</span>
-                      <a className="plan-link" href={`https://steamcommunity.com/app/${g.appid}/guides/?searchText=${encodeURIComponent(p.name)}`} target="_blank" rel="noreferrer" title={t('detail.searchGuide')}><ExternalLink size={13} /></a>
+                      <a className="plan-link" href={`https://steamcommunity.com/app/${g.appid}/guides/?searchText=${encodeURIComponent(p.name)}`} target="_blank" rel="noreferrer" title={t('detail.searchGuide')} onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/guides/?searchText=${encodeURIComponent(p.name)}`, e)}><ExternalLink size={13} /></a>
                     </div>
                   </div>
                 );

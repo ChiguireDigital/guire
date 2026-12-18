@@ -2,6 +2,29 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.2] - 2026-12-18
+
+Widget positioning, global Alt+Z shortcut, widget toggle in Settings, external links in the default browser, and support modal cleanup.
+
+### Fixed
+
+- **Widget clipped off the right edge on HiDPI displays:** `position_widget()` in `lib.rs` now measures the real physical `outer_size()` of the widget window and scales the margin/taskbar offset with `scale_factor()` before subtracting from the physical work area (`SystemParametersInfoW(SPI_GETWORKAREA)`). Previously it subtracted logical design dimensions (244×86) from physical work-area coordinates, so at 150% scaling the real 366×129 window overflowed the right edge.
+- **Ko-fi (and other external links) did not open:** the installed webview blocks remote navigation. Added Tauri command `open_external(url)` (validates `http`/`https`, runs Windows `ShellExecuteW("open", url)`) and `apps/web/src/external.ts → openExternal()`, used by the support modal, Settings, Game Detail guide links, and sidebar update fallback. In browser mode it falls back to `window.open`.
+- **Support registration removed:** the support modal no longer shows reference amounts, the “I already supported / record support” button, or the thank-you box; it only lists copy/open actions for the configured methods. `recordSupport` was removed from the app context and the modal copy in all 5 languages no longer mentions recording support.
+- **Game widget off-screen / keyboard / settings:**
+  - Global Windows hotkey **Alt+Z** (`RegisterHotKey(MOD_ALT|MOD_NOREPEAT, VK_Z)` on a dedicated message-loop thread) toggles widget visibility while a game is running; `WidgetRuntime` shares `enabled`, `running`, and `hidden_by_hotkey` state between the tray thread, tray menu, and hotkey thread. The per-session hidden flag resets when the game changes/stops.
+  - New **Settings → Game widget** panel (`widget-panel`, 8th `.set-panel`) with a `role="switch"` toggle, enabled by default; `GET/POST /api/prefs` now include `widgetEnabled`, validated and persisted in `widget.json` (shared with Rust). The tray thread syncs the file preference and menu checkbox every 5 s.
+  - New locale keys `widget.kicker`, `widget.title`, `widget.toggleLabel`, `widget.hint`, `widget.on`, `widget.off` in all 5 languages (536 keys per locale).
+
+### Tests
+
+- `prefs-test.mjs`: **11/11** OK, including widget enabled by default, `POST /api/prefs {widgetEnabled:false}` → `widget.json {"enabled":false}`, and 400 for invalid widget values.
+- `smoke-09.mjs`: **74/74** OK, including the Settings widget switch default-on/persist, support modal without registration, and external-link popup in browser mode.
+- `shots.mjs`: **19 screenshots** regenerated in English (Settings with Game widget panel, simplified support modal, widget preview); 0 console errors.
+- Real installed 0.11.2: widget positioned inside the work area at 150% scaling (logical right edge ≤ 1707, no clipping); Alt+Z hides and shows the widget while a simulated game runs; Settings switch hides/shows via `widget.json`; Ko-fi opens the default browser via `open_external`.
+- `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `npm audit`: 0 vulnerabilities.
+- Real update **0.11.1 → 0.11.2** from the installed app, keeping Spanish preference and data.
+
 ## [0.11.1] - 2026-12-18
 
 Language preference persistence fix: fresh installs open in English and existing installations keep Spanish across restarts and updates.
@@ -417,6 +440,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.2
 [0.11.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.1
 [0.11.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.0
 [0.10.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.2

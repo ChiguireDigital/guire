@@ -397,21 +397,85 @@ fn primary_work_area() -> Option<(i32, i32, i32, i32)> {
 }
 
 /// Docks the widget at the bottom-right corner of the work area, just above the taskbar/tray.
+/// Uses the real physical outer size of the window (logical size × DPI scale) so it never clips off-screen.
 fn position_widget(widget: &tauri::WebviewWindow) {
+    let scale = widget.scale_factor().unwrap_or(1.0);
+    let margin = (10.0 * scale).round() as i32;
+    let size = widget.outer_size().ok();
+    let (win_w, win_h) = size
+        .map(|s| (s.width as i32, s.height as i32))
+        .unwrap_or((WIDGET_WIDTH, WIDGET_HEIGHT));
     if let Some((left, top, right, bottom)) = primary_work_area() {
-        let x = (right - WIDGET_WIDTH - 10).max(left);
-        let y = (bottom - WIDGET_HEIGHT - 10).max(top);
+        let x = (right - win_w - margin).max(left);
+        let y = (bottom - win_h - margin).max(top);
         let _ = widget.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
         return;
     }
     if let Ok(Some(monitor)) = widget.primary_monitor() {
-        let size = monitor.size();
+        let monitor_size = monitor.size();
         let pos = monitor.position();
-        let x = pos.x + size.width as i32 - WIDGET_WIDTH - 12;
-        let y = pos.y + size.height as i32 - WIDGET_HEIGHT - 56;
+        let x = pos.x + monitor_size.width as i32 - win_w - margin;
+        let y = pos.y + monitor_size.height as i32 - win_h - (48.0 * scale).round() as i32;
         let _ = widget.set_position(tauri::Position::Physical(tauri::PhysicalPosition::new(x, y)));
     }
 }
+
+struct WidgetRuntime {
+    enabled: AtomicBool,
+    running: AtomicBool,
+    hidden_by_hotkey: AtomicBool,
+}
+
+fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
+    let Some(w) = app.get_webview_window("widget") else {
+        return;
+    };
+    let want = runtime.enabled.load(Ordering::SeqCst)
+        && runtime.running.load(Ordering::SeqCst)
+        && !runtime.hidden_by_hotkey.load(Ordering::SeqCst);
+    let visible = w.is_visible().unwrap_or(false);
+    if want && !visible {
+        position_widget(&w);
+        let _ = w.show();
+    } else if !want && visible {
+        let _ = w.hide();
+    }
+}
+
+/// Registers the global Alt+Z shortcut to show/hide the widget while a game is running.
+#[cfg(windows)]
+fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRuntime>) {
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetMessageW, MSG, WM_HOTKEY};
+    std::thread::spawn(move || unsafe {
+        const HOTKEY_ID: i32 = 0x475A;
+        const MOD_ALT: u32 = 0x0001;
+        const MOD_NOREPEAT: u32 = 0x4000;
+        const VK_Z: u32 = 0x5A;
+        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_Z) == 0 {
+            // Alt+Z is already registered by another application on this PC.
+            return;
+        }
+        let mut msg: MSG = std::mem::zeroed();
+        loop {
+            let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
+            if r <= 0 {
+                break;
+            }
+            if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID as usize {
+                if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
+                    let hidden = runtime.hidden_by_hotkey.load(Ordering::SeqCst);
+                    runtime.hidden_by_hotkey.store(!hidden, Ordering::SeqCst);
+                    apply_widget_visibility(&app, &runtime);
+                }
+            }
+        }
+        UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
+    });
+}
+
+#[cfg(not(windows))]
+fn spawn_widget_hotkey_thread(_app: AppHandle, _runtime: std::sync::Arc<WidgetRuntime>) {}
 
 fn local_navigation_allowed(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "tauri" | "about" | "data" | "blob")
@@ -635,6 +699,42 @@ fn get_steam_status() -> String {
     status_text()
 }
 
+/// Opens an http/https link in the user's default browser (external links cannot navigate the local webview).
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    let parsed = tauri::Url::parse(&url).map_err(|_| "Invalid URL".to_string())?;
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("Invalid URL".to_string());
+    }
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::UI::Shell::ShellExecuteW;
+        use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+        let to_wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+        let verb = to_wide("open");
+        let target = to_wide(parsed.as_str());
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                verb.as_ptr(),
+                target.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                SW_SHOWNORMAL,
+            )
+        };
+        if (result as isize) > 32 {
+            Ok(())
+        } else {
+            Err("Could not open the link".to_string())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Opening links is only supported on Windows".to_string())
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -723,7 +823,11 @@ pub fn run() {
             )?;
             let autostart_item = autostart.clone();
             let widget_on = widget_enabled_default(&handle);
-            let widget_pref = std::sync::Arc::new(AtomicBool::new(widget_on));
+            let widget_runtime = std::sync::Arc::new(WidgetRuntime {
+                enabled: AtomicBool::new(widget_on),
+                running: AtomicBool::new(false),
+                hidden_by_hotkey: AtomicBool::new(false),
+            });
             let widget = CheckMenuItem::with_id(
                 app,
                 "widget",
@@ -733,7 +837,8 @@ pub fn run() {
                 None::<&str>,
             )?;
             let widget_item = widget.clone();
-            let widget_pref_menu = widget_pref.clone();
+            let widget_item_thread = widget.clone();
+            let runtime_menu = widget_runtime.clone();
             let quit = MenuItem::with_id(app, "quit", "Quit Güire", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
@@ -765,15 +870,11 @@ pub fn run() {
                         let _ = autostart_item.set_checked(now_enabled);
                     }
                     "widget" => {
-                        let now_enabled = !widget_pref_menu.load(Ordering::SeqCst);
-                        widget_pref_menu.store(now_enabled, Ordering::SeqCst);
+                        let now_enabled = !runtime_menu.enabled.load(Ordering::SeqCst);
+                        runtime_menu.enabled.store(now_enabled, Ordering::SeqCst);
                         set_widget_enabled(app, now_enabled);
                         let _ = widget_item.set_checked(now_enabled);
-                        if !now_enabled {
-                            if let Some(w) = app.get_webview_window("widget") {
-                                let _ = w.hide();
-                            }
-                        }
+                        apply_widget_visibility(app, &runtime_menu);
                     }
                     "quit" => {
                         if let Some(state) = app.try_state::<Quitting>() {
@@ -811,25 +912,35 @@ pub fn run() {
                 show_main(&handle);
             }
 
-            // Thread that updates the Steam status in the tray, publishes now-playing.json every 5 s
-            // and shows/docks the game widget while a Steam game is running.
+            // Global Alt+Z shortcut: shows/hides the widget while a game is running.
+            spawn_widget_hotkey_thread(handle.clone(), widget_runtime.clone());
+
+            // Thread that updates the Steam status in the tray, publishes now-playing.json every 5 s,
+            // syncs the widget preference written by Settings, and shows/docks the game widget while a game runs.
             let tray_app = handle.clone();
             let now_playing_path = data_dir(&handle).join("now-playing.json");
-            let widget_pref_thread = widget_pref.clone();
+            let runtime_thread = widget_runtime.clone();
             // If Güire restarts while a game is already running, reuse the session start saved in now-playing.json once.
             let mut saved_session = read_saved_session(&now_playing_path);
             std::thread::spawn(move || {
                 let mut last = String::new();
                 let mut current_appid: Option<u32> = None;
                 let mut session_started: Option<u64> = None;
-                let mut widget_visible = false;
                 loop {
                     let accounts = local_accounts();
                     let running = tray_running_game();
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                     let running_appid = running.as_ref().map(|(id, _)| *id);
+                    // Settings can change widget.json through the local backend; keep tray menu and runtime in sync.
+                    let file_enabled = widget_enabled_default(&tray_app);
+                    if runtime_thread.enabled.load(Ordering::SeqCst) != file_enabled {
+                        runtime_thread.enabled.store(file_enabled, Ordering::SeqCst);
+                        let _ = widget_item_thread.set_checked(file_enabled);
+                    }
                     if running_appid != current_appid {
                         current_appid = running_appid;
+                        runtime_thread.hidden_by_hotkey.store(false, Ordering::SeqCst);
+                        runtime_thread.running.store(running_appid.is_some(), Ordering::SeqCst);
                         session_started = match running_appid {
                             Some(id) => {
                                 let start = match saved_session.take() {
@@ -854,24 +965,14 @@ pub fn run() {
                             let _ = tray.set_tooltip(Some(format!("Güire · {}", txt)));
                         }
                     }
-                    let want_widget = widget_pref_thread.load(Ordering::SeqCst) && running.is_some();
-                    if let Some(w) = tray_app.get_webview_window("widget") {
-                        if want_widget && !widget_visible {
-                            position_widget(&w);
-                            let _ = w.show();
-                            widget_visible = true;
-                        } else if !want_widget && widget_visible {
-                            let _ = w.hide();
-                            widget_visible = false;
-                        }
-                    }
+                    apply_widget_visibility(&tray_app, &runtime_thread);
                     std::thread::sleep(Duration::from_secs(5));
                 }
             });
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_steam_accounts, get_steam_status])
+        .invoke_handler(tauri::generate_handler![get_steam_accounts, get_steam_status, open_external])
         .build(tauri::generate_context!())
         .expect("failed to run Güire")
         .run(|app, event| match event {

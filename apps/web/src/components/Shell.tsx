@@ -10,6 +10,7 @@ import { Avatar, Cover, Logo } from './Bits';
 import WindowControls from './WindowControls';
 import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, RELEASES_URL } from '../version';
+import { openExternal } from '../external';
 
 const NAV_MAIN = [
   { to: '/', key: 'nav.home', icon: Home, end: true },
@@ -233,7 +234,7 @@ function SidebarUpdate() {
           <span>{updateButtonLabel(state, t)}</span>
         </button>
       ) : (
-        <a className="side-update-btn" href={RELEASES_URL} target="_blank" rel="noreferrer">
+        <a className="side-update-btn" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}>
           <Download size={12} />
           <span>{t('sidebar.downloadApp')}</span>
           <ExternalLink size={10} />

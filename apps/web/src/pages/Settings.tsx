@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, Heart, Languages, LogOut, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, Gamepad2, Heart, Languages, LogOut, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
 import { api } from '../api';
+import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n, LANGS } from '../i18n';
 import type { Lang } from '../i18n';
@@ -19,6 +20,8 @@ export default function SettingsPage() {
   const [syncing, setSyncing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [supportInfo, setSupportInfo] = useState<any>(null);
+  const [widgetEnabled, setWidgetEnabled] = useState(true);
+  const [widgetSaving, setWidgetSaving] = useState(false);
   const user = me.user;
   const cloud = me.cloud || {};
   const { supported: updateSupported, state: updateState, busy: updateBusy, checkAndUpdate } = useUpdate();
@@ -27,8 +30,28 @@ export default function SettingsPage() {
   useEffect(() => {
     let alive = true;
     api('/api/support/info').then((d) => { if (alive) setSupportInfo(d); }).catch(() => { if (alive) setSupportInfo({ configured: false }); });
+    fetch('/api/prefs', { cache: 'no-store' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => { if (alive && typeof d?.widgetEnabled === 'boolean') setWidgetEnabled(d.widgetEnabled); })
+      .catch(() => {});
     return () => { alive = false; };
   }, []);
+
+  async function toggleWidget() {
+    if (widgetSaving) return;
+    const next = !widgetEnabled;
+    setWidgetEnabled(next);
+    setWidgetSaving(true);
+    try {
+      const res = await api('/api/prefs', { method: 'POST', body: { widgetEnabled: next }, fresh: true });
+      if (typeof res?.widgetEnabled === 'boolean') setWidgetEnabled(res.widgetEnabled);
+    } catch (e: any) {
+      setWidgetEnabled(!next);
+      toast(e.message || t('common.error'), 'err');
+    } finally {
+      setWidgetSaving(false);
+    }
+  }
 
   async function syncNow() {
     if (user.isDemo) { toast(t('settings.demoToast')); return; }
@@ -128,6 +151,34 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        <section className="panel set-panel widget-panel">
+          <div className="panel-head">
+            <div>
+              <div className="kicker">{t('widget.kicker')}</div>
+              <h2 className="panel-title">{t('widget.title')}</h2>
+            </div>
+            <span className="tag gold"><Gamepad2 size={12} /> Alt+Z</span>
+          </div>
+          <div className="lang-row">
+            <div className="lang-current">
+              <b>{t('widget.toggleLabel')}</b>
+              <span>{t('widget.hint')}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={widgetEnabled}
+              aria-label={t('widget.toggleLabel')}
+              className={`pref-switch ${widgetEnabled ? 'on' : ''}`}
+              onClick={toggleWidget}
+              disabled={widgetSaving}
+            >
+              <span className="pref-switch-knob" aria-hidden="true" />
+              <span>{widgetEnabled ? t('widget.on') : t('widget.off')}</span>
+            </button>
+          </div>
+        </section>
+
         <section className="panel set-panel">
           <div className="panel-head">
             <div>
@@ -158,7 +209,7 @@ export default function SettingsPage() {
             <button className="btn btn-accent" onClick={syncNow} disabled={syncing || user.isDemo}>
               <RefreshCw size={13} className={syncing ? 'spin' : ''} /> {syncing ? t('settings.syncing') : t('settings.syncNow')}
             </button>
-            {user.profileUrl && <a className="btn btn-ghost" href={user.profileUrl} target="_blank" rel="noreferrer">{t('settings.viewSteamProfile')} <ExternalLink size={12} /></a>}
+            {user.profileUrl && <a className="btn btn-ghost" href={user.profileUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(user.profileUrl, e)}>{t('settings.viewSteamProfile')} <ExternalLink size={12} /></a>}
           </div>
           {user.isDemo ? (
             <p className="fineprint">{t('settings.demoFineprint')}</p>
@@ -226,15 +277,15 @@ export default function SettingsPage() {
                 <button className="btn btn-accent" onClick={checkAndUpdate} disabled={updateBusy}>
                   {updateIcon} {updateButtonLabel(updateState, t)}
                 </button>
-                <a className="btn btn-ghost" href={RELEASES_URL} target="_blank" rel="noreferrer">{t('settings.releaseNotes')} <ExternalLink size={12} /></a>
+                <a className="btn btn-ghost" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}>{t('settings.releaseNotes')} <ExternalLink size={12} /></a>
               </div>
             </>
           ) : (
             <>
               <p className="set-text">{t('settings.desktopUpdateText')}</p>
               <div className="panel-actions">
-                <a className="btn btn-accent" href={RELEASES_URL} target="_blank" rel="noreferrer"><Download size={13} /> {t('settings.downloadWindows')}</a>
-                <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noreferrer">{t('settings.viewRepo')} <ExternalLink size={12} /></a>
+                <a className="btn btn-accent" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}><Download size={13} /> {t('settings.downloadWindows')}</a>
+                <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>{t('settings.viewRepo')} <ExternalLink size={12} /></a>
               </div>
             </>
           )}
@@ -256,7 +307,7 @@ export default function SettingsPage() {
             <li><span>04</span><p>{t('settings.privacyStep4')}</p></li>
           </ol>
           <div className="panel-actions">
-            <a className="btn btn-ghost" href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">{t('settings.openSteamPrivacy')} <ExternalLink size={12} /></a>
+            <a className="btn btn-ghost" href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://steamcommunity.com/my/edit/settings', e)}>{t('settings.openSteamPrivacy')} <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">{t('settings.privacyFineprint')}</p>
         </section>
@@ -271,7 +322,7 @@ export default function SettingsPage() {
           <p className="set-text">{t('settings.helpText')}</p>
           <div className="panel-actions">
             <button className="btn btn-accent" onClick={openFeedback}><Bug size={13} /> {t('settings.reportProblem')}</button>
-            <a className="btn btn-ghost" href={GUIDE_URL} target="_blank" rel="noreferrer"><BookOpen size={13} /> {t('settings.guide')} <ExternalLink size={12} /></a>
+            <a className="btn btn-ghost" href={GUIDE_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(GUIDE_URL, e)}><BookOpen size={13} /> {t('settings.guide')} <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">{t('settings.helpFineprint')}</p>
         </section>
@@ -301,7 +352,7 @@ export default function SettingsPage() {
           <div>
             <p className="set-text">{t('settings.aboutText', { version: APP_VERSION })}</p>
             <p className="fineprint">
-              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer">GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer">github.com/ChiguireDigital/guire</a>. {t('settings.aboutMadeBy')}
+              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. {t('settings.aboutMadeBy')}
             </p>
             <p className="fineprint">{t('settings.aboutLegal')}</p>
           </div>

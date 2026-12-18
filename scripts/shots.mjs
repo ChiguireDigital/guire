@@ -14,7 +14,7 @@ fs.mkdirSync(OUT, { recursive: true });
 await fetch(BASE + '/api/prefs', {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
-  body: JSON.stringify({ language: 'en' }),
+  body: JSON.stringify({ language: 'en', widgetEnabled: true }),
 }).catch(() => {});
 
 const browser = await chromium.launch({ executablePath: EDGE, headless: true });
