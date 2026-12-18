@@ -20,12 +20,6 @@ Güire se conecta a tu cuenta de Steam mediante **Steam OpenID** y muestra tu ac
 
 También incluye una **cuenta de demostración** con datos de ejemplo para probar la aplicación sin conectar Steam. La interfaz está disponible en español, con ventana propia sin bordes y un tamaño base de 1200 × 740.
 
-## Video de presentación
-
-[Ver recorrido en video (23 s, MP4, sin audio)](docs/media/guire-recorrido.mp4)
-
-Recorrido por Inicio, Logros, Mis juegos, Detalle y el comparador de bibliotecas.
-
 ## Capturas
 
 | Inicio | Logros |
@@ -63,12 +57,13 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Now Playing** cuando hay un juego abierto, bandeja del sistema, inicio con Windows y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
-## Novedades de la 0.9.2
+## Novedades de la 0.9.3
 
+- **Tipografía renovada:** **Bricolage Grotesque** en títulos, cifras y logo; **Instrument Sans** en textos, navegación y controles; **JetBrains Mono** en etiquetas, índices y datos. Un conjunto con más carácter y menos aspecto genérico.
 - **Acceso minimalista:** nueva pantalla de inicio de sesión, sin titulares ni cuadrícula de funciones. Las cuentas de Steam detectadas en el equipo aparecen en una lista simple con su **foto de perfil real** (o iniciales si no está disponible); la cuenta activa se marca con «En línea». La ventana también se puede arrastrar, minimizar, maximizar y cerrar desde esta pantalla.
 - **Icono nuevo en la barra de tareas:** la ventana y el instalador usan el icono nuevo y el instalador refresca la caché de iconos de Windows al actualizar.
 - **Interfaz más sobria y legible:** textos y etiquetas más grandes, microcopy más directo, sin frases promocionales ni clichés.
-- **Logo nuevo:** marca de Güire con monograma G y diéresis, wordmark en Manrope y nuevos iconos de la aplicación.
+- **Logo nuevo:** marca de Güire con monograma G y diéresis, wordmark en Bricolage Grotesque y nuevos iconos de la aplicación.
 - **Ventana rediseñada:** tamaño base 1200 × 740, sin barra de título del sistema y con controles propios de minimizar, maximizar y cerrar.
 - **Now Playing:** la barra superior muestra el juego de Steam en ejecución.
 - **Medidor de uso:** panel en Ajustes con las solicitudes diarias consumidas, disponibles y la hora de reinicio.

@@ -2,6 +2,26 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.3] — 2026-12-18
+
+Actualización de tipografía elegida tras la comparativa de fuentes: **Bricolage Grotesque + Instrument Sans + JetBrains Mono**.
+
+### Cambiado
+
+- **Nueva tipografía en toda la app:** Bricolage Grotesque Variable para títulos, cifras y logo; Instrument Sans Variable para navegación, texto, botones y formularios; JetBrains Mono Variable se mantiene para etiquetas, índices y datos. Pesos de títulos ajustados a 650 y logo a 690 con tracking de -0,5 px.
+- **Dependencias de fuentes:** se añadieron `@fontsource-variable/bricolage-grotesque` e `@fontsource-variable/instrument-sans`; se retiraron `sora`, `inter` y `manrope`.
+- **Tokens y estilos:** `--font-display`, `--font-body` y `--font-logo` actualizados en `styles-070.css` y `styles-090.css`; bloque de pesos de títulos/cifras para Bricolage.
+- **Capturas:** `docs/screenshots/` regenerado con la nueva tipografía.
+
+### Eliminado
+
+- **Video de recorrido:** se borró `docs/media/guire-recorrido.mp4`, su sección del README, las referencias en notas de versión y el asset `Guire-0.9.0-recorrido.mp4` de la release v0.9.0 en GitHub.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **65/65** OK, con nueva comprobación de familias tipográficas cargadas y aplicadas (Bricolage Grotesque, Instrument Sans, JetBrains Mono).
+- Capturas revisadas a 1200 × 740, 1024 × 660 y 390 × 844 sin desbordes.
+
 ## [0.9.2] — 2026-12-18
 
 Versión recomendada. Incluye la pantalla de acceso minimalista de la 0.9.1 y añade los controles de ventana en el acceso.
@@ -50,7 +70,6 @@ Versión de interfaz y soporte: tono más sobrio, mejor legibilidad, ventana com
 - **Medidor de uso diario:** el Worker cuenta las solicitudes por día UTC en `usage_daily` y expone `GET /usage`; el backend local lo publica en `GET /api/usage`; **Ajustes → 04 Uso del servicio** muestra porcentaje disponible, solicitudes usadas/restantes, barra de progreso y hora de reinicio (19:00 en Perú).
 - **Apoyo configurable sin recompilar:** Worker `GET /config` sirve los medios de apoyo guardados en D1 (`config`, clave `donations`) con respaldo de variables `DONATE_*`; `GET /api/support/info` los consulta. El modal admite Yape, Plin, PayPal y Ko-fi, con monto de referencia para Yape/Plin y botones para copiar número o abrir enlace.
 - **Logo e iconos nuevos:** monograma G con diéresis sobre fondo vino, wordmark «Güire» en Manrope Variable; iconos de la app, favicon y página de diagnóstico actualizados.
-- **Video de presentación:** recorrido de 23 segundos por Inicio, Logros, Mis juegos, Detalle y el comparador (`docs/media/guire-recorrido.mp4`).
 
 ### Cambiado
 
@@ -175,6 +194,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.0

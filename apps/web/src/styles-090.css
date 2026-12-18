@@ -5,7 +5,7 @@
    ===================================================================== */
 
 :root {
-  --font-logo: 'Manrope Variable', 'Manrope', 'Inter Variable', system-ui, sans-serif;
+  --font-logo: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Instrument Sans Variable', system-ui, sans-serif;
 }
 body { font-size: 13.5px; }
 
@@ -13,13 +13,17 @@ body { font-size: 13.5px; }
 .logo { display: inline-flex; align-items: center; gap: 10px; }
 .logo-mark { display: block; flex-shrink: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; padding: 0; }
 .logo-word {
-  font-family: var(--font-logo); font-weight: 760; letter-spacing: -.55px; line-height: 1;
+  font-family: var(--font-logo); font-weight: 690; letter-spacing: -.5px; line-height: 1;
   color: var(--text); white-space: nowrap; padding-top: 1px;
 }
 .logo-name, .logo-sub { display: none; }
 .side-logo { padding: 2px 6px 0; }
 .side-logo .logo { gap: 11px; }
 .settings-about .logo { gap: 11px; }
+
+/* ---------- Tipografía 0.9.3: Bricolage Grotesque + Instrument Sans ---------- */
+.mast-title, .section-title, .pane-title, .panel-title, .hero-game-name, .login-title, .account-name, .ob-title, .auth-h2, .modal-title { font-weight: 650; }
+.hero-big-num, .time-big, .usage-pct { font-weight: 650; }
 
 /* ---------- Barra superior sin bordes + Now Playing ---------- */
 .topbar {

@@ -53,20 +53,20 @@ Regla madre: **si un elemento no comunica jerarquía, estado o dato, se elimina*
 
 ## 3. Tipografía
 
-- **Display:** `Sora Variable` (600/700) — titulares, cifras grandes, nombres de juego destacados, logo.
-- **UI / cuerpo:** `Inter Variable` (400–650) — navegación, párrafos, tablas, botones.
+- **Display y logo:** `Bricolage Grotesque Variable` (600–690) — titulares, cifras grandes, nombres de juego destacados y wordmark «Güire».
+- **UI / cuerpo:** `Instrument Sans Variable` (400–650) — navegación, párrafos, tablas y botones.
 - **Mono:** `JetBrains Mono Variable` (500/600) — etiquetas de sección en mayúsculas, índices (`01`, `02`), fechas, horas, SteamID, porcentajes, columnas de tabla.
 
 | Nivel | Tamaño / peso | Uso |
 |---|---|---|
-| Display XL | 68–86 px · Sora 700 · tracking −3 px | Cifra de horas en Inicio |
-| Display L | 40–46 px · Sora 700 · tracking −1.4 px | Titular de masthead |
-| Display M | 28–34 px · Sora 700 · tracking −0.8 px | Héroe de juego, nombre en Casi 100% |
-| Título de panel | 19–22 px · Sora 600 | Títulos de sección |
-| Título de fila | 13–14 px · Inter 600 | Juegos, amigos, logros |
-| Cuerpo | 13 px · Inter 450–500 · 1.5 | Texto general |
-| Metadato | 11.5–12 px · Inter 500 · `--muted` | Descripciones cortas |
-| Etiqueta mono | 9.5–10.5 px · JetBrains Mono 600 · uppercase · tracking .14em | Kickers, cabeceras de tabla, cifras |
+| Display XL | 68–86 px · Bricolage 650 · tracking −3 px | Cifra de horas en Inicio |
+| Display L | 40–46 px · Bricolage 650 · tracking −1.4 px | Titular de masthead |
+| Display M | 28–34 px · Bricolage 650 · tracking −0.8 px | Héroe de juego, nombre en Casi 100% |
+| Título de panel | 19–22 px · Bricolage 650 | Títulos de sección |
+| Título de fila | 13–14 px · Instrument Sans 600 | Juegos, amigos, logros |
+| Cuerpo | 13.5 px · Instrument Sans 450–500 · 1.5 | Texto general |
+| Metadato | 11.5–12.5 px · Instrument Sans 500 · `--muted` | Descripciones cortas |
+| Etiqueta mono | 10–11 px · JetBrains Mono 600 · uppercase · tracking .12em | Kickers, cabeceras de tabla, cifras |
 
 Reglas: una sola idea grande por pantalla; los números siempre tabulares; nunca más de 3 tamaños compitiendo en la misma franja.
 
@@ -81,17 +81,17 @@ Reglas: una sola idea grande por pantalla; los números siempre tabulares; nunca
 
 ## 5. Componentes
 
-- **Portada (`Cover`)**: imagen 2:3 (`library_600x900_2x` → `library_600x900` → `headerImage` → `header` → `hero` → icono). Si no hay arte (juegos sintéticos de la demo), se muestra una **placa tipográfica** vino con iniciales en Sora (como un lomo de libro), nunca un gradiente arcoíris.
+- **Portada (`Cover`)**: imagen 2:3 (`library_600x900_2x` → `library_600x900` → `headerImage` → `header` → `hero` → icono). Si no hay arte (juegos sintéticos de la demo), se muestra una **placa tipográfica** vino con iniciales en Bricolage Grotesque (como un lomo de libro), nunca un gradiente arcoíris.
 - **Libro mayor (`Ledger`)**: franja única con divisores verticales de 1 px para KPIs. Sin iconos en cuadraditos, sin tarjetas individuales.
-- **Paneles (`Panel`)**: superficie `--surface` + borde `--line` + radio 14; cabecera con kicker mono y título Sora; acciones como texto mono o botón pequeño.
+- **Paneles (`Panel`)**: superficie `--surface` + borde `--line` + radio 14; cabecera con kicker mono y título Bricolage Grotesque; acciones como texto mono o botón pequeño.
 - **Pestañas**: texto con subrayado deslizante (2 px) en ember/gold; sin píldoras contenedoras.
-- **Botones**: `btn` base 34 px alto, radio 8, Inter 600 12 px. Primario = papel crema (`--text`) con texto oscuro; acento = vino/ember con borde dorado tenue; fantasma = transparente con borde `--line`; peligro = borde y texto rojo. Hover: cambio de superficie/borde en 140 ms; activo: `translateY(1px)`.
+- **Botones**: `btn` base 34 px alto, radio 8, Instrument Sans 600 12 px. Primario = papel crema (`--text`) con texto oscuro; acento = vino/ember con borde dorado tenue; fantasma = transparente con borde `--line`; peligro = borde y texto rojo. Hover: cambio de superficie/borde en 140 ms; activo: `translateY(1px)`.
 - **Inputs**: fondo `--surface-2`, borde `--line`, radio 8, foco con borde ember y `outline` de 2 px translúcido. Sin sombras.
 - **Etiquetas**: rectangulares radio 4, mono 9.5 px uppercase; doradas solo para platinos/100%.
-- **Tablas**: cabecera mono sticky con borde inferior; filas con separadores de 1 px; hover `--surface-2`; números alineados a la derecha y en mono/Sora tabular.
-- **Filas de juego**: portada 2:3, índice mono, nombre Inter 600, meta 11 px, barra de 2 px, cifra a la derecha.
+- **Tablas**: cabecera mono sticky con borde inferior; filas con separadores de 1 px; hover `--surface-2`; números alineados a la derecha y en mono/Bricolage tabular.
+- **Filas de juego**: portada 2:3, índice mono, nombre Instrument Sans 600, meta 11.5 px, barra de 2 px, cifra a la derecha.
 - **Modal**: superficie `--surface`, borde `--line-2`, radio 14, sin blur pesado; cabecera con kicker mono; cierre cuadrado de 32 px.
-- **Estados vacíos**: título Sora 15 px, texto muted 12 px, acción de texto; sin ilustraciones ni círculos gigantes.
+- **Estados vacíos**: título Bricolage Grotesque 15 px, texto muted 12 px, acción de texto; sin ilustraciones ni círculos gigantes.
 - **Carga**: spinner de 1.5 px ember + etiqueta mono parpadeante suave.
 
 ## 6. Movimiento e interacción

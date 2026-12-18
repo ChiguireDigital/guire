@@ -1,7 +1,7 @@
 /* =====================================================================
    Güire 0.7 — «Oxblood Ledger»
    Sistema visual: vino casi negro, tinta crema, reglas de 1 px, portadas
-   como material editorial, Sora (display) + Inter (UI) + JetBrains Mono
+   como material editorial, Bricolage Grotesque (display) + Instrument Sans (UI) + JetBrains Mono
    (etiquetas, índices y datos). Sin sombras difusas ni tarjetas genéricas.
    ===================================================================== */
 
@@ -25,8 +25,8 @@
   --gold-2: #F0D49A;
   --green: #7BC9A0;
   --red: #E06C75;
-  --font-display: 'Sora Variable', 'Sora', 'Inter Variable', system-ui, sans-serif;
-  --font-body: 'Inter Variable', 'Inter', system-ui, sans-serif;
+  --font-display: 'Bricolage Grotesque Variable', 'Bricolage Grotesque', 'Instrument Sans Variable', system-ui, sans-serif;
+  --font-body: 'Instrument Sans Variable', 'Instrument Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, Consolas, monospace;
   --ease: cubic-bezier(.2, .7, .2, 1);
 }

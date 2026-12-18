@@ -1,10 +1,9 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
-import '@fontsource-variable/inter';
-import '@fontsource-variable/sora';
+import '@fontsource-variable/instrument-sans';
+import '@fontsource-variable/bricolage-grotesque';
 import '@fontsource-variable/jetbrains-mono';
-import '@fontsource-variable/manrope';
 import './styles.css';
 import './styles-040.css';
 import './styles-050.css';
