@@ -35,8 +35,9 @@ Para que la sincronización lea tu biblioteca y tus logros:
 1. En Steam: tu nombre → **Ver perfil** → **Editar perfil**.
 2. En **Privacidad**, pon **Mi perfil** en **Público**.
 3. En la misma página, pon **Detalles del juego** en **Público**.
+4. En **Detalles del juego**, desmarca también **«Mantener siempre privado mi tiempo total de juego»**. Si está activada, Steam entrega 0 horas a cualquier aplicación; Güire puede usar las horas que Steam guarda en este PC y te muestra un aviso, pero para recuperar el historial completo en todos los equipos conviene desmarcarla.
 
-Güire solo lee datos públicos a través de la Steam Web API. Si tu perfil está privado, la aplicación te lo indicará con un aviso.
+Güire solo lee datos públicos a través de la Steam Web API. Si tu perfil está privado, la aplicación te lo indicará con un aviso. Si solo está oculto el tiempo total de juego, Güire usa las horas locales de Steam en este PC y te avisa en Inicio para que puedas desactivar esa opción.
 
 ### Primera sincronización
 
@@ -77,6 +78,8 @@ La ventana de Güire no tiene barra de título del sistema. Su tamaño base es *
 ### Cómo se registran tus horas
 
 Steam guarda el total histórico de minutos por juego, pero no un desglose diario. Güire guarda un resumen de tus totales y, cada vez que detecta que un juego subió, registra la diferencia en el día correspondiente. Así obtienes horas por día, semana, mes y año, además de tu historial persistente aunque Steam olvide detalles.
+
+Si tu cuenta tiene activada la opción **«Mantener siempre privado mi tiempo total de juego»**, la Steam Web API devuelve 0 horas en todos los juegos. En ese caso Güire lee las horas que el cliente de Steam mantiene en este PC (`Steam/userdata/<cuenta>/config/localconfig.vdf`) y las usa como respaldo; las horas ya guardadas nunca retroceden. La primera sincronización tras recuperarlas fija la línea base en la nube sin contarlas como horas jugadas hoy. Para recuperar el historial completo (incluidas horas jugadas en otros equipos) desactiva esa opción en Steam.
 
 ### Sincronización entre dispositivos (PC ↔ laptop)
 

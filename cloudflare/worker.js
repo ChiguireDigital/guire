@@ -257,6 +257,7 @@ async function handleSyncPlaytime(request, env) {
   if (!validDate(date)) return err('Fecha inválida');
   const games = Array.isArray(body?.games) ? body.games.slice(0, 3000) : [];
   const imported = Array.isArray(body?.events) ? body.events.slice(0, 30000) : [];
+  const skipDeltas = body?.skipDeltas === true;
   const now = Math.floor(Date.now() / 1000);
 
   const [stateRes, eventsRes] = await Promise.all([
@@ -287,9 +288,12 @@ async function handleSyncPlaytime(request, env) {
       const delta = minutes - prev;
       state.set(appid, minutes);
       changedState.set(appid, minutes);
-      const key = `${appid}|${date}`;
-      events.set(key, (events.get(key) || 0) + delta);
-      changedEvents.add(key);
+      // skipDeltas: línea base tras recuperar horas ocultas (no son horas jugadas hoy).
+      if (!skipDeltas) {
+        const key = `${appid}|${date}`;
+        events.set(key, (events.get(key) || 0) + delta);
+        changedEvents.add(key);
+      }
     }
   }
 
@@ -582,7 +586,7 @@ export default {
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       await bumpUsage(env);
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.0' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.1' });
       if (path === '/admin' || path === '/admin/') {
         if (request.method !== 'GET') return err('Método no permitido', 405);
         return new Response(ADMIN_HTML, {

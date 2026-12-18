@@ -11,6 +11,8 @@ function regQuery(args: string[]): string | null {
 }
 
 export function getSteamPath(): string | null {
+  const override = process.env.GUIRE_STEAM_PATH;
+  if (override) return override.replace(/\//g, '\\');
   const out = regQuery(['HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath']);
   if (!out) return null;
   const m = out.match(/SteamPath\s+REG_\w+\s+(.+)/);
@@ -69,6 +71,113 @@ export function getLocalSteamAccounts(): { steamPath: string | null; accounts: L
   accounts.sort((x, y) => Number(y.mostRecent) - Number(x.mostRecent) || y.timestamp - x.timestamp);
   for (const ac of accounts) ac.active = ac.steamid64 === activeSteamId;
   return { steamPath, accounts, activeSteamId };
+}
+
+export type LocalAppPlaytime = { minutes: number; twoWeeks: number; lastPlayed: number };
+
+/** Parser mínimo de Valve VDF (pares clave/valor y bloques entre llaves). */
+function parseVdf(text: string): Record<string, any> | null {
+  let i = 0;
+  const n = text.length;
+  const skip = () => {
+    for (;;) {
+      while (i < n && /\s/.test(text[i])) i++;
+      if (text[i] === '/' && text[i + 1] === '/') { while (i < n && text[i] !== '\n') i++; continue; }
+      break;
+    }
+  };
+  const readToken = (): string => {
+    skip();
+    if (text[i] === '"') {
+      i++;
+      let out = '';
+      while (i < n && text[i] !== '"') {
+        if (text[i] === '\\' && i + 1 < n) {
+          const c = text[i + 1];
+          out += c === 'n' ? '\n' : c === 't' ? '\t' : c;
+          i += 2;
+        } else out += text[i++];
+      }
+      if (text[i] !== '"') throw new Error('comilla sin cerrar');
+      i++;
+      return out;
+    }
+    const start = i;
+    while (i < n && !/[\s{}]/.test(text[i])) i++;
+    if (i === start) throw new Error('token vacío');
+    return text.slice(start, i);
+  };
+  const readBlock = (depth: number): Record<string, any> => {
+    if (depth > 64) throw new Error('demasiada profundidad');
+    const obj: Record<string, any> = Object.create(null);
+    skip();
+    if (text[i] !== '{') throw new Error('se esperaba {');
+    i++;
+    for (;;) {
+      skip();
+      if (i >= n) throw new Error('fin inesperado');
+      if (text[i] === '}') { i++; return obj; }
+      const key = readToken();
+      skip();
+      if (text[i] === '{') obj[key] = readBlock(depth + 1);
+      else obj[key] = readToken();
+    }
+  };
+  try {
+    skip();
+    const rootKey = readToken();
+    return { [rootKey]: readBlock(0) };
+  } catch (e) {
+    console.warn('[localsteam] no se pudo interpretar el VDF', e);
+    return null;
+  }
+}
+
+function findAppsNode(node: any, depth = 0): Record<string, any> | null {
+  if (!node || typeof node !== 'object' || depth > 8) return null;
+  if (node.Software?.Valve?.Steam?.apps && typeof node.Software.Valve.Steam.apps === 'object') return node.Software.Valve.Steam.apps;
+  for (const v of Object.values(node)) {
+    if (v && typeof v === 'object') {
+      const hit = findAppsNode(v, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+/**
+ * Horas que el cliente de Steam guarda en este PC para la cuenta indicada (minutos por appid).
+ * Se usa como respaldo cuando la API devuelve playtime_forever = 0 en todos los juegos
+ * (cuenta con «Mantener siempre privado mi tiempo total de juego» activado).
+ */
+export function getLocalPlaytime(steamid64: string): Map<number, LocalAppPlaytime> | null {
+  try {
+    if (!/^\d{17}$/.test(steamid64)) return null;
+    const steamPath = getSteamPath();
+    if (!steamPath) return null;
+    const accountId = (BigInt(steamid64) - 76561197960265728n).toString();
+    const file = path.join(steamPath, 'userdata', accountId, 'config', 'localconfig.vdf');
+    if (!fs.existsSync(file)) return null;
+    const root = parseVdf(fs.readFileSync(file, 'utf8'));
+    if (!root) return null;
+    const apps = findAppsNode(root);
+    if (!apps) return null;
+    const out = new Map<number, LocalAppPlaytime>();
+    for (const [key, raw] of Object.entries(apps)) {
+      if (!/^\d+$/.test(key) || !raw || typeof raw !== 'object') continue;
+      const appid = Number(key);
+      if (!Number.isFinite(appid) || appid <= 0) continue;
+      const node = raw as Record<string, any>;
+      const minutes = Math.max(0, Math.trunc(Number(node.Playtime || 0))) || 0;
+      const twoWeeks = Math.max(0, Math.trunc(Number(node.Playtime2wks || 0))) || 0;
+      const lastPlayed = Math.max(0, Math.trunc(Number(node.LastPlayed || 0))) || 0;
+      if (minutes > 0 || twoWeeks > 0 || lastPlayed > 0) out.set(appid, { minutes, twoWeeks, lastPlayed });
+    }
+    return out;
+  } catch (e) {
+    console.warn('[localsteam] no se pudo leer las horas locales de Steam', e);
+    return null;
+  }
 }
 
 /** Juego en ejecución según el registro de Steam (HKCU\Software\Valve\Steam\Apps\<appid>\Running) */

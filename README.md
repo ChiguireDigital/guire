@@ -40,7 +40,7 @@ Más capturas en [`docs/screenshots/`](docs/screenshots): acceso, tiempo por dí
 
 > **SmartScreen:** el instalador no tiene certificado Authenticode de Microsoft, así que Windows puede mostrar un aviso. Pulsa **Más información → Ejecutar de todas formas**. Las actualizaciones automáticas van firmadas y se verifican antes de instalarse.
 
-Requisitos: Windows 10/11 de 64 bits con WebView2. Para sincronizar tu actividad, tu perfil de Steam y los detalles de juego deben estar en **Público**. La guía explica cómo hacerlo.
+Requisitos: Windows 10/11 de 64 bits con WebView2. Para sincronizar tu actividad, tu perfil de Steam y los detalles de juego deben estar en **Público** y conviene desactivar **«Mantener siempre privado mi tiempo total de juego»**. Si esa opción está activada, Steam entrega 0 horas a la API: Güire usa entonces las horas que Steam guarda en el equipo y te avisa para que puedas recuperar el historial completo. La guía explica cómo hacerlo.
 
 ### Actualizaciones
 
@@ -56,6 +56,13 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
+
+## Novedades de la 0.9.7
+
+- **Horas visibles en cuentas con el tiempo total privado:** si tu cuenta de Steam tiene activada la opción «Mantener siempre privado mi tiempo total de juego», la API de Steam devuelve 0 horas en todos los juegos. Güire ahora lee las horas que el cliente de Steam guarda en el PC y las usa como respaldo, sin pisar nunca las que entrega la API.
+- **Aviso claro en Inicio:** cuando Steam oculta el tiempo total, la app lo indica y explica cómo desactivarlo en Steam para recuperar el historial completo en todos los equipos.
+- **Sin horas perdidas ni picos falsos:** las horas guardadas ya no pueden retroceder por un fallo puntual de la API, y la primera subida tras recuperar horas ocultas fija la línea base en Güire Cloud sin contarlas como horas jugadas hoy.
+- **Recientes y última vez jugado:** también se recuperan del cliente de Steam cuando la API no los entrega.
 
 ## Novedades de la 0.9.6
 

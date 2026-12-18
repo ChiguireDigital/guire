@@ -2,6 +2,26 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.7] - 2026-12-18
+
+Corrección para cuentas de Steam que ocultaban sus horas jugadas: la app recupera las horas desde el cliente de Steam, evita picos falsos y explica cómo mostrar el historial completo.
+
+### Corregido
+
+- **Horas en 0 en cuentas nuevas:** cuando la cuenta tiene activada la opción de privacidad «Mantener siempre privado mi tiempo total de juego», la Steam Web API devuelve `playtime_forever = 0` en todos los juegos. Hasta ahora la biblioteca se sincronizaba con 0 horas.
+- **Respaldo desde `localconfig.vdf`:** Güire lee las horas que el cliente de Steam guarda en este PC (`Steam/userdata/<cuenta>/config/localconfig.vdf`) y las usa cuando la API no las entrega, sin pisar las de la API (se toma el máximo). También usa `Playtime2wks` y `LastPlayed` como respaldo de recientes y última vez jugado.
+- **Las horas guardadas ya no retroceden:** la sincronización usa el máximo entre lo almacenado y lo recibido, de modo que un fallo puntual de la API o un cambio de privacidad no borra horas.
+- **Sin picos falsos en «Tiempo jugado»:** la primera subida tras recuperar horas ocultas fija la línea base en Güire Cloud (`skipDeltas` en `POST /sync/playtime`, Worker 1.2.1) sin contar el histórico como horas jugadas hoy.
+- **Aviso claro en Inicio:** si Steam oculta el tiempo total de juego, la app muestra un aviso con la ruta para desactivar esa opción y recuperar el historial completo.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **65/65** OK.
+- Prueba de integración con nube simulada y `localconfig.vdf` simulado: **20/20** OK (recuperación, línea base sin eventos, delta de 60 min y tolerancia a archivo ausente).
+- Prueba del Worker 1.2.1 con SQLite en memoria: `skipDeltas` fija la línea base sin crear eventos y deja pasar los deltas posteriores.
+- `node scripts/shots.mjs`: **17 capturas** actualizadas.
+- Actualización real **0.9.6 → 0.9.7** desde la app instalada, conservando datos y sesión.
+
 ## [0.9.6] - 2026-12-18
 
 Ajuste de diseño acordado tras probar la 0.9.5: se conserva lo nuevo donde funcionó y se recupera la 0.9.4 en el resto, sin esquinas redondeadas, con dorado y animaciones.
@@ -270,6 +290,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.7
 [0.9.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.6
 [0.9.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.5
 [0.9.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.4

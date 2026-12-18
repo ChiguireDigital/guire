@@ -156,6 +156,14 @@ export default function HomePage() {
           </div>
         </div>
       )}
+      {(data?.user?.playtimeHidden || user.playtimeHidden) && !isDemoAccount && (
+        <div className="alert warn">
+          <Lock size={15} />
+          <div>
+            <b>Steam está ocultando tus horas jugadas.</b> Tu cuenta tiene activada la opción «Mantener siempre privado mi tiempo total de juego». Güire usa las horas que Steam guarda en este PC; para recuperar el historial completo, desactívala en Steam → Ver perfil → Editar perfil → Privacidad.
+          </div>
+        </div>
+      )}
       {user.syncStatus === 'running' && !isDemoAccount && (
         <div className="alert info">
           <span className="mini-spinner" /> Sincronizando tu biblioteca… {user.syncProgress}% · {user.syncMessage || 'trabajando'}

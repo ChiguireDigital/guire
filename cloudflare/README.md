@@ -4,7 +4,7 @@ Worker público que da soporte a la app instalada **sin que el usuario configure
 
 - **Proxy de Steam Web API** (`/steam/*`): guarda `STEAM_API_KEY` en el servidor y solo reenvía los prefijos de Steam permitidos (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`).
 - **Vinculación de cuenta** (`POST /auth/link`): re-valida la aserción OpenID de Steam y emite un token de sincronización (`gsc_…`). En D1 solo se guarda su SHA-256.
-- **Horas canónicas multi-dispositivo** (`POST /sync/playtime`): el cliente envía los totales de su biblioteca y sus eventos locales; el Worker calcula una sola vez el delta positivo por `(steamid, appid, día)` y devuelve todos los eventos del usuario para que PC y laptop muestren el mismo historial sin duplicar horas.
+- **Horas canónicas multi-dispositivo** (`POST /sync/playtime`): el cliente envía los totales de su biblioteca y sus eventos locales; el Worker calcula una sola vez el delta positivo por `(steamid, appid, día)` y devuelve todos los eventos del usuario para que PC y laptop muestren el mismo historial sin duplicar horas. Con `skipDeltas: true` (primera subida tras recuperar horas que Steam ocultaba) actualiza el estado como línea base sin crear eventos ese día.
 - **Borrado** (`POST /sync/delete`): elimina los datos de sincronización del SteamID y revoca sus tokens.
 - **Medidor de uso** (`GET /usage`): cuenta las solicitudes diarias (día UTC) en `usage_daily` y devuelve usadas, restantes y hora de reinicio del plan gratuito (100 000 solicitudes/día). La app ya no muestra este medidor; se consulta en el panel de creador.
 - **Configuración pública** (`GET /config`): sirve los medios de apoyo desde la tabla `config` (clave `donations`) o variables `DONATE_*` del Worker.
@@ -103,13 +103,13 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Método | Ruta | Descripción |
 |---|---|---|
-| GET | `/health` | Estado del Worker (`version: 1.2.0`) |
+| GET | `/health` | Estado del Worker (`version: 1.2.1`) |
 | GET | `/usage` | Medidor diario: límite, usadas, restantes, porcentaje, día UTC y `resetAt` |
 | GET | `/config` | Configuración pública: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
 | POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → guarda el reporte |
 | GET | `/steam/<prefijo>/...` | Proxy a `api.steampowered.com` (añade la API key en servidor) |
 | POST | `/auth/link` | Body `{ fields: { "openid.*": "..." } }` → `{ ok, steamid, token }` |
-| POST | `/sync/playtime` | Bearer token · body `{ date, games: [{ appid, minutes }], events: [{ appid, date, minutes }] }` → `{ ok, steamid, events, updated }` |
+| POST | `/sync/playtime` | Bearer token · body `{ date, games: [{ appid, minutes }], events: [{ appid, date, minutes }], skipDeltas? }` → `{ ok, steamid, events, updated }` |
 | POST | `/sync/delete` | Bearer token · borra los datos del SteamID |
 | GET | `/admin` | Panel de creador (HTML) |
 | POST | `/admin/api/login` | Body `{ password }` → cookie de sesión |

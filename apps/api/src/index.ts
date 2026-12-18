@@ -59,6 +59,7 @@ function serializeUser(u: any) {
     accountCreated: u.account_created,
     visibilityState: u.visibility_state,
     isPrivate: !!u.is_private,
+    playtimeHidden: !!u.playtime_hidden,
     supporter: !!u.supporter,
     isDemo: !!u.is_demo,
     steamLevel: u.steam_level,
@@ -625,6 +626,7 @@ app.get('/api/dashboard', async (c) => {
   if (!user) return c.json({ error: 'No autenticado' }, 401);
   await maybeLightSync(user, 30);
   const userId = Number(user.id);
+  const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
   if (!user.is_demo) {
     // Arte oficial (cabecera + fondo hero) para los juegos visibles en Inicio; solo consulta a la tienda los que faltan
     const nearIds = all(
@@ -642,10 +644,10 @@ app.get('/api/dashboard', async (c) => {
   const top = topGames(userId, 5);
   const ranges = getHourRanges(userId, Number(user.created_at));
   return c.json({
-    user: serializeUser(user), steamAgeYears: ageYears(user.account_created),
+    user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
     year: YEAR,
-    trackedSince: user.created_at,
+    trackedSince: freshUser.created_at,
   });
 });
 

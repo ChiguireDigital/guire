@@ -1,4 +1,4 @@
-# Güire 0.9.6 — Alcance, arquitectura y estado
+# Güire 0.9.7 — Alcance, arquitectura y estado
 
 Güire es una app de escritorio libre y gratuita para Windows que reúne las horas jugadas, logros y biblioteca de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1** habilitó el actualizador en la app instalada, la **0.8.2** corrigió el bloqueo de `node.exe` al actualizar y la **0.9.0** renueva la interfaz y añade soporte: ventana sin bordes de 1200 × 740, logo nuevo, tipografía más legible, Now Playing, medidor de uso diario, reportes de problemas con captura y apoyo configurable (Yape, Plin, PayPal, Ko-fi).
 
@@ -55,6 +55,7 @@ Güire es una app de escritorio libre y gratuita para Windows que reúne las hor
 - **Controles en el acceso 0.9.2:** `WindowControls.tsx` se comparte entre `Shell.tsx` y `Login.tsx`; en el login se monta como `win-controls-float` junto a una franja fija `access-drag` con `data-tauri-drag-region`, de modo que la ventana sin bordes también se puede arrastrar, minimizar, maximizar y cerrar antes de iniciar sesión.
 - **Inicio automático y registro en segundo plano 0.9.4:** `ensure_autostart_default` activa `tauri-plugin-autostart` con el argumento `--minimized` la primera vez que se abre la app (o si no existe `autostart.json` con `disabledByUser: true`). El menú de la bandeja actualiza el registro Run y guarda la preferencia. El bucle de auto-sync del motor local usa `maxAge` de 60 s si `getRunningGame()` detecta un juego abierto y de 240 s en reposo; funciona con la ventana oculta.
 - **Ajustes 0.9.4:** se retiró el panel «04 — Uso del servicio» y sus estilos/estados asociados; quedan seis paneles (Cuenta, Apoyo, Actualizaciones, Privacidad, Ayuda, Sesión).
+- **Horas locales de Steam 0.9.7:** `localsteam.ts → getLocalPlaytime(steamid64)` interpreta `Steam/userdata/<accountid>/config/localconfig.vdf` (cuenta derivada del SteamID64) y extrae `Playtime`, `Playtime2wks` y `LastPlayed` por appid. `sync.ts → mergeLocalPlaytime` usa `max(API, local)` para `playtime_forever`, `playtime_2weeks` y `rtime_last_played`, de modo que las cuentas con «Mantener siempre privado mi tiempo total de juego» (API con `playtime_forever = 0` en todo) muestran sus horas reales en este PC. El upsert de `user_games` usa `MAX(guardado, excluido)` para que las horas nunca retrocedan. Al detectar horas ocultas se marca `users.playtime_hidden`, se muestra un aviso en Inicio y la primera subida a la nube lleva `skipDeltas: true` (Worker 1.2.1) para fijar la línea base sin crear eventos; `users.playtime_baseline_pending` reintenta hasta que la nube confirma.
 - **Ledger Folio 0.9.5 (histórico):** `styles-095.css` aplicó el lenguaje de hoja contable a todo el recorrido; se retiró en la 0.9.6 de las pantallas revertidas.
 - **Mezcla de estilos 0.9.6:** `styles-095.css` queda acotado a Login, menú lateral, barra superior (indicador **Jugando**), Amigos/comparador y Mis juegos (cuadrícula de portadas 6/4/3/2 columnas con celda activa en Ledger). Inicio, Logros, Detalle, Ajustes y Onboarding vuelven a sus componentes y estilos 0.9.4; sobre ellos se aplican `border-radius: 0` en paneles/tarjetas/modales/alertas/Onboarding, se restauran los tokens dorados originales (`--gold`, `--gold-2`, `--line-gold`), el borde dorado en etiquetas pequeñas y las animaciones base (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`, hover de portadas, Ken Burns). `Charts` recupera `maxH = big ? 190 : 142` y `Ring` el degradado oro→granate; `Logo` (G limpia) y `Avatar` (círculo) se mantienen en toda la app.
 
@@ -79,19 +80,19 @@ Tablas D1: `users`, `tokens` (hash), `playtime_state (steamid, appid, playtime)`
 En cada `POST /sync/playtime` (Bearer token):
 
 1. Se cargan el estado canónico de totales y los eventos del usuario.
-2. Para cada juego enviado, si no hay estado previo se guarda como línea base; si el total subió, se calcula `delta = nuevo - canónico`, se actualiza el estado y se **suma** el delta al evento `(appid, hoy)`.
+2. Para cada juego enviado, si no hay estado previo se guarda como línea base; si el total subió, se calcula `delta = nuevo - canónico`, se actualiza el estado y se **suma** el delta al evento `(appid, hoy)`. Si el body trae `skipDeltas: true` (recuperación de horas ocultas), el estado se actualiza sin crear eventos ese día.
 3. Se importan los eventos locales del dispositivo quedándose con el **máximo** por `(appid, fecha)` (idempotente, sin duplicar deltas ya calculados).
 4. Se persisten solo los cambios en lotes y se devuelven todos los eventos del usuario.
 5. El cliente reemplaza su tabla local `play_events` por los eventos canónicos.
 
 La sincronización completa y la ligera llaman a este paso. Si el Worker responde 401 (token revocado), el cliente borra su vínculo local y Ajustes invita a volver a iniciar sesión con Steam.
 
-### Servicios de soporte (Worker 1.2.0)
+### Servicios de soporte (Worker 1.2.1)
 
 - `GET /usage`: contador diario (día UTC) en `usage_daily`; cada solicitud al Worker incrementa la fila con un UPSERT. Devuelve límite 100 000, usadas, restantes, porcentaje y `resetAt` (medianoche UTC = 19:00 en Perú). La app ya no lo muestra; lo consume el panel de creador.
 - `GET /config`: devuelve `donations { name, yape, plin, paypal, kofi, configured }` desde la tabla `config` (clave `donations`, JSON) o desde variables `DONATE_*` del Worker. Se puede actualizar sin recompilar la app.
 - `POST /feedback`: valida mensaje (10–2500 caracteres) y captura opcional (data URL PNG/JPEG/WebP, máximo 1 000 000 caracteres y 750 KB decodificados, con verificación de cabecera mágica) y la guarda en `feedback (created_at, app_version, steamid, page, message, screenshot_mime, screenshot_b64, status, resolved_at)`. Las capturas del cliente se comprimen a JPEG (máx. 1280 px, calidad adaptativa, ≤ 850 000 caracteres).
-- **Panel de creador (`/admin`, Worker 1.2.0):** `admin.html` se inserta en `worker.js` con `cloudflare/build.mjs`. `POST /admin/api/login` valida la contraseña contra el hash SHA-256 de `meta.admin_password_hash` y emite una cookie HMAC `guire_admin` (`HttpOnly; Secure; SameSite=Strict`, 7 días) firmada con `meta.admin_session_secret`. `GET /admin/api/overview` devuelve uso diario, historial de 14 días, totales (`users`, `tokens`, `playtime_state`, `play_events`, `feedback`) y hasta 200 reportes. `POST /admin/api/feedback/:id/status` alterna `new`/`resolved`; `GET /admin/api/feedback/:id/screenshot` sirve la captura; `DELETE /admin/api/feedback/:id` borra el reporte; `POST /admin/api/password` cambia la contraseña y rota el secreto; `POST /admin/api/logout` rota el secreto para invalidar cookies. La configuración inicial usa `POST /admin/set-password` con Bearer `meta.admin_bootstrap_token` (un solo uso). El panel no se enlaza desde la app ni desde el README público.
+- **Panel de creador (`/admin`, Worker 1.2.1):** `admin.html` se inserta en `worker.js` con `cloudflare/build.mjs`. `POST /admin/api/login` valida la contraseña contra el hash SHA-256 de `meta.admin_password_hash` y emite una cookie HMAC `guire_admin` (`HttpOnly; Secure; SameSite=Strict`, 7 días) firmada con `meta.admin_session_secret`. `GET /admin/api/overview` devuelve uso diario, historial de 14 días, totales (`users`, `tokens`, `playtime_state`, `play_events`, `feedback`) y hasta 200 reportes. `POST /admin/api/feedback/:id/status` alterna `new`/`resolved`; `GET /admin/api/feedback/:id/screenshot` sirve la captura; `DELETE /admin/api/feedback/:id` borra el reporte; `POST /admin/api/password` cambia la contraseña y rota el secreto; `POST /admin/api/logout` rota el secreto para invalidar cookies. La configuración inicial usa `POST /admin/set-password` con Bearer `meta.admin_bootstrap_token` (un solo uso). El panel no se enlaza desde la app ni desde el README público.
 
 ## 5. Actualizador
 
@@ -105,7 +106,7 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 
 ## 6. Modelo de datos local (SQLite)
 
-- `users`: perfil Steam, estado de sync, soporte, demo.
+- `users`: perfil Steam, estado de sync, `playtime_hidden`, `playtime_baseline_pending`, soporte, demo.
 - `auth_sessions`: sesiones con cookie `guire_session` (30 días).
 - `games`, `user_games`, `achievements_catalog`, `user_achievements`, `game_sync_state`: biblioteca, arte, precios y logros.
 - `play_events`: minutos por usuario/juego/día; fuente de verdad de las horas por intervalo y sincronizada con la nube.
@@ -126,11 +127,14 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 
 | Prueba | Resultado |
 |---|---|
-| `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 64/64 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes; login con avatares locales; familias tipográficas cargadas; Mis juegos en cuadrícula de 6 columnas; Ajustes con 6 bandas y `/api/usage` 404 |
+| `node scripts/smoke-09.mjs` (Edge headless, 1200×740 + 1024×660 + 390×844) | 65/65 OK, sin errores de consola; sin textos < 10 px en Inicio y Ajustes; login con avatares locales; familias tipográficas cargadas; Mis juegos en cuadrícula de 6 columnas; Ajustes con 6 bandas y `/api/usage` 404; `/api/me` con `playtimeHidden` |
 | `npm run shots` | Capturas actualizadas a 1200×740 y móvil (17 archivos; el modal de apoyo se añade al configurar medios) |
 | Actualización real 0.9.4 → 0.9.5 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
 | Mezcla de estilos 0.9.6 | `smoke-09.mjs` 64/64; animaciones calculadas (`pageIn`, `barGrowX`, `barGrowY`, `ringDraw`) y paneles con `border-radius: 0px`; 17 capturas |
 | Actualización real 0.9.5 → 0.9.6 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
+| Horas ocultas 0.9.7 (nube y `localconfig.vdf` simulados) | 20/20 OK: recuperación, línea base con `skipDeltas` sin eventos, delta de 60 min y tolerancia a archivo ausente. `getLocalPlaytime` probado contra 9 `localconfig.vdf` reales del equipo |
+| Worker 1.2.1 con SQLite en memoria | `/health` 1.2.1; `skipDeltas` actualiza estado sin eventos; deltas posteriores normales; importación idempotente intacta |
+| Actualización real 0.9.6 → 0.9.7 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |
 | Worker 1.2.0: `/health`, panel `/admin` (login, overview, captura, estado, borrado, cambio de contraseña, logout con invalidación y 401), `/config`, `/usage`, `/feedback` con captura | OK; datos de prueba eliminados |
 | Autostart 0.9.4 (instalada) | Registro Run con `--minimized`, arranque oculto en bandeja y auto-sync en segundo plano verificados |
 | Actualización real 0.9.3 → 0.9.4 desde la app instalada | Botón Actualizar, firma, reinicio y datos conservados OK |

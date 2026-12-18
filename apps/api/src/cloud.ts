@@ -81,7 +81,7 @@ export function saveCloudLink(userId: number, steamid: string, token: string): v
  * canónicos (sin duplicar entre dispositivos) y devuelve todos los eventos del usuario.
  * Después reemplaza play_events local por los eventos de la nube.
  */
-export async function syncCloudPlaytime(userId: number, expectedSteamId?: string): Promise<boolean> {
+export async function syncCloudPlaytime(userId: number, expectedSteamId?: string, opts: { skipDeltas?: boolean } = {}): Promise<boolean> {
   const sync = getCloudSync(userId);
   if (!CLOUD_URL || !sync) return false;
   if (expectedSteamId && String(expectedSteamId) !== sync.steamid) return false;
@@ -96,7 +96,8 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
     const res = await fetch(CLOUD_URL + '/sync/playtime', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
-      body: JSON.stringify({ date: todayLima(), games, events: localEvents }),
+      // skipDeltas: la primera subida tras recuperar horas ocultas fija la línea base sin contar el histórico como horas de hoy.
+      body: JSON.stringify({ date: todayLima(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined }),
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 401) {

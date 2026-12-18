@@ -20,6 +20,8 @@ CREATE TABLE IF NOT EXISTS users (
   account_created INTEGER,
   visibility_state INTEGER,
   is_private INTEGER DEFAULT 0,
+  playtime_hidden INTEGER DEFAULT 0,
+  playtime_baseline_pending INTEGER DEFAULT 0,
   plus INTEGER DEFAULT 0,
   plus_since INTEGER,
   plus_plan TEXT,
@@ -187,6 +189,8 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
 {
   const cols = (db.prepare('PRAGMA table_info(users)').all() as any[]).map((r) => r.name);
   if (!cols.includes('supporter')) db.exec('ALTER TABLE users ADD COLUMN supporter INTEGER DEFAULT 0');
+  if (!cols.includes('playtime_hidden')) db.exec('ALTER TABLE users ADD COLUMN playtime_hidden INTEGER DEFAULT 0');
+  if (!cols.includes('playtime_baseline_pending')) db.exec('ALTER TABLE users ADD COLUMN playtime_baseline_pending INTEGER DEFAULT 0');
   const ugCols = (db.prepare('PRAGMA table_info(user_games)').all() as any[]).map((r) => r.name);
   if (!ugCols.includes('is_free')) db.exec('ALTER TABLE user_games ADD COLUMN is_free INTEGER DEFAULT 0');
   const gameCols = (db.prepare('PRAGMA table_info(games)').all() as any[]).map((r) => r.name);
