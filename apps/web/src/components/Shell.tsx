@@ -102,7 +102,7 @@ export default function Shell() {
       <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label="Menú principal">
         <button className="icon-btn side-close" onClick={() => setMenuOpen(false)} aria-label="Cerrar menú"><X size={17} /></button>
         <Link to="/" className="side-logo" onClick={() => setMenuOpen(false)}>
-          <Logo size={32} withText />
+          <Logo size={26} withText />
         </Link>
 
         <nav className="side-nav">
@@ -174,8 +174,8 @@ export default function Shell() {
             </div>
           </div>
           {nowPlaying && (
-            <div className="tb-now" aria-label={`Ahora jugando: ${nowPlaying.name}`}>
-              <span className="tb-now-label">Now playing</span>
+            <div className="tb-now" aria-label={`Jugando ahora: ${nowPlaying.name}`}>
+              <span className="tb-now-label">Jugando</span>
               <span className="tb-now-sep">·</span>
               <span className="tb-now-game">{nowPlaying.name}</span>
             </div>
@@ -250,9 +250,9 @@ function SupportMini() {
   return (
     <div className={`side-support ${supporter ? 'is-on' : ''}`}>
       <div className="sm-kicker"><Heart size={10} fill="currentColor" /> {supporter ? 'GRACIAS POR TU APOYO' : 'APOYO AL PROYECTO'}</div>
-      <p>{supporter ? 'Tu apoyo ayuda a mantener Güire.' : 'Si quieres apoyar el proyecto, puedes hacerlo aquí.'}</p>
       <button type="button" className="side-support-btn" onClick={openSupport}>
-        {supporter ? 'Apoyar de nuevo' : 'Apoyar a Güire'} <ArrowUpRight size={12} />
+        <span>{supporter ? 'Apoyar de nuevo' : 'Apoyar al proyecto'}</span>
+        <span className="sm-side">Opcional <ArrowUpRight size={11} /></span>
       </button>
     </div>
   );

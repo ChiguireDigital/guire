@@ -2,6 +2,36 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.9.5] - 2026-12-18
+
+Nueva capa visual **Ledger Folio** aplicada a todas las pantallas, desde el acceso hasta Ajustes, con la biblioteca en cuadrícula de portadas.
+
+### Añadido
+
+- **Ledger Folio (`styles-095.css`):** hoja contable continua con reglas de 1 px, columnas y bandas, portadas como láminas con keyline y sombra dura, oxblood (`#6A1B24`) reservado para estados activos y progreso, y tipografías Bricolage Grotesque + Instrument Sans + JetBrains Mono.
+- **Logo y avatares:** `Logo` pasa a la G con diéresis limpia en crema sin placa de fondo; `Avatar` usa discos circulares.
+- **Acceso:** portadas en fila con cabecera editorial y pie «214 JUEGOS / STEAM», cuentas locales en filas regladas y pie de privacidad; se conserva el avatar real de Steam y los controles de ventana.
+- **Primera sincronización:** `Onboarding` reorganizado como hoja abierta con porcentaje, barra, etapa actual y las seis etapas; incluye controles de ventana y arrastre.
+- **Mis juegos en cuadrícula:** `Games.tsx` pasa de tabla a cuadrícula de portadas en celdas regladas (6 columnas en escritorio, 4/3/2 en anchos menores), con celda activa en Ledger, barra de progreso y porcentaje; los filtros usan subrayado oxblood.
+- **Inicio y Logros:** resumen con cifras en columnas, «Más jugado» como lámina con sombra dura, barras finas en Logros por año, Casi 100% como pieza editorial; Logros con Casi 100% y Mis platinos enfrentados, y abajo trayectoria anual + Juegos con logros (6 filas).
+- **Detalle de juego:** arte hero con borde de 1 px, ficha compacta con anillo, plan de logros a la izquierda y logros en lista densa a la derecha.
+- **Amigos y comparador:** roster reglado con fila activa en Ledger, botones «Comparar bibliotecas →» y comparador como hoja flotante con sombra dura de 4 px (sin desenfoque) en escritorio; en móvil conserva las tarjetas.
+- **Ajustes:** seis bandas horizontales numeradas (01–06) con los datos de cuenta en dos columnas y el pie GPL/Chigüire.
+- **Barra superior:** indicador **Jugando** con punto crema y pastilla de borde fino; búsqueda y chip de usuario en el mismo lenguaje.
+
+### Cambiado
+
+- **`Charts.tsx`:** altura máxima de las barras ajustada (118/100 px) para el trazado compacto de Ledger; el popover de platinos mantiene su tamaño fijo 288×236.
+- **`Ring`:** trazo degradado crema → plomo → oxblood.
+- **Capturas:** `docs/screenshots/` regenerado con las 17 capturas a 1200×740 y móvil.
+- **Documentación:** README, guía de uso y `docs/MVP.md` actualizados a 0.9.5.
+
+### Pruebas
+
+- `node scripts/smoke-09.mjs`: **64/64** OK; se actualizaron las pruebas de Mis juegos (cuadrícula de 6 columnas, búsqueda por celdas), del indicador «Jugando» y de la versión 0.9.5.
+- `node scripts/shots.mjs`: **17 capturas** actualizadas sin errores de consola.
+- Actualización real **0.9.4 → 0.9.5** desde la app instalada, conservando datos y sesión.
+
 ## [0.9.4] - 2026-12-18
 
 Actualización centrada en el inicio automático con Windows, el registro de horas en segundo plano y el traslado del uso del servicio a un panel privado del creador.
@@ -219,6 +249,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.9.5]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.5
 [0.9.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.4
 [0.9.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.2

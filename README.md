@@ -50,19 +50,22 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 
 - **Inicio:** resumen con horas totales, juego más jugado, tiempo por día/semana/mes/año con Top 5, logros por año y Casi 100%.
 - **Logros:** Mis platinos, Casi 100%, logros por año con detalle de platinos y tabla de juegos con logros.
-- **Mis juegos:** biblioteca con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y valores de tienda.
+- **Mis juegos:** biblioteca en cuadrícula de portadas con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y progreso de logros.
 - **Detalle:** ficha del juego con arte, plan de logros y lista de logros con iconos reales.
 - **Amigos:** lista con filtro y comparador de bibliotecas (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
-- **Escritorio:** ventana sin bordes con controles propios, indicador **Now Playing** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
+- **Ajustes:** seis bandas numeradas para cuenta de Steam, apoyo opcional, actualizaciones, privacidad, ayuda y sesión.
+- **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
-## Novedades de la 0.9.4
+## Novedades de la 0.9.5
 
-- **Inicio automático con Windows:** Güire se inicia oculto en la bandeja al encender el equipo y registra tus horas cuando abres Steam, aunque no tengas la ventana abierta. Puedes activarlo o desactivarlo desde el menú de la bandeja (**Iniciar con Windows**).
-- **Registro en segundo plano:** con un juego abierto en Steam, la sincronización ligera se hace cada minuto; en reposo, cada cuatro minutos. El historial por día queda registrado sin abrir la app.
-- **Ajustes más claro:** se quitó el medidor de uso del servicio de la aplicación. Ajustes queda con seis secciones: Cuenta, Apoyo, Actualizaciones, Privacidad, Ayuda y Sesión.
-- **Panel de creador:** el consumo diario del Worker y los reportes de problemas con sus capturas se consultan en un panel web privado, fuera de la app.
+- **Ledger Folio en toda la app:** nueva capa visual inspirada en una hoja contable: reglas de 1 px, columnas y bandas continuas, portadas como láminas impresas y el oxblood reservado para estados y progreso. Se mantienen Bricolage Grotesque, Instrument Sans, JetBrains Mono y la paleta *Oxblood Ledger*.
+- **Acceso y primera sincronización:** el acceso usa portadas en fila con pie editorial y cuentas locales en filas regladas; la primera sincronización se muestra como una hoja abierta con porcentaje, etapas y nota de privacidad.
+- **Inicio y Logros:** el resumen coloca las cifras en columnas, el juego más jugado como lámina con sombra dura, Logros por año con barras finas y Casi 100% como pieza editorial. Logros reorganiza Casi 100%, Mis platinos, la trayectoria anual y la tabla de juegos.
+- **Mis juegos en cuadrícula:** la biblioteca deja la tabla y pasa a una cuadrícula de portadas en celdas regladas (6 columnas en escritorio, adaptable en móvil), con la celda activa en Ledger y filete oxblood.
+- **Detalle, Amigos y comparador:** el detalle usa el arte como cabecera editorial con borde de 1 px y lista densa de logros; Amigos es un roster reglado con comparador como hoja flotante de sombra dura.
+- **Ajustes en bandas:** las seis secciones se apilan como bandas horizontales numeradas, con los datos de cuenta en dos columnas y el pie de GPL y Chigüire.
+- **Logo y avatares:** el logo pasa a ser la G con diéresis limpia en crema, sin placa de fondo, y los avatares se muestran circulares.
 
 Historial completo en [`CHANGELOG.md`](CHANGELOG.md).
 

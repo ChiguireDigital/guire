@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
 import { api } from '../api';
-import { fmtHours, fmtInt, fmtMoney, pctLabel, timeAgo } from '../format';
+import { fmtHours, fmtInt, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 
 const FILTERS = [
@@ -76,7 +76,7 @@ export default function GamesPage() {
 
       <div className="library-bar">
         <div className="lib-search">
-          <Search size={15} />
+          <Search size={14} />
           <input
             value={q}
             onChange={(e) => updateQuery(e.target.value)}
@@ -111,7 +111,7 @@ export default function GamesPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <div className="panel">
+        <div className="panel game-empty">
           <Empty
             icon={<Search size={20} />}
             title="Sin resultados"
@@ -120,45 +120,23 @@ export default function GamesPage() {
           />
         </div>
       ) : (
-        <div className="panel lib-panel">
-          <div className="lib-head">
-            <span className="lh-idx">#</span>
-            <span />
-            <span>JUEGO</span>
-            <span className="num">HORAS</span>
-            <span className="lh-comp">LOGROS</span>
-            <span className="num lh-price">VALOR</span>
-            <span />
-          </div>
+        <div className="game-grid">
           {filtered.map((g, i) => (
-            <Link to={`/juegos/${g.appid}`} key={g.appid} className="lib-row">
-              <span className="lib-idx">{String(i + 1).padStart(2, '0')}</span>
-              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-sm" />
-              <div className="lib-info">
-                <div className="lib-name">
-                  {g.name}
-                  {g.isFree && <span className="tag tag-free">GRATIS</span>}
-                </div>
-                <div className="lib-genres">
-                  {(g.genres || []).slice(0, 3).join(' · ') || 'Sin género'}{g.discountPercent > 0 ? ` · −${g.discountPercent}%` : ''}
-                </div>
-              </div>
-              <div className="lib-hours">
-                <b>{g.playtimeHours > 0 ? `${fmtHours(g.playtimeHours)} h` : '—'}</b>
-                <span>{g.lastPlayed ? timeAgo(g.lastPlayed) : g.playtimeHours === 0 ? 'sin jugar' : '—'}</span>
-              </div>
-              <div className="lib-comp">
+            <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`}>
+              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+              <div className="gc-title">{g.name}</div>
+              <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || 'Sin género'}</div>
+              <div className="gc-meta">
+                <b>{g.playtimeHours > 0 ? `${fmtHours(g.playtimeHours)} h` : '0 h'}</b>
                 {g.completion ? (
                   <>
-                    <div className="lc-line"><span>{g.completion.earned}/{g.completion.total}</span><b>{pctLabel(g.completion.pct)}</b></div>
-                    <div className="bar-track"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></div>
+                    <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>
+                    <span className="pct">{pctLabel(g.completion.pct)}</span>
                   </>
                 ) : (
-                  <span className="lib-nocomp">—</span>
+                  <span className="pct">Sin logros</span>
                 )}
               </div>
-              <div className="lib-price">{g.priceCents != null ? fmtMoney(g.priceCents, g.priceCurrency) : '—'}</div>
-              <ArrowRight size={14} className="lib-arrow" />
             </Link>
           ))}
         </div>

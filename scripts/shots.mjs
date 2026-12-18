@@ -76,7 +76,7 @@ await shot('09-logros', { fullPage: true });
 
 // Mis juegos
 await page.goto(BASE + '/juegos', { waitUntil: 'networkidle' });
-await page.waitForSelector('.lib-row', { timeout: 10000 });
+await page.waitForSelector('.gcell', { timeout: 10000 });
 await page.waitForTimeout(1000);
 await shot('10-mis-juegos');
 

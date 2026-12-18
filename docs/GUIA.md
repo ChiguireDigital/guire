@@ -57,16 +57,16 @@ La barra lateral izquierda contiene:
 - **Apoyo al proyecto:** acceso al apoyo opcional.
 - **Tu usuario:** nombre, años en Steam y acceso a Ajustes.
 
-La barra superior muestra la ruta actual, el buscador de juegos y, cuando tienes un juego de Steam abierto, un indicador **Now Playing** con el nombre del juego. Pulsa `/` para enfocar el buscador y `Esc` para limpiar o salir.
+La barra superior muestra la ruta actual, el buscador de juegos y, cuando tienes un juego de Steam abierto, un indicador **Jugando** con el nombre del juego. Pulsa `/` para enfocar el buscador y `Esc` para limpiar o salir.
 
-Cada página tiene su propio encabezado y composición:
+Cada página tiene su propio encabezado y composición, con el lenguaje visual **Ledger Folio**: reglas de 1 px, columnas y bandas continuas, y acentos oxblood solo para estados y progreso.
 
-- **Inicio (Resumen):** cifra de horas totales, juego más jugado, tiempo jugado por día/semana/mes/año con Top 5, logros por año, ranking de juegos y Casi 100%.
-- **Logros:** resumen, Mis platinos, Casi 100%, logros por año (pasa el cursor sobre el medallón ★ para ver los platinos del año) y tabla de juegos con logros.
-- **Mis juegos:** biblioteca con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis) y orden.
-- **Detalle del juego:** portada, arte, descripción, plan de logros y lista de logros con iconos reales.
-- **Amigos:** lista con filtro y **Comparar bibliotecas** (juegos en común, horas y trofeos de ambos).
-- **Ajustes:** cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
+- **Inicio (Resumen):** cifra de horas totales, juego más jugado como lámina editorial, tiempo jugado por día/semana/mes/año con Top 5, logros por año con barras finas, ranking de juegos y Casi 100%.
+- **Logros:** resumen en tres columnas, Casi 100%, Mis platinos, logros por año (pasa el cursor sobre el medallón ★ para ver los platinos del año) y tabla de juegos con logros.
+- **Mis juegos:** biblioteca en cuadrícula de portadas con búsqueda, filtros (Todos, Jugados, Sin jugar, Con logros, Gratis), orden y barra de progreso de logros en cada celda.
+- **Detalle del juego:** arte como cabecera editorial, plan de logros a la izquierda y lista densa de logros con iconos reales a la derecha.
+- **Amigos:** roster reglado con filtro y **Comparar bibliotecas** como hoja flotante (juegos en común, horas y trofeos de ambos).
+- **Ajustes:** seis bandas numeradas para cuenta, apoyo, actualizaciones, privacidad, ayuda y sesión.
 
 La ventana de Güire no tiene barra de título del sistema. Su tamaño base es **1200 × 740** y puedes moverla arrastrando la barra superior. En la esquina superior derecha están los controles de **minimizar**, **maximizar o restaurar** y **cerrar**. En ventanas estrechas o en móvil, la barra lateral se abre como panel deslizable.
 

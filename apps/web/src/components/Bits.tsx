@@ -10,11 +10,9 @@ export function Logo({ size = 32, withText = false }: { size?: number; withText?
   return (
     <div className="logo" aria-label="Güire">
       <svg className="logo-mark" width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false">
-        <rect x="1" y="1" width="62" height="62" rx="16" fill="#6E1428" />
-        <rect x="1" y="1" width="62" height="62" rx="16" fill="none" stroke="#F3EAE2" strokeOpacity=".16" strokeWidth="1.5" />
-        <path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="#F3EAE2" strokeWidth="5.4" strokeLinecap="round" strokeLinejoin="round" />
-        <circle cx="38.4" cy="12.2" r="2.7" fill="#F3EAE2" />
-        <circle cx="46.6" cy="12.2" r="2.7" fill="#F3EAE2" />
+        <path d="M43.6 27.9 A15 15 0 1 0 47 39 L36 39" fill="none" stroke="currentColor" strokeWidth="5.6" strokeLinecap="round" strokeLinejoin="round" />
+        <circle cx="38.4" cy="12.2" r="2.9" fill="currentColor" />
+        <circle cx="46.6" cy="12.2" r="2.9" fill="currentColor" />
       </svg>
       {withText && <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.6)) }}>Güire</span>}
     </div>
@@ -57,7 +55,7 @@ export function Avatar({ name, url, size = 34, className = '' }: { name: string;
   return (
     <span
       className={`avatar ${className}`}
-      style={{ width: size, height: size, borderRadius: Math.max(6, Math.round(size * 0.24)), fontSize: Math.max(10, Math.round(size * 0.34)) }}
+      style={{ width: size, height: size, borderRadius: Math.round(size / 2), fontSize: Math.max(10, Math.round(size * 0.34)) }}
     >
       {url && !err ? <img src={url} alt="" onError={() => setErr(true)} /> : <span className="av-initials">{initials(name || '?')}</span>}
     </span>
@@ -93,9 +91,9 @@ export function Ring({ pct, size = 108, stroke = 6, children, className = '' }: 
       <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`}>
         <defs>
           <linearGradient id={`rg${uid}`} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#F0D49A" />
-            <stop offset=".55" stopColor="#D9B36C" />
-            <stop offset="1" stopColor="#C22B4C" />
+            <stop offset="0" stopColor="#EFE6DA" />
+            <stop offset=".55" stopColor="#C9B8A7" />
+            <stop offset="1" stopColor="#6A1B24" />
           </linearGradient>
         </defs>
         <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="rgba(243,234,226,.14)" strokeWidth={stroke} />

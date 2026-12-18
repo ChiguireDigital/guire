@@ -118,69 +118,71 @@ export default function AchievementsPage() {
         </section>
       </div>
 
-      <section className="panel years-panel">
-        <div className="panel-head">
-          <div>
-            <div className="kicker">TRAYECTORIA</div>
-            <h2 className="panel-title">Logros por año</h2>
+      <div className="ach-bottom">
+        <section className="panel years-panel">
+          <div className="panel-head">
+            <div>
+              <div className="kicker">TRAYECTORIA</div>
+              <h2 className="panel-title">Logros por año</h2>
+            </div>
+            <span className="mono-dim">{byYear.length ? `${byYear[0].year} — ${byYear[byYear.length - 1].year}` : 'POR AÑO'}</span>
           </div>
-          <span className="mono-dim">POR AÑO</span>
-        </div>
-        <div className="years-layout">
-          <div className="years-chart">
-            <YearBars data={byYear} currentYear={new Date().getFullYear()} big />
+          <div className="years-layout">
+            <div className="years-chart">
+              <YearBars data={byYear} currentYear={new Date().getFullYear()} big />
+            </div>
+            <aside className="years-side">
+              <div className="ys-item">
+                <span className="k">MEJOR AÑO</span>
+                <span className="v">{bestYear ? bestYear.year : '—'}</span>
+                <span className="s">{bestYear ? `${fmtInt(bestYear.count)} logros` : 'Sin datos'}</span>
+              </div>
+              <div className="ys-item">
+                <span className="k">PLATINOS</span>
+                <span className="v gold">{fmtInt(totalPlats)}</span>
+                <span className="s">en {yearsWithPlats} año{yearsWithPlats === 1 ? '' : 's'}</span>
+              </div>
+              <div className="ys-item">
+                <span className="k">PROMEDIO ANUAL</span>
+                <span className="v">{fmtInt(avgPerYear)}</span>
+                <span className="s">logros por año</span>
+              </div>
+              <p className="note">Cada barra cuenta los logros desbloqueados según la fecha de Steam. Pasa el cursor sobre el medallón ★ (o tócalo en pantallas táctiles) para ver los platinos de ese año.</p>
+            </aside>
           </div>
-          <aside className="years-side">
-            <div className="ys-item">
-              <span className="k">MEJOR AÑO</span>
-              <span className="v">{bestYear ? bestYear.year : '—'}</span>
-              <span className="s">{bestYear ? `${fmtInt(bestYear.count)} logros` : 'Sin datos'}</span>
-            </div>
-            <div className="ys-item">
-              <span className="k">PLATINOS</span>
-              <span className="v gold">{fmtInt(totalPlats)}</span>
-              <span className="s">en {yearsWithPlats} año{yearsWithPlats === 1 ? '' : 's'}</span>
-            </div>
-            <div className="ys-item">
-              <span className="k">PROMEDIO ANUAL</span>
-              <span className="v">{fmtInt(avgPerYear)}</span>
-              <span className="s">logros por año</span>
-            </div>
-            <p className="note">Cada barra cuenta los logros desbloqueados según la fecha de Steam. Pasa el cursor sobre el medallón ★ (o tócalo en pantallas táctiles) para ver los platinos de ese año.</p>
-          </aside>
-        </div>
-      </section>
+        </section>
 
-      <section className="panel">
-        <div className="panel-head">
-          <div>
-            <div className="kicker">ÍNDICE</div>
-            <h2 className="panel-title">Juegos con logros</h2>
-          </div>
-          <Link to="/juegos" className="text-link">Ver todos <ArrowRight size={12} /></Link>
-        </div>
-        {d.games.length === 0 ? (
-          <Empty icon={<Sparkles size={20} />} title="Aún no hay progreso de logros" text="Sincroniza tu cuenta para empezar a medir tus juegos." />
-        ) : (
-          <div className="index-table">
-            <div className="it-head">
-              <span>#</span><span>JUEGO</span><span className="it-barcol">PROGRESO</span><span className="num">LOGROS</span><span className="num">%</span>
+        <section className="panel games-ach-panel">
+          <div className="panel-head">
+            <div>
+              <div className="kicker">ÍNDICE</div>
+              <h2 className="panel-title">Juegos con logros</h2>
             </div>
-            {d.games.slice(0, 14).map((g: any, i: number) => (
-              <Link key={g.appid} to={`/juegos/${g.appid}`} className="it-row">
-                <span className="it-idx">{String(i + 1).padStart(2, '0')}</span>
-                <span className="it-game">
-                  <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-xs" />
-                  <span className="it-name">{g.name}</span>
-                </span>
-                <span className="it-barcol"><span className="bar-track"><i style={{ width: `${Math.max(3, Number(g.pct))}%` }} /></span></span>
-                <span className="num mono">{g.earned}/{g.total}</span>
-                <span className="num strong">{pctLabel(g.pct)}</span>
-              </Link>
-            ))}
+            <Link to="/juegos" className="text-link">Ver todos <ArrowRight size={12} /></Link>
           </div>
-        )}
-      </section>
+          {d.games.length === 0 ? (
+            <Empty icon={<Sparkles size={20} />} title="Aún no hay progreso de logros" text="Sincroniza tu cuenta para empezar a medir tus juegos." />
+          ) : (
+            <div className="index-table">
+              <div className="it-head">
+                <span>#</span><span>JUEGO</span><span className="it-barcol">PROGRESO</span><span className="num">LOGROS</span><span className="num">%</span>
+              </div>
+              {d.games.slice(0, 6).map((g: any, i: number) => (
+                <Link key={g.appid} to={`/juegos/${g.appid}`} className="it-row">
+                  <span className="it-idx">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="it-game">
+                    <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} headerImage={g.headerImage} className="c-xs" />
+                    <span className="it-name">{g.name}</span>
+                  </span>
+                  <span className="it-barcol"><span className="bar-track"><i style={{ width: `${Math.max(3, Number(g.pct))}%` }} /></span></span>
+                  <span className="num mono">{g.earned}/{g.total}</span>
+                  <span className="num strong">{pctLabel(g.pct)}</span>
+                </Link>
+              ))}
+            </div>
+          )}
+        </section>
+      </div>
     </>
   );
 }

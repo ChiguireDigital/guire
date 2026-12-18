@@ -106,6 +106,7 @@ export default function SettingsPage() {
             </div>
             <span className="tag">{user.isDemo ? 'DEMO' : 'CONECTADA'}</span>
           </div>
+          <div className="set-body">
           <div className="account-id">
             <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={54} />
             <div style={{ minWidth: 0 }}>
@@ -139,6 +140,7 @@ export default function SettingsPage() {
                 : 'Inicia sesión con Steam para activar la sincronización entre tus dispositivos.'}
             </p>
           )}
+          </div>
         </section>
 
         <section className="panel set-panel support-panel">
@@ -149,6 +151,7 @@ export default function SettingsPage() {
             </div>
             <span className="tag gold">OPCIONAL</span>
           </div>
+          <div className="set-body">
           {user.supporter ? (
             <>
               <div className="plan-now"><b>Gracias por tu apoyo.</b><span>{supportTotal ? `Llevas ${fmtMoney(supportTotal)} en aportes` : 'Tu apoyo ayuda a mantener Güire'}</span></div>
@@ -169,6 +172,7 @@ export default function SettingsPage() {
             </>
           )}
           <p className="fineprint">El apoyo es opcional y no desbloquea funciones.</p>
+          </div>
         </section>
 
         <section className="panel set-panel update-panel">
@@ -179,6 +183,7 @@ export default function SettingsPage() {
             </div>
             <span className="tag">v{APP_VERSION}</span>
           </div>
+          <div className="set-body">
           {updateSupported ? (
             <>
               <p className="set-text">Güire comprueba si hay una versión nueva, la descarga firmada desde GitHub Releases, la instala y se reinicia. Tus datos y tu sesión se conservan.</p>
@@ -211,6 +216,7 @@ export default function SettingsPage() {
             </>
           )}
           <p className="fineprint">Las actualizaciones se verifican con firma Ed25519 antes de instalarse.</p>
+          </div>
         </section>
 
         <section className="panel set-panel">
@@ -220,6 +226,7 @@ export default function SettingsPage() {
               <h2 className="panel-title">Privacidad en Steam</h2>
             </div>
           </div>
+          <div className="set-body">
           <p className="set-text">Güire solo lee datos públicos de Steam. Para que la sincronización funcione, tu perfil debe estar público:</p>
           <ol className="steps">
             <li><span>01</span><p>Steam → tu nombre → <b>Ver perfil</b> → <b>Editar perfil</b>.</p></li>
@@ -230,6 +237,7 @@ export default function SettingsPage() {
             <a className="btn btn-ghost" href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer">Abrir ajustes de privacidad de Steam <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">Güire nunca pide tu contraseña: el inicio de sesión usa Steam OpenID y solo se leen datos públicos de tu perfil.</p>
+          </div>
         </section>
 
         <section className="panel set-panel help-panel">
@@ -239,12 +247,14 @@ export default function SettingsPage() {
               <h2 className="panel-title">Ayuda y comentarios</h2>
             </div>
           </div>
+          <div className="set-body">
           <p className="set-text">Si algo no funciona como esperabas o tienes una sugerencia, envíanos un reporte. Puedes describir el problema y adjuntar una captura de pantalla.</p>
           <div className="panel-actions">
             <button className="btn btn-accent" onClick={openFeedback}><Bug size={13} /> Reportar un problema</button>
             <a className="btn btn-ghost" href={GUIDE_URL} target="_blank" rel="noreferrer"><BookOpen size={13} /> Guía de uso <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">Los reportes se envían junto con la versión de la app y tu SteamID si tienes sesión iniciada.</p>
+          </div>
         </section>
 
         <section className="panel set-panel set-panel-wide">
@@ -254,6 +264,7 @@ export default function SettingsPage() {
               <h2 className="panel-title">Sesión y datos</h2>
             </div>
           </div>
+          <div className="set-body">
           <p className="set-text">Tu sesión se guarda en este equipo y se borra al cerrar sesión. La biblioteca se guarda localmente; solo las horas por día y juego se sincronizan entre tus dispositivos.</p>
           <div className="panel-actions">
             <button className="btn btn-ghost" onClick={logout} disabled={busy === 'logout'}><LogOut size={13} /> {busy === 'logout' ? 'Cerrando…' : 'Cerrar sesión'}</button>
@@ -265,6 +276,7 @@ export default function SettingsPage() {
             )}
           </div>
           <p className="fineprint">Al eliminar la cuenta se borran los datos locales y los de sincronización en la nube.</p>
+          </div>
         </section>
 
         <footer className="settings-about">

@@ -4,6 +4,8 @@ import { AlertTriangle, Check, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
 import { useApp } from '../store';
 import { Logo } from '../components/Bits';
+import WindowControls from '../components/WindowControls';
+import { APP_VERSION } from '../version';
 
 const STEPS = [
   { at: 0, label: 'Conectando con tu perfil de Steam' },
@@ -54,7 +56,7 @@ export default function Onboarding() {
     setRetrying(true);
     try {
       await api('/api/sync', { method: 'POST' });
-      setStatus({ status: 'running', progress: 0, message: 'Reintentando…' });
+      setStatus({ status: 'running', progress: 0, message: 'Reintentando.' });
       window.setTimeout(async () => {
         try {
           const s = await api('/api/sync/status');
@@ -80,43 +82,61 @@ export default function Onboarding() {
   const isError = status.status === 'error';
   const progress = isError ? 110 : Number(status.progress || 0);
   const pct = isError ? 0 : Math.min(100, progress);
+  const stepNum = Math.min(STEPS.length, Math.max(1, STEPS.filter((s) => progress >= s.at).length));
 
   return (
     <div className="onboarding-page">
-      <div className="ob-panel">
-        <div className="ob-top">
-          <Logo size={30} withText />
-          <span className="tag">SINCRONIZACIÓN</span>
-        </div>
+      <div className="access-drag" data-tauri-drag-region="" aria-hidden="true" />
+      <WindowControls className="win-controls-float" />
+      <div className="ob-header">
+        <Logo size={26} withText />
+        <span className="tag">SINCRONIZACIÓN</span>
+      </div>
 
+      <div className={`ob-panel ${isError ? 'ob-panel-error' : ''}`}>
         {!isError ? (
-          <>
-            <div className="kicker" style={{ marginTop: 26 }}>PRIMERA SINCRONIZACIÓN</div>
-            <h1 className="ob-title">Sincronizando tu cuenta de Steam</h1>
-            <p className="ob-lead">Leyendo tus datos públicos de Steam. Puede tardar un par de minutos si tu biblioteca es grande.</p>
-            <div className="ob-progress">
-              <div className="ob-track"><div className="ob-fill" style={{ width: `${Math.max(4, pct)}%` }} /></div>
-              <div className="ob-progress-row">
-                <span className="ob-msg">{status.message || 'Iniciando…'}</span>
-                <span className="ob-pct">{pct}%</span>
+          <div className="ob-spread">
+            <div className="ob-left">
+              <div className="kicker">PRIMERA SINCRONIZACIÓN</div>
+              <h1 className="ob-title">Sincronizando tu cuenta de Steam</h1>
+              <p className="ob-lead">Leyendo tus datos públicos de Steam. Puede tardar un par de minutos si tu biblioteca es grande.</p>
+              <div className="ob-progress">
+                <div className="ob-pctrow">
+                  <span className="ob-pct">{pct}<small>%</small></span>
+                  <span className="ob-pctcap">Cuenta de Steam<br />en preparación</span>
+                </div>
+                <div className="ob-msg">{status.message || (stepNum === 1 ? 'Iniciando.' : 'Trabajando…')}</div>
+                <div className="ob-track"><div className="ob-fill" style={{ width: `${Math.max(4, pct)}%` }} /></div>
+                <div className="ob-track-meta"><span>PASO {stepNum} DE {STEPS.length}</span><span>{pct}% completado</span></div>
+              </div>
+              <div className="ob-note"><ShieldCheck size={14} /> Solo leemos datos públicos con tu permiso. Tu contraseña de Steam nunca pasa por Güire.</div>
+            </div>
+            <div className="ob-right">
+              <div className="ob-steps-head"><span>Etapas</span><span>{STEPS.length} pasos</span></div>
+              <div className="ob-steps">
+                {STEPS.map((s, i) => {
+                  const done = progress > (STEPS[i + 1]?.at ?? 100);
+                  const current = !done && progress >= s.at;
+                  return (
+                    <div key={i} className={`ob-step ${done ? 'done' : current ? 'cur' : 'pending'}`}>
+                      <span className="ob-step-ic">{done ? <Check size={11} /> : String(i + 1).padStart(2, '0')}</span>
+                      <span className="ob-step-main">
+                        <span className="ob-step-label">{s.label}</span>
+                        {current && <small>{status.message || 'Trabajando…'}</small>}
+                      </span>
+                      <span className="ob-step-st">{done ? 'Listo' : current ? 'En curso' : '—'}</span>
+                    </div>
+                  );
+                })}
               </div>
             </div>
-            <div className="ob-steps">
-              {STEPS.map((s, i) => {
-                const done = progress > (STEPS[i + 1]?.at ?? 100);
-                const current = !done && progress >= s.at;
-                return (
-                  <div key={i} className={`ob-step ${done ? 'done' : current ? 'cur' : ''}`}>
-                    <span className="ob-step-ic">{done ? <Check size={11} /> : current ? <span className="mini-spinner" /> : String(i + 1).padStart(2, '0')}</span>
-                    <span>{s.label}</span>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="ob-note"><ShieldCheck size={13} /> Solo leemos datos públicos con tu permiso. Tu contraseña de Steam nunca pasa por Güire.</div>
-          </>
+          </div>
         ) : (
-          <>
+          <div className="ob-error">
+            <div className="ob-top">
+              <Logo size={26} withText />
+              <span className="tag">SINCRONIZACIÓN</span>
+            </div>
             <div className="ob-error-ic"><AlertTriangle size={24} /></div>
             <h1 className="ob-title">No pudimos leer tu biblioteca</h1>
             <p className="ob-lead">{status.error || 'Tu perfil de Steam está en privado. Para que Güire pueda sincronizar tus juegos y logros, necesitas hacerlos públicos.'}</p>
@@ -133,8 +153,13 @@ export default function Onboarding() {
               <button className="btn btn-primary" onClick={retry} disabled={retrying}><RefreshCw size={14} className={retrying ? 'spin' : ''} /> {retrying ? 'Reintentando…' : 'Reintentar sincronización'}</button>
               <button className="btn btn-ghost" onClick={async () => { await api('/api/auth/logout', { method: 'POST' }); await refreshMe(); navigate('/login'); }}>Usar otra cuenta</button>
             </div>
-          </>
+          </div>
         )}
+      </div>
+
+      <div className="ob-foot">
+        <span><b>Güire {APP_VERSION}</b> · Primera sincronización · Solo datos públicos de Steam</span>
+        <span>Hecho por Chigüire.</span>
       </div>
     </div>
   );

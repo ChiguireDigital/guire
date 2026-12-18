@@ -1,4 +1,4 @@
-// Smoke test funcional y visual de Güire 0.9.4 (Edge headless + Playwright Core).
+// Smoke test funcional y visual de Güire 0.9.5 (Edge headless + Playwright Core).
 // Uso: node scripts/smoke-09.mjs   (requiere servidor en :8787)
 import { chromium } from 'playwright-core';
 
@@ -51,7 +51,7 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push('PAGEERROR: ' + e.message));
 page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('401') && !m.text().includes('404') && !m.text().includes('Failed to load resource')) errors.push(m.text()); });
-// Simula un juego de Steam abierto para probar el indicador Now Playing de la barra superior.
+// Simula un juego de Steam abierto para probar el indicador «Jugando» de la barra superior.
 const NOW_ROUTE = '**/api/local/now-playing';
 await page.route(NOW_ROUTE, (route) => route.fulfill({ json: { game: { appid: 1145360, name: 'Hades' } } }));
 
@@ -70,7 +70,7 @@ await page.waitForTimeout(1700);
 
 const bodyText = () => page.evaluate(() => document.body.innerText);
 const health = await page.evaluate(() => fetch('/api/health').then((r) => r.json()));
-ok('API /health responde versión 0.9.4 con nube activa', health.version === '0.9.4' && health.cloud === true, JSON.stringify(health));
+ok('API /health responde versión 0.9.5 con nube activa', health.version === '0.9.5' && health.cloud === true, JSON.stringify(health));
 const fontInfo = await page.evaluate(() => ({
   display: getComputedStyle(document.querySelector('.mast-title')).fontFamily,
   body: getComputedStyle(document.body).fontFamily,
@@ -78,9 +78,9 @@ const fontInfo = await page.evaluate(() => ({
   mono: getComputedStyle(document.querySelector('.tb-crumb')).fontFamily,
   loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family),
 }));
-ok('Tipografía 0.9.4: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
+ok('Tipografía 0.9.5: Bricolage Grotesque en títulos/logo, Instrument Sans en texto y JetBrains Mono en etiquetas', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
 const nowInfo = await page.evaluate(() => { const e = document.querySelector('.tb-now'); return e ? { text: e.innerText, label: e.getAttribute('aria-label'), sw: document.documentElement.scrollWidth, iw: innerWidth } : null; });
-ok('Barra superior: indicador Now Playing cuando Steam tiene un juego abierto', !!nowInfo && /Now playing/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
+ok('Barra superior: indicador «Jugando» cuando Steam tiene un juego abierto', !!nowInfo && /Jugando/i.test(nowInfo.text) && nowInfo.text.includes('Hades') && nowInfo.sw <= nowInfo.iw, JSON.stringify(nowInfo));
 
 const sideText = await page.locator('.sidebar').innerText();
 ok('Menú: Inicio, Logros, Amigos, Mis juegos, Ajustes; sin Tarjetas, Historial, Backlog ni Mi año', /Inicio/.test(sideText) && /Logros/.test(sideText) && /Amigos/.test(sideText) && /Mis juegos/.test(sideText) && /Ajustes/.test(sideText) && !/tarjetas|historial|backlog|mi año/i.test(sideText), sideText.replace(/\n+/g, ' | ').slice(0, 130));
@@ -94,7 +94,7 @@ const updateBox = await page.evaluate(() => {
   const a = su.getBoundingClientRect(); const b = ss.getBoundingClientRect();
   return { above: a.bottom <= b.top + 1, text: su.innerText, tag: btn?.tagName, href: btn?.getAttribute('href') || '' };
 });
-ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.4 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.4') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
+ok('Sidebar: bloque Actualizar encima de Apoyo, con versión 0.9.5 y enlace de respaldo a Releases en navegador', !!updateBox && updateBox.above && updateBox.text.includes('v0.9.5') && updateBox.tag === 'A' && updateBox.href === 'https://github.com/ChiguireDigital/guire/releases/latest', updateBox?.text.replace(/\n+/g, ' | '));
 ok('Sidebar: chip de usuario sin bandera de país', (await page.locator('.user-chip .country-flag').count()) === 0 && (await page.locator('.uc-meta').innerText()).includes('Steam'));
 const me = await page.evaluate(() => fetch('/api/me').then((r) => r.json()));
 ok('API /api/me: sin notificaciones, con vitrina de portadas y estado de nube', !('notifications' in me) && Array.isArray(me.vitrine) && me.vitrine.length === 5 && me.cloud?.enabled === true && me.cloud?.linked === false, `${me.vitrine?.length || 0} juegos en vitrina · nube ${JSON.stringify(me.cloud)}`);
@@ -198,14 +198,15 @@ ok('Detalle: dossier héroe con portada + logros visibles, plan completo, sin ba
 
 // ---------- MIS JUEGOS ----------
 await page.goto(BASE + '/juegos', { waitUntil: 'networkidle' });
-await page.waitForSelector('.lib-row', { timeout: 10000 });
+await page.waitForSelector('.game-grid .gcell', { timeout: 10000 });
 const libSummary = await page.locator('.lib-summary').innerText();
-ok('Mis juegos: índice tabular con "de tu cuenta", filtro Gratis y sin backlog', (await page.locator('.lib-row').count()) > 5 && libSummary.toLowerCase().includes('de tu cuenta') && (await page.getByRole('tab', { name: /^Gratis$/ }).count()) === 1 && !/backlog/i.test(await page.locator('.lib-panel').innerText()), libSummary.replace(/\s+/g, ' ').slice(0, 90));
+const gridCols = await page.locator('.game-grid').evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+ok('Mis juegos: cuadrícula Ledger de portadas con "de tu cuenta", filtro Gratis y sin backlog', (await page.locator('.gcell').count()) > 5 && gridCols === 6 && libSummary.toLowerCase().includes('de tu cuenta') && (await page.getByRole('tab', { name: /^Gratis$/ }).count()) === 1 && !/backlog/i.test(await page.locator('.game-grid').innerText()), `${await page.locator('.gcell').count()} celdas · ${gridCols} columnas · ${libSummary.replace(/\s+/g, ' ').slice(0, 76)}`);
 await page.locator('.lib-search input').fill('hades');
 await page.waitForTimeout(350);
-const hadesRows = await page.locator('.lib-row').count();
-const hadesNames = await page.locator('.lib-row .lib-name').allInnerTexts();
-ok('Mis juegos: la búsqueda filtra las filas', hadesRows >= 1 && hadesRows < 10 && hadesNames.every((n) => n.toLowerCase().includes('hades')), `"hades" → ${hadesRows} fila(s): ${hadesNames.map((n) => n.split('\n')[0]).join(', ')}`);
+const hadesRows = await page.locator('.gcell').count();
+const hadesNames = await page.locator('.gcell .gc-title').allInnerTexts();
+ok('Mis juegos: la búsqueda filtra la cuadrícula', hadesRows >= 1 && hadesRows < 10 && hadesNames.every((n) => n.toLowerCase().includes('hades')), `"hades" → ${hadesRows} celda(s): ${hadesNames.join(', ')}`);
 
 // ---------- LOGROS ----------
 await page.goto(BASE + '/logros', { waitUntil: 'networkidle' });
@@ -270,7 +271,7 @@ const flagImg = page.locator('.kv .country-flag img.flag').first();
 const flagSrc = (await flagImg.count()) ? await flagImg.getAttribute('src') : '';
 const setText = await bodyText();
 const setKickers = await page.locator('.set-panel .kicker').allInnerTexts();
-ok('Ajustes: secciones 01–06, banderita (Perú) en Cuenta, versión 0.9.4, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.4') && (await page.locator('.set-panel').count()) === 6 && setKickers.join('|').includes('04 — PRIVACIDAD') && setKickers.join('|').includes('05 — AYUDA') && setKickers.join('|').includes('06 — SESIÓN') && !setKickers.join('|').includes('USO DEL SERVICIO') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
+ok('Ajustes: secciones 01–06, banderita (Perú) en Cuenta, versión 0.9.5, GPL y sin textos cliché', !!flagSrc && flagSrc.includes('flagcdn.com/w40/pe.png') && setText.includes('Perú') && setText.includes('Güire 0.9.5') && (await page.locator('.set-panel').count()) === 6 && setKickers.join('|').includes('04 — PRIVACIDAD') && setKickers.join('|').includes('05 — AYUDA') && setKickers.join('|').includes('06 — SESIÓN') && !setKickers.join('|').includes('USO DEL SERVICIO') && setText.includes('SINCRONIZACIÓN EN LA NUBE') && setText.includes('GNU GPL v3') && setText.includes('Hecho por Chigüire') && (await page.locator('.settings-about a[href="https://github.com/ChiguireDigital/guire"]').count()) === 1 && !/Steam olvida|Recuperamos lo que Steam|Gratis, sin planes|sin planes ni candados|Diego Mayora|historia gamer|Güire Cloud/i.test(setText), flagSrc || 'sin bandera');
 ok('Ajustes: sin textos menores a 10 px', (await smallTextCount(page)) === 0);
 const upPanel = await page.evaluate(() => document.querySelector('.update-panel')?.innerText || '');
 ok('Ajustes: panel de actualizaciones con respaldo de descarga para navegador', upPanel.includes('ACTUALIZACIONES') && upPanel.includes('Descargar app para Windows') && (await page.locator('.update-panel a[href$="/releases/latest"]').count()) === 1, upPanel.replace(/\n+/g, ' | ').slice(0, 140));

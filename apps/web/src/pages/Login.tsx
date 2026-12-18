@@ -47,9 +47,10 @@ export default function Login() {
       <div className="access-drag" data-tauri-drag-region="" aria-hidden="true" />
       <WindowControls className="win-controls-float" />
       <section className="login-left">
-        <div className="login-brand"><Logo size={32} withText /></div>
+        <div className="login-brand"><Logo size={27} withText /><span className="login-brand-note">Registro de juego</span></div>
 
         <div className="login-art" aria-hidden="true">
+          <div className="login-stage-head"><span>Tu biblioteca de Steam</span><span>Vista previa</span></div>
           <div className="login-shelf">
             {SHELF.map((g, i) => (
               <Cover key={g.appid} appid={g.appid} name={g.name} className={`login-cover lc-${i}`} eager />
@@ -103,10 +104,10 @@ export default function Login() {
             </button>
           </div>
 
-          <div className="login-foot">
-            <span>Güire nunca ve tu contraseña.</span>
-            <button type="button" className="login-report" onClick={openFeedback}>Reportar un problema</button>
-          </div>
+        </div>
+        <div className="login-foot">
+          <span>Güire nunca ve tu contraseña.</span>
+          <button type="button" className="login-report" onClick={openFeedback}>Reportar un problema</button>
         </div>
       </section>
     </div>
