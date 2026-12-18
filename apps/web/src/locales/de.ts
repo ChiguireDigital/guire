@@ -89,7 +89,6 @@ const de: Record<string, string> = {
   'update.errSignature': 'Die Update-Signatur ist ungültig. Lade sie manuell von GitHub Releases herunter.',
   'update.errRetry': 'Update konnte nicht geprüft werden. Versuche es erneut.',
 
-  'login.kicker': 'Spielprotokoll',
   'login.shelfHead': 'Deine Steam-Bibliothek',
   'login.shelfPreview': 'Vorschau',
   'login.shelfCount': '214 SPIELE',

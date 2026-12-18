@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { api } from './api';
 import { AlertCircle, Check, Copy, ExternalLink, X } from 'lucide-react';
 import { useI18n } from './i18n';
-import { openExternal } from './external';
+import { openExternal, syncWidgetAuth } from './external';
 import FeedbackModal from './components/FeedbackModal';
 
 const Ctx = createContext<any>(null);
@@ -22,9 +22,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
     try {
       const d = await api('/api/me', { fresh: true });
       setMe(d);
+      syncWidgetAuth(true);
       return d;
     } catch {
       setMe(null);
+      syncWidgetAuth(false);
       return null;
     }
   }, []);

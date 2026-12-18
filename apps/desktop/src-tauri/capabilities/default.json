@@ -15,6 +15,7 @@
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",
     "core:window:allow-start-dragging",
-    "allow-open-external"
+    "allow-open-external",
+    "allow-set-widget-logged-in"
   ]
 }

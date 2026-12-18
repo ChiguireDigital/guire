@@ -89,7 +89,6 @@ const en: Record<string, string> = {
   'update.errSignature': 'The update signature is invalid. Download it manually from GitHub Releases.',
   'update.errRetry': "We couldn't check for updates. Please try again.",
 
-  'login.kicker': 'Game log',
   'login.shelfHead': 'Your Steam library',
   'login.shelfPreview': 'Preview',
   'login.shelfCount': '214 GAMES',

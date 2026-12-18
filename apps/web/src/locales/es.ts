@@ -89,7 +89,6 @@ const es: Record<string, string> = {
   'update.errSignature': 'La firma de la actualización no es válida. Descárgala manualmente desde GitHub Releases.',
   'update.errRetry': 'No pudimos comprobar la actualización. Inténtalo de nuevo.',
 
-  'login.kicker': 'Registro de juego',
   'login.shelfHead': 'Tu biblioteca de Steam',
   'login.shelfPreview': 'Vista previa',
   'login.shelfCount': '214 JUEGOS',

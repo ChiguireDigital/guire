@@ -57,6 +57,12 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.9
+
+- **Steam sign-in fixed:** clicking your account or **Sign in with Steam** on the login screen now opens Steam's OpenID page instead of being blocked by the window's local-only navigation guard.
+- **No widget on the login screen:** the game widget and its timer stay hidden until a user is signed in and hide immediately on sign-out.
+- **Login screen design refinements:** small visual cleanup on the sign-in screen.
+
 ## What's new in 0.11.8
 
 - **Automatic update checks:** Güire checks for new releases shortly after launch and every 5 minutes. When a newer version exists, the sidebar and Settings update panel show **Update available** (*Actualización disponible*); clicking it downloads, verifies, and installs the update as usual, without downloading automatically.

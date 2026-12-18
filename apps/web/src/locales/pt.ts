@@ -89,7 +89,6 @@ const pt: Record<string, string> = {
   'update.errSignature': 'A assinatura da atualização é inválida. Baixe manualmente pelo GitHub Releases.',
   'update.errRetry': 'Não foi possível verificar a atualização. Tente novamente.',
 
-  'login.kicker': 'Registro de jogo',
   'login.shelfHead': 'Sua biblioteca do Steam',
   'login.shelfPreview': 'Prévia',
   'login.shelfCount': '214 JOGOS',

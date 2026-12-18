@@ -2,6 +2,21 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.9] - 2026-12-18
+
+Steam sign-in fix (account selection on the login screen) and small design refinements on the login screen.
+
+### Fixed
+
+- **Steam sign-in blocked by the main-window navigation guard:** `on_navigation(local_navigation_allowed)` only allowed `127.0.0.1`/`localhost`, so `/api/auth/steam`'s redirect to `https://steamcommunity.com/openid/login` was rejected and clicking any local account or "Sign in with Steam" kept the app on `/login`. Added `main_navigation_allowed()` in `apps/desktop/src-tauri/src/lib.rs`, which allows local navigation plus HTTPS `steamcommunity.com`, `*.steamcommunity.com`, `steampowered.com`, and `*.steampowered.com`; the main window uses it while the widget window keeps `local_navigation_allowed`.
+- **Game widget no longer appears before sign-in:** added `logged_in: AtomicBool` to `WidgetRuntime`, included in `apply_widget_visibility()`, `toggle_widget_with_hotkey()`, and the low-level hook. New Tauri command `set_widget_logged_in` (managed via `WidgetState`, declared in `build.rs`/`capabilities/default.json` as `allow-set-widget-logged-in`) lets `store.tsx`'s `refreshMe()` call `syncWidgetAuth(true/false)`; the widget stays hidden on the login screen and hides on sign-out, and Alt+Z is passed through while logged out.
+- **Login screen design:** small visual design refinements on the sign-in screen.
+
+### Tests
+
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; 537 locale keys aligned; `shots.mjs` 19 screenshots; `npm audit` 0.
+- Installed 0.11.8 → 0.11.9: automatic check detected 0.11.9 while running and displayed **Actualización disponible** in the sidebar and Settings; clicking it downloaded and installed 0.11.9 keeping Spanish and data. Login screen on 0.11.9: clicking a local Steam account navigates to `https://steamcommunity.com/openid/login?...`; with a forced running game the widget shows while signed in and hides after sign-out on the login screen.
+
 ## [0.11.8] - 2026-12-18
 
 Automatic update checks every 5 minutes with an "Update available" prompt.
@@ -15,7 +30,7 @@ Automatic update checks every 5 minutes with an "Update available" prompt.
 ### Tests
 
 - `update-logic` unit tests: 18 assertions covering interval/delay constants, background state transitions, non-interruption of manual flows, and label/status mapping.
-- Installed 0.11.8 (CDP): automatic check updates the sidebar to **Al día** with no click (~4 s); mocked newer version `0.99.0` produces **Actualización disponible** in the sidebar and **Actualización disponible (v0.99.0). Pulsa para descargar e instalar.** in Settings, with the button enabled and 0 console errors.
+- Installed 0.11.8 (real update 0.11.7 → 0.11.8): automatic check updates the sidebar to **Al día** with no click (~4 s); when 0.11.9 was published while 0.11.8 was open, the background check detected it and produced **Actualización disponible** in the sidebar and **Actualización disponible (v0.11.9). Pulsa para descargar e instalar.** in Settings (`phase-update-available`, button enabled, 0 console errors); clicking it installed 0.11.9.
 - `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `npm audit` 0.
 - Real update **0.11.7 → 0.11.8** from the installed app, keeping Spanish preference and data.
 
@@ -532,6 +547,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.9]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.9
 [0.11.8]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.8
 [0.11.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.7
 [0.11.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.6

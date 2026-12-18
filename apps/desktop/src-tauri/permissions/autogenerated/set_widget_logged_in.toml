@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-widget-logged-in"
+description = "Enables the set_widget_logged_in command without any pre-configured scope."
+commands.allow = ["set_widget_logged_in"]
+
+[[permission]]
+identifier = "deny-set-widget-logged-in"
+description = "Denies the set_widget_logged_in command without any pre-configured scope."
+commands.deny = ["set_widget_logged_in"]

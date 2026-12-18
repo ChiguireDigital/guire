@@ -89,7 +89,6 @@ const fr: Record<string, string> = {
   'update.errSignature': 'La signature de la mise à jour est invalide. Téléchargez-la manuellement depuis GitHub Releases.',
   'update.errRetry': 'Impossible de vérifier la mise à jour. Réessayez.',
 
-  'login.kicker': 'Journal de jeu',
   'login.shelfHead': 'Votre bibliothèque Steam',
   'login.shelfPreview': 'Aperçu',
   'login.shelfCount': '214 JEUX',

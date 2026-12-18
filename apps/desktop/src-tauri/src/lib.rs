@@ -423,7 +423,20 @@ fn position_widget(widget: &tauri::WebviewWindow) {
 struct WidgetRuntime {
     enabled: AtomicBool,
     running: AtomicBool,
+    logged_in: AtomicBool,
     hidden_by_hotkey: AtomicBool,
+}
+
+struct WidgetState(std::sync::Arc<WidgetRuntime>);
+
+/// Keeps the game widget hidden until a user is signed in (for example on the login screen).
+#[tauri::command]
+fn set_widget_logged_in(app: AppHandle, state: tauri::State<'_, WidgetState>, logged_in: bool) {
+    state.0.logged_in.store(logged_in, Ordering::SeqCst);
+    if !logged_in {
+        state.0.hidden_by_hotkey.store(false, Ordering::SeqCst);
+    }
+    apply_widget_visibility(&app, &state.0);
 }
 
 fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
@@ -432,6 +445,7 @@ fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
     };
     let want = runtime.enabled.load(Ordering::SeqCst)
         && runtime.running.load(Ordering::SeqCst)
+        && runtime.logged_in.load(Ordering::SeqCst)
         && !runtime.hidden_by_hotkey.load(Ordering::SeqCst);
     let visible = w.is_visible().unwrap_or(false);
     if want && !visible {
@@ -449,7 +463,10 @@ static HOTKEY_Z_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
 fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &WidgetRuntime) {
-    if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
+    if runtime.enabled.load(Ordering::SeqCst)
+        && runtime.running.load(Ordering::SeqCst)
+        && runtime.logged_in.load(Ordering::SeqCst)
+    {
         let hidden = runtime.hidden_by_hotkey.load(Ordering::SeqCst);
         runtime.hidden_by_hotkey.store(!hidden, Ordering::SeqCst);
         apply_widget_visibility(app, runtime);
@@ -480,7 +497,10 @@ unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam:
                     let shift_down = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
                     if alt_down && !ctrl_down && !shift_down {
                         if let Some((app, runtime)) = HOTKEY_CTX.get() {
-                            if runtime.enabled.load(Ordering::SeqCst) && runtime.running.load(Ordering::SeqCst) {
+                            if runtime.enabled.load(Ordering::SeqCst)
+                                && runtime.running.load(Ordering::SeqCst)
+                                && runtime.logged_in.load(Ordering::SeqCst)
+                            {
                                 toggle_widget_with_hotkey(app, runtime);
                                 return 1;
                             }
@@ -545,6 +565,23 @@ fn local_navigation_allowed(url: &tauri::Url) -> bool {
     matches!(url.scheme(), "tauri" | "about" | "data" | "blob")
         || (matches!(url.scheme(), "http" | "https")
             && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")))
+}
+
+/// The main window additionally allows Steam's OpenID login pages so the sign-in redirect can run.
+/// Without this, clicking a local account or "Sign in with Steam" lands on /api/auth/steam, whose
+/// redirect to steamcommunity.com was blocked by the local-only navigation guard.
+fn main_navigation_allowed(url: &tauri::Url) -> bool {
+    if local_navigation_allowed(url) {
+        return true;
+    }
+    url.scheme() == "https"
+        && matches!(
+            url.host_str(),
+            Some(h) if h == "steamcommunity.com"
+                || h.ends_with(".steamcommunity.com")
+                || h == "steampowered.com"
+                || h.ends_with(".steampowered.com")
+        )
 }
 
 fn api_ready(port: u16) -> bool {
@@ -841,8 +878,8 @@ pub fn run() {
             .decorations(false)
             .center()
             .visible(false)
-            // The main window may only navigate to its own local origin (prevents remote phishing/XSS).
-            .on_navigation(local_navigation_allowed)
+            // The main window may navigate to its local origin and Steam's OpenID login pages only.
+            .on_navigation(main_navigation_allowed)
             .build()?;
 
             let win_close = win.clone();
@@ -890,8 +927,10 @@ pub fn run() {
             let widget_runtime = std::sync::Arc::new(WidgetRuntime {
                 enabled: AtomicBool::new(widget_on),
                 running: AtomicBool::new(false),
+                logged_in: AtomicBool::new(false),
                 hidden_by_hotkey: AtomicBool::new(false),
             });
+            app.manage(WidgetState(widget_runtime.clone()));
             let widget = CheckMenuItem::with_id(
                 app,
                 "widget",
@@ -1036,7 +1075,12 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![get_steam_accounts, get_steam_status, open_external])
+        .invoke_handler(tauri::generate_handler![
+            get_steam_accounts,
+            get_steam_status,
+            open_external,
+            set_widget_logged_in
+        ])
         .build(tauri::generate_context!())
         .expect("failed to run Güire")
         .run(|app, event| match event {
