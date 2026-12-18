@@ -10,6 +10,13 @@ const OUT = path.resolve('docs/screenshots');
 fs.rmSync(OUT, { recursive: true, force: true });
 fs.mkdirSync(OUT, { recursive: true });
 
+// Previews always use the default English UI, even when the dev database has existing users.
+await fetch(BASE + '/api/prefs', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify({ language: 'en' }),
+}).catch(() => {});
+
 const browser = await chromium.launch({ executablePath: EDGE, headless: true });
 const ctx = await browser.newContext({ viewport: { width: 1200, height: 740 }, deviceScaleFactor: 1 });
 const page = await ctx.newPage();

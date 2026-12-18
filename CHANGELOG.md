@@ -2,6 +2,22 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.1] - 2026-12-18
+
+Language preference persistence fix: fresh installs open in English and existing installations keep Spanish across restarts and updates.
+
+### Fixed
+
+- **Saved language lost on each launch:** the desktop app serves the UI from a different random `127.0.0.1` port on every start, so `localStorage.guire_lang` belonged to an old origin and was empty on the next launch. Language is now persisted by the local backend in `app_cache` (`ui_lang:v1`) through `GET /api/prefs` and `POST /api/prefs`, shared by the main window and the game widget independently of the port.
+- **Initial preference:** with no stored preference, `initialUiLanguage()` returns `en` for a fresh database (no users) and `es` for an existing installation (users already present, including demo-only), persisting the choice on first read.
+- **Settings changes:** `I18nProvider` loads `/api/prefs` on startup before rendering, falls back to `localStorage` and then English if the request fails, and saves every change with `POST /api/prefs` (validated against `es/en/pt/fr/de`).
+
+### Tests
+
+- `prefs-test.mjs`: **8/8** OK (fresh install → English persisted; invalid language 400; save Spanish; restart keeps Spanish; save English; existing installation with users → Spanish persisted).
+- `smoke-09.mjs`: **73/73** OK; `shots.mjs`: **19 screenshots** in English; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10.
+- Real update **0.11.0 → 0.11.1** from the installed app: existing account kept Spanish via stored `/api/prefs`, data preserved, game widget verified with a simulated running game, 0 console errors.
+
 ## [0.11.0] - 2026-12-18
 
 English repository and English-first interface, preserving Spanish for existing users; adds the taskbar game widget.
@@ -401,6 +417,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.1
 [0.11.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.0
 [0.10.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.1

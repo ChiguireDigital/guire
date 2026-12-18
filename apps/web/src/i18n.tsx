@@ -20,13 +20,39 @@ type I18nValue = {
 const Ctx = createContext<I18nValue | null>(null);
 const tables = new Map<Lang, Record<string, string>>([['en', MESSAGES_EN]]);
 
-function detectLang(): Lang {
+function isValidLang(value: unknown): value is Lang {
+  return typeof value === 'string' && LANGS.some((l) => l.code === value);
+}
+
+function localLang(): Lang {
   try {
-    // Existing users keep whatever language they already chose (including Spanish); new installs open in English.
     const saved = window.localStorage.getItem('guire_lang');
-    if (saved && LANGS.some((l) => l.code === saved)) return saved as Lang;
+    if (isValidLang(saved)) return saved;
   } catch { /* noop */ }
   return 'en';
+}
+
+/** The backend stores the language independently of the random localhost port used on each launch. */
+async function fetchPrefLang(): Promise<Lang | null> {
+  try {
+    const r = await fetch('/api/prefs', { cache: 'no-store' });
+    if (!r.ok) return null;
+    const d = await r.json();
+    return isValidLang(d?.language) ? d.language : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistLang(next: Lang): void {
+  try { window.localStorage.setItem('guire_lang', next); } catch { /* noop */ }
+  try {
+    void fetch('/api/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ language: next }),
+    }).catch(() => {});
+  } catch { /* noop */ }
 }
 
 async function loadTable(lang: Lang): Promise<Record<string, string>> {
@@ -41,37 +67,39 @@ async function loadTable(lang: Lang): Promise<Record<string, string>> {
   }
 }
 
-const initialLang = detectLang();
-const initialInfo = LANGS.find((l) => l.code === initialLang) || LANGS[0];
-setFormatLocale(initialInfo.locale);
-
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>(initialLang);
-  const [table, setTable] = useState<Record<string, string>>(() => tables.get(initialLang) || MESSAGES_EN);
-  const [ready, setReady] = useState<boolean>(() => tables.has(initialLang));
+  const [lang, setLangState] = useState<Lang>('en');
+  const [table, setTable] = useState<Record<string, string>>(MESSAGES_EN);
+  const [ready, setReady] = useState(false);
   const info = LANGS.find((l) => l.code === lang) || LANGS[0];
 
   useEffect(() => {
     let alive = true;
-    if (!tables.has(initialLang)) {
-      loadTable(initialLang).then((tab) => {
-        if (!alive) return;
-        setTable(tab);
-        setReady(true);
-      });
-    }
+    (async () => {
+      // Saved preference (default English for fresh installs; existing installs keep Spanish) wins over localStorage.
+      const serverLang = await fetchPrefLang();
+      const next = serverLang || localLang();
+      const tab = await loadTable(next);
+      if (!alive) return;
+      const found = LANGS.find((l) => l.code === next) || LANGS[0];
+      setFormatLocale(found.locale);
+      setTable(tab);
+      setLangState(next);
+      setReady(true);
+      try { window.localStorage.setItem('guire_lang', next); } catch { /* noop */ }
+    })();
     return () => { alive = false; };
   }, []);
 
   useEffect(() => {
     document.documentElement.lang = lang;
-    try { window.localStorage.setItem('guire_lang', lang); } catch { /* noop */ }
   }, [lang]);
 
   const setLang = useCallback((next: Lang) => {
     const found = LANGS.find((l) => l.code === next);
     if (!found) return;
     setFormatLocale(found.locale);
+    persistLang(next);
     const cached = tables.get(next);
     if (cached) {
       setTable(cached);

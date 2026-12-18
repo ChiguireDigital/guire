@@ -590,6 +590,30 @@ app.get('/api/local/now-playing-info', (c) => {
   }
 });
 
+// ---------- UI language preference (persists across random localhost ports) ----------
+const UI_LANGS = ['es', 'en', 'pt', 'fr', 'de'];
+const UI_LANG_KEY = 'ui_lang:v1';
+
+function initialUiLanguage(): string {
+  const cached = cacheGet(UI_LANG_KEY, 20 * 365 * 86400);
+  if (cached && UI_LANGS.includes(cached.language)) return String(cached.language);
+  // Existing installations keep Spanish (the previous interface language); fresh installs open in English.
+  const users = Number((get('SELECT COUNT(*) AS c FROM users') as any)?.c || 0);
+  const lang = users > 0 ? 'es' : 'en';
+  cacheSet(UI_LANG_KEY, { language: lang });
+  return lang;
+}
+
+app.get('/api/prefs', (c) => c.json({ language: initialUiLanguage() }));
+
+app.post('/api/prefs', async (c) => {
+  const body: any = await c.req.json().catch(() => ({}));
+  const language = String(body?.language || '');
+  if (!UI_LANGS.includes(language)) return c.json({ error: 'Invalid language' }, 400);
+  cacheSet(UI_LANG_KEY, { language });
+  return c.json({ ok: true, language });
+});
+
 /** Problem report: text + optional screenshot. Forwarded to the cloud and associated with the SteamID if there is a session. */
 app.post('/api/feedback', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));

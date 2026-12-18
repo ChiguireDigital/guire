@@ -57,6 +57,10 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer, system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.1
+
+- **Saved language now persists:** the installed app uses a random localhost port on every launch, so the language preference is now stored by the local backend (`GET/POST /api/prefs`) instead of relying only on per-origin `localStorage`. Fresh installs open in English and persist it; existing installations with accounts already present keep Spanish, and changing the language in **Settings → App language** survives restarts, updates, and applies to the game widget too.
+
 ## What's new in 0.11.0
 
 - **English repository and English-first UI:** all documentation, comments, scripts, Worker/admin text, and desktop messages are now in English. Fresh installations open in English; Spanish (and the other languages) remain available in **Settings → App language**, and anyone who already had Spanish saved keeps it after updating.
