@@ -27,7 +27,7 @@ Alt+Z reliability fix: the widget shortcut works even when another app already o
 
 ### Tests
 
-- Installed 0.11.3 (real NVIDIA hotkey conflict reproduced and handled): Alt+Z hides the widget (`Visible=False`) and shows it again; widget geometry fixed at `L=1453 T=816 R=1697 B=902` inside the `1707×912` logical work area at 150% scaling; Settings switch writes `widget.json` and the tray sync hides/shows the widget within 5 s; support modal Ko-fi link opens the default browser via `open_external`.
+- Installed 0.11.3 (real NVIDIA hotkey conflict reproduced and handled): Alt+Z hides the widget (`Visible=False`) and shows it again; widget geometry fixed at `L=1453 T=816 R=1697 B=902` inside the `1707×912` logical work area at 150% scaling; Settings switch writes `widget.json` and the tray sync hides/shows the widget within 5 s. External-link opening from the installed app was completed in 0.11.4.
 - `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots; `npm audit` 0.
 - Real update **0.11.2 → 0.11.3** from the installed app, preserving Spanish preference and data.
 
@@ -38,7 +38,7 @@ Widget positioning, global Alt+Z shortcut, widget toggle in Settings, external l
 ### Fixed
 
 - **Widget clipped off the right edge on HiDPI displays:** `position_widget()` in `lib.rs` now measures the real physical `outer_size()` of the widget window and scales the margin/taskbar offset with `scale_factor()` before subtracting from the physical work area (`SystemParametersInfoW(SPI_GETWORKAREA)`). Previously it subtracted logical design dimensions (244×86) from physical work-area coordinates, so at 150% scaling the real 366×129 window overflowed the right edge.
-- **Ko-fi (and other external links) did not open:** the installed webview blocks remote navigation. Added Tauri command `open_external(url)` (validates `http`/`https`, runs Windows `ShellExecuteW("open", url)`) and `apps/web/src/external.ts → openExternal()`, used by the support modal, Settings, Game Detail guide links, and sidebar update fallback. In browser mode it falls back to `window.open`.
+- **Ko-fi (and other external links) did not open:** the installed webview blocks remote navigation. Added Tauri command `open_external(url)` (validates `http`/`https`, runs Windows `ShellExecuteW("open", url)`) and `apps/web/src/external.ts → openExternal()`, used by the support modal, Settings, Game Detail guide links, and sidebar update fallback. In browser mode it falls back to `window.open`. (The installed desktop app needed the explicit `allow-open-external` ACL permission added in 0.11.4.)
 - **Support registration removed:** the support modal no longer shows reference amounts, the “I already supported / record support” button, or the thank-you box; it only lists copy/open actions for the configured methods. `recordSupport` was removed from the app context and the modal copy in all 5 languages no longer mentions recording support.
 - **Game widget off-screen / keyboard / settings:**
   - Global Windows hotkey **Alt+Z** (`RegisterHotKey(MOD_ALT|MOD_NOREPEAT, VK_Z)` on a dedicated message-loop thread) toggles widget visibility while a game is running; `WidgetRuntime` shares `enabled`, `running`, and `hidden_by_hotkey` state between the tray thread, tray menu, and hotkey thread. The per-session hidden flag resets when the game changes/stops.
