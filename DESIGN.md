@@ -13,7 +13,7 @@ The direction takes **concrete principles** from real products without copying t
 
 Core rule: **if an element does not communicate hierarchy, state, or data, it is removed**.
 
-### Prohibited patterns (what looked like an "AI-generated interface")
+### Prohibited patterns (generic template clichés)
 - Grids of identical cards with an icon in a colored square + title + number + bar.
 - 16–24 px radii on everything (containers, buttons, inputs, avatars).
 - Cyan→violet gradients, neon orbs, glows, and diffuse shadows everywhere.
