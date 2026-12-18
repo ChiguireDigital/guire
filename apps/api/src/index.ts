@@ -10,6 +10,7 @@ import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.t
 import { seedDemo } from './demo.ts';
 import { startSync, isSyncRunning, lightSync } from './sync.ts';
 import { queueGameArt } from './art.ts';
+import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
 import {
   cloudEnabled, deleteCloudAccount, getCloudSteamId, hasCloudSync,
@@ -411,11 +412,14 @@ function nextUnlockedAchievement(userId: number, appid: number) {
 }
 
 function getKpis(userId: number) {
+  const pricing = getUserPricing(userId);
   const totals: any = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId);
   const ach: any = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId);
   const val: any = get(
-    `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-     WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+    `SELECT COALESCE(SUM(gp.price_cents), 0) AS v FROM user_games ug
+     JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+     WHERE ug.user_id = ? AND ug.is_family = 0 AND gp.price_cents IS NOT NULL AND gp.price_cents > 0`,
+    pricing.country, userId
   );
   const totalMinutes = Number(totals?.minutes || 0);
   const valueCents = Number(val?.v || 0);
@@ -431,17 +435,21 @@ function getKpis(userId: number) {
     familyGameCount: Number(familyRow?.c || 0),
     achievementsUnlocked: Number(ach?.c || 0),
     libraryValueCents: valueCents,
+    libraryValueCurrency: pricing.currency,
     costPerHourCents: totalMinutes > 0 ? Math.round(valueCents / (totalMinutes / 60)) : 0,
   };
 }
 
 function topGames(userId: number, limit = 5) {
   const pm = progressMap(userId);
+  const pricing = getUserPricing(userId);
   const totalMin = getKpis(userId).totalMinutes || 1;
   const rows = all(
-    `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, ug.is_family, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres, g.price_cents, g.price_currency
+    `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, ug.is_family, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres,
+            gp.price_cents AS pricing_price_cents, gp.currency AS pricing_currency
      FROM user_games ug JOIN games g ON g.appid = ug.appid
-     WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC LIMIT ?`, userId, limit
+     LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+     WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC LIMIT ?`, pricing.country, userId, limit
   );
   return rows.map((r: any) => ({
     appid: Number(r.appid),
@@ -456,8 +464,8 @@ function topGames(userId: number, limit = 5) {
     playtimeHours: Math.round((Number(r.playtime_forever) / 60) * 10) / 10,
     sharePct: Math.round((Number(r.playtime_forever) / totalMin) * 100),
     completion: pm.get(Number(r.appid)) || null,
-    priceCents: r.price_cents,
-    priceCurrency: r.price_currency,
+    priceCents: r.pricing_price_cents,
+    priceCurrency: r.pricing_currency || pricing.currency,
   }));
 }
 
@@ -764,11 +772,15 @@ app.get('/api/games', (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'No autenticado' }, 401);
   const userId = Number(user.id);
+  const pricing = pricingOfUser(user);
   const pm = progressMap(userId);
   const rows = all(
     `SELECT ug.appid, ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.has_stats, ug.is_free, ug.is_family,
-            g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.genres, g.price_cents, g.price_currency, g.discount_percent, g.short_description, g.release_date
-     FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC`, userId
+            g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.genres, g.short_description, g.release_date,
+            gp.price_cents AS pricing_price_cents, gp.currency AS pricing_currency, gp.discount_percent AS pricing_discount_percent
+     FROM user_games ug JOIN games g ON g.appid = ug.appid
+     LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+     WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC`, pricing.country, userId
   );
   const games = rows.map((r: any) => ({
     appid: Number(r.appid), name: r.name, iconUrl: r.icon_url,
@@ -779,7 +791,7 @@ app.get('/api/games', (c) => {
     playtime2WeeksMinutes: Number(r.playtime_2weeks || 0),
     lastPlayed: r.rtime_last_played ? Number(r.rtime_last_played) : null,
     completion: pm.get(Number(r.appid)) || null,
-    priceCents: r.price_cents, priceCurrency: r.price_currency, discountPercent: Number(r.discount_percent || 0),
+    priceCents: r.pricing_price_cents, priceCurrency: r.pricing_currency || pricing.currency, discountPercent: Number(r.pricing_discount_percent || 0),
   }));
   const missingArt = rows.filter((r: any) => !r.cover_image || !r.card_image || !r.header_image).map((r: any) => Number(r.appid));
   if (missingArt.length) queueGameArt(missingArt);
@@ -795,9 +807,14 @@ app.get('/api/games/:appid', async (c) => {
   const userId = Number(user.id);
   const appid = Number(c.req.param('appid'));
   if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
+  const pricing = pricingOfUser(user);
   const row = get(
-    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*
-     FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? AND ug.appid = ?`, userId, appid
+    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*,
+            gp.price_cents AS pricing_price_cents, gp.currency AS pricing_currency,
+            gp.price_initial_cents AS pricing_price_initial_cents, gp.discount_percent AS pricing_discount_percent
+     FROM user_games ug JOIN games g ON g.appid = ug.appid
+     LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+     WHERE ug.user_id = ? AND ug.appid = ?`, pricing.country, userId, appid
   );
   if (!row) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
   if (!user.is_demo && (!row.cover_image || !row.card_image || !row.hero_image)) queueGameArt([appid]);
@@ -823,8 +840,8 @@ app.get('/api/games/:appid', async (c) => {
     game: {
       appid, name: row.name, iconUrl: row.icon_url, coverImage: row.cover_image || null, cardImage: row.card_image || null, headerImage: row.header_image, heroImage: row.hero_image || null,
       genres: parseJson<string[]>(row.genres, []), categories: parseJson<string[]>(row.categories, []),
-      priceCents: row.price_cents, priceCurrency: row.price_currency, priceInitialCents: row.price_initial_cents,
-      discountPercent: row.discount_percent, releaseDate: row.release_date, shortDescription: row.short_description,
+      priceCents: row.pricing_price_cents, priceCurrency: row.pricing_currency || pricing.currency, priceInitialCents: row.pricing_price_initial_cents,
+      discountPercent: row.pricing_discount_percent ?? 0, releaseDate: row.release_date, shortDescription: row.short_description,
     },
     userGame: {
       playtimeHours: Math.round((Number(row.playtime_forever) / 60) * 10) / 10,

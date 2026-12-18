@@ -48,7 +48,7 @@ function gameName(i: number): string {
 export function seedDemo(): any {
   const existing = get('SELECT * FROM users WHERE steamid64 = ?', DEMO_STEAMID);
   // La demo se regenera cada día para que «Hoy» y la semana actual siempre tengan actividad reciente
-  const isFresh = cacheGet('demo_seed_version', 20 * 365 * 86400) === 6 && cacheGet('demo_seed_day', 20 * 365 * 86400) === todayLima();
+  const isFresh = cacheGet('demo_seed_version', 20 * 365 * 86400) === 7 && cacheGet('demo_seed_day', 20 * 365 * 86400) === todayLima();
   if (existing && isFresh) return existing;
   if (existing) {
     // Reseed de la demo sin tocar los datos de usuarios reales: conservamos el catálogo de juegos que ellos posean
@@ -57,7 +57,10 @@ export function seedDemo(): any {
     );
     run('DELETE FROM users WHERE id = ?', existing.id);
     for (const g of all('SELECT appid FROM games WHERE is_demo = 1')) {
-      if (!keep.has(Number(g.appid))) run('DELETE FROM games WHERE appid = ?', Number(g.appid));
+      if (!keep.has(Number(g.appid))) {
+        run('DELETE FROM games WHERE appid = ?', Number(g.appid));
+        run('DELETE FROM game_prices WHERE appid = ?', Number(g.appid));
+      }
     }
     // Solo se limpian los logros sintéticos de la demo (appids 990000000+); nunca los de juegos reales
     run('DELETE FROM achievements_catalog WHERE appid >= 990000000');
@@ -122,8 +125,8 @@ export function seedDemo(): any {
   tx(() => {
     // 2) Usuario
     const userRes = run(
-      `INSERT INTO users (steamid64, persona_name, avatar_url, profile_url, country, account_created, visibility_state, is_private, plus, is_demo, steam_level, steam_xp, created_at, last_sync_at, sync_status, sync_progress, sync_message)
-       VALUES (?, ?, '/demo-avatar.svg', NULL, 'PE', ?, 3, 0, 0, 1, 47, 47800, ?, ?, 'done', 100, 'Listo')`,
+      `INSERT INTO users (steamid64, persona_name, avatar_url, profile_url, country, pricing_country, pricing_currency, account_created, visibility_state, is_private, plus, is_demo, steam_level, steam_xp, created_at, last_sync_at, sync_status, sync_progress, sync_message)
+       VALUES (?, ?, '/demo-avatar.svg', NULL, 'PE', 'PE', 'PEN', ?, 3, 0, 0, 1, 47, 47800, ?, ?, 'done', 100, 'Listo')`,
       DEMO_STEAMID, 'DiegoP', now - Math.floor(9.2 * 365.25 * 86400), createdTs, now
     );
     const userId = Number(userRes.lastInsertRowid);
@@ -132,6 +135,14 @@ export function seedDemo(): any {
       `INSERT INTO games (appid, name, icon_url, header_image, genres, categories, price_cents, price_currency, release_date, short_description, achievements_total, details_fetched_at, is_demo)
        VALUES (?, ?, NULL, NULL, ?, NULL, ?, 'PEN', NULL, NULL, ?, ?, 1)
        ON CONFLICT(appid) DO NOTHING`
+    );
+    const insPriceGen = db.prepare(
+      `INSERT OR REPLACE INTO game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)
+       VALUES (?, 'PE', 'PEN', ?, ?, 0, ?)`
+    );
+    const insPriceKeep = db.prepare(
+      `INSERT OR IGNORE INTO game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)
+       VALUES (?, 'PE', 'PEN', ?, ?, 0, ?)`
     );
     const insUserGame = db.prepare(
       `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, rtime_last_played, has_stats, first_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -147,6 +158,8 @@ export function seedDemo(): any {
     for (const g of library) {
       const totalAch = g.hours > 0 ? g.totalAch : 0;
       insGame.run(g.appid, g.name, JSON.stringify(g.genres), g.price, totalAch, now);
+      // Precios de juegos reales en la demo quedan como "antiguos" (fetched_at=1) para que una cuenta real de PE los refresque de Steam.
+      (g.isGenerated ? insPriceGen : insPriceKeep).run(g.appid, g.price, g.price, g.isGenerated ? now : 1);
       if (g.hours > 0) {
         played.push(g);
         const last = now - g.lastPlayedDaysAgo * 86400;
@@ -307,7 +320,8 @@ export function seedDemo(): any {
     }
   });
 
-  cacheSet('demo_seed_version', 6);
+  cacheSet('pricecur:v2:PE', { currency: 'PEN' });
+  cacheSet('demo_seed_version', 7);
   cacheSet('demo_seed_day', todayLima());
   return get('SELECT * FROM users WHERE steamid64 = ?', DEMO_STEAMID)!;
 }

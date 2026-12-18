@@ -30,9 +30,19 @@ export function fmtHours(h: number | null | undefined): string {
   return nf1.format(v).replace(/[.,]0$/, '');
 }
 
+const CURRENCY_SYMBOLS: Record<string, string> = {
+  PEN: 'S/', USD: '$', EUR: '€', GBP: '£', BRL: 'R$', MXN: 'MX$', ARS: 'AR$', CLP: 'CLP$', COP: 'COL$',
+  CAD: 'CA$', AUD: 'A$', NZD: 'NZ$', SGD: 'S$', HKD: 'HK$', TWD: 'NT$', JPY: '¥', CNY: '¥', KRW: '₩',
+  INR: '₹', IDR: 'Rp', MYR: 'RM', PHP: '₱', THB: '฿', VND: '₫', TRY: '₺', UAH: '₴', ILS: '₪',
+  PLN: 'zł', NOK: 'kr', SEK: 'kr', DKK: 'kr', CZK: 'Kč', HUF: 'Ft', RON: 'lei', RUB: '₽', KZT: '₸',
+  AED: 'AED', SAR: 'SAR', QAR: 'QAR', KWD: 'KWD', BHD: 'BHD', OMR: 'OMR', ZAR: 'R', CHF: 'CHF',
+  CRC: '₡', UYU: '$U', PYG: '₲', BOB: 'Bs', VES: 'Bs', NIO: 'C$', HNL: 'L', GTQ: 'Q', DOP: 'RD$', PAB: 'B/.',
+};
+
 export function fmtMoney(cents: number | null | undefined, currency = 'PEN'): string {
   const v = Number(cents || 0) / 100;
-  const sym = currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'PEN' ? 'S/' : `${currency} `;
+  const cur = String(currency || 'PEN').toUpperCase();
+  const sym = CURRENCY_SYMBOLS[cur] || cur;
   const whole = Math.abs(v - Math.round(v)) < 0.005;
   return `${sym} ${whole ? nf0.format(Math.round(v)) : nf2.format(v)}`;
 }

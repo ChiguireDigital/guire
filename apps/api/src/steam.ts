@@ -3,11 +3,11 @@ import { STEAM_API_KEY, CLOUD_URL } from './env.ts';
 const API_BASE = 'https://api.steampowered.com';
 const STORE_BASE = 'https://store.steampowered.com';
 
-async function fetchJson(url: string, opts: any = {}, tries = 3): Promise<any> {
+async function fetchJson(url: string, opts: any = {}, tries = 3, timeoutMs = 20000): Promise<any> {
   let lastErr: any = null;
   for (let i = 0; i < tries; i++) {
     try {
-      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(20000) });
+      const res = await fetch(url, { ...opts, signal: AbortSignal.timeout(timeoutMs) });
       if (res.status === 429 || res.status === 503) {
         await sleep(1200 * (i + 1));
         lastErr = new Error(`HTTP ${res.status}`);
@@ -118,13 +118,32 @@ async function storeThrottle(ms = 130) {
   storeNextAt = Date.now() + ms;
 }
 
-export async function getAppDetails(appid: number): Promise<any | null> {
+export async function getAppDetails(appid: number, cc = 'US', lang = 'spanish'): Promise<any | null> {
   await storeThrottle();
-  const url = `${STORE_BASE}/api/appdetails?appids=${appid}&cc=pe&l=spanish`;
+  const country = /^[A-Za-z]{2}$/.test(cc) ? cc.toLowerCase() : 'us';
+  const url = `${STORE_BASE}/api/appdetails?appids=${appid}&cc=${country}&l=${lang}`;
   const j = await fetchJson(url, {}, 2);
   const entry = j?.[String(appid)];
   if (!entry || !entry.success || !entry.data) return null;
   return entry.data;
+}
+
+// Appids de referencia (de pago y disponibles en casi todo el mundo) para descubrir la moneda de un país.
+const CURRENCY_REF_APPIDS = [1145350, 1245620, 413150, 292030, 1086940];
+
+/** Moneda ISO-4217 que devuelve la tienda de Steam para un país (p. ej. PE→PEN, US→USD, ES→EUR). */
+export async function getStoreCurrency(country: string): Promise<string | null> {
+  const cc = String(country || '').toLowerCase();
+  if (!/^[a-z]{2}$/.test(cc)) return null;
+  for (const appid of CURRENCY_REF_APPIDS) {
+    await storeThrottle();
+    const url = `${STORE_BASE}/api/appdetails?appids=${appid}&cc=${cc}&l=spanish`;
+    const j = await fetchJson(url, {}, 1, 8000);
+    const entry = j?.[String(appid)];
+    const cur = entry?.data?.price_overview?.currency;
+    if (typeof cur === 'string' && /^[A-Z]{3}$/.test(cur)) return cur;
+  }
+  return null;
 }
 
 // ---------- StoreBrowse (arte oficial, incluye juegos con assets hasheados) ----------
@@ -146,28 +165,45 @@ export function storeAssetUrl(item: any, key: string): string | null {
   return `https://shared.akamai.steamstatic.com/store_item_assets/${fmt.replace('${FILENAME}', rel)}`;
 }
 
-/** Consulta por lotes la información y los assets oficiales de la tienda (sin clave de API). */
-export async function getStoreItems(appids: number[]): Promise<Map<number, StoreItem> | null> {
+export type StoreItemsOpts = {
+  country?: string;
+  language?: string;
+  assets?: boolean;
+  basic?: boolean;
+  strict?: boolean;
+};
+
+/**
+ * Consulta por lotes la información, precios y/o assets oficiales de la tienda (sin clave de API).
+ * `country` elige la tienda/región (p. ej. VE devuelve precios en USD; PE en PEN).
+ */
+export async function getStoreItems(appids: number[], opts: StoreItemsOpts = {}): Promise<Map<number, StoreItem> | null> {
   const out = new Map<number, StoreItem>();
   const ids = [...new Set(appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 900000000))];
   if (!ids.length) return out;
+  const country = /^[A-Za-z]{2}$/.test(String(opts.country || '')) ? String(opts.country).toUpperCase() : 'PE';
+  const language = opts.language || 'spanish';
+  const dataRequest = { include_assets: opts.assets !== false, include_basic_info: opts.basic !== false };
   let anyOk = false;
+  let allOk = true;
   for (let i = 0; i < ids.length; i += 50) {
     const chunk = ids.slice(i, i + 50);
     const input = JSON.stringify({
       ids: chunk.map((appid) => ({ appid })),
-      context: { country_code: 'PE', language: 'spanish', steam_realm: 1 },
-      data_request: { include_assets: true, include_basic_info: true },
+      context: { country_code: country, language, steam_realm: 1 },
+      data_request: dataRequest,
     });
     const j = await fetchJson(apiUrl('/IStoreBrowseService/GetItems/v1/', { input_json: input }), {}, 2);
-    if (!j || !j.response) continue;
+    if (!j || !j.response) { allOk = false; continue; }
     anyOk = true;
     for (const item of j.response.store_items || []) {
       const appid = Number(item?.appid);
       if (appid > 0 && item?.success !== 0) out.set(appid, item as StoreItem);
     }
   }
-  return anyOk ? out : null;
+  if (!anyOk) return null;
+  if (opts.strict && !allOk) return null;
+  return out;
 }
 
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {

@@ -89,6 +89,16 @@ Si tu cuenta tiene activada la opción **«Mantener siempre privado mi tiempo to
 
 Si tu cuenta pertenece a un grupo familiar de Steam, Güire lee el grupo que el cliente de Steam guarda en `localconfig.vdf` y consulta la biblioteca pública de cada miembro para añadir a **Mis juegos** los juegos que compartes, marcados con la etiqueta **Familiar**. Las horas que muestra Güire para un juego compartido son las tuyas propias (las que Steam guarda en tu cuenta); nunca suma las horas del dueño del juego. La primera vez que aparece un juego compartido con horas ya jugadas se toma como línea base y no se cuentan como horas de hoy; a partir de ahí, cada minuto nuevo se registra por día. Si un miembro deja de compartir un juego o se vuelve privado, Güire conserva lo guardado y actualiza la lista en la siguiente sincronización.
 
+### Moneda y precio de tienda
+
+El **valor de tu biblioteca**, el **coste por hora** y el **precio de cada juego** se muestran en la moneda de la tienda de Steam que corresponde al país de tu cuenta:
+
+- Güire detecta el país de tu cuenta de Steam y consulta los precios en esa tienda (por ejemplo, `S/` en Perú, `$` en Estados Unidos o Venezuela, `€` en España, `R$` en Brasil).
+- Si el país no tiene una tienda válida o Steam no devuelve una moneda reconocible, Güire usa **dólares estadounidenses (USD)** como moneda global de respaldo.
+- Los precios se guardan por país/región y se actualizan por lotes; un mismo juego puede tener precios distintos para usuarios de países distintos en el mismo PC.
+- El valor de la biblioteca y el coste por hora cuentan **solo tus juegos comprados**: no incluyen la biblioteca familiar ni los juegos gratis. Es una estimación con el precio actual de tienda, no lo que pagaste en su momento.
+- La demo usa la tienda de Perú (soles) como ejemplo.
+
 ### ¿Cuándo sube el marcador de tiempo jugado?
 
 Steam no escribe las horas segundo a segundo: actualiza el tiempo jugado cuando cierras el juego o, durante la partida, en cuanto el cliente de Steam guarda el avance. Güire sincroniza automáticamente cada minuto mientras hay un juego abierto, al detectar que lo cerraste (y otra vez 30 segundos después) y cada cuatro minutos en reposo. La pantalla de **Inicio** se refresca sola cada 30 segundos mientras está visible y al volver a la ventana, así que **no hace falta reiniciar Güire** para ver subir el marcador; si acabas de cerrar un juego, los minutos suelen aparecer en menos de un minuto.

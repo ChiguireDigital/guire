@@ -2,6 +2,30 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.10.2] - 2026-12-18
+
+Corrección de precios: la tienda y la moneda se adaptan al país de la cuenta de Steam, con respaldo global en dólares.
+
+### Añadido
+
+- **Precios en la moneda de la tienda del usuario:** nueva tabla `game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)` y módulo `prices.ts`. `ensurePrices()` resuelve el país de la cuenta (`users.country`), comprueba que StoreBrowse devuelva precios reales para esa tienda, obtiene la moneda ISO con `getStoreCurrency()` (una consulta de referencia cacheada 30 días) y descarga los precios de toda la biblioteca por lotes de 50 con `getStoreItems({ country, assets:false, basic:true })`. Si el país falta, no tiene tienda válida (p. ej. `XX`) o falla la resolución, se usa **US/USD** como respaldo global (con caché negativa de 6 h para países sin tienda).
+- **Contexto de precios por usuario:** columnas `users.pricing_country` y `users.pricing_currency`; `/api/dashboard` (KPIs), `/api/games`, `/api/games/:appid` y `topGames()` hacen `LEFT JOIN game_prices` con el país del usuario y devuelven `libraryValueCurrency`, `priceCents` y `priceCurrency` correctos. `getKpis()` y los snapshots suman solo juegos propios (`is_family = 0`) con `gp.price_cents > 0` para el país del usuario.
+- **Formato multinacional:** `fmtMoney()` amplía su mapa de símbolos (USD, EUR, PEN, GBP, BRL, MXN, ARS, CLP, COP, JPY, CNY, etc.) y Home pasa `libraryValueCurrency` al valor y al coste por hora; la ficha ya usaba `priceCurrency`.
+- **Migración y demo:** los precios antiguos (siempre `cc=pe`, PEN) se copian a `game_prices` para `PE/PEN` y se siembra la caché `pricecur:v2:PE`. La demo (versión de semilla 7) crea su usuario con `pricing_country='PE'`/`PEN` y sus precios en `game_prices`; los precios de juegos reales que inserta la demo quedan marcados como antiguos para que una cuenta real de Perú los refresque desde Steam.
+
+### Corregido
+
+- **Moneda fija en soles:** antes todos los usuarios veían `S/` porque `getAppDetails` usaba `cc=pe` y `fmtMoney` tomaba `PEN` por defecto; ahora los metadatos de `games` se piden con tienda neutral US (sin precios) y los precios van aparte con la tienda del usuario.
+- **Cobertura del valor de la biblioteca:** al descargar precios por lotes se actualizan todos los juegos de la biblioteca (antes solo el top 60 por horas), por lo que el valor refleja todos los juegos propios con precio disponible en la tienda del usuario.
+- **Mezcla de monedas:** al separar los precios por país y filtrar las consultas por `gp.country`, ya no se mezclan precios de distintos países/usuarios en el mismo PC.
+
+### Pruebas
+
+- `currency-price-test.mjs` (Steam simulado): **9/9** OK — usuario sin país → US/USD y valor 1999; país inválido `XX` → se intenta `XX`, se usa US/USD; usuario de Perú → PE/PEN y valor 3500; detalle con precio inicial/descuento; juegos gratis a 0 en la moneda de cada usuario; `/api/games` con precios por usuario; `game_prices` con filas PE/PEN y US/USD sin pisarse; caché negativa.
+- Cuenta real (`country=VE`): 362 precios en `VE/USD` (314 con precio, 32 sin precio en la región), Hades II `$ 8.99` (inicial `$ 14.99`, 40 %), ARC Raiders `$ 19.99`; Home en `$ 1,648.39` y `$ 0.41/h`; demo de Perú sigue en `S/`.
+- `family-test.mjs` 15/15; `hidden-playtime-test.mjs` 20/20; `zero-baseline-test.mjs` 10/10; `smoke-09.mjs` 71/71; `shots.mjs` 17 capturas.
+- Actualización real **0.10.1 → 0.10.2** desde la app instalada, conservando datos y sesión.
+
 ## [0.10.1] - 2026-12-18
 
 Corrección y mejora: biblioteca familiar de Steam y marcador de tiempo jugado que se actualiza solo.
@@ -351,6 +375,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.10.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.1
 [0.10.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.0
 [0.9.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.7

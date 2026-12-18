@@ -17,6 +17,8 @@ CREATE TABLE IF NOT EXISTS users (
   avatar_url TEXT,
   profile_url TEXT,
   country TEXT,
+  pricing_country TEXT,
+  pricing_currency TEXT,
   account_created INTEGER,
   visibility_state INTEGER,
   is_private INTEGER DEFAULT 0,
@@ -65,6 +67,17 @@ CREATE TABLE IF NOT EXISTS games (
   art_version INTEGER DEFAULT 0,
   is_demo INTEGER DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS game_prices (
+  appid INTEGER NOT NULL,
+  country TEXT NOT NULL,
+  currency TEXT NOT NULL,
+  price_cents INTEGER,
+  price_initial_cents INTEGER,
+  discount_percent INTEGER DEFAULT 0,
+  fetched_at INTEGER NOT NULL,
+  PRIMARY KEY (appid, country)
+);
+CREATE INDEX IF NOT EXISTS idx_game_prices_country ON game_prices(country);
 CREATE TABLE IF NOT EXISTS user_games (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   appid INTEGER NOT NULL,
@@ -198,6 +211,8 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   if (!cols.includes('playtime_hidden')) db.exec('ALTER TABLE users ADD COLUMN playtime_hidden INTEGER DEFAULT 0');
   if (!cols.includes('playtime_baseline_pending')) db.exec('ALTER TABLE users ADD COLUMN playtime_baseline_pending INTEGER DEFAULT 0');
   if (!cols.includes('playtime_zero_baseline')) db.exec('ALTER TABLE users ADD COLUMN playtime_zero_baseline INTEGER DEFAULT 0');
+  if (!cols.includes('pricing_country')) db.exec('ALTER TABLE users ADD COLUMN pricing_country TEXT');
+  if (!cols.includes('pricing_currency')) db.exec('ALTER TABLE users ADD COLUMN pricing_currency TEXT');
   const ugCols = (db.prepare('PRAGMA table_info(user_games)').all() as any[]).map((r) => r.name);
   if (!ugCols.includes('is_free')) db.exec('ALTER TABLE user_games ADD COLUMN is_free INTEGER DEFAULT 0');
   if (!ugCols.includes('is_family')) db.exec('ALTER TABLE user_games ADD COLUMN is_family INTEGER DEFAULT 0');
@@ -207,6 +222,17 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   if (!gameCols.includes('hero_image')) db.exec('ALTER TABLE games ADD COLUMN hero_image TEXT');
   if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
   if (!gameCols.includes('art_version')) db.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
+
+  // Precios por país/tienda en tabla propia. Los precios antiguos (siempre cc=pe) se conservan para PE/PEN.
+  db.exec(`
+    INSERT OR IGNORE INTO game_prices (appid, country, currency, price_cents, price_initial_cents, discount_percent, fetched_at)
+    SELECT appid, 'PE', COALESCE(price_currency, 'PEN'), price_cents, price_initial_cents,
+           COALESCE(discount_percent, 0),
+           CASE WHEN is_demo = 1 THEN 1 ELSE COALESCE(details_fetched_at, art_fetched_at, CAST(strftime('%s','now') AS INTEGER)) END
+    FROM games WHERE price_cents IS NOT NULL
+  `);
+  // La tienda de Perú siempre usa soles; así los datos antiguos y la demo no dependen de una consulta de red.
+  db.exec(`INSERT OR IGNORE INTO app_cache (key, payload, fetched_at) VALUES ('pricecur:v2:PE', '{"currency":"PEN"}', CAST(strftime('%s','now') AS INTEGER))`);
 }
 
 export type Row = Record<string, any>;

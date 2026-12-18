@@ -170,6 +170,7 @@ export default function HomePage() {
   const familyCount = Number(kpis.familyGameCount || 0);
   const ownedCount = Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0);
   const libraryCount = Number(kpis.gameCount ?? ownedCount);
+  const valueCurrency = String(kpis.libraryValueCurrency || 'USD');
   const dayCount = Math.max(1, Math.floor((Date.now() / 1000 - user.createdAt) / 86400) + 1);
 
   // Juego estrella = el de más horas; su arte hero decora el spread principal (una sola imagen, sin descargar 3 versiones)
@@ -255,8 +256,8 @@ export default function HomePage() {
             </div>
             <div className="hl-item">
               <span className="k">{t('home.kpiValue')}</span>
-              <span className="v">{fmtMoney(kpis.libraryValueCents)}</span>
-              <span className="s">{kpis.costPerHourCents > 0 ? <>{t('home.kpiValueSub')} · <em>{fmtMoney(kpis.costPerHourCents)}/h</em></> : t('home.kpiValueSub')}</span>
+              <span className="v">{fmtMoney(kpis.libraryValueCents, valueCurrency)}</span>
+              <span className="s">{kpis.costPerHourCents > 0 ? <>{t('home.kpiValueSub')} · <em>{fmtMoney(kpis.costPerHourCents, valueCurrency)}/h</em></> : t('home.kpiValueSub')}</span>
             </div>
           </div>
         </div>

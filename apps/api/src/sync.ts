@@ -3,6 +3,7 @@ import { syncCloudPlaytime, hasCloudSync } from './cloud.ts';
 import { getLocalSteamContext } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
+import { ensurePrices, getUserPricing } from './prices.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
   getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails,
@@ -447,7 +448,7 @@ async function runSync(userId: number) {
     }
   });
 
-  // 7. Catálogo: precios, géneros, portadas (solo top 60 por horas para respetar la tienda)
+  // 7. Catálogo: géneros, descripción y portadas (solo top 60 por horas; metadatos con tienda neutral US)
   const freshCutoff = now - 7 * 86400;
   const topForCatalog = [...owned]
     .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
@@ -456,26 +457,22 @@ async function runSync(userId: number) {
     const row = get('SELECT details_fetched_at FROM games WHERE appid = ?', Number(g.appid)) as any;
     return !row || !row.details_fetched_at || Number(row.details_fetched_at) < freshCutoff;
   });
-  setSync(userId, 'running', 70, `Actualizando precios y géneros (${toEnrich.length} juegos)…`);
+  setSync(userId, 'running', 70, `Actualizando géneros y detalles (${toEnrich.length} juegos)…`);
   await mapLimit(toEnrich, 3, async (g: any) => {
     const appid = Number(g.appid);
     try {
-      const d = await getAppDetails(appid);
+      // Los metadatos (géneros, descripción, imágenes) no dependen del país de la tienda; los precios van aparte.
+      const d = await getAppDetails(appid, 'US', 'spanish');
       if (!d) {
         run('UPDATE games SET details_fetched_at = ? WHERE appid = ?', now, appid);
         return;
       }
-      const po = d.price_overview;
-      const priceCents = po ? Number(po.final) : (d.is_free ? 0 : null);
-      const priceInit = po ? Number(po.initial) : (d.is_free ? 0 : null);
-      const currency = po?.currency || (d.is_free ? 'PEN' : null);
       const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
       run(
-        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, price_cents = ?, price_currency = ?, price_initial_cents = ?, discount_percent = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
+        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
         d.header_image || null, hero, now,
         JSON.stringify((d.genres || []).map((x: any) => x.description)),
         JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
-        priceCents, currency, priceInit, po ? Number(po.discount_percent || 0) : 0,
         d.release_date?.date || null,
         d.short_description || null,
         d.achievements?.total ?? null,
@@ -489,13 +486,23 @@ async function runSync(userId: number) {
     await ensureGameArt(owned.map((g: any) => Number(g.appid)));
   } catch (e) { console.warn('[sync] arte', e); }
 
+  // 7c. Precios de tienda en la moneda/región del usuario (StoreBrowse por lotes; respaldo global USD)
+  setSync(userId, 'running', 88, 'Actualizando precios de tienda…');
+  try {
+    const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
+    await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
+  } catch (e) { console.warn('[sync] precios', e); }
+
   // 8. Snapshot del día
   setSync(userId, 'running', 94, 'Guardando tu snapshot diario…');
+  const pricing = getUserPricing(userId);
   const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
   const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
   const valueRow = get(
-    `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-     WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+    `SELECT COALESCE(SUM(gp.price_cents), 0) AS v FROM user_games ug
+     JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+     WHERE ug.user_id = ? AND ug.is_family = 0 AND gp.price_cents IS NOT NULL AND gp.price_cents > 0`,
+    pricing.country, userId
   ) as any;
   run(
     `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)
@@ -582,11 +589,19 @@ export async function lightSync(userId: number): Promise<boolean> {
     );
     // Arte oficial en segundo plano: no retrasa la sincronización de horas ni bloquea la UI.
     queueGameArt(owned.map((g: any) => Number(g.appid)));
+    // Precios de tienda: solo consulta los que faltan o tienen más de 7 días para la región/moneda del usuario.
+    try {
+      const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
+      await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
+    } catch (e) { console.warn('[lightsync] precios', e); }
+    const pricing = getUserPricing(userId);
     const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
     const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
     const valueRow = get(
-      `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-       WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+      `SELECT COALESCE(SUM(gp.price_cents), 0) AS v FROM user_games ug
+       JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
+       WHERE ug.user_id = ? AND ug.is_family = 0 AND gp.price_cents IS NOT NULL AND gp.price_cents > 0`,
+      pricing.country, userId
     ) as any;
     run(
       `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)

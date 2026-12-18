@@ -57,6 +57,11 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
+## Novedades de la 0.10.2
+
+- **Precios en tu moneda de Steam:** el valor de la biblioteca, el coste por hora y el precio de cada juego se consultan en la tienda del país de tu cuenta de Steam, con su moneda real (soles en Perú, dólares en EE. UU. o Venezuela, euros en España, reales en Brasil, etc.). Si el país no tiene tienda válida o no se puede resolver la moneda, se usa **USD** como moneda global de respaldo.
+- **Precios por país:** los precios se guardan por tienda/región en `game_prices` y se actualizan por lotes cada 7 días; así varios usuarios en el mismo PC no se pisan la moneda. El valor de la biblioteca sigue contando solo tus juegos comprados (sin biblioteca familiar ni juegos gratis) y ahora incluye el precio de todos los juegos de la biblioteca que tengan precio en tu tienda.
+
 ## Novedades de la 0.10.1
 
 - **Biblioteca familiar de Steam:** Güire lee el grupo familiar que Steam guarda en el cliente y suma a tu biblioteca los juegos que comparten los demás miembros, con la etiqueta **Familiar** en Mis juegos y en la ficha. Las horas que muestra Güire para esos juegos son las tuyas (del cliente de Steam), nunca las del dueño. Los juegos compartidos nuevos entran como línea base sin contar su histórico como horas de hoy, y sus minutos posteriores se registran por día.
