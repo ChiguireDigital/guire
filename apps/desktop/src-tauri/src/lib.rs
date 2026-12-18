@@ -474,7 +474,8 @@ unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam:
             } else if wparam == WM_KEYDOWN || wparam == WM_SYSKEYDOWN {
                 let first_press = !HOTKEY_Z_DOWN.swap(true, Ordering::SeqCst);
                 if first_press {
-                    let alt_down = (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
+                    // LLKHF_ALTDOWN (0x20) is set by the hook event itself; GetAsyncKeyState is a fallback.
+                    let alt_down = (info.flags & 0x20) != 0 || (GetAsyncKeyState(0x12) as u16 & 0x8000) != 0;
                     let ctrl_down = (GetAsyncKeyState(0x11) as u16 & 0x8000) != 0;
                     let shift_down = (GetAsyncKeyState(0x10) as u16 & 0x8000) != 0;
                     if alt_down && !ctrl_down && !shift_down {

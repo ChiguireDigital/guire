@@ -57,6 +57,11 @@ When a new version is available, click **Update** in the sidebar or in **Setting
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+Z** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.11.4
+
+- **External links really open in the browser:** added the missing Tauri app-manifest/ACL permission (`allow-open-external`) so Ko-fi, PayPal, Steam, GitHub, release notes, and guide links launch the default browser from the installed app.
+- **Alt+Z first-press reliability:** the low-level hook fallback also reads the Alt-down flag from the keyboard event itself.
+
 ## What's new in 0.11.3
 
 - **Alt+Z works even when another app owns it:** if Windows reports Alt+Z as already registered (for example by the NVIDIA overlay), Güire uses a low-level keyboard hook while a game is running so Alt+Z still shows/hides the widget and does not open the other overlay at the same time.

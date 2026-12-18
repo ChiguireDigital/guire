@@ -2,6 +2,21 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.4] - 2026-12-18
+
+External links ACL fix and Alt+Z first-press reliability.
+
+### Fixed
+
+- **`open_external` blocked by Tauri ACL:** the command existed since 0.11.2, but Tauri rejected IPC calls on the remote `http://127.0.0.1:*` origin with `Command open_external not allowed by ACL`. `build.rs` now uses `tauri_build::try_build(Attributes::new().app_manifest(AppManifest::new().commands(&["open_external"])))` to generate `allow-open-external`, and `capabilities/default.json` adds it to the main window permissions. Ko-fi and all other external links now launch the system default browser via `ShellExecuteW`.
+- **Alt+Z first press:** the low-level keyboard hook fallback now checks `LLKHF_ALTDOWN` (0x20) from `KBDLLHOOKSTRUCT.flags` in addition to `GetAsyncKeyState(VK_MENU)`, so fast Alt+Z presses are detected from the first press.
+
+### Tests
+
+- Installed 0.11.4 (real NVIDIA Alt+Z conflict): `window.__TAURI_INTERNALS__.invoke('open_external', ...)` succeeds (no ACL error) and the Ko-fi link opens the default browser; Alt+Z toggles the widget reliably; widget stays inside the work area at 150% scaling; Settings switch persists in `widget.json` and the tray thread reflects it.
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; `shots.mjs` 19 screenshots; `npm audit` 0.
+- Real update **0.11.3 → 0.11.4** from the installed app, keeping Spanish preference and data.
+
 ## [0.11.3] - 2026-12-18
 
 Alt+Z reliability fix: the widget shortcut works even when another app already owns Alt+Z.
@@ -454,6 +469,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.4
 [0.11.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.3
 [0.11.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.2
 [0.11.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.1
