@@ -18,7 +18,7 @@
 
 Güire conecta tu cuenta de Steam mediante **OpenID** y la **Steam Web API** y la convierte en un registro editorial de tu historia gamer: horas por día, semana, mes y año, logros y platinos, biblioteca, detalle por juego y comparación de bibliotecas con amigos.
 
-La **0.8.1 «Actualizador verificado»** es la versión recomendada para instalar: incluye todo lo de la 0.8.0 «Autocontenida» y el actualizador integrado ya funciona en la app instalada. Se instala, se abre y funciona:
+La **0.8.2 «Actualizador blindado»** es la versión recomendada para instalar: incluye todo lo de la 0.8.0 «Autocontenida» y la 0.8.1, y deja el actualizador integrado funcionando de extremo a extremo. Se instala, se abre y funciona:
 
 - **Sin configurar claves de API.** La clave de Steam vive solo en el servidor (Güire Cloud); la app instalada no necesita ninguna.
 - **Sin instalar Node, npm ni dependencias.** El instalador incluye todo lo necesario (shell Tauri 2, UI React, backend Hono y un sidecar Node 24 con SQLite).
@@ -26,9 +26,10 @@ La **0.8.1 «Actualizador verificado»** es la versión recomendada para instala
 - **Con actualizaciones integradas.** Pulsa **Actualizar** en la barra lateral y Güire descarga, verifica la firma Ed25519, instala y se reinicia.
 - **Gratis y libre.** Sin planes, publicidad ni funciones bloqueadas. Código bajo GNU GPL v3.0-only.
 
-## Novedades de la 0.8.1
+## Novedades de la 0.8.2
 
-- **Actualizador integrado verificado en la app instalada:** la capability de Tauri autoriza los comandos del actualizador oficial para la UI servida por el motor local (`http://127.0.0.1:<puerto>`). El salto real 0.8.0 → 0.8.1 se probó de extremo a extremo con el botón **Actualizar**.
+- **Actualizador blindado y verificado:** el sidecar Node se adjunta a un Job Object de Windows con `KILL_ON_JOB_CLOSE`, así que muere automáticamente al terminar Güire (incluido el `exit(0)` del actualizador). El instalador puede reemplazar `node.exe` y `Guire.exe` sin bloqueos; el salto real **0.8.1 → 0.8.2** con el botón **Actualizar** se probó de extremo a extremo conservando sesión, SQLite y vínculo con la nube.
+- **Permisos del actualizador para la UI local:** la capability remota de Tauri autoriza `updater:default`, `process:default` y `core:default` al origen `http://127.0.0.1:*` donde sirve la interfaz el motor local.
 - **App de escritorio autocontenida:** UI embebida en el bundle, sidecar Node 24, backend y SQLite local en `%LOCALAPPDATA%\Guire\data`. Puerto local dinámico y página de diagnóstico si el motor no arranca.
 - **Güire Cloud (Cloudflare Worker + D1):** proxy de la Steam Web API, vinculación con Steam OpenID, tokens de sincronización (solo se guarda su SHA-256 en D1) y borrado completo al eliminar la cuenta.
 - **Horas canónicas PC ↔ laptop:** el Worker mantiene el mayor total de minutos por juego y calcula un único delta positivo por día; la importación de eventos locales es idempotente por máximo.
@@ -128,7 +129,7 @@ npx tauri signer generate -w "$env:USERPROFILE\.tauri\guire.key"
 # Copia el contenido de guire.key.pub en tauri.conf.json → plugins.updater.pubkey
 $env:TAURI_SIGNING_PRIVATE_KEY = "$env:USERPROFILE\.tauri\guire.key"
 npm run desktop:build
-npm run release:prepare -- --version 0.8.1
+npm run release:prepare -- --version 0.8.2
 ```
 
 - La **clave privada** nunca se sube al repositorio. Si se pierde, las apps ya publicadas no podrán recibir actualizaciones automáticas.

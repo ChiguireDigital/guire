@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "guire"
-version = "0.8.1"
+version = "0.8.2"
 dependencies = [
  "regex",
  "serde",
@@ -1418,6 +1418,7 @@ dependencies = [
  "tauri-plugin-shell",
  "tauri-plugin-single-instance",
  "tauri-plugin-updater",
+ "windows-sys 0.60.2",
  "winreg 0.55.0",
 ]
 

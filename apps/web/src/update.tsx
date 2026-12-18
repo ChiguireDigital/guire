@@ -104,13 +104,10 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         }
       }, { timeout: 180000 });
 
-      // Detenemos el motor local (SQLite + sidecar Node) antes de instalar para que el instalador
-      // pueda reemplazar node.exe y Güire.exe sin archivos bloqueados.
+      // En Windows, install() lanza el instalador y sale con std::process::exit(0). El Job Object
+      // KILL_ON_JOB_CLOSE del shell mata automáticamente al sidecar Node al morir el proceso, así que
+      // el instalador puede reemplazar node.exe y Güire.exe sin archivos bloqueados.
       setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100 });
-      try {
-        const { invoke } = await import('@tauri-apps/api/core');
-        await invoke('stop_backend');
-      } catch { /* si ya no está disponible, el instalador cerrará la app igualmente */ }
       await update.install({ restartAfterInstall: true });
 
       // En Windows install cierra Güire y el instalador lo vuelve a abrir; en otras plataformas relanzamos.

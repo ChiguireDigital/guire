@@ -1,6 +1,6 @@
-# Güire 0.8.1 — Alcance, arquitectura y estado
+# Güire 0.8.2 — Alcance, arquitectura y estado
 
-Güire es una app de escritorio libre y gratuita para Windows que registra la historia de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública y la **0.8.1 «Actualizador verificado»** es la versión recomendada: se instala, se abre y funciona sin servidor local ni claves de API a cargo del usuario, con actualizaciones automáticas firmadas.
+Güire es una app de escritorio libre y gratuita para Windows que registra la historia de una cuenta de Steam (horas por día/semana/mes/año, logros, platinos, biblioteca y comparación con amigos). La **0.8.0 «Autocontenida»** fue la primera versión pública, la **0.8.1 «Actualizador verificado»** habilitó el actualizador en la app instalada y la **0.8.2 «Actualizador blindado»** es la versión recomendada: se instala, se abre y funciona sin servidor local ni claves de API a cargo del usuario, con actualizaciones automáticas firmadas que liberan el sidecar y reinstalan sin bloqueos.
 
 ## 1. Objetivos de la versión
 
@@ -44,7 +44,7 @@ Güire es una app de escritorio libre y gratuita para Windows que registra la hi
 - `scripts/build-sidecar.mjs` compila `apps/api/src/index.ts` con esbuild a un único ESM (`apps/desktop/server/guire-server.mjs`) que embebe `apps/web/dist` (HTML, JS, CSS, fuentes e imágenes) como mapa base64 definido en build time (`__GUIRE_EMBEDDED__`). También copia `node.exe` como sidecar con el sufijo del target triple.
 - `src-tauri/src/lib.rs` incrusta el bundle del servidor con `include_str!`, lo escribe en `%LOCALAPPDATA%\Guire\data\server\` cuando cambia y lanza el sidecar Node en un puerto libre de `127.0.0.1`.
 - La ventana de Tauri carga la URL local del backend; por eso cookies de sesión, redirecciones de OpenID, estáticos y API comparten origen sin CORS.
-- Al salir (menú de bandeja, cierre o actualización) se mata el sidecar. Antes de instalar una actualización, la UI invoca `stop_backend` para que el instalador pueda reemplazar `node.exe` y `Guire.exe` sin bloqueos.
+- Al salir (menú de bandeja, cierre o actualización) se mata el sidecar. Además, en Windows el sidecar se adjunta a un **Job Object con `KILL_ON_JOB_CLOSE`** (`child_guard` en `lib.rs`): aunque el proceso de Güire termine con `std::process::exit(0)` (como hace el actualizador oficial) o sea forzado, Windows cierra el job y mata al sidecar, liberando `node.exe` y `Guire.exe` para que el instalador NSIS pueda reemplazarlos sin bloqueos.
 - En modo navegador/desarrollo (`npm run dev`), Vite sirve la UI, el backend sirve `apps/web/dist` desde disco y el botón de actualización se convierte en enlace a GitHub Releases.
 
 ## 4. Güire Cloud
@@ -81,8 +81,8 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 - Claves: par Ed25519 generado con `tauri signer generate`; la clave pública está en `tauri.conf.json → plugins.updater.pubkey`; la privada vive fuera del repositorio (`~/.tauri/guire.key`).
 - `bundle.createUpdaterArtifacts: true` produce `Güire_<versión>_x64-setup.exe.sig`.
 - `scripts/make-release-assets.mjs` renombra el instalador a `Guire_<versión>_x64-setup.exe`, genera `latest.json` (version, notes, pub_date, platforms.windows-x86_64.signature/url) y se sube todo a GitHub Releases. El endpoint de la app es `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`.
-- Flujo en la UI: `check()` → si hay versión, `download()` con progreso → `invoke('stop_backend')` → `install({ restartAfterInstall: true })` (en Windows la app se cierra y el instalador NSIS la reabre). Estados: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`.
-- La capability `default` de Tauri usa `local: false` y `remote.urls: ["http://127.0.0.1:*"]` para autorizar `updater:default`, `process:default` y `core:default` a la UI servida por el motor local (Tauri trata ese origen HTTP como remoto). Sin esa entrada, `plugin:updater|check` queda bloqueado por ACL en la app instalada.
+- Flujo en la UI: `check()` → si hay versión, `download()` con progreso → `install({ restartAfterInstall: true })` (en Windows el plugin lanza el instalador NSIS y sale con `std::process::exit(0)`; el Job Object mata al sidecar y el instalador reabre Güire). Estados: `idle`, `checking`, `up-to-date`, `available`, `downloading`, `restarting`, `error`.
+- La capability `default` de Tauri usa `local: false` y `remote.urls: ["http://127.0.0.1:*"]` para autorizar `updater:default`, `process:default` y `core:default` a la UI servida por el motor local (Tauri trata ese origen HTTP como remoto). Sin esa entrada, `plugin:updater|check` queda bloqueado por ACL en la app instalada. Los comandos de aplicación propios no se usan desde la UI remota; por eso el cierre del sidecar se resuelve en Rust con el Job Object y no con un comando Tauri.
 - Instalador NSIS por usuario, idiomas español/inglés, página de licencia GPL y publisher `ChiguireDigital`.
 
 ## 6. Modelo de datos local (SQLite)
@@ -112,7 +112,8 @@ La sincronización completa y la ligera llaman a este paso. Si el Worker respond
 | `cloud.ts` local contra Worker real | Línea base, delta 60, no duplicación, guardia de cuenta y borrado OK |
 | Sidecar embebido (`guire-server.mjs`) | Sirve UI embebida, SPA, health 0.8.x y SQLite en carpeta temporal |
 | App compilada en WebView2 (CDP) | Ventana real, login demo, sidebar Tauri con botón Actualizar y panel de Ajustes |
-| Instalador NSIS + actualización 0.8.0 → 0.8.1 | Botón Actualizar real: comprobación, descarga firmada, instalación y reinicio conservando datos y sesión |
+| Job Object del sidecar | Al forzar el cierre de `guire.exe`, el `node.exe` hijo muere automáticamente |
+| Instalador NSIS + actualización 0.8.1 → 0.8.2 | Botón Actualizar real: comprobación, descarga firmada, instalación sin bloqueos y reinicio conservando datos y sesión |
 
 ## 9. Licencia
 

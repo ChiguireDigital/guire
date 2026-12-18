@@ -2,19 +2,35 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
-## [0.8.1] — «Actualizador verificado» — 2026-12-18
+## [0.8.2] — «Actualizador blindado» — 2026-12-18
 
-Versión de mantenimiento recomendada para instalar. Incluye todo lo de la 0.8.0 y deja funcionando el actualizador integrado en la app instalada.
+Versión de mantenimiento **recomendada para instalar**. Corrige el bloqueo de `node.exe` durante la actualización automática y deja el canal de actualizaciones verificado de extremo a extremo.
 
 ### Corregido
 
-- **Actualizador bloqueado por ACL en la app instalada:** la capability de Tauri otorgaba `updater:default` y `process:default` solo a orígenes locales, pero la ventana carga la UI desde el motor local (`http://127.0.0.1:<puerto>`), que Tauri considera origen remoto. Se añadió `remote.urls: ["http://127.0.0.1:*"]` con `local: false` para que `plugin:updater|check` y el resto del flujo funcionen en la app instalada.
+- **Bloqueo de `node.exe` al instalar una actualización:** el actualizador oficial de Tauri sale en Windows con `std::process::exit(0)`, que no ejecuta los manejadores de cierre normales, y el comando Tauri para detener el motor local estaba bloqueado por ACL desde el origen `127.0.0.1`. El sidecar Node seguía vivo y el instalador NSIS fallaba con «Error abriendo archivo para escritura: `node.exe`». Ahora el shell adjunta el sidecar a un **Job Object de Windows con `KILL_ON_JOB_CLOSE`**: al terminar el proceso de Güire por cualquier vía (actualización, cierre forzado o caída), Windows mata automáticamente al sidecar y libera `node.exe` y `Guire.exe` para el instalador.
+- **Flujo de actualización simplificado:** se retiró el comando `stop_backend` y su invocación desde la UI; el frontend descarga, muestra «Reiniciando…» y llama a `install({ restartAfterInstall: true })`. El instalador actualiza en modo pasivo y reabre Güire.
+- **Empaquetado 0.8.2:** versiones sincronizadas en app, backend, Cargo y NSIS; firma Ed25519 y `latest.json` regenerados.
+
+### Verificado
+
+- El Job Object mata al sidecar Node aunque `guire.exe` reciba un cierre forzado (sin procesos huérfanos).
+- Salto real **0.8.1 → 0.8.2** con el botón **Actualizar** de la barra lateral: descarga firmada, instalación sin bloqueos, reinicio automático y conservación de sesión, SQLite y vínculo con Güire Cloud.
+- La app instalada 0.8.2 responde `/api/health` con versión 0.8.2 y muestra `v0.8.2`.
+
+## [0.8.1] — «Actualizador verificado» — 2026-12-18
+
+Versión de mantenimiento que habilita el actualizador integrado en la app instalada. Incluye todo lo de la 0.8.0.
+
+### Corregido
+
+- **Actualizador bloqueado por ACL en la app instalada:** la capability de Tauri otorgaba `updater:default` y `process:default` solo a orígenes locales, pero la ventana carga la UI desde el motor local (`http://127.0.0.1:<puerto>`), que Tauri considera origen remoto. Se añadió `remote.urls: ["http://127.0.0.1:*"]` con `local: false` para que `plugin:updater|check`, descarga e instalación funcionen en la app instalada.
 - **Empaquetado 0.8.1:** versiones sincronizadas en app, backend, Cargo y NSIS; `latest.json` y firma Ed25519 regenerados.
 
 ### Verificado
 
-- Instalación limpia de la 0.8.0 desde GitHub Releases y comprobación del botón **Actualizar** en la app real (WebView2).
-- Salto de actualización 0.8.0 → 0.8.1 usando el botón **Actualizar** de la barra lateral, con conservación de datos y sesión.
+- La app instalada 0.8.1 consulta GitHub Releases y muestra el estado «Al día» cuando no hay versión nueva.
+- Al probar el salto 0.8.0 → 0.8.1 se detectó el bloqueo de `node.exe` descrito en la 0.8.2, que se corrigió con el Job Object y se volvió a verificar en el salto 0.8.1 → 0.8.2.
 
 ## [0.8.0] — «Autocontenida» — 2026-12-18
 
@@ -27,7 +43,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 - **Sincronización multi-dispositivo sin duplicados:** el Worker mantiene el mayor total de minutos por `(steamid, appid)` y calcula un único delta positivo por día; el cliente sube sus eventos locales (importación idempotente por máximo) y reemplaza su historial por el canónico. Funciona entre PC y laptop y al reinstalar.
 - **Tokens de sincronización:** se emiten al validar OpenID en el Worker; en D1 solo se guarda su hash SHA-256. El token viaja en `Authorization: Bearer` y se revoca al eliminar la cuenta.
 - **Actualizador oficial de Tauri:** plugins `updater` + `process`, artefactos firmados con Ed25519 (`createUpdaterArtifacts`) y manifiesto `latest.json` publicado en GitHub Releases.
-- **Botón Actualizar en la barra lateral**, encima de Apoyo: comprueba GitHub Releases, muestra los estados «Buscando», «Al día», «Nueva versión», «Descargando %», «Reiniciando» y error con reintento; antes de instalar detiene el motor local para liberar archivos. En modo navegador funciona como enlace de descarga a Releases.
+- **Botón Actualizar en la barra lateral**, encima de Apoyo: comprueba GitHub Releases, muestra los estados «Buscando», «Al día», «Nueva versión», «Descargando %», «Reiniciando» y error con reintento. En modo navegador funciona como enlace de descarga a Releases.
 - **Panel «03 — Actualizaciones» en Ajustes:** estado del canal estable, versión instalada, botón de actualización, notas de versión y enlace de descarga de respaldo.
 - **Estado de nube en Ajustes:** fila «Sincronización en la nube» y explicación; `/api/me` expone `cloud: { enabled, linked, steamid }`.
 - **Repositorio público y licencia:** código bajo **GNU GPL v3.0-only** (`LICENSE`, metadatos en `package.json`, Cargo y bundle), `CHANGELOG.md`, guía de usuario, avisos de terceros, política de secretos y `.dev.vars.example`.
@@ -86,5 +102,6 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.8.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.2
 [0.8.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.1
 [0.8.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.8.0

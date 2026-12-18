@@ -22,6 +22,75 @@ use winreg::RegKey;
 /// Backend autocontenido (Hono + UI embebida) generado por scripts/build-sidecar.mjs.
 const SERVER_JS: &str = include_str!("../../server/guire-server.mjs");
 
+/// Job Object de Windows con KILL_ON_JOB_CLOSE: cuando el proceso de Güire termina por cualquier vía
+/// (incluido `std::process::exit(0)` del actualizador), el handle del job se cierra y Windows mata
+/// al sidecar Node, liberando `node.exe` para que el instalador pueda reemplazarlo.
+#[cfg(windows)]
+mod child_guard {
+    use std::ffi::c_void;
+    use std::io;
+    use std::mem::{size_of, zeroed};
+    use std::ptr;
+
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, PROCESS_SET_QUOTA, PROCESS_TERMINATE,
+    };
+
+    pub struct ChildGuard(HANDLE);
+
+    // El handle de job sólo se usa en llamadas Win32 seguras para hilos y en Drop.
+    unsafe impl Send for ChildGuard {}
+    unsafe impl Sync for ChildGuard {}
+
+    impl ChildGuard {
+        pub fn attach(pid: u32) -> io::Result<Self> {
+            unsafe {
+                let job = CreateJobObjectW(ptr::null(), ptr::null());
+                if job.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let guard = Self(job);
+
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(
+                    job,
+                    JobObjectExtendedLimitInformation,
+                    &info as *const _ as *const c_void,
+                    size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                ) == 0
+                {
+                    return Err(io::Error::last_os_error());
+                }
+
+                let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, pid);
+                if process.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let assigned = AssignProcessToJobObject(job, process);
+                let err = io::Error::last_os_error();
+                CloseHandle(process);
+                if assigned == 0 {
+                    return Err(err);
+                }
+                Ok(guard)
+            }
+        }
+    }
+
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
 #[derive(Clone, serde::Serialize)]
 struct SteamAccount {
     steamid64: String,
@@ -225,12 +294,16 @@ fn append_log(log_path: &Path, line: &str) {
 
 struct BackendState {
     child: Mutex<Option<CommandChild>>,
+    #[cfg(windows)]
+    _job_guard: Option<child_guard::ChildGuard>,
 }
 
 impl BackendState {
-    fn new(child: CommandChild) -> Self {
+    fn new(child: CommandChild, #[cfg(windows)] job_guard: Option<child_guard::ChildGuard>) -> Self {
         Self {
             child: Mutex::new(Some(child)),
+            #[cfg(windows)]
+            _job_guard: job_guard,
         }
     }
 
@@ -283,6 +356,19 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
     let (mut rx, child) = cmd
         .spawn()
         .map_err(|e| format!("No se pudo iniciar el motor local: {e}"))?;
+
+    #[cfg(windows)]
+    let job_guard = match child_guard::ChildGuard::attach(child.pid()) {
+        Ok(guard) => Some(guard),
+        Err(e) => {
+            append_log(
+                &log_path,
+                &format!("[aviso] no se pudo adjuntar el Job Object al motor local: {e}"),
+            );
+            None
+        }
+    };
+
     let log_for_task = log_path.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
@@ -312,7 +398,10 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
 
     for _ in 0..75 {
         if api_ready(port) {
-            return Ok((base_url, BackendState::new(child)));
+            return Ok((
+                base_url,
+                BackendState::new(child, #[cfg(windows)] job_guard),
+            ));
         }
         std::thread::sleep(Duration::from_millis(200));
     }
@@ -321,11 +410,6 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
 }
 
 struct Quitting(AtomicBool);
-
-#[tauri::command]
-fn stop_backend(state: tauri::State<'_, BackendState>) {
-    state.stop();
-}
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -484,11 +568,7 @@ pub fn run() {
 
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            get_steam_accounts,
-            get_steam_status,
-            stop_backend
-        ])
+        .invoke_handler(tauri::generate_handler![get_steam_accounts, get_steam_status])
         .build(tauri::generate_context!())
         .expect("error al ejecutar Güire")
         .run(|app, event| match event {

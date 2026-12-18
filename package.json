@@ -1,7 +1,7 @@
 {
   "name": "guire",
   "private": true,
-  "version": "0.8.1",
+  "version": "0.8.2",
   "description": "Güire — Tu historia gamer: horas por día, logros y biblioteca de Steam en una app de escritorio libre y gratuita.",
   "license": "GPL-3.0-only",
   "author": "Diego Mayora (ChiguireDigital)",
