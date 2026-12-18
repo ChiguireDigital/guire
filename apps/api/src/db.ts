@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS user_games (
   rtime_last_played INTEGER,
   has_stats INTEGER DEFAULT 0,
   is_free INTEGER DEFAULT 0,
+  is_family INTEGER DEFAULT 0,
   first_seen_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, appid)
 );
@@ -199,6 +200,7 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   if (!cols.includes('playtime_zero_baseline')) db.exec('ALTER TABLE users ADD COLUMN playtime_zero_baseline INTEGER DEFAULT 0');
   const ugCols = (db.prepare('PRAGMA table_info(user_games)').all() as any[]).map((r) => r.name);
   if (!ugCols.includes('is_free')) db.exec('ALTER TABLE user_games ADD COLUMN is_free INTEGER DEFAULT 0');
+  if (!ugCols.includes('is_family')) db.exec('ALTER TABLE user_games ADD COLUMN is_family INTEGER DEFAULT 0');
   const gameCols = (db.prepare('PRAGMA table_info(games)').all() as any[]).map((r) => r.name);
   if (!gameCols.includes('cover_image')) db.exec('ALTER TABLE games ADD COLUMN cover_image TEXT');
   if (!gameCols.includes('card_image')) db.exec('ALTER TABLE games ADD COLUMN card_image TEXT');

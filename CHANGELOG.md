@@ -2,6 +2,28 @@
 
 Todos los cambios notables de Güire se documentan en este archivo. El formato sigue [Keep a Changelog](https://keepachangelog.com/es-ES/1.1.0/) y el versionado [SemVer](https://semver.org/lang/es/).
 
+## [0.10.1] - 2026-12-18
+
+Corrección y mejora: biblioteca familiar de Steam y marcador de tiempo jugado que se actualiza solo.
+
+### Añadido
+
+- **Juegos compartidos en familia (Steam Families):** `getLocalSteamContext()` lee el bloque `FamilyGroup` (grupo, nombre y miembros) desde `localconfig.vdf` y `getFamilyLibrary()` consulta `GetOwnedGames` (solo juegos pagados) de cada miembro con una caché en memoria de 10 minutos. `buildLibrary()` combina los juegos propios con los compartidos que el usuario aún no posee y marca `user_games.is_family = 1` (migración ligera incluida). Las horas del usuario actual en esos juegos salen de su propio `localconfig.vdf`; nunca se usan las horas del dueño. Los juegos compartidos nuevos entran como línea base (no generan un evento ese día), los incrementos posteriores sí se registran en `play_events`, y si un juego deja de compartirse se elimina de la biblioteca; si la biblioteca del familiar es privada o falla la API se conserva la última lista buena. En la interfaz aparecen la etiqueta **Familiar** en la cuadrícula y en la ficha, los recuentos separados (`ownedGameCount`, `freeGameCount`, `familyGameCount`) y textos traducidos en los 5 idiomas (530 claves por idioma). El valor de la biblioteca y el coste por hora siguen contando solo los juegos propios.
+- **Refresco automático en Inicio:** la pantalla de Inicio consulta `/api/dashboard` cada 30 s mientras está visible y al recuperar el foco o la visibilidad, y sigue el estado de la sincronización ligera hasta que termina, para que el marcador de tiempo jugado se actualice sin cambiar de pantalla ni reiniciar la app.
+
+### Corregido
+
+- **Horas al cerrar un juego:** el bucle de sincronización ligera en segundo plano revisa cada 30 s (sincroniza cada 60 s con un juego abierto y cada 4 min en reposo) y, al detectar que un juego se cerró, fuerza una sincronización inmediata y otra 30 s después. Antes podían pasar hasta 4 minutos antes de registrar los minutos recién guardados por Steam.
+- **Juegos familiares que no subían el marcador:** al añadir la biblioteca familiar, jugar un juego compartido ya genera eventos diarios y suma al total y a los intervalos (día/semana/mes/año), igual que un juego propio.
+
+### Pruebas
+
+- `family-test.mjs`: **15/15** OK (grupo en `localconfig.vdf`, línea base sin eventos, horas propias y no del dueño, delta de 5 min en Hoy/Semana y nube, eliminación al dejar de compartir, familiar privado conserva datos).
+- `hidden-playtime-test.mjs`: 20/20 OK; `zero-baseline-test.mjs`: 10/10 OK; `worker-122-test.mjs`: OK.
+- `node scripts/smoke-09.mjs`: **71/71** OK; `node scripts/shots.mjs`: **17 capturas** actualizadas.
+- `npm audit` (producción y completo): 0 vulnerabilidades.
+- Actualización real **0.10.0 → 0.10.1** desde la app instalada, conservando datos y sesión.
+
 ## [0.10.0] - 2026-12-18
 
 Actualización grande: cinco idiomas, portadas corregidas, tiempo jugado por intervalos arreglado, carga rápida, seguridad y rendimiento.
@@ -328,6 +350,7 @@ Primera versión pública de Güire. La app de escritorio ya no depende de un se
 
 - Iteraciones iniciales del MVP: login con Steam OpenID y cuenta demo, biblioteca, horas, logros, amigos y soporte local.
 
+[0.10.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.1
 [0.10.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.10.0
 [0.9.7]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.7
 [0.9.6]: https://github.com/ChiguireDigital/guire/releases/tag/v0.9.6

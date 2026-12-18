@@ -65,6 +65,7 @@ export default function GameDetail() {
           <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="dossier-cover" eager />
           <div className="dossier-main">
             <div className="dossier-tags">
+              {ug.isFamily && <span className="tag family" title={t('detail.familyHint')}>{t('common.family')}</span>}
               {(g.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
               {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
             </div>

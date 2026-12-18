@@ -1,7 +1,7 @@
 import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 import { syncCloudPlaytime, hasCloudSync } from './cloud.ts';
-import { getLocalPlaytime } from './localsteam.ts';
-import type { LocalAppPlaytime } from './localsteam.ts';
+import { getLocalSteamContext } from './localsteam.ts';
+import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
@@ -72,9 +72,13 @@ type LocalPlaytimeMerge = {
  * Además, si la biblioteca venía guardada con 0 h en todo y ahora aparecen horas (por ejemplo al
  * hacer público el tiempo total), esa primera aparición es una línea base, no horas jugadas hoy.
  */
-function mergeLocalPlaytime(user: any, owned: any[], prevInfo: { hadRows: boolean; prevTotal: number }): LocalPlaytimeMerge {
+function mergeLocalPlaytime(
+  user: any,
+  owned: any[],
+  prevInfo: { hadRows: boolean; prevTotal: number },
+  local: Map<number, LocalAppPlaytime> | null
+): LocalPlaytimeMerge {
   const apiTotal = owned.reduce((s, g) => s + Math.max(0, Math.trunc(Number(g.playtime_forever || 0))), 0);
-  const local = getLocalPlaytime(String(user.steamid64));
   let localTotal = 0;
   let localUsed = 0;
   const games = owned.map((g) => {
@@ -108,6 +112,104 @@ function mergeLocalPlaytime(user: any, owned: any[], prevInfo: { hadRows: boolea
   }
   return {
     games, local, hiddenNow, skipDeltas: pendingBaseline, skipLocalEvents, pendingBaseline, zeroBaselineNow,
+  };
+}
+
+// ---------- biblioteca familiar (Steam Families) ----------
+// GetOwnedGames solo devuelve los juegos comprados por la cuenta. Los juegos que comparten los
+// demás miembros del grupo familiar se descubren leyendo el grupo en localconfig.vdf y consultando
+// la biblioteca pública de cada miembro. Las horas del usuario actual en esos juegos salen de su
+// propio localconfig.vdf (nunca se usan las horas del dueño).
+const familyLibCache = new Map<string, { at: number; games: any[] }>();
+const FAMILY_LIB_TTL = 600; // 10 min: la biblioteca de un familiar cambia poco
+
+type FamilyLibraryResult = { games: any[]; complete: boolean };
+
+async function getFamilyLibrary(selfSteamId: string, family: LocalFamilyGroup | null, fresh = false): Promise<FamilyLibraryResult> {
+  const members = (family?.members || []).filter((m) => m.steamid64 !== selfSteamId);
+  if (!members.length) return { games: [], complete: true };
+  const now = Math.floor(Date.now() / 1000);
+  const byApp = new Map<number, any>();
+  let complete = true;
+  for (const m of members) {
+    const cached = familyLibCache.get(m.steamid64);
+    let list: any[] | null = null;
+    if (!fresh && cached && now - cached.at < FAMILY_LIB_TTL) {
+      list = cached.games;
+    } else {
+      const fetched = await getOwnedGames(m.steamid64, false);
+      if (fetched) {
+        list = fetched
+          .map((g: any) => ({
+            appid: Number(g.appid),
+            name: String(g.name || ''),
+            img_icon_url: g.img_icon_url || null,
+            has_community_visible_stats: !!g.has_community_visible_stats,
+          }))
+          .filter((g: any) => Number.isInteger(g.appid) && g.appid > 0 && g.appid < 900000000);
+        familyLibCache.set(m.steamid64, { at: now, games: list });
+      } else if (cached) {
+        // Fallo temporal de la API: conservamos la última lista buena para no vaciar la biblioteca.
+        list = cached.games;
+      } else {
+        complete = false;
+        console.warn('[sync] biblioteca familiar no disponible para', m.steamid64.slice(-4));
+      }
+    }
+    if (!list) continue;
+    for (const g of list) {
+      const appid = Number(g.appid);
+      if (appid && !byApp.has(appid)) byApp.set(appid, g);
+    }
+  }
+  return { games: [...byApp.values()], complete };
+}
+
+function buildFamilyGames(familyGames: any[], ownedIds: Set<number>, local: Map<number, LocalAppPlaytime> | null): any[] {
+  const out: any[] = [];
+  for (const g of familyGames) {
+    const appid = Number(g.appid);
+    if (!Number.isInteger(appid) || appid <= 0 || ownedIds.has(appid)) continue;
+    const loc = local?.get(appid);
+    out.push({
+      appid,
+      name: String(g.name || `App ${appid}`),
+      img_icon_url: g.img_icon_url || null,
+      playtime_forever: loc?.minutes || 0,
+      playtime_2weeks: loc?.twoWeeks || 0,
+      rtime_last_played: loc?.lastPlayed || 0,
+      has_community_visible_stats: !!g.has_community_visible_stats,
+      is_family: true,
+    });
+  }
+  return out;
+}
+
+type BuiltLibrary = {
+  merge: LocalPlaytimeMerge;
+  games: any[];
+  familyGames: any[];
+  familyComplete: boolean;
+};
+
+/** Biblioteca combinada: juegos propios (API + horas locales) + juegos compartidos por la familia. */
+async function buildLibrary(
+  user: any,
+  ownedRaw: any[],
+  prevInfo: { hadRows: boolean; prevTotal: number },
+  opts: { freshFamily?: boolean } = {}
+): Promise<BuiltLibrary> {
+  const ctx = getLocalSteamContext(String(user.steamid64));
+  const merge = mergeLocalPlaytime(user, ownedRaw, prevInfo, ctx.playtime);
+  const ownedIds = new Set<number>(merge.games.map((g: any) => Number(g.appid)));
+  const family = await getFamilyLibrary(String(user.steamid64), ctx.family, !!opts.freshFamily);
+  const familyGames = buildFamilyGames(family.games, ownedIds, ctx.playtime);
+  return {
+    merge,
+    games: [...merge.games.map((g: any) => ({ ...g, is_family: false })), ...familyGames],
+    familyGames,
+    // Si localconfig.vdf no se pudo leer (bloqueado, ausente), no se poda nada: se conserva lo guardado.
+    familyComplete: family.complete && ctx.configOk,
   };
 }
 
@@ -173,14 +275,17 @@ async function runSync(userId: number) {
   setSync(userId, 'running', 10, 'Leyendo tu biblioteca…');
   const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
-  const paidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
+  const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
   const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
   const prev = new Map<number, number>();
   let prevTotal = 0;
   for (const r of prevRows) { const m = Number(r.playtime_forever || 0); prev.set(Number(r.appid), m); prevTotal += m; }
-  const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
-  const owned = merge.games;
+  const built = await buildLibrary(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal }, { freshFamily: true });
+  const merge = built.merge;
+  const owned = built.games;
   const local = merge.local;
+  const paidIds = new Set<number>(ownPaidIds);
+  for (const g of built.familyGames) paidIds.add(Number(g.appid));
   run(
     'UPDATE users SET is_private = 0, playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
     merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
@@ -194,8 +299,8 @@ async function runSync(userId: number) {
       const appid = Number(g.appid);
       upsertGameRow(appid, String(g.name || `App ${appid}`), ownedIconUrl(g));
       run(
-        `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, first_seen_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, is_family, first_seen_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(user_id, appid) DO UPDATE SET
            playtime_forever = MAX(COALESCE(user_games.playtime_forever, 0), COALESCE(excluded.playtime_forever, 0)),
            playtime_windows = excluded.playtime_windows,
@@ -204,7 +309,8 @@ async function runSync(userId: number) {
            playtime_deck = excluded.playtime_deck,
            rtime_last_played = MAX(COALESCE(user_games.rtime_last_played, 0), COALESCE(excluded.rtime_last_played, 0)),
            has_stats = excluded.has_stats,
-           is_free = excluded.is_free`,
+           is_free = excluded.is_free,
+           is_family = excluded.is_family`,
         userId, appid,
         Number(g.playtime_forever || 0),
         Number(g.playtime_2weeks || 0),
@@ -215,12 +321,22 @@ async function runSync(userId: number) {
         Number(g.rtime_last_played || 0),
         g.has_community_visible_stats ? 1 : 0,
         paidIds.has(appid) ? 0 : 1,
+        g.is_family ? 1 : 0,
         now
       );
       const before = prev.get(appid);
       const after = Number(g.playtime_forever || 0);
+      // before === undefined (juego nuevo, p. ej. compartido en familia): las horas locales son línea base, no evento de hoy.
       if (before !== undefined && after > before && !merge.skipLocalEvents) {
         run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+      }
+    }
+    if (built.familyComplete) {
+      const keep = new Set<number>(built.familyGames.map((g: any) => Number(g.appid)));
+      const current = all('SELECT appid FROM user_games WHERE user_id = ? AND is_family = 1', userId);
+      for (const r of current) {
+        const appid = Number(r.appid);
+        if (!keep.has(appid)) run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
       }
     }
   });
@@ -379,7 +495,7 @@ async function runSync(userId: number) {
   const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
   const valueRow = get(
     `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-     WHERE ug.user_id = ? AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+     WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
   ) as any;
   run(
     `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)
@@ -403,13 +519,16 @@ export async function lightSync(userId: number): Promise<boolean> {
   try {
     const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
     if (!ownedRaw) return false;
-    const paidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
+    const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
     const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
     const prev = new Map<number, number>();
     let prevTotal = 0;
     for (const r of prevRows) { const m = Number(r.playtime_forever || 0); prev.set(Number(r.appid), m); prevTotal += m; }
-    const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
-    const owned = merge.games;
+    const built = await buildLibrary(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal }, { freshFamily: false });
+    const merge = built.merge;
+    const owned = built.games;
+    const paidIds = new Set<number>(ownPaidIds);
+    for (const g of built.familyGames) paidIds.add(Number(g.appid));
     const today = todayLima();
     const now = nowSec();
     tx(() => {
@@ -417,8 +536,8 @@ export async function lightSync(userId: number): Promise<boolean> {
         const appid = Number(g.appid);
         upsertGameRow(appid, String(g.name || `App ${appid}`), ownedIconUrl(g));
         run(
-          `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, first_seen_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO user_games (user_id, appid, playtime_forever, playtime_2weeks, playtime_windows, playtime_mac, playtime_linux, playtime_deck, rtime_last_played, has_stats, is_free, is_family, first_seen_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(user_id, appid) DO UPDATE SET
              playtime_forever = MAX(COALESCE(user_games.playtime_forever, 0), COALESCE(excluded.playtime_forever, 0)),
              playtime_windows = excluded.playtime_windows,
@@ -427,7 +546,8 @@ export async function lightSync(userId: number): Promise<boolean> {
              playtime_deck = excluded.playtime_deck,
              rtime_last_played = MAX(COALESCE(user_games.rtime_last_played, 0), COALESCE(excluded.rtime_last_played, 0)),
              has_stats = excluded.has_stats,
-             is_free = excluded.is_free`,
+             is_free = excluded.is_free,
+             is_family = excluded.is_family`,
           userId, appid,
           Number(g.playtime_forever || 0),
           Number(g.playtime_2weeks || 0),
@@ -438,12 +558,21 @@ export async function lightSync(userId: number): Promise<boolean> {
           Number(g.rtime_last_played || 0),
           g.has_community_visible_stats ? 1 : 0,
           paidIds.has(appid) ? 0 : 1,
+          g.is_family ? 1 : 0,
           now
         );
         const before = prev.get(appid);
         const after = Number(g.playtime_forever || 0);
         if (before !== undefined && after > before && !merge.skipLocalEvents) {
           run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+        }
+      }
+      if (built.familyComplete) {
+        const keep = new Set<number>(built.familyGames.map((g: any) => Number(g.appid)));
+        const current = all('SELECT appid FROM user_games WHERE user_id = ? AND is_family = 1', userId);
+        for (const r of current) {
+          const appid = Number(r.appid);
+          if (!keep.has(appid)) run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
         }
       }
     });
@@ -457,7 +586,7 @@ export async function lightSync(userId: number): Promise<boolean> {
     const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;
     const valueRow = get(
       `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-       WHERE ug.user_id = ? AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+       WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
     ) as any;
     run(
       `INSERT INTO snapshots (user_id, date, total_minutes, game_count, achievements_unlocked, library_value_cents)
@@ -484,7 +613,8 @@ export async function quickSync(userId: number) {
   const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
   let prevTotal = 0;
   for (const r of prevRows) prevTotal += Number(r.playtime_forever || 0);
-  const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal });
+  const ctx = getLocalSteamContext(steamid);
+  const merge = mergeLocalPlaytime(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal }, ctx.playtime);
   tx(() => {
     for (const g of merge.games) {
       upsertGameRow(Number(g.appid), String(g.name || `App ${g.appid}`), ownedIconUrl(g));

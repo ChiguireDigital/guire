@@ -85,6 +85,14 @@ Steam guarda el total histórico de minutos por juego, pero no un desglose diari
 
 Si tu cuenta tiene activada la opción **«Mantener siempre privado mi tiempo total de juego»**, la Steam Web API devuelve 0 horas en todos los juegos. En ese caso Güire lee las horas que el cliente de Steam mantiene en este PC (`Steam/userdata/<cuenta>/config/localconfig.vdf`) y las usa como respaldo; las horas ya guardadas nunca retroceden. La primera sincronización tras recuperarlas fija la línea base en la nube sin contarlas como horas jugadas hoy. Para recuperar el historial completo (incluidas horas jugadas en otros equipos) desactiva esa opción en Steam.
 
+### Juegos compartidos en familia (Steam Families)
+
+Si tu cuenta pertenece a un grupo familiar de Steam, Güire lee el grupo que el cliente de Steam guarda en `localconfig.vdf` y consulta la biblioteca pública de cada miembro para añadir a **Mis juegos** los juegos que compartes, marcados con la etiqueta **Familiar**. Las horas que muestra Güire para un juego compartido son las tuyas propias (las que Steam guarda en tu cuenta); nunca suma las horas del dueño del juego. La primera vez que aparece un juego compartido con horas ya jugadas se toma como línea base y no se cuentan como horas de hoy; a partir de ahí, cada minuto nuevo se registra por día. Si un miembro deja de compartir un juego o se vuelve privado, Güire conserva lo guardado y actualiza la lista en la siguiente sincronización.
+
+### ¿Cuándo sube el marcador de tiempo jugado?
+
+Steam no escribe las horas segundo a segundo: actualiza el tiempo jugado cuando cierras el juego o, durante la partida, en cuanto el cliente de Steam guarda el avance. Güire sincroniza automáticamente cada minuto mientras hay un juego abierto, al detectar que lo cerraste (y otra vez 30 segundos después) y cada cuatro minutos en reposo. La pantalla de **Inicio** se refresca sola cada 30 segundos mientras está visible y al volver a la ventana, así que **no hace falta reiniciar Güire** para ver subir el marcador; si acabas de cerrar un juego, los minutos suelen aparecer en menos de un minuto.
+
 ### Sincronización entre dispositivos (PC ↔ laptop)
 
 Güire sincroniza **horas por día y juego** entre todos los equipos donde inicies sesión con la misma cuenta de Steam:
@@ -134,7 +142,9 @@ Los medios de apoyo publicados (Yape, Plin, PayPal o Ko-fi) aparecen en el modal
 Güire se activa con Windows la primera vez que lo abres. Al encender el equipo, la aplicación arranca oculta en la bandeja del sistema y su motor local queda en ejecución para registrar las horas de Steam aunque no abras la ventana:
 
 - Si hay un juego abierto en Steam, la sincronización ligera se hace cada minuto.
+- Al cerrar un juego, Güire sincroniza al instante y repite a los 30 segundos para registrar cuanto antes las horas recién guardadas por Steam.
 - En reposo, la sincronización se hace cada cuatro minutos.
+- Mientras Inicio está visible, el marcador de tiempo jugado se refresca solo cada 30 segundos.
 - Al abrir Güire manualmente, la ventana aparece con normalidad.
 
 Puedes activar o desactivar el inicio automático desde el menú de la bandeja: clic derecho en el icono de Güire → **Iniciar con Windows**. Si lo desactivas, Güire recuerda esa preferencia y no vuelve a activarlo por su cuenta.

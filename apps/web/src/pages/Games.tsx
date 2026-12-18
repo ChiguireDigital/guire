@@ -61,7 +61,7 @@ export default function GamesPage() {
   if (!data) return <div className="page-loader"><Loader text={t('games.loading')} /></div>;
 
   const playedCount = games.filter((g) => g.playtimeHours > 0).length;
-  const meta = data.meta || { total: games.length, ownedCount: games.length, freeCount: 0 };
+  const meta = data.meta || { total: games.length, ownedCount: games.length, freeCount: 0, familyCount: 0 };
 
   return (
     <>
@@ -109,6 +109,7 @@ export default function GamesPage() {
         <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(games.length) })}</span>
         <span>
           {t('games.summaryOwned', { owned: fmtInt(meta.ownedCount) })}
+          {meta.familyCount > 0 ? t('games.summaryFamily', { n: fmtInt(meta.familyCount) }) : ''}
           {meta.freeCount > 0 ? t('games.summaryFree', { n: fmtInt(meta.freeCount) }) : ''}
         </span>
         <span>{t('games.summaryPlayed', { n: fmtInt(playedCount) })}</span>
@@ -128,7 +129,10 @@ export default function GamesPage() {
         <div className="game-grid">
           {filtered.map((g, i) => (
             <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`}>
-              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+              <div className="gcover-wrap">
+                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+                {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
+              </div>
               <div className="gc-title">{g.name}</div>
               <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
               <div className="gc-meta">

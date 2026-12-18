@@ -96,25 +96,39 @@ export default function HomePage() {
   const refreshTimer = useRef<number | null>(null);
   const user = me.user;
 
-  function load(fresh = false) {
+  function load(fresh = false, follow = false) {
+    if (!follow) followUps.current = 0;
     api('/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
       setData(d); setErr(null);
-      // La sincronización ligera corre en segundo plano: si estaba activa, refrescar una o dos veces al terminar.
-      if (d?.syncing && followUps.current < 2) {
+      // La sincronización ligera corre en segundo plano: si estaba activa, refrescar hasta que termine.
+      if (d?.syncing && followUps.current < 3) {
         followUps.current += 1;
         if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
-        refreshTimer.current = window.setTimeout(() => { load(true); void refreshMe(); }, 2200);
+        refreshTimer.current = window.setTimeout(() => { load(true, true); void refreshMe(); }, 1800);
       }
     }).catch((e) => setErr(e.message || t('home.errorTitle')));
   }
 
   useEffect(() => {
     load();
-    const timer = window.setInterval(() => {
+    // Mientras Inicio esté visible, refresca cada 30 s para que el tiempo jugado suba solo
+    // cuando Steam registra los minutos (al cerrar el juego o durante la partida).
+    const liveTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') load(true);
+    }, 30000);
+    const fullTimer = window.setInterval(() => {
       if (me?.user?.syncStatus === 'running') { load(true); void refreshMe(); }
     }, 5000);
+    const onWake = () => {
+      if (document.visibilityState === 'visible') { load(true); void refreshMe(); }
+    };
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
     return () => {
-      window.clearInterval(timer);
+      window.clearInterval(liveTimer);
+      window.clearInterval(fullTimer);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
       if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -153,6 +167,9 @@ export default function HomePage() {
   const rtop: any[] = cur?.topGames || [];
   const st: any = rangeData.stats;
   const freeCount = Number(kpis.freeGameCount || 0);
+  const familyCount = Number(kpis.familyGameCount || 0);
+  const ownedCount = Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0);
+  const libraryCount = Number(kpis.gameCount ?? ownedCount);
   const dayCount = Math.max(1, Math.floor((Date.now() / 1000 - user.createdAt) / 86400) + 1);
 
   // Juego estrella = el de más horas; su arte hero decora el spread principal (una sola imagen, sin descargar 3 versiones)
@@ -225,8 +242,11 @@ export default function HomePage() {
           <div className="hero-ledger">
             <div className="hl-item">
               <span className="k">{t('home.kpiGames')}</span>
-              <span className="v">{fmtInt(Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0))}</span>
-              <span className="s">{freeCount > 0 ? <>{t('home.kpiOwnedSub')} · <em>{t('home.kpiFreeSub', { n: fmtInt(freeCount) })}</em></> : t('home.kpiOwnedSub')}</span>
+              <span className="v">{fmtInt(libraryCount)}</span>
+              <span className="s">
+                {familyCount > 0 ? t('home.kpiOwnedFamilySub', { owned: fmtInt(ownedCount), family: fmtInt(familyCount) }) : t('home.kpiOwnedSub')}
+                {freeCount > 0 ? <> · <em>{t('home.kpiFreeSub', { n: fmtInt(freeCount) })}</em></> : null}
+              </span>
             </div>
             <div className="hl-item">
               <span className="k">{t('home.kpiAchievements')}</span>

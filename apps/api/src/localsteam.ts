@@ -134,51 +134,109 @@ function parseVdf(text: string): Record<string, any> | null {
   }
 }
 
-function findAppsNode(node: any, depth = 0): Record<string, any> | null {
+function findSteamNode(node: any, depth = 0): any | null {
   if (!node || typeof node !== 'object' || depth > 8) return null;
-  if (node.Software?.Valve?.Steam?.apps && typeof node.Software.Valve.Steam.apps === 'object') return node.Software.Valve.Steam.apps;
+  if (node.Software?.Valve?.Steam && typeof node.Software.Valve.Steam === 'object') return node.Software.Valve.Steam;
   for (const v of Object.values(node)) {
     if (v && typeof v === 'object') {
-      const hit = findAppsNode(v, depth + 1);
+      const hit = findSteamNode(v, depth + 1);
       if (hit) return hit;
     }
   }
   return null;
 }
 
+function findKeyNode(node: any, key: string, depth = 0): any | null {
+  if (!node || typeof node !== 'object' || depth > 8) return null;
+  if (node[key] && typeof node[key] === 'object') return node[key];
+  for (const v of Object.values(node)) {
+    if (v && typeof v === 'object') {
+      const hit = findKeyNode(v, key, depth + 1);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+export type LocalFamilyMember = { steamid64: string; personaName: string | null };
+export type LocalFamilyGroup = { groupId: string | null; name: string | null; members: LocalFamilyMember[] };
+export type LocalSteamContext = {
+  playtime: Map<number, LocalAppPlaytime> | null;
+  family: LocalFamilyGroup | null;
+  /** true si localconfig.vdf se leyó e interpretó correctamente (aunque no haya grupo familiar). */
+  configOk: boolean;
+};
+
 /**
- * Horas que el cliente de Steam guarda en este PC para la cuenta indicada (minutos por appid).
- * Se usa como respaldo cuando la API devuelve playtime_forever = 0 en todos los juegos
- * (cuenta con «Mantener siempre privado mi tiempo total de juego» activado).
+ * Lee una sola vez el localconfig.vdf de la cuenta: horas locales por appid y miembros del grupo
+ * familiar de Steam (Steam Families guarda aquí el grupo y sus accountid).
  */
-export function getLocalPlaytime(steamid64: string): Map<number, LocalAppPlaytime> | null {
+export function getLocalSteamContext(steamid64: string): LocalSteamContext {
+  const empty: LocalSteamContext = { playtime: null, family: null, configOk: false };
   try {
-    if (!/^\d{17}$/.test(steamid64)) return null;
+    if (!/^\d{17}$/.test(steamid64)) return empty;
     const steamPath = getSteamPath();
-    if (!steamPath) return null;
+    if (!steamPath) return empty;
     const accountId = (BigInt(steamid64) - 76561197960265728n).toString();
     const file = path.join(steamPath, 'userdata', accountId, 'config', 'localconfig.vdf');
-    if (!fs.existsSync(file)) return null;
+    if (!fs.existsSync(file)) return empty;
     const root = parseVdf(fs.readFileSync(file, 'utf8'));
-    if (!root) return null;
-    const apps = findAppsNode(root);
-    if (!apps) return null;
-    const out = new Map<number, LocalAppPlaytime>();
-    for (const [key, raw] of Object.entries(apps)) {
-      if (!/^\d+$/.test(key) || !raw || typeof raw !== 'object') continue;
-      const appid = Number(key);
-      if (!Number.isFinite(appid) || appid <= 0) continue;
-      const node = raw as Record<string, any>;
-      const minutes = Math.max(0, Math.trunc(Number(node.Playtime || 0))) || 0;
-      const twoWeeks = Math.max(0, Math.trunc(Number(node.Playtime2wks || 0))) || 0;
-      const lastPlayed = Math.max(0, Math.trunc(Number(node.LastPlayed || 0))) || 0;
-      if (minutes > 0 || twoWeeks > 0 || lastPlayed > 0) out.set(appid, { minutes, twoWeeks, lastPlayed });
+    if (!root) return empty;
+    const steam = findSteamNode(root);
+    if (!steam) return empty;
+
+    let playtime: Map<number, LocalAppPlaytime> | null = null;
+    const apps = steam.apps;
+    if (apps && typeof apps === 'object') {
+      playtime = new Map<number, LocalAppPlaytime>();
+      for (const [key, raw] of Object.entries(apps)) {
+        if (!/^\d+$/.test(key) || !raw || typeof raw !== 'object') continue;
+        const appid = Number(key);
+        if (!Number.isFinite(appid) || appid <= 0) continue;
+        const node = raw as Record<string, any>;
+        const minutes = Math.max(0, Math.trunc(Number(node.Playtime || 0))) || 0;
+        const twoWeeks = Math.max(0, Math.trunc(Number(node.Playtime2wks || 0))) || 0;
+        const lastPlayed = Math.max(0, Math.trunc(Number(node.LastPlayed || 0))) || 0;
+        if (minutes > 0 || twoWeeks > 0 || lastPlayed > 0) playtime.set(appid, { minutes, twoWeeks, lastPlayed });
+      }
     }
-    return out;
+
+    let family: LocalFamilyGroup | null = null;
+    // En el localconfig actual Steam guarda FamilyGroup en la raíz de UserLocalConfigStore
+    // (junto a Software), no dentro de Software\Valve\Steam; se busca en todo el árbol.
+    const fg = steam.FamilyGroup || findKeyNode(root, 'FamilyGroup');
+    if (fg && typeof fg === 'object') {
+      const members: LocalFamilyMember[] = [];
+      const rawMembers = fg.members && typeof fg.members === 'object' ? fg.members : {};
+      for (const raw of Object.values(rawMembers)) {
+        const acct = String((raw as any)?.accountid || '');
+        if (!/^\d+$/.test(acct)) continue;
+        const sid = (76561197960265728n + BigInt(acct)).toString();
+        if (!/^\d{17}$/.test(sid)) continue;
+        members.push({ steamid64: sid, personaName: (raw as any)?.name ? String((raw as any).name) : null });
+      }
+      if (members.length) {
+        family = {
+          groupId: fg.groupid != null ? String(fg.groupid) : null,
+          name: fg.name != null ? String(fg.name) : null,
+          members,
+        };
+      }
+    }
+    return { playtime, family, configOk: true };
   } catch (e) {
-    console.warn('[localsteam] no se pudo leer las horas locales de Steam', e);
-    return null;
+    console.warn('[localsteam] no se pudo leer la configuración local de Steam', e);
+    return empty;
   }
+}
+
+/**
+ * Horas que el cliente de Steam guarda en este PC para la cuenta indicada (minutos por appid).
+ * Se usa como respaldo cuando la API devuelve playtime_forever = 0 (horas privadas) y también
+ * para las horas del usuario actual en juegos compartidos por el grupo familiar.
+ */
+export function getLocalPlaytime(steamid64: string): Map<number, LocalAppPlaytime> | null {
+  return getLocalSteamContext(steamid64).playtime;
 }
 
 /**

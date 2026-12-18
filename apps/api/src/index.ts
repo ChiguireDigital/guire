@@ -415,18 +415,20 @@ function getKpis(userId: number) {
   const ach: any = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId);
   const val: any = get(
     `SELECT COALESCE(SUM(g.price_cents), 0) AS v FROM user_games ug JOIN games g ON g.appid = ug.appid
-     WHERE ug.user_id = ? AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
+     WHERE ug.user_id = ? AND ug.is_family = 0 AND g.price_cents IS NOT NULL AND g.price_cents > 0`, userId
   );
   const totalMinutes = Number(totals?.minutes || 0);
   const valueCents = Number(val?.v || 0);
-  const ownedRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_free = 0', userId);
+  const ownedRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_free = 0 AND is_family = 0', userId);
   const freeRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_free = 1', userId);
+  const familyRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_family = 1', userId);
   return {
     totalMinutes,
     totalHours: Math.round((totalMinutes / 60) * 10) / 10,
     gameCount: Number(totals?.games || 0),
     ownedGameCount: Number(ownedRow?.c || 0),
     freeGameCount: Number(freeRow?.c || 0),
+    familyGameCount: Number(familyRow?.c || 0),
     achievementsUnlocked: Number(ach?.c || 0),
     libraryValueCents: valueCents,
     costPerHourCents: totalMinutes > 0 ? Math.round(valueCents / (totalMinutes / 60)) : 0,
@@ -437,13 +439,14 @@ function topGames(userId: number, limit = 5) {
   const pm = progressMap(userId);
   const totalMin = getKpis(userId).totalMinutes || 1;
   const rows = all(
-    `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres, g.price_cents, g.price_currency
+    `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, ug.is_family, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres, g.price_cents, g.price_currency
      FROM user_games ug JOIN games g ON g.appid = ug.appid
      WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC LIMIT ?`, userId, limit
   );
   return rows.map((r: any) => ({
     appid: Number(r.appid),
     name: r.name,
+    isFamily: !!r.is_family,
     iconUrl: r.icon_url,
     coverImage: r.cover_image || null,
     cardImage: r.card_image || null,
@@ -763,14 +766,14 @@ app.get('/api/games', (c) => {
   const userId = Number(user.id);
   const pm = progressMap(userId);
   const rows = all(
-    `SELECT ug.appid, ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.has_stats, ug.is_free,
+    `SELECT ug.appid, ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.has_stats, ug.is_free, ug.is_family,
             g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.genres, g.price_cents, g.price_currency, g.discount_percent, g.short_description, g.release_date
      FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC`, userId
   );
   const games = rows.map((r: any) => ({
     appid: Number(r.appid), name: r.name, iconUrl: r.icon_url,
     coverImage: r.cover_image || null, headerImage: r.header_image,
-    isFree: !!r.is_free,
+    isFree: !!r.is_free, isFamily: !!r.is_family,
     genres: parseJson<string[]>(r.genres, []),
     playtimeHours: Math.round((Number(r.playtime_forever) / 60) * 10) / 10,
     playtime2WeeksMinutes: Number(r.playtime_2weeks || 0),
@@ -780,8 +783,10 @@ app.get('/api/games', (c) => {
   }));
   const missingArt = rows.filter((r: any) => !r.cover_image || !r.card_image || !r.header_image).map((r: any) => Number(r.appid));
   if (missingArt.length) queueGameArt(missingArt);
-  const ownedCount = games.filter((g: any) => !g.isFree).length;
-  return c.json({ games, total: games.length, meta: { total: games.length, ownedCount, freeCount: games.length - ownedCount } });
+  const familyCount = games.filter((g: any) => g.isFamily).length;
+  const freeCount = games.filter((g: any) => g.isFree).length;
+  const ownedCount = games.filter((g: any) => !g.isFree && !g.isFamily).length;
+  return c.json({ games, total: games.length, meta: { total: games.length, ownedCount, freeCount, familyCount } });
 });
 
 app.get('/api/games/:appid', async (c) => {
@@ -791,7 +796,7 @@ app.get('/api/games/:appid', async (c) => {
   const appid = Number(c.req.param('appid'));
   if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
   const row = get(
-    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, g.*
+    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*
      FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? AND ug.appid = ?`, userId, appid
   );
   if (!row) return c.json({ error: 'Juego no encontrado en tu biblioteca' }, 404);
@@ -825,6 +830,7 @@ app.get('/api/games/:appid', async (c) => {
       playtimeHours: Math.round((Number(row.playtime_forever) / 60) * 10) / 10,
       playtime2WeeksMinutes: Number(row.playtime_2weeks || 0),
       lastPlayed: row.rtime_last_played ? Number(row.rtime_last_played) : null,
+      isFamily: !!row.is_family,
     },
     completion: total > 0 ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
     achievements, plan, hasCatalog: achRows.length > 0,
@@ -1104,14 +1110,21 @@ serve(serveOpts, (info) => {
   console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, nube ${cloudEnabled() ? 'activa' : 'apagada'})`);
 });
 
-// Auto-sync ligero en segundo plano: cada minuto revisa usuarios reales.
+// Auto-sync ligero en segundo plano: cada 30 s revisa usuarios reales.
 // Con un juego abierto en Steam sincroniza cada minuto; en reposo, cada 4 minutos.
+// Al cerrar un juego fuerza dos sincronizaciones seguidas (al detectar el cierre y 30 s después)
+// para registrar enseguida las horas que Steam acaba de guardar.
+let wasPlaying = false;
+let postPlayTicks = 0;
 setInterval(() => {
   try {
     const playing = !!getRunningGame();
-    const maxAge = playing ? 60 : 240;
+    if (wasPlaying && !playing) postPlayTicks = 2;
+    wasPlaying = playing;
+    let maxAge = playing ? 60 : 240;
+    if (postPlayTicks > 0) { maxAge = 0; postPlayTicks--; }
     for (const u of all('SELECT * FROM users WHERE is_demo = 0')) {
       maybeLightSync(u, maxAge).catch(() => {});
     }
   } catch { /* noop */ }
-}, 60_000).unref?.();
+}, 30_000).unref?.();

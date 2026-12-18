@@ -57,6 +57,11 @@ Cuando haya una versión nueva, pulsa **Actualizar** en la barra lateral o en **
 - **Escritorio:** ventana sin bordes con controles propios, indicador **Jugando** cuando hay un juego abierto, bandeja del sistema, inicio automático con Windows en segundo plano y actualizaciones integradas.
 - **Soporte:** formulario dentro de la app para reportar un problema con descripción y captura de pantalla opcional.
 
+## Novedades de la 0.10.1
+
+- **Biblioteca familiar de Steam:** Güire lee el grupo familiar que Steam guarda en el cliente y suma a tu biblioteca los juegos que comparten los demás miembros, con la etiqueta **Familiar** en Mis juegos y en la ficha. Las horas que muestra Güire para esos juegos son las tuyas (del cliente de Steam), nunca las del dueño. Los juegos compartidos nuevos entran como línea base sin contar su histórico como horas de hoy, y sus minutos posteriores se registran por día.
+- **Marcador de tiempo jugado al día:** Inicio se refresca solo cada 30 segundos y al volver a la ventana, sin reiniciar la app. Al cerrar un juego, el motor local sincroniza al instante y vuelve a hacerlo 30 segundos después para registrar cuanto antes los minutos que Steam acaba de guardar.
+
 ## Novedades de la 0.10.0
 
 - **Cinco idiomas:** español, inglés, portugués (Brasil), francés y alemán. El selector está en **Ajustes → Idioma de la aplicación**, se guarda en el equipo y cambia al instante toda la interfaz, los números, las fechas y los nombres de países.

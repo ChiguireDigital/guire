@@ -30,3 +30,15 @@ img.hero-game-art { object-position: center 36%; }
   cursor: pointer; outline: 0;
 }
 .lang-select:focus-visible { border-color: var(--gold-2); box-shadow: 0 0 0 2px rgba(217, 179, 108, .18); }
+
+/* ============================ BIBLIOTECA FAMILIAR (0.10.1) ============================ */
+.gcover-wrap { position: relative; }
+.family-pill {
+  position: absolute; top: 6px; left: 6px; z-index: 2; pointer-events: none;
+  display: inline-flex; align-items: center; height: 18px; padding: 0 6px;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: .02em; line-height: 1;
+  color: #F0D49A; background: rgba(9, 4, 5, .86); border: 1px solid rgba(217, 179, 108, .45); border-radius: 3px;
+}
+.tag.family {
+  color: #F0D49A; background: rgba(217, 179, 108, .12); border-color: rgba(217, 179, 108, .42);
+}
