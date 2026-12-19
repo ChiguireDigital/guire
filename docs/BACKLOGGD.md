@@ -100,7 +100,8 @@ was decided.
 ## Configuring IGDB in Güire Cloud
 
 1. Create a free Twitch account with 2FA and register an application at
-   <https://dev.twitch.tv/console/apps> (name `Güire`, redirect URL `http://localhost`, category
+   <https://dev.twitch.tv/console/apps> (name `Güire`, OAuth redirect URL `https://localhost/`
+   — Twitch requires HTTPS and IGDB does not use this URL; add it with **Añadir** — category
    `Application Integration`, client type `Confidential`).
 2. Copy the **Client ID** and generate a **Client Secret**.
 3. Open the creator panel (`https://guire-cloud.chiguiredigital.workers.dev/admin`), section
