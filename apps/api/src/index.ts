@@ -18,6 +18,7 @@ import {
   getCloudReviews, saveCloudReview, deleteCloudReview, getCloudFriendsSessions, getCloudLive,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
+  getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getTradingCards,
@@ -27,7 +28,7 @@ import {
   enrichFriendSessions, enrichChallenges, getDemoFriendSessions,
   getDemoChallenges, getDemoChallengeSummary, createDemoChallenge, replyDemoChallenge,
   seenDemoChallenges, deleteDemoChallenge, getDemoChallengeScreenshot,
-  getDemoTradingCards,
+  getDemoTradingCards, getDemoCatalogReviews, saveDemoCatalogReview, deleteDemoCatalogReview,
 } from './social.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
@@ -456,6 +457,25 @@ async function loadGameReviews(user: any, appid: number) {
     return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
   }
   return { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+}
+
+/** Social reviews for an external catalog game without a Steam appid (key: igdb:<id> / steam:<id>). */
+async function loadCatalogReviews(user: any, gameKey: string) {
+  if (user.is_demo) return { linked: true, demo: true, ...getDemoCatalogReviews(user, gameKey) };
+  if (!hasCloudSync(Number(user.id))) {
+    return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  }
+  const res = await getCloudCatalogReviews(Number(user.id), gameKey);
+  if (!res.ok) {
+    return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  }
+  return { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+}
+
+/** External games with a Steam appid reuse the appid reviews table (visible from both pages); others use igdb:<id>. */
+function catalogKeyForEntry(entry: any): string {
+  if (entry.steamAppid) return `steam:${entry.steamAppid}`;
+  return entry.source === 'igdb' ? `igdb:${entry.sourceId}` : `steam:${entry.sourceId}`;
 }
 
 /** Friends' active + recent play sessions (cloud presence) for Home. */
@@ -1239,6 +1259,80 @@ app.delete('/api/collection/:source/:sourceId', (c) => {
     if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
     throw e;
   }
+});
+
+// ---------- external game detail + social reviews (0.14.1) ----------
+app.get('/api/collection/detail/:source/:sourceId', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
+  if (!entry) return c.json({ error: 'Game not found in your collection' }, 404);
+  if (!entry.external) return c.json({ ok: true, entry, owned: true, reviews: null, reviewMode: 'appid', reviewAppid: entry.steamAppid || null, gameKey: null });
+  if (entry.steamAppid) {
+    const reviews = await loadGameReviews(user, entry.steamAppid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+    return c.json({ ok: true, entry, owned: false, reviewMode: 'appid', reviewAppid: entry.steamAppid, gameKey: null, reviews });
+  }
+  const gameKey = catalogKeyForEntry(entry);
+  const reviews = await loadCatalogReviews(user, gameKey).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  return c.json({ ok: true, entry, owned: false, reviewMode: 'gameKey', reviewAppid: null, gameKey, reviews });
+});
+
+app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
+  if (!entry || !entry.external) return c.json({ error: 'Game not found in your collection' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const rating = Number(body.rating);
+  if (!Number.isFinite(rating) || rating < 1 || rating > 10) return c.json({ error: 'Rating must be between 1 and 10' }, 400);
+  const rounded = Math.round(rating * 10) / 10;
+  const text = String(body.text || '').trim().slice(0, 1200);
+  if (entry.steamAppid) {
+    if (user.is_demo) {
+      return c.json({ ok: true, reviews: { linked: true, demo: true, ...saveDemoReview(user, entry.steamAppid, rounded, text) } });
+    }
+    if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+    const res = await saveCloudReview(Number(user.id), {
+      appid: entry.steamAppid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
+    });
+    if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+    return c.json({ ok: true, reviews: await loadGameReviews(user, entry.steamAppid) });
+  }
+  const gameKey = catalogKeyForEntry(entry);
+  if (user.is_demo) {
+    return c.json({ ok: true, reviews: { linked: true, demo: true, ...saveDemoCatalogReview(user, gameKey, rounded, text) } });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await saveCloudCatalogReview(Number(user.id), {
+    gameKey, rating: rounded, text, gameName: entry.name, gameCover: entry.coverImage || null, gameHeader: entry.headerImage || null,
+    authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
+  });
+  if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey) });
+});
+
+app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
+  if (!entry || !entry.external) return c.json({ error: 'Game not found in your collection' }, 404);
+  if (entry.steamAppid) {
+    if (user.is_demo) {
+      return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoReview(user, entry.steamAppid) } });
+    }
+    if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+    const res = await deleteCloudReview(Number(user.id), entry.steamAppid);
+    if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+    return c.json({ ok: true, reviews: await loadGameReviews(user, entry.steamAppid) });
+  }
+  const gameKey = catalogKeyForEntry(entry);
+  if (user.is_demo) {
+    return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoCatalogReview(user, gameKey) } });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await deleteCloudCatalogReview(Number(user.id), gameKey);
+  if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey) });
 });
 
 app.get('/api/catalog/search', async (c) => {

@@ -13,6 +13,7 @@ Public Worker that supports the installed app **without the user needing to conf
 - **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
 - **Social layer (1.3.0)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
 - **Personal collection / global catalog (1.4.0):** `POST /igdb/search` is the authenticated IGDB proxy used by the app's **Juegos externos** tab (the same game-metadata source Backloggd uses). It validates Twitch Client ID/Secret, caches the OAuth token in D1 `meta`, normalizes IGDB games (cover, header, genres, platforms, release year, community rating, Steam appid when linked), and caches searches/popular lists in D1 `igdb_cache` (12 h searches, 6 h popular) with a 4 req/s throttle. `GET /igdb/status` reports whether credentials are configured (never the secret). Credentials are configured from the creator panel section **Catálogo IGDB** (`GET/POST /admin/api/igdb`), stored in `meta.igdb_client_id`/`meta.igdb_client_secret`, or supplied through optional Worker secrets `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET`. Without credentials the app still searches the Steam store and explains that IGDB is not connected. IGDB is free for non-commercial use under the Twitch Developer Services Agreement; the app credits IGDB.com.
+- **External game reviews (1.4.1):** `/social/reviews` now also accepts `gameKey` (`igdb:<id>` or `steam:<id>`) on GET/POST/DELETE for catalog/external games without a Steam appid. Rows live in D1 `game_reviews` (PK `steamid, game_key`, metadata name/cover/header + rating/text/author fields) and are returned only to the author and their Steam friends (friendship verified server-side). External games that have a Steam appid reuse the classic `reviews` appid thread. `/sync/delete` removes both `reviews` and `game_reviews`. Health reports `1.4.1`.
 - **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, the report inbox with screenshot, statuses (new/resolved), and deletion, plus the **Catálogo IGDB** section to connect/validate/disconnect Twitch credentials. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
 - **Challenge art/trophy metadata + live snapshot (1.3.2):** challenges store `game_cover`, `game_header`, `game_icon`, `target_description`, and `target_global_percent` (added to D1 and `schema.sql`), so a challenged friend sees the game cover and can tap the trophy to see its name, description and global rarity even without owning the game. `GET /social/live` combines friends' active/recent sessions with challenge unread counts in one call for the app's 4-second live Home polling. The local backend also resolves missing art from StoreBrowse (`gameart:<appid>` cache) and missing trophy details from Steam's schema/global percentages (`chaltarget:*` cache). Health reports `1.3.2`.
 - **Creator panel redesign + daily-quota emergency plan (1.3.1):** the panel now follows the Güire visual language (Oxblood tokens, Bricolage Grotesque / Instrument Sans / JetBrains Mono, app logo, sidebar, ledger KPIs, usage ring, bar chart, report cards, screenshot lightbox, mobile drawer). It is in Spanish and includes a fixed **Plan de emergencia** section with live thresholds (normal <70%, watch 70–84%, prepare payment 85–94%, emergency ≥95% or ≤5,000 left, exhausted 100%), what happens on Workers Free when the 100,000/day limit is exceeded (Error 1027 until 00:00 UTC = 19:00 Peru), exact costs (Workers Paid $5 USD/month minimum, 10M requests + 30M CPU-ms included, +$0.30/M requests, +$0.02/M CPU-ms; D1 Paid included; optional spending limit) and step-by-step upgrade instructions. A banner appears above the panel at ≥70% and a dot marks the emergency nav item. Fonts and logo are committed in `cloudflare/admin-assets/` and inlined by `build.mjs` (no external requests; CSP adds `font-src data:`).
@@ -35,7 +36,27 @@ node --check cloudflare/worker.js
 
 Then upload `cloudflare/worker.js` to the `guire-cloud` Worker with the D1 binding `DB` → database `guire-sync` and `compatibility_date` `2026-12-18`.
 
-Table included in `schema.sql` (also created lazily by the Worker on first IGDB search):
+Table included in `schema.sql` (1.4.1, also created in production D1):
+
+```sql
+CREATE TABLE IF NOT EXISTS game_reviews (
+  steamid TEXT NOT NULL,
+  game_key TEXT NOT NULL,
+  game_name TEXT,
+  game_cover TEXT,
+  game_header TEXT,
+  rating REAL NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  author_name TEXT,
+  author_avatar TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, game_key)
+);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_key ON game_reviews(game_key, updated_at);
+```
+
+Table included in `schema.sql` (1.4.0, also created lazily by the Worker on first IGDB search):
 
 ```sql
 CREATE TABLE IF NOT EXISTS igdb_cache (
@@ -123,12 +144,13 @@ npx wrangler secret put IGDB_CLIENT_SECRET --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.4.0`) |
+| GET | `/health` | Worker status (`version: 1.4.1`) |
 | GET | `/igdb/status` | Public catalog status: `{ ok, configured, provider: "IGDB", source }` (never returns credentials) |
 | POST | `/igdb/search` | Bearer token - body `{ q, limit? }` - IGDB search (or popular games when `q` is empty); returns normalized games, cached in D1 `igdb_cache` |
-| GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review |
-| POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
-| DELETE | `/social/reviews?appid=` | Bearer token - deletes own review |
+| GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review (Steam appid) |
+| GET | `/social/reviews?gameKey=igdb:1020` | Bearer token - reviews from the viewer, their Steam friends and own review for an external catalog game (`igdb:<id>` or `steam:<id>`) from D1 `game_reviews` |
+| POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` or `{ gameKey, gameName?, gameCover?, gameHeader?, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
+| DELETE | `/social/reviews?appid=` or `?gameKey=` | Bearer token - deletes own review |
 | GET | `/social/challenges` | Bearer token - received/sent challenges, replies and unread counts (`?summary=1` for counts only) |
 | POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, gameCover?, gameHeader?, gameIcon?, targetType, targetApiname?, targetName, targetIcon?, targetDescription?, targetGlobalPercent?, message? }` |
 | POST | `/social/challenges/seen` | Bearer token - marks incoming challenges and reply notifications as seen |

@@ -56,13 +56,20 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 
 - **Home:** summary with total hours, most-played game, playtime by day/week/month/year with Top 5, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
-- **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges.
+- **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges. External cards show hours played (no percentage bar), status, platform and review snippet; click to open their detail page or use the notebook button to edit notes.
 - **External games:** global catalog search (IGDB, the same metadata source Backloggd uses, plus the Steam store) to add any game from any platform to **Mis juegos** with status, 1–10 rating, platform, hours, review and private notes. Falls back to Steam store search when IGDB is not configured yet.
-- **Detail:** game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel for the game in your collection.
+- **Detail:** Steam game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel; external games get the same dossier template (hero, tags, rating ring, personal note, actions) without Steam-only blocks, plus **Friends' reviews** shared through Güire Cloud (by Steam appid when available, or by `igdb:<id>` for games without a Steam appid such as *GTA VI*).
 - **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.14.1
+
+- **Full detail page for external games:** clicking an external game in **Mis juegos** (such as *GTA VI* or *Horizon Forbidden West*) opens the same dossier template as a Steam game: cover/backdrop hero, source/status/rating/genre tags, summary, hours/platform/release year, personal rating ring, **Editar nota** and **Ver en IGDB/Steam**, the **Nota personal** panel and **Reseñas de amigos** at the bottom. Steam-only blocks (Steam review summary, price, trading cards, challenge a friend, last played, achievements/platinum) are omitted.
+- **External cards in Mis juegos:** cards now show hours played (`100 h`, no percentage bar), status, platform and review snippet; the notebook button edits the note and clicking the card opens its detail page.
+- **Friends' reviews for external games:** you and your Steam friends can publish, update and delete 1–10 reviews with text on external game detail pages. Games with a Steam appid reuse the Steam appid review thread; games without a Steam appid (for example *GTA VI*) use `igdb:<id>` keys stored in Güire Cloud 1.4.1's new `game_reviews` table (only the author and Steam friends can see them).
+- **Design refinements** across the external dossier page and review states, with mobile support.
 
 ## What's new in 0.14.0
 

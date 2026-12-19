@@ -2,6 +2,24 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.14.1] - 2026-12-19
+
+External games get the full game-detail template and social reviews shared with Steam friends.
+
+### Added/Changed
+
+- **External game detail (`/juegos/ext/:source/:sourceId`, `ExternalDetail.tsx`):** clicking an external card in **Mis juegos** opens a detail page mirroring the Steam dossier (crumbs, backdrop/cover hero, tags for source/status/rating/genres, title, summary, hours/platform/release year, personal rating ring, Editar nota / Ver en IGDB/Steam actions, Nota personal panel, Reseñas de amigos with composer + list). Steam-only blocks (Steam review summary, price, trading cards, challenge a friend, last played, achievements/plan) are omitted; external Steam games with `steamAppid` open the page directly, owned Steam entries are not routed here.
+- **External cards in Mis juegos:** card body is now a link to the detail page; the notebook button opens the note editor. Meta line shows hours (`fmtPlaytime(hours)` or `—`) with no percentage bar; the personal line shows status + platform, then the review/notes snippet. `gp-platform` style added.
+- **External detail API (`apps/api/src/index.ts`):** `GET /api/collection/detail/:source/:sourceId` returns the entry, review mode (`appid` when `steamAppid` exists, otherwise `gameKey` = `igdb:<id>`/`steam:<id>`) and reviews; `POST/DELETE .../reviews` validate rating 1–10/text ≤1200 chars, save to demo stores or Güire Cloud (`saveCloudReview` for appid, `saveCloudCatalogReview` for gameKey), and return updated reviews. Demo social data extended with `getDemoCatalogReviews` / `saveDemoCatalogReview` / `deleteDemoCatalogReview`; `decorateCloudReviews` supports both appid and gameKey rows. New key `reviews.errNotFoundCollection` in 5 locales.
+- **Güire Cloud 1.4.1:** `/social/reviews` handles `gameKey` on GET/POST/DELETE (`cleanGameKey` `/^(igdb|steam):\d{1,10}$/`, asset URL allowlist for IGDB/Steam images), stores rows in new D1 table `game_reviews` (`game_key`, metadata, rating, text, author fields, timestamps; PK `steamid, game_key`; index `game_key, updated_at`), keeps legacy `reviews` appid flow intact, and `/sync/delete` deletes `game_reviews` too. Table added to `schema.sql` and created in production D1 (existing tables preserved).
+- **Docs:** release notes, README, GUIA, MVP, cloudflare README updated for 0.14.1 / Worker 1.4.1.
+- **Smoke test:** version expects 0.14.1 (still 75/75 assertions).
+
+### Tests
+
+- `smoke-09.mjs` 75/75; web `tsc --noEmit` clean; shots 19 with 0 console errors; API regressions prefs 11/11, family 15/15, currency 9/9, hidden 20/20, zero 10/10; collection API 21/21; collection UI 21/21; external detail API 15/15; external detail UI 14/14; responsive 20/20; linked external detail cloud path 10/10; Worker IGDB harness 16/16; Worker reviews harness 13/13; admin IGDB UI 7/7.
+- Real update 0.14.0 → 0.14.1 and installed verification recorded in `docs/MVP.md`.
+
 ## [0.14.0] - 2026-12-19
 
 Big collection update: **Mis juegos** becomes a personal cross-platform repertoire and **Juegos externos** adds a global IGDB + Steam catalog with notes, reviews and tracking.
@@ -744,6 +762,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.14.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.1
 [0.14.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.0
 [0.13.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.3
 [0.13.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.2

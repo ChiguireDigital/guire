@@ -146,3 +146,20 @@ CREATE TABLE IF NOT EXISTS igdb_cache (
   v TEXT NOT NULL,
   expires_at INTEGER NOT NULL
 );
+
+-- External game reviews 1.4.1: social reviews for catalog games without a Steam appid (e.g. igdb:1020)
+CREATE TABLE IF NOT EXISTS game_reviews (
+  steamid TEXT NOT NULL,
+  game_key TEXT NOT NULL,
+  game_name TEXT,
+  game_cover TEXT,
+  game_header TEXT,
+  rating REAL NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  author_name TEXT,
+  author_avatar TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, game_key)
+);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_key ON game_reviews(game_key, updated_at);

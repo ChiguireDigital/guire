@@ -213,7 +213,7 @@ function summarizeReviews(items: any[], mySteamId: string) {
   };
 }
 
-/** Decorates Worker review rows with local friend/self names and avatars. */
+/** Decorates Worker review rows with local friend/self names and avatars. Supports Steam appids and catalog game keys. */
 export function decorateCloudReviews(user: any, data: any) {
   const me = selfRow(user);
   const fmap = new Map<string, any>();
@@ -224,7 +224,8 @@ export function decorateCloudReviews(user: any, data: any) {
     const p = fmap.get(String(r.steamid));
     return {
       steamid: String(r.steamid),
-      appid: Number(r.appid),
+      appid: r.appid != null ? Number(r.appid) : null,
+      gameKey: r.gameKey || r.game_key || null,
       rating: Math.round(Number(r.rating || 0) * 10) / 10,
       text: String(r.text || ''),
       name: p?.persona_name || r.authorName || 'Steam user',
@@ -254,6 +255,72 @@ export function deleteDemoReview(user: any, appid: number) {
     cacheSet('demoreviews:v1', store);
   }
   return buildDemoReviews(user, appid);
+}
+
+// ---------- Demo social reviews for external catalog games (gameKey, e.g. igdb:1020) ----------
+function hashString(value: string): number {
+  let h = 2166136261;
+  const s = String(value || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619) >>> 0;
+  }
+  return h >>> 0;
+}
+
+function demoCatalogOwnReview(gameKey: string): { rating: number; text: string; updatedAt: number } | null {
+  const store = cacheGet('democatalogreviews:v1', LONG_CACHE) || {};
+  return store[String(gameKey)] || null;
+}
+
+function buildDemoCatalogReviews(user: any, gameKey: string) {
+  const userId = Number(user.id);
+  const me = selfRow(user);
+  const f = friendRows(userId);
+  const items: any[] = [];
+  const mine = demoCatalogOwnReview(gameKey);
+  const now = nowSec();
+  const h = hashString(gameKey);
+  if (mine) {
+    items.push({
+      steamid: String(me.friend_steamid), appid: null, gameKey, rating: Number(mine.rating), text: String(mine.text || ''),
+      name: me.persona_name, avatarUrl: me.avatar_url, updatedAt: Number(mine.updatedAt || now), isMe: true,
+    });
+  }
+  if (f.length) {
+    const count = Math.min(f.length, 2 + (h % 2));
+    for (let i = 0; i < count; i++) {
+      const fr = f[(h + i * 3) % f.length];
+      const sample = DEMO_REVIEW_TEXTS[(h + i * 2) % DEMO_REVIEW_TEXTS.length];
+      const rating = Math.max(1, Math.min(10, Math.round((sample.rating + ((h >> (i + 1)) % 5) * 0.1 - 0.2) * 10) / 10));
+      items.push({
+        steamid: String(fr.friend_steamid), appid: null, gameKey, rating, text: sample.text,
+        name: fr.persona_name || 'Steam friend', avatarUrl: fr.avatar_url || null,
+        updatedAt: now - (i + 1) * 86400 * 2 - (h % 7) * 3600, isMe: false,
+      });
+    }
+  }
+  return summarizeReviews(items, me.friend_steamid);
+}
+
+export function getDemoCatalogReviews(user: any, gameKey: string) {
+  return buildDemoCatalogReviews(user, gameKey);
+}
+
+export function saveDemoCatalogReview(user: any, gameKey: string, rating: number, text: string) {
+  const store = cacheGet('democatalogreviews:v1', LONG_CACHE) || {};
+  store[String(gameKey)] = { rating, text, updatedAt: nowSec() };
+  cacheSet('democatalogreviews:v1', store);
+  return buildDemoCatalogReviews(user, gameKey);
+}
+
+export function deleteDemoCatalogReview(user: any, gameKey: string) {
+  const store = cacheGet('democatalogreviews:v1', LONG_CACHE) || {};
+  if (store[String(gameKey)]) {
+    delete store[String(gameKey)];
+    cacheSet('democatalogreviews:v1', store);
+  }
+  return buildDemoCatalogReviews(user, gameKey);
 }
 
 // ---------- Challenge enrichment (art, trophy description, rarity) ----------

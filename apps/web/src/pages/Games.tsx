@@ -318,7 +318,7 @@ export default function GamesPage() {
             <div className="game-grid">
               {filtered.map((g: any, i: number) => g.isExternal ? (
                 <div key={`e-${g.source}-${g.sourceId}`} className={`gcell gcell-ext ${i === 0 ? 'active' : ''}`}>
-                  <button type="button" className="gcell-link gcell-ext-btn" onClick={() => openExternalEditor(g)} aria-label={`${t('collection.modalTitleEdit')}: ${g.name}`}>
+                  <Link to={`/juegos/ext/${encodeURIComponent(g.source)}/${encodeURIComponent(g.sourceId)}`} className="gcell-link" onClick={() => persistUi(window.scrollY)}>
                     <div className="gcover-wrap">
                       <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
                       <span className={`ext-pill src-${g.source}`}>{t(g.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}</span>
@@ -327,12 +327,23 @@ export default function GamesPage() {
                     <div className="gc-title">{g.name}</div>
                     <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
                     <div className="gc-meta">
-                      <b>{t(`collection.status.${g.entry?.status || 'played'}`)}</b>
-                      <span className="pct">{g.platform || (g.hours != null && g.hours > 0 ? fmtPlaytime(g.hours) : '—')}</span>
+                      <b>{g.hours != null ? fmtPlaytime(g.hours) : '—'}</b>
                     </div>
-                    {(g.entry?.review || g.entry?.notes) && <div className="gc-personal"><span className="gp-note">{g.entry.review || g.entry.notes}</span></div>}
+                    <div className="gc-personal">
+                      <span className="gp-status">{t(`collection.status.${g.entry?.status || 'played'}`)}</span>
+                      {g.platform && <span className="gp-platform">{g.platform}</span>}
+                      {(g.entry?.review || g.entry?.notes) && <span className="gp-note">{g.entry.review || g.entry.notes}</span>}
+                    </div>
+                  </Link>
+                  <button
+                    type="button"
+                    className={`gcell-note-btn ${g.entry ? 'has-entry' : ''}`}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); openExternalEditor(g); }}
+                    title={t('games.noteBtn')}
+                    aria-label={t('games.noteBtnAria', { name: g.name })}
+                  >
+                    <NotebookPen size={13} />
                   </button>
-                  <span className="gcell-note-btn has-entry gcell-note-deco" aria-hidden="true"><NotebookPen size={13} /></span>
                 </div>
               ) : (
                 <div key={`s-${g.appid}`} className={`gcell ${i === 0 ? 'active' : ''}`}>

@@ -212,6 +212,19 @@ export function deleteCloudReview(userId: number, appid: number): Promise<CloudR
   return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`, { method: 'DELETE' });
 }
 
+// Social reviews for catalog/external games without a Steam appid (keyed by igdb:<id> / steam:<id>).
+export function getCloudCatalogReviews(userId: number, gameKey: string): Promise<CloudResult> {
+  return socialRequest(userId, `/social/reviews?gameKey=${encodeURIComponent(gameKey)}`);
+}
+
+export function saveCloudCatalogReview(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews', { method: 'POST', body: payload });
+}
+
+export function deleteCloudCatalogReview(userId: number, gameKey: string): Promise<CloudResult> {
+  return socialRequest(userId, `/social/reviews?gameKey=${encodeURIComponent(gameKey)}`, { method: 'DELETE' });
+}
+
 export function getCloudChallenges(userId: number, summaryOnly = false): Promise<CloudResult> {
   return socialRequest(userId, summaryOnly ? '/social/challenges?summary=1' : '/social/challenges');
 }

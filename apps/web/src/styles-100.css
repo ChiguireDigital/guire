@@ -517,6 +517,7 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
 .gcell-note-deco { pointer-events: none; }
 .gc-personal { display: flex; align-items: center; gap: 4px 8px; flex-wrap: wrap; margin-top: 3px; min-width: 0; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .03em; }
 .gp-status { color: var(--gold-2); text-transform: uppercase; }
+.gp-platform { color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 .gp-rating { display: inline-flex; align-items: center; gap: 3px; color: var(--gold); }
 .gp-note { display: block; width: 100%; color: var(--muted); font-family: var(--font-body); font-size: 11px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ext-pill {

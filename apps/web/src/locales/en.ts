@@ -827,5 +827,6 @@ const en: Record<string, string> = {
   'detail.personalAdd': 'Add to my collection',
   'detail.personalEdit': 'Edit note',
   'collection.openSource': 'View on {source}',
+  'reviews.errNotFoundCollection': 'This game is no longer in your collection.',
 };
 export default en;
