@@ -1,4 +1,4 @@
-# Güire 0.15.0 - Scope, architecture, and status
+# Güire 0.15.1 - Scope, architecture, and status
 
 Güire is a free, open-source desktop app for Windows that brings together the playtime, achievements, and library of a Steam account (hours by day/week/month/year, achievements, platinums, library, and comparison with friends). **0.8.0 "Self-contained"** was the first public release, **0.8.1** enabled the updater in the installed app, **0.8.2** fixed the `node.exe` lock on update, and **0.9.0** renews the interface and adds support features: borderless window at 1200 × 740, new logo, more legible typography, Now Playing, daily usage meter, problem reports with screenshots, and configurable support (Yape, Plin, PayPal, Ko-fi). **0.14.0 "Personal repertoire"** turns the collection into a cross-platform personal repertoire: **Mis juegos** + **Juegos externos** (IGDB official catalog + Steam store), private status/rating/platform/hours/review/notes for any game, and Worker 1.4.0 IGDB proxy with credentials managed from the creator panel.
 
@@ -147,6 +147,10 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 - **Completion date:** `collection_entries.completed_date` in schema + lightweight migration (`ALTER TABLE` + index created after migration); `CollectionEntry.completedDate`; `normalizeDateOnly` validates `YYYY-MM-DD` 1950–2100 and accepts null; EntryEditor + NotesRush fields month (`type=month`) + optional day (default 1); `fmtCompletedDate` shows month/year when day=1 else day+month+year; gold tag on Steam and external detail personal panels. i18n adds completion/goals/rush keys (870 per locale, no duplicates).
 - **Optimizations:** `db.ts` pragmas `synchronous=NORMAL`, `cache_size=-8000`, `temp_store=MEMORY`; indexes `idx_desktop_sessions_user`, `idx_user_ach_user_app`, `idx_goals_user`, `idx_collection_user_completed`. `lightsteam.ts` caches localconfig parse by file+mtime+size for 120 s. `sync.ts lightSync` uses cached paid IDs (`paidids:v1:<steamid>`, 2 h, refreshed by `runSync`) to skip the second owned-games call, throttles `ensurePrices` to 10 min via `lastLightPrices`. `enqueueOwnedArt` selects only `art_version < 3`/stale/null-fetched rows (limit 48) and runs at most every 5 min per user. Rust tray loop refreshes `local_accounts()` every 6 ticks (~30 s) instead of every 5 s.
 - **Worker 1.5.0:** playtime attribution; health 1.5.0; admin footer auto-updated; no D1 schema changes. Backloggd FAQ/planned CSV-JSON importer design added to `docs/BACKLOGGD.md` (no native Backloggd CSV export yet).
+
+### Shared live cache + updater freshness (0.15.1 / Worker 1.5.1)
+
+- `/api/dashboard` and `/api/live` share `liveCache`/`liveInflight` (`refreshLivePayload` in `index.ts`). Dashboard reuses cached friend sessions up to 30 s; `/api/live` returns cached snapshots instantly and triggers a background refresh when older than 5 s, deduping concurrent requests. Worker 1.5.1 removed `cf: { cacheTtl: 30, cacheEverything: true }` from the updater manifest fetch so new releases appear immediately; health 1.5.1.
 
 ### Support services (Worker 1.2.3)
 

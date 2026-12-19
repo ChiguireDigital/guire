@@ -2,6 +2,16 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.15.1] - 2026-12-19
+
+Home loading/live performance and immediate update detection.
+
+### Added/Changed
+
+- **Shared live cache (stale-while-revalidate):** `/api/dashboard` and `/api/live` now share `liveCache` + `liveInflight` (`refreshLivePayload`). Dashboard reuses cached friend sessions for up to 30 s; `/api/live` returns the cached snapshot instantly and refreshes in the background when older than 5 s (in-flight requests deduped), instead of blocking every 4 s poll on a Worker request. Fallback empty payloads remain when offline/unlinked.
+- **Güire Cloud 1.5.1:** removed `cf: { cacheTtl: 30, cacheEverything: true }` from the updater manifest fetch so newly published versions appear immediately in the Worker mirror; health 1.5.1; admin footer auto-updated.
+- **Tests:** `smoke-09.mjs` 75/75 (0.15.1); goals API 15/15; goals/rush UI 15/15. Installed verification recorded in `docs/MVP.md`.
+
 ## [0.15.0] - 2026-12-19
 
 Playtime attribution fix + sleep handling, **Rush de notas**, **Metas** with completion dates, and performance optimizations.
@@ -798,6 +808,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.15.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.1
 [0.15.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.0
 [0.14.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.2
 [0.14.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.1

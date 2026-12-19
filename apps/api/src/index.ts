@@ -15,7 +15,7 @@ import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
 import {
   cloudEnabled, deleteCloudAccount, getCloudSteamId, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
-  getCloudReviews, saveCloudReview, deleteCloudReview, getCloudFriendsSessions, getCloudLive,
+  getCloudReviews, saveCloudReview, deleteCloudReview, getCloudLive,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
@@ -479,20 +479,54 @@ function catalogKeyForEntry(entry: any): string {
   return entry.source === 'igdb' ? `igdb:${entry.sourceId}` : `steam:${entry.sourceId}`;
 }
 
-/** Friends' active + recent play sessions (cloud presence) for Home. */
-async function loadFriendSessions(user: any, lang = 'es') {
-  if (user.is_demo) return { linked: true, demo: true, ...getDemoFriendSessions(Number(user.id)) };
-  if (!hasCloudSync(Number(user.id))) return { linked: false, demo: false, active: [], recent: [] };
-  const res = await getCloudFriendsSessions(Number(user.id));
-  if (!res.ok) return { linked: !res.unlinked, demo: false, active: [], recent: [] };
-  const data = await enrichFriendSessions(Number(user.id), res.data, lang).catch(() => ({ active: [], recent: [] }));
-  return { linked: true, demo: false, ...data };
+// In-memory live cache shared by /api/dashboard and /api/live (stale-while-revalidate):
+// avoids blocking Home on a Worker round-trip every 4 s per tab.
+const liveCache = new Map<number, { at: number; data: any }>();
+const liveInflight = new Map<number, Promise<any>>();
+
+async function refreshLivePayload(user: any): Promise<any | null> {
+  const userId = Number(user.id);
+  if (!hasCloudSync(userId)) return null;
+  const prev = liveInflight.get(userId);
+  if (prev) return prev;
+  const task = (async () => {
+    try {
+      const res = await getCloudLive(userId).catch(() => null);
+      if (res && res.ok) {
+        const fsData = await enrichFriendSessions(userId, res.data?.friendsSessions || {}, initialUiLanguage()).catch(() => ({ active: [], recent: [] }));
+        const payload = {
+          friendSessions: { linked: true, demo: false, ...fsData },
+          unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 },
+        };
+        liveCache.set(userId, { at: Date.now(), data: payload });
+        return payload;
+      }
+      if (res && res.unlinked) {
+        const payload = { friendSessions: { linked: false, demo: false, active: [], recent: [] }, unread: { incoming: 0, replies: 0, total: 0 } };
+        liveCache.set(userId, { at: Date.now(), data: payload });
+        return payload;
+      }
+      return null;
+    } finally {
+      liveInflight.delete(userId);
+    }
+  })();
+  liveInflight.set(userId, task);
+  return task;
 }
 
-// Short in-memory cache so simultaneous Home tabs/renders don't multiply Worker live calls.
-const liveCache = new Map<number, { at: number; data: any }>();
-
-/** Games and achievements for one year: unlocked achievements per game + minutes tracked that year. */
+/** Friends' active + recent play sessions (cloud presence) for Home. */
+async function loadFriendSessions(user: any) {
+  const userId = Number(user.id);
+  if (user.is_demo) return { linked: true, demo: true, ...getDemoFriendSessions(userId) };
+  if (!hasCloudSync(userId)) return { linked: false, demo: false, active: [], recent: [] };
+  const cached = liveCache.get(userId);
+  if (cached && Date.now() - cached.at < 30000) return cached.data.friendSessions;
+  const payload = await refreshLivePayload(user).catch(() => null);
+  if (payload) return payload.friendSessions;
+  if (cached) return cached.data.friendSessions;
+  return { linked: true, demo: false, active: [], recent: [] };
+}
 function getAchYearDetail(userId: number, year: number, lang: string) {
   const rows = all(
     `SELECT ua.appid, ua.apiname, ua.unlocktime,
@@ -1043,7 +1077,7 @@ app.get('/api/dashboard', async (c) => {
   const near = nearCompleteList(userId, 5);
   const top = topGames(userId, 5);
   const ranges = getHourRanges(userId, Number(user.created_at));
-  const friendSessions = await loadFriendSessions(freshUser, initialUiLanguage()).catch(() => ({ linked: false, demo: false, active: [], recent: [] }));
+  const friendSessions = await loadFriendSessions(freshUser).catch(() => ({ linked: false, demo: false, active: [], recent: [] }));
   return c.json({
     user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
@@ -1074,26 +1108,17 @@ app.get('/api/live', async (c) => {
   let challengeSummary: any = { linked: false, unread: { incoming: 0, replies: 0, total: 0 } };
   if (hasCloudSync(userId)) {
     const cached = liveCache.get(userId);
-    let payload: any = null;
-    if (cached && Date.now() - cached.at < 2500) {
-      payload = cached.data;
-    } else {
-      const res = await getCloudLive(userId).catch(() => null);
-      if (res && res.ok) {
-        const fsData = await enrichFriendSessions(userId, res.data?.friendsSessions || {}, initialUiLanguage()).catch(() => ({ active: [], recent: [] }));
-        payload = {
-          friendSessions: { linked: true, demo: false, ...fsData },
-          unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 },
-        };
-        liveCache.set(userId, { at: Date.now(), data: payload });
-      } else if (cached) {
-        payload = cached.data;
-      } else {
-        payload = {
-          friendSessions: { linked: !(res && res.unlinked), demo: false, active: [], recent: [] },
-          unread: { incoming: 0, replies: 0, total: 0 },
-        };
-      }
+    let payload: any = cached ? cached.data : null;
+    if (!payload) payload = await refreshLivePayload(freshUser).catch(() => null);
+    if (payload && cached && Date.now() - cached.at > 5000) {
+      // Serve the cached snapshot instantly; refresh in the background for the next poll.
+      void refreshLivePayload(freshUser).catch(() => {});
+    }
+    if (!payload) {
+      payload = {
+        friendSessions: { linked: true, demo: false, active: [], recent: [] },
+        unread: { incoming: 0, replies: 0, total: 0 },
+      };
     }
     friendSessions = payload.friendSessions;
     challengeSummary = { linked: true, unread: payload.unread };

@@ -64,6 +64,11 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.15.1
+
+- **Faster Home & live updates:** `/api/live` and `/api/dashboard` share a live cache with background refresh, so Home loads quickly and the 4-second live poll no longer blocks on a cloud request every time per tab.
+- **Instant update detection:** Güire Cloud 1.5.1 removed a forced 30-second cache on the updater manifest, so new versions show up immediately in **Update available**. Includes all 0.15.0 features (playtime day fix, Rush de notas, Metas, completion dates and performance work).
+
 ## What's new in 0.15.0
 
 - **Playtime day fix:** playtime deltas are credited to the day the game was last played (Steam `lastPlayed`, Lima time) instead of the day the sync ran, so playing before sleeping no longer shows up as “played today” after waking up. The desktop tracker also excludes PC sleep/hibernation time from the current/recent session timer. Güire Cloud 1.5.0 uses the same date attribution so offline events are not duplicated.
