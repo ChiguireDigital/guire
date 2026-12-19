@@ -1676,7 +1676,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
   if (user.is_demo) {
     const seed = Number(friendId.slice(-3)) || 7;
     const mine = all(
-      `SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, gs.total AS ach_total, gs.earned AS ach_earned
+      `SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, g.hero_image, gs.total AS ach_total, gs.earned AS ach_earned
        FROM user_games ug JOIN games g ON g.appid = ug.appid
        LEFT JOIN game_sync_state gs ON gs.user_id = ug.user_id AND gs.appid = ug.appid
        WHERE ug.user_id = ? AND ug.playtime_forever > 0 ORDER BY ug.playtime_forever DESC`, userId
@@ -1696,7 +1696,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
         const fEarned = Math.max(0, Math.min(total, Math.round(total * (0.25 + (((seed * 3 + i * 5) % 7) / 10)))));
         fr = { earned: fEarned, total, pct: Math.round((fEarned / total) * 1000) / 10 };
       }
-      return { appid: Number(m.appid), name: m.name, iconUrl: m.icon_url, coverImage: m.cover_image || null, headerImage: m.header_image, yourHours, friendHours, your, friend: fr };
+      return { appid: Number(m.appid), name: m.name, iconUrl: m.icon_url, coverImage: m.cover_image || null, headerImage: m.header_image, heroImage: m.hero_image || null, yourHours, friendHours, your, friend: fr };
     }).sort((x: any, y: any) => (y.yourHours + y.friendHours) - (x.yourHours + x.friendHours));
     const commonHours = Math.round(items.reduce((sum: number, g: any) => sum + Math.min(g.yourHours, g.friendHours), 0) * 10) / 10;
     return c.json({
@@ -1713,7 +1713,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
     const friendGames = await getOwnedGames(friendId, true);
     if (!friendGames) return c.json({ error: "Your friend's profile is private or their game details are not public." }, 422);
     const mine = all(
-      `SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, gs.total AS ach_total, gs.earned AS ach_earned
+      `SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, g.hero_image, gs.total AS ach_total, gs.earned AS ach_earned
        FROM user_games ug JOIN games g ON g.appid = ug.appid
        LEFT JOIN game_sync_state gs ON gs.user_id = ug.user_id AND gs.appid = ug.appid
        WHERE ug.user_id = ?`, userId
@@ -1759,6 +1759,7 @@ app.post('/api/friends/:steamid/compare', async (c) => {
         iconUrl: m.icon_url || friendIcon,
         coverImage: m.cover_image || null,
         headerImage: m.header_image || null,
+        heroImage: m.hero_image || null,
         yourHours: Math.round((Number(m.playtime_forever || 0) / 60) * 10) / 10,
         friendHours: Math.round((Number(f.playtime_forever || 0) / 60) * 10) / 10,
         your,

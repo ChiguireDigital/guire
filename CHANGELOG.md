@@ -2,6 +2,17 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.16.3] - 2026-12-19
+
+Friends share card redesign.
+
+### Changed
+
+- **Share card background (`Friends.tsx`):** full-bleed wide game artwork (Steam library hero, falling back to the header image — never the cover) drawn at `globalAlpha = 0.52` over a dark base with horizontal/vertical readability washes. The cover keeps its exact position, size, shadow, fade and rounded frame.
+- **Share card cleanup:** removed the footer (logo, "güire", GitHub link and bottom kicker), the top-right "Comparativa de trofeos" pill, the "STEAM · date" line, and the old radial glow blobs and dotted texture. The brand is shown only once, at the top left; the trophy rows remain in each player panel.
+- **Square geometry:** gold outer frame and subtle inner frame, player panels, accent top bars, dividers, progress bars and the VS badge are sharp 90° rectangles; only the cover keeps its radius 16. With a one-line title the panels align their bottom edge with the cover; two-line titles move them down 40 px.
+- **Compare API (`index.ts`):** demo and real compare payloads now include `heroImage` from `games.hero_image` (client falls back to `steamHeroUrl(appid)` then `headerImage` for old cached payloads).
+
 ## [0.16.2] - 2026-12-19
 
 Hotfix for stale saved-session reuse (wrong session duration, e.g. 26 min for a ~5 min Balatro session).
@@ -862,6 +873,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.16.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.3
 [0.16.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.2
 [0.16.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.1
 [0.16.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.0

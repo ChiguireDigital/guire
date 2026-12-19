@@ -4,7 +4,7 @@ import { Download, GitCompareArrows, Loader2, RefreshCw, Search, Share2, Trophy,
 import { api, peekCache } from '../api';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtPlaytime, pctLabel, steamCoverUrl } from '../format';
+import { fmtDate, fmtPlaytime, pctLabel, steamCoverUrl, steamHeroUrl } from '../format';
 import { Avatar, Cover, Empty, Loader } from '../components/Bits';
 
 function norm(s: string): string {
@@ -266,7 +266,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 }
 
 function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any; friendName: string; friendAvatar?: string | null; onClose: () => void }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const { me } = useApp();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
@@ -283,47 +283,61 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const coverUrl = game.coverImage || steamCoverUrl(game.appid) || '';
-      const [cover, logo, av1, av2] = await Promise.all([
+      // Background uses the game's wide artwork (hero/header), never the cover.
+      const loadFirst = async (urls: string[]) => {
+        for (const u of urls) { const img = await loadImage(u); if (img) return img; }
+        return null;
+      };
+      const heroCandidates = [game.heroImage, steamHeroUrl(game.appid), game.headerImage].filter(Boolean) as string[];
+      const [cover, logo, av1, av2, hero] = await Promise.all([
         loadImage(coverUrl),
         loadImage('/logo-mark.png'),
         loadImage(yourAvatar || ''),
         loadImage(friendAvatar || ''),
+        loadFirst(heroCandidates),
       ]);
       if (cancelled) return;
       ctx.textBaseline = 'middle';
 
-      // Rich dark wine background with soft glows and a subtle dotted texture.
-      const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, '#220B12'); bg.addColorStop(0.5, '#0C0608'); bg.addColorStop(1, '#290D17');
-      ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-      const glow = (x: number, y: number, r: number, color: string) => {
-        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-        g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
-        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-      };
-      glow(1040, 30, 420, 'rgba(217,179,108,.20)');
-      glow(140, 740, 480, 'rgba(194,43,76,.22)');
-      ctx.fillStyle = 'rgba(243,234,226,.06)';
-      for (let y = 34; y < H; y += 26) for (let x = 34; x < W; x += 26) ctx.fillRect(x, y, 1.5, 1.5);
+      // Dark base + wide game artwork at low opacity for the background.
+      ctx.fillStyle = '#0C0709'; ctx.fillRect(0, 0, W, H);
+      if (hero) {
+        ctx.save();
+        ctx.globalAlpha = 0.52;
+        const s = Math.max(W / hero.width, H / hero.height);
+        const dw = hero.width * s, dh = hero.height * s;
+        ctx.drawImage(hero, (W - dw) / 2, (H - dh) / 2 - 10, dw, dh);
+        ctx.restore();
+      }
+      // Readability wash over the artwork.
+      const wash = ctx.createLinearGradient(0, 0, W, 0);
+      wash.addColorStop(0, 'rgba(9,4,6,.72)');
+      wash.addColorStop(0.28, 'rgba(9,4,6,.46)');
+      wash.addColorStop(0.55, 'rgba(9,4,6,.20)');
+      wash.addColorStop(1, 'rgba(9,4,6,.34)');
+      ctx.fillStyle = wash; ctx.fillRect(0, 0, W, H);
+      const vshade = ctx.createLinearGradient(0, 0, 0, H);
+      vshade.addColorStop(0, 'rgba(9,4,6,.34)');
+      vshade.addColorStop(0.35, 'rgba(9,4,6,0)');
+      vshade.addColorStop(0.72, 'rgba(9,4,6,.10)');
+      vshade.addColorStop(1, 'rgba(9,4,6,.58)');
+      ctx.fillStyle = vshade; ctx.fillRect(0, 0, W, H);
 
-      // Double frame.
-      ctx.strokeStyle = 'rgba(217,179,108,.55)'; ctx.lineWidth = 2.5;
-      ctx.beginPath(); ctx.roundRect(24, 24, W - 48, H - 48, 26); ctx.stroke();
-      ctx.strokeStyle = 'rgba(243,234,226,.08)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(36, 36, W - 72, H - 72, 20); ctx.stroke();
+      // Square double frame (gold outer + subtle inner).
+      ctx.strokeStyle = 'rgba(217,179,108,.78)'; ctx.lineWidth = 2.5;
+      ctx.strokeRect(24, 24, W - 48, H - 48);
+      ctx.strokeStyle = 'rgba(243,234,226,.10)'; ctx.lineWidth = 1.5;
+      ctx.strokeRect(36, 36, W - 72, H - 72);
 
-      // Header: brand + badge.
+      // Header: brand only at the top-left.
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 2;
       if (logo) ctx.drawImage(logo, 62, 52, 52, 52);
       ctx.fillStyle = '#F3EAE2'; ctx.font = '700 30px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
       ctx.fillText('Güire', 126, 79);
-      ctx.font = '600 13px Consolas, monospace';
-      const kicker = t('friends.shareCardKicker').toUpperCase();
-      const kw = ctx.measureText(kicker).width + 36;
-      ctx.fillStyle = 'rgba(217,179,108,.10)'; ctx.strokeStyle = 'rgba(217,179,108,.45)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.roundRect(W - 66 - kw, 58, kw, 36, 18); ctx.fill(); ctx.stroke();
-      ctx.fillStyle = '#F0D49A'; ctx.fillText(kicker, W - 66 - kw + 18, 77);
+      ctx.restore();
 
-      // Cover with soft shadow.
+      // Cover, unchanged.
       const cx = 62, cy = 164, cw = 272, ch = 408;
       ctx.save();
       ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 36; ctx.shadowOffsetY = 16;
@@ -349,7 +363,7 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
       ctx.strokeStyle = 'rgba(243,234,226,.18)'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 16); ctx.stroke();
 
-      // Game title (max two lines).
+      // Game title (max two lines); no Steam/date line.
       let titleSize = 42;
       ctx.font = `700 ${titleSize}px "Bricolage Grotesque Variable", "Segoe UI", sans-serif`;
       const titleMax = 744;
@@ -373,30 +387,29 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
         }
         titleLines.push(rest);
       }
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 2;
       ctx.fillStyle = '#FBF4EE';
       titleLines.forEach((ln, i) => ctx.fillText(ln, 374, 194 + i * 44));
-      const subY = 194 + (titleLines.length - 1) * 44 + 36;
+      ctx.restore();
 
-      ctx.fillStyle = 'rgba(243,234,226,.5)'; ctx.font = '600 13px Consolas, monospace';
-      const dateStr = new Date().toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
-      ctx.fillText(`STEAM · ${dateStr}`.toUpperCase(), 374, subY);
-
-      // Player panels.
-      const cardY = 300, cardH = 312, cardW = 360;
+      // Player panels: completely square corners.
+      const cardH = 312, cardW = 360;
+      const cardY = titleLines.length > 1 ? 300 : 260;
       const panels = [
         { name: yourName, avatar: av1, hours: game.yourHours, tro: game.your, x: 374, accent: '#E8C17A', soft: 'rgba(232,193,122,.12)', label: '1' },
         { name: friendName, avatar: av2, hours: game.friendHours, tro: game.friend, x: 782, accent: '#E0526C', soft: 'rgba(224,82,108,.12)', label: '2' },
       ];
       for (const p of panels) {
         const pg = ctx.createLinearGradient(p.x, cardY, p.x + cardW, cardY + cardH);
-        pg.addColorStop(0, 'rgba(243,234,226,.075)'); pg.addColorStop(1, 'rgba(243,234,226,.025)');
+        pg.addColorStop(0, 'rgba(16,9,12,.72)'); pg.addColorStop(1, 'rgba(16,9,12,.42)');
         ctx.fillStyle = pg;
-        ctx.beginPath(); ctx.roundRect(p.x, cardY, cardW, cardH, 18); ctx.fill();
-        ctx.strokeStyle = 'rgba(243,234,226,.13)'; ctx.lineWidth = 1.5;
-        ctx.beginPath(); ctx.roundRect(p.x, cardY, cardW, cardH, 18); ctx.stroke();
-        // Accent top line
+        ctx.fillRect(p.x, cardY, cardW, cardH);
+        ctx.strokeStyle = 'rgba(243,234,226,.18)'; ctx.lineWidth = 1.5;
+        ctx.strokeRect(p.x, cardY, cardW, cardH);
+        // Accent top bar.
         ctx.fillStyle = p.accent;
-        ctx.beginPath(); ctx.roundRect(p.x + 22, cardY + 18, 46, 4, 2); ctx.fill();
+        ctx.fillRect(p.x + 22, cardY + 18, 46, 4);
 
         // Avatar
         const avX = p.x + 22, avY = cardY + 42, avS = 48;
@@ -420,16 +433,16 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
         ctx.fillText(nm, p.x + 84, cardY + 80);
 
         // Hours
-        ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px Consolas, monospace';
         ctx.fillText(t('friends.shareCardHours').toUpperCase(), p.x + 22, cardY + 128);
         ctx.fillStyle = '#FFFFFF'; ctx.font = '700 39px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
         ctx.fillText(fmtPlaytime(p.hours), p.x + 22, cardY + 168);
 
         // Divider
-        ctx.fillStyle = 'rgba(243,234,226,.09)'; ctx.fillRect(p.x + 22, cardY + 205, cardW - 44, 1);
+        ctx.fillStyle = 'rgba(243,234,226,.12)'; ctx.fillRect(p.x + 22, cardY + 205, cardW - 44, 1);
 
         // Trophies
-        ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px Consolas, monospace';
         ctx.fillText(t('friends.shareCardTrophies').toUpperCase(), p.x + 22, cardY + 226);
         if (p.tro) {
           ctx.fillStyle = '#FFFFFF'; ctx.font = '700 33px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
@@ -437,36 +450,29 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
           ctx.fillStyle = p.accent; ctx.font = '700 19px Consolas, monospace'; ctx.textAlign = 'right';
           ctx.fillText(pctLabel(p.tro.pct), p.x + cardW - 22, cardY + 262); ctx.textAlign = 'left';
           const bx = p.x + 22, by = cardY + 286, bw = cardW - 44;
-          ctx.fillStyle = 'rgba(243,234,226,.10)';
-          ctx.beginPath(); ctx.roundRect(bx, by, bw, 6, 3); ctx.fill();
+          ctx.fillStyle = 'rgba(243,234,226,.14)';
+          ctx.fillRect(bx, by, bw, 6);
           ctx.fillStyle = p.accent;
-          ctx.beginPath(); ctx.roundRect(bx, by, Math.max(4, Math.min(bw, bw * Number(p.tro.pct || 0) / 100)), 6, 3); ctx.fill();
+          ctx.fillRect(bx, by, Math.max(4, Math.min(bw, bw * Number(p.tro.pct || 0) / 100)), 6);
         } else {
           ctx.fillStyle = 'rgba(243,234,226,.35)'; ctx.font = '600 18px "Instrument Sans Variable", "Segoe UI", sans-serif';
           ctx.fillText(t('friends.noTrophyData'), p.x + 22, cardY + 262);
         }
       }
 
-      // VS medallion between panels.
+      // Square VS badge between panels.
       const vx = 758, vy = cardY + 156;
-      ctx.beginPath(); ctx.arc(vx, vy, 27, 0, Math.PI * 2);
-      ctx.fillStyle = '#0E0709'; ctx.fill();
-      ctx.strokeStyle = 'rgba(217,179,108,.65)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = 'rgba(14,7,9,.94)'; ctx.fillRect(vx - 22, vy - 22, 44, 44);
+      ctx.strokeStyle = 'rgba(217,179,108,.75)'; ctx.lineWidth = 2; ctx.strokeRect(vx - 22, vy - 22, 44, 44);
       ctx.fillStyle = '#F0D49A'; ctx.font = '700 14px Consolas, monospace'; ctx.textAlign = 'center';
       ctx.fillText('VS', vx, vy + 1); ctx.textAlign = 'left';
 
-      // Footer.
-      ctx.fillStyle = 'rgba(243,234,226,.09)'; ctx.fillRect(62, 690, W - 124, 1);
-      if (logo) ctx.drawImage(logo, 62, 704, 28, 28);
-      ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '500 13px Consolas, monospace';
-      ctx.fillText('güire · github.com/ChiguireDigital/guire', 100, 719);
-      ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(243,234,226,.32)';
-      ctx.fillText(t('friends.shareCardKicker'), W - 62, 719); ctx.textAlign = 'left';
+      // Brand stays only at the top — no footer (logo, GitHub link or extra text).
       setReady(true);
     }
     draw();
     return () => { cancelled = true; };
-  }, [game, friendName, friendAvatar, yourName, yourAvatar, t, locale]);
+  }, [game, friendName, friendAvatar, yourName, yourAvatar, t]);
 
   function download() {
     const canvas = canvasRef.current;
