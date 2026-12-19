@@ -44,7 +44,7 @@ Live updates, challenge covers + trophy popup, friend-session covers, and collap
 - `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden 20/20; zero baseline 10/10; web `tsc --noEmit` clean; Worker `node --check` + `/health` 1.3.2.
 - UI: Achievements 2026 collapsed (57 games, 0 open), one game open (1 list, 36 ach), two open, close first leaves 1, switching year resets 0; demo challenge covers 300×450 loaded for 3 cards; trophy popups for platinum and achievement; live reply appeared without reload in ~4.6 s; Home 6 friend covers loaded and `/api/live` polled.
 - Real cloud: *Resident Evil Requiem* incoming challenge enriched with StoreBrowse cover, description “Lanza un arma que se le haya caído a un enemigo.” and rarity 86.9%; *CONTROL Resonant* outgoing cover + rarity 79.5%; live `/api/live` with real friends' active sessions and covers.
-- Real update 0.13.0 → 0.13.1 on the installed app and installed live verification: see `docs/MVP.md`.
+- Installed verification of these 0.13.1 changes was performed together with 0.13.2 (real update 0.13.0 → 0.13.2): see `docs/MVP.md`.
 
 ## [0.13.0] - 2026-12-19
 
