@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { AlertCircle, ArrowUpRight, Check, Info, Library, Pencil, Plus, Search, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
-import { fmtInt } from '../format';
+import { fmtInt, localizeGenre } from '../format';
 import { Cover, Empty, Loader } from './Bits';
 import type { EntryInitial } from './EntryEditor';
 
@@ -50,7 +50,8 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
   onEdit: (initial: EntryInitial, entry: any | null) => void;
 }) {
   const { t } = useI18n();
-  const [query, setQuery] = useState('');
+  const [query, setQuery] = useState<string>(() => { try { return sessionStorage.getItem('guire_catalog_q_v1') || ''; } catch { return ''; } });
+  const [sourceFilter, setSourceFilter] = useState<'all' | 'igdb' | 'steam'>('all');
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -74,12 +75,14 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
 
   useEffect(() => {
     const q = query.trim();
+    try { sessionStorage.setItem('guire_catalog_q_v1', query); } catch { /* noop */ }
     const timer = window.setTimeout(() => { void runSearch(q); }, q ? 420 : 0);
     return () => window.clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, lang]);
 
-  const results: any[] = data?.games || [];
+  const allResults: any[] = data?.games || [];
+  const results: any[] = sourceFilter === 'all' ? allResults : allResults.filter((r) => r.source === sourceFilter);
   const sources = data?.sources || {};
   const igdb = sources.igdb;
   const steam = sources.steam;
@@ -124,6 +127,21 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
           <span>{n.text}</span>
         </div>
       ))}
+      {err && data && (
+        <div className="catalog-note warn" role="status">
+          <AlertCircle size={15} />
+          <span>{t('catalog.error')}: {err}</span>
+        </div>
+      )}
+      {data && allResults.length > 0 && (
+        <div className="catalog-filters" role="tablist" aria-label={t('catalog.filterAria')}>
+          {(['all', 'igdb', 'steam'] as const).map((k) => (
+            <button key={k} type="button" role="tab" aria-selected={sourceFilter === k} className={sourceFilter === k ? 'on' : ''} onClick={() => setSourceFilter(k)}>
+              {t(k === 'all' ? 'catalog.filterAll' : k === 'igdb' ? 'catalog.filterIgdb' : 'catalog.filterSteam')}
+            </button>
+          ))}
+        </div>
+      )}
 
       {loading && !data ? (
         <div className="panel catalog-state"><Loader text={t('catalog.loading')} /></div>
@@ -138,7 +156,11 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
         </div>
       ) : results.length === 0 && !loading ? (
         <div className="panel catalog-state">
-          <Empty icon={<Search size={20} />} title={t('catalog.emptyTitle')} text={t('catalog.emptyText')} />
+          <Empty
+            icon={<Search size={20} />}
+            title={allResults.length > 0 ? t('catalog.filterEmpty') : t('catalog.emptyTitle')}
+            text={allResults.length > 0 ? '' : t('catalog.emptyText')}
+          />
         </div>
       ) : (
         <div className={`catalog-grid ${loading ? 'is-loading' : ''}`}>
@@ -150,7 +172,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
               : `/juegos/ext/${encodeURIComponent(r.source)}/${encodeURIComponent(r.sourceId)}`;
             const metaBits = [
               r.releaseYear ? String(r.releaseYear) : '',
-              ...((r.genres || []).slice(0, 2) as string[]),
+              ...((r.genres || []).slice(0, 2) as string[]).map(localizeGenre),
               ...((r.genres && r.genres.length ? [] : (r.platforms || []).slice(0, 2)) as string[]),
               r.communityRating != null ? `★ ${r.communityRating}` : '',
             ].filter(Boolean);

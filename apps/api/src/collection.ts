@@ -1,5 +1,6 @@
-import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
+import { all, get, run, tx, cacheGet, cacheSet, nowSec } from './db.ts';
 import { hasCloudSync, searchCloudIgdb, getCloudIgdbStatus, getCloudIgdbGame } from './cloud.ts';
+import { getStoreItems, storeAssetUrl } from './steam.ts';
 
 /**
  * Personal collection (0.14.0): the user's lifelong game repertoire, beyond the Steam library.
@@ -29,6 +30,7 @@ export type CollectionEntry = {
   platform: string;
   hours: number | null;
   completedDate: string | null;
+  completedMonthOnly: boolean;
   createdAt: number;
   updatedAt: number;
 };
@@ -117,16 +119,32 @@ function normalizeYear(value: any): number | null {
   return n;
 }
 
-function normalizeDateOnly(value: any): string | null {
-  if (value === null || value === undefined || value === '') return null;
+/**
+ * Normalizes a completion date. Accepts:
+ *  - "YYYY-MM" (month only; stored as YYYY-MM-01 with completedMonthOnly = true)
+ *  - "YYYY-MM-DD" (full date; completedMonthOnly = true only when the caller explicitly asks for it
+ *    and the day is 01, so an explicit day 1 is kept as a real day)
+ */
+function normalizeCompleted(value: any, monthOnlyFlag?: any): { completedDate: string | null; completedMonthOnly: boolean } {
+  if (value === null || value === undefined || value === '') return { completedDate: null, completedMonthOnly: false };
   const s = String(value).trim();
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new CollectionError('Invalid completion date', 400);
-  const y = Number(s.slice(0, 4));
-  const d = new Date(s + 'T12:00:00Z');
-  if (!Number.isFinite(y) || y < 1950 || y > 2100 || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
+  let date: string;
+  let monthOnly = false;
+  if (/^\d{4}-\d{2}$/.test(s)) {
+    date = `${s}-01`;
+    monthOnly = true;
+  } else if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    date = s;
+    if (monthOnlyFlag === true && s.slice(8, 10) === '01') monthOnly = true;
+  } else {
     throw new CollectionError('Invalid completion date', 400);
   }
-  return s;
+  const y = Number(date.slice(0, 4));
+  const d = new Date(date + 'T12:00:00Z');
+  if (!Number.isFinite(y) || y < 1950 || y > 2100 || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== date) {
+    throw new CollectionError('Invalid completion date', 400);
+  }
+  return { completedDate: date, completedMonthOnly: monthOnly };
 }
 
 function validPositiveId(value: any): number | null {
@@ -165,6 +183,7 @@ export function mapCollectionRow(row: any): CollectionEntry {
     platform: row.platform || '',
     hours: row.hours != null ? Number(row.hours) : null,
     completedDate: row.completed_date || null,
+    completedMonthOnly: !!row.completed_month_only,
     createdAt: Number(row.created_at || 0),
     updatedAt: Number(row.updated_at || 0),
   };
@@ -248,15 +267,21 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
   const notes = payload?.notes !== undefined ? safeText(payload.notes, 2000) : (existing?.notes || '');
   const platform = payload?.platform !== undefined ? safeText(payload.platform, 60) : (existing?.platform || '');
   const hours = payload?.hours !== undefined ? normalizeHours(payload.hours) : (existing?.hours ?? null);
-  const completedDate = payload?.completedDate !== undefined ? normalizeDateOnly(payload.completedDate) : (existing?.completedDate ?? null);
+  let completedDate = existing?.completedDate ?? null;
+  let completedMonthOnly = existing?.completedMonthOnly ?? false;
+  if (payload?.completedDate !== undefined) {
+    const c = normalizeCompleted(payload.completedDate, payload.completedMonthOnly);
+    completedDate = c.completedDate;
+    completedMonthOnly = c.completedMonthOnly;
+  }
 
   const now = nowSec();
   run(
     `INSERT INTO collection_entries (
        user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
        release_year, genres, platforms, summary, source_url, external, status, rating, review, notes,
-       platform, hours, completed_date, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       platform, hours, completed_date, completed_month_only, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, source, source_id) DO UPDATE SET
        steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
        cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
@@ -264,10 +289,10 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
        summary = excluded.summary, source_url = excluded.source_url, external = excluded.external,
        status = excluded.status, rating = excluded.rating, review = excluded.review, notes = excluded.notes,
        platform = excluded.platform, hours = excluded.hours, completed_date = excluded.completed_date,
-       updated_at = excluded.updated_at`,
+       completed_month_only = excluded.completed_month_only, updated_at = excluded.updated_at`,
     userId, source, sourceId, steamAppid, igdbId, name, coverImage, headerImage, iconUrl,
     releaseYear, JSON.stringify(genres), JSON.stringify(platforms), summary, sourceUrl, external,
-    status, rating, review, notes, platform, hours, completedDate, now, now
+    status, rating, review, notes, platform, hours, completedDate, completedMonthOnly ? 1 : 0, now, now
   );
   return getCollectionEntry(userId, source, sourceId)!;
 }
@@ -307,50 +332,122 @@ function normalizeStoreItem(item: any): any | null {
   };
 }
 
+/** Catalog entry for a Steam store app enriched with StoreBrowse metadata (valid covers for hashed-asset games). */
+function storeBrowseSteamGame(id: number, fallbackName: string | null, sb: any): any {
+  const coverImage = storeAssetUrl(sb, 'library_capsule') || storeAssetUrl(sb, 'library_capsule_2x') || null;
+  const headerImage = storeAssetUrl(sb, 'header') || storeAssetUrl(sb, 'header_2x') || storeAssetUrl(sb, 'library_hero') || steamHeader(id);
+  const summary = safeText(sb?.basic_info?.short_description || '', 2000);
+  return {
+    source: 'steam',
+    sourceId: String(id),
+    steamAppid: id,
+    igdbId: null,
+    name: safeText(sb?.name || fallbackName || `App ${id}`, 200),
+    coverImage,
+    headerImage,
+    iconUrl: null,
+    releaseYear: null,
+    genres: [],
+    platforms: ['PC'],
+    summary,
+    communityRating: null,
+    sourceUrl: `https://store.steampowered.com/app/${id}/`,
+  };
+}
+
+/**
+ * Fetches StoreBrowse info for store results and keeps only real games
+ * (Steam item type 0: excludes hardware, soundtracks, software, DLC, etc.).
+ */
+async function storeBrowseGames(ids: number[], country: string, lang: string): Promise<Map<number, any> | null> {
+  if (!ids.length) return new Map();
+  try {
+    const map = await getStoreItems(ids, { country, language: steamStoreLang(lang), assets: true, basic: true });
+    if (!map) return null;
+    const out = new Map<number, any>();
+    for (const [id, item] of map) {
+      const type = item?.type;
+      if (type !== undefined && Number(type) !== 0) continue;
+      out.set(id, item);
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 async function steamStoreSearch(q: string, country: string, lang: string): Promise<any[]> {
-  const key = `steamsearch:v1:${country}:${lang}:${q.toLowerCase()}`;
+  const key = `steamsearch:v2:${country}:${lang}:${q.toLowerCase()}`;
   const cached = cacheGet(key, 5 * 60);
   if (Array.isArray(cached)) return cached;
   const u = new URL('https://store.steampowered.com/api/storesearch/');
   u.searchParams.set('term', q);
   u.searchParams.set('cc', country);
   u.searchParams.set('l', steamStoreLang(lang));
-  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.14)' }, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.16)' }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`Steam store HTTP ${res.status}`);
   const data: any = await res.json();
   const items: any[] = Array.isArray(data?.items) ? data.items : [];
+  const candidates = items.filter((item) => !item?.type || item.type === 'app').slice(0, 40);
+  const ids: number[] = [];
+  for (const item of candidates) {
+    const id = Number(item?.id);
+    if (Number.isInteger(id) && id > 0 && id < 900000000 && !ids.includes(id)) ids.push(id);
+  }
+  const sbMap = await storeBrowseGames(ids, country, lang);
   const out: any[] = [];
   const seen = new Set<number>();
-  for (const item of items) {
-    if (item?.type && item.type !== 'app') continue;
-    const g = normalizeStoreItem(item);
-    if (!g || seen.has(g.steamAppid)) continue;
-    seen.add(g.steamAppid);
-    out.push(g);
-    if (out.length >= 20) break;
+  for (const item of candidates) {
+    const id = Number(item?.id);
+    if (!id || seen.has(id)) continue;
+    if (sbMap) {
+      const sb = sbMap.get(id);
+      if (!sb) continue;
+      seen.add(id);
+      out.push(storeBrowseSteamGame(id, String(item.name || ''), sb));
+    } else {
+      const g = normalizeStoreItem(item);
+      if (!g || seen.has(g.steamAppid)) continue;
+      seen.add(g.steamAppid);
+      out.push(g);
+    }
+    if (out.length >= 24) break;
   }
   cacheSet(key, out);
   return out;
 }
 
 async function steamStoreFeatured(country: string, lang: string): Promise<any[]> {
-  const key = `steamfeatured:v1:${country}:${lang}`;
+  const key = `steamfeatured:v2:${country}:${lang}`;
   const cached = cacheGet(key, 30 * 60);
   if (Array.isArray(cached)) return cached;
   const u = new URL('https://store.steampowered.com/api/featuredcategories');
   u.searchParams.set('cc', country);
   u.searchParams.set('l', steamStoreLang(lang));
-  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.14)' }, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.16)' }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`Steam featured HTTP ${res.status}`);
   const data: any = await res.json();
   const items: any[] = Array.isArray(data?.top_sellers?.items) ? data.top_sellers.items : [];
-  const out: any[] = [];
+  const picked: { id: number; name: string }[] = [];
   const seen = new Set<number>();
   for (const item of items) {
-    const g = normalizeStoreItem(item);
-    if (!g || seen.has(g.steamAppid)) continue;
-    seen.add(g.steamAppid);
-    out.push(g);
+    const id = Number(item?.id);
+    if (!Number.isInteger(id) || id <= 0 || id >= 900000000 || seen.has(id)) continue;
+    seen.add(id);
+    picked.push({ id, name: String(item.name || '') });
+    if (picked.length >= 36) break;
+  }
+  const sbMap = await storeBrowseGames(picked.map((p) => p.id), country, lang);
+  const out: any[] = [];
+  for (const item of picked) {
+    if (sbMap) {
+      const sb = sbMap.get(item.id);
+      if (!sb) continue;
+      out.push(storeBrowseSteamGame(item.id, item.name, sb));
+    } else {
+      const g = normalizeStoreItem({ id: item.id, name: item.name });
+      if (g) out.push(g);
+    }
     if (out.length >= 18) break;
   }
   cacheSet(key, out);
@@ -394,8 +491,12 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
     q ? steamStoreSearch(q, country, lang) : steamStoreFeatured(country, lang),
     (async () => {
       if (!hasCloudSync(userId)) {
-        const st = await getCloudIgdbStatus();
-        return { linked: false, configured: st.configured, ok: false, games: [] as any[], error: user.is_demo ? 'demo' : 'cloud_unlinked' };
+        // Cache the IGDB status briefly so each search does not add a Worker round-trip for unlinked users.
+        let st: any = cacheGet('igdbstatus:v1', 600);
+        if (!st) {
+          try { st = await getCloudIgdbStatus(); cacheSet('igdbstatus:v1', st); } catch { st = { ok: false, configured: false }; }
+        }
+        return { linked: false, configured: !!st.configured, ok: false, games: [] as any[], error: user.is_demo ? 'demo' : 'cloud_unlinked' };
       }
       const res = await searchCloudIgdb(userId, q, 24);
       if (res.ok) {
@@ -418,12 +519,16 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
     : { linked: hasCloudSync(userId), configured: false, ok: false, games: [] as any[], error: String((igdbRes.reason as any)?.message || 'IGDB error') };
   const igdbGames: any[] = igdbData.games || [];
 
-  // Cache raw catalog entries so external detail pages (even for games not in the user's collection) can resolve metadata locally.
-  for (const g of igdbGames) {
-    if (g && g.sourceId) cacheSet(`cataloggame:v1:igdb:${g.sourceId}`, g);
-  }
-  for (const g of steamGames) {
-    if (g && g.steamAppid) cacheSet(`cataloggame:v1:steam:${g.steamAppid}`, g);
+  // Cache raw catalog entries in a single transaction so external detail pages can resolve metadata locally.
+  if (igdbGames.length || steamGames.length) {
+    tx(() => {
+      for (const g of igdbGames) {
+        if (g && g.sourceId) cacheSet(`cataloggame:v1:igdb:${g.sourceId}`, g);
+      }
+      for (const g of steamGames) {
+        if (g && g.steamAppid) cacheSet(`cataloggame:v1:steam:${g.steamAppid}`, g);
+      }
+    });
   }
 
   const results: any[] = [];
@@ -467,26 +572,33 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
 }
 
 async function steamAppDetails(id: number, country: string, lang: string): Promise<any | null> {
-  const key = `steamapp:v1:${country}:${lang}:${id}`;
+  const key = `steamapp:v2:${country}:${lang}:${id}`;
   const cached = cacheGet(key, 24 * 3600);
   if (cached) return cached;
   const u = new URL('https://store.steampowered.com/api/appdetails');
   u.searchParams.set('appids', String(id));
   u.searchParams.set('cc', country);
   u.searchParams.set('l', steamStoreLang(lang));
-  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.14)' }, signal: AbortSignal.timeout(8000) });
+  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.16)' }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`Steam appdetails HTTP ${res.status}`);
   const data: any = await res.json();
   const row = data?.[String(id)];
   if (!row?.success || !row.data) return null;
   const d = row.data;
+  let sb: any = null;
+  try {
+    const map = await getStoreItems([id], { country, language: steamStoreLang(lang), assets: true, basic: true });
+    sb = map?.get(id) || null;
+  } catch { /* fall back to appdetails data */ }
   const yearMatch = String(d.release_date?.date || '').match(/\b(19|20)\d{2}\b/);
+  const sbCover = sb ? (storeAssetUrl(sb, 'library_capsule') || storeAssetUrl(sb, 'library_capsule_2x')) : null;
+  const sbHeader = sb ? (storeAssetUrl(sb, 'header') || storeAssetUrl(sb, 'header_2x') || storeAssetUrl(sb, 'library_hero')) : null;
   const game = {
     source: 'steam', sourceId: String(id), steamAppid: id, igdbId: null,
-    name: String(d.name || `App ${id}`),
-    coverImage: null,
-    headerImage: steamHeader(id),
-    iconUrl: safeAssetUrl(d.header_image) || null,
+    name: String(d.name || sb?.name || `App ${id}`),
+    coverImage: safeAssetUrl(sbCover) || null,
+    headerImage: safeAssetUrl(sbHeader) || safeAssetUrl(d.header_image) || steamHeader(id),
+    iconUrl: null,
     releaseYear: yearMatch ? normalizeYear(yearMatch[0]) : null,
     genres: (Array.isArray(d.genres) ? d.genres : []).map((g: any) => String(g?.description || '')).filter(Boolean).slice(0, 8),
     platforms: ['PC'],

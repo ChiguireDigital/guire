@@ -1,5 +1,7 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
+> **Worker 1.5.2 (Guire 0.16.0):** cloud tokens now expire after 180 days, are capped at 20 per account and can be revoked on sign-out (`POST /auth/revoke`); `/usage` counts are batched in memory and flushed to D1 in batches instead of one write per request; the admin panel shows v1.5.2.
+
 Public Worker that supports the installed app **without the user needing to configure keys**:
 
 - **Steam Web API proxy** (`/steam/*`): stores `STEAM_API_KEY` on the server and only forwards the allowed Steam prefixes (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`, `IStoreBrowseService`), with per-IP rate limiting.

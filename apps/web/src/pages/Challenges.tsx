@@ -13,7 +13,7 @@ import { challengeErrorText } from '../components/ChallengeModal';
 export default function ChallengesPage() {
   const { t, lang } = useI18n();
   const { toast } = useApp();
-  const [data, setData] = useState<any>(() => peekCache('/api/challenges'));
+  const [data, setData] = useState<any>(() => peekCache(`/api/challenges?lang=${lang}`));
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [replyTarget, setReplyTarget] = useState<any>(null);
@@ -55,7 +55,8 @@ export default function ChallengesPage() {
     const onVisible = () => { if (document.visibilityState === 'visible') load({ fresh: true }); };
     document.addEventListener('visibilitychange', onVisible);
     // Live view: new challenges, replies and screenshots appear within a few seconds without reloading.
-    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') load({ fresh: true }); }, 4000);
+    // Polls every 10 s (each poll goes to Güire Cloud) instead of every 4 s to keep Worker usage low.
+    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') load({ fresh: true }); }, 10000);
     return () => {
       window.clearInterval(liveId);
       window.removeEventListener('guire:challenges-refresh', onRefresh);
@@ -73,6 +74,7 @@ export default function ChallengesPage() {
   }, []);
 
   async function cancelChallenge(c: any) {
+    if (!window.confirm(t('challenges.confirmCancel'))) return;
     try {
       await api(`/api/challenges/${c.id}`, { method: 'DELETE' });
       toast(t('challenges.canceledToast'), 'ok');

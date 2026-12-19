@@ -68,12 +68,22 @@ function tick() {
       return;
     }
     const appid = Number(game.appid);
-    const startedAt = Number(game.startedAt) > 0 && Number(game.startedAt) <= now + 5
+    const reportedStart = Number(game.startedAt) > 0 && Number(game.startedAt) <= now + 5
       ? Math.floor(Number(game.startedAt))
-      : Number(open?.started_at || now);
+      : 0;
+    const startedAt = reportedStart || Number(open?.started_at || now);
     if (open && Number(open.appid) === appid) {
-      if (open.game_name !== game.name) run('UPDATE desktop_sessions SET game_name = ? WHERE id = ?', game.name, Number(open.id));
-      reportActive(userId, appid, game.name, Number(open.started_at || startedAt));
+      let effectiveStart = Number(open.started_at || startedAt);
+      // The desktop shell shifts the session start forward after the PC sleeps/resumes
+      // (published in now-playing.json). Apply that shift to the open session so sleep time
+      // is not counted in desktop_sessions, "playing now" minutes or cloud presence.
+      if (reportedStart && reportedStart > effectiveStart) {
+        effectiveStart = reportedStart;
+        run('UPDATE desktop_sessions SET started_at = ?, game_name = ? WHERE id = ?', effectiveStart, game.name, Number(open.id));
+      } else if (open.game_name !== game.name) {
+        run('UPDATE desktop_sessions SET game_name = ? WHERE id = ?', game.name, Number(open.id));
+      }
+      reportActive(userId, appid, game.name, effectiveStart);
       return;
     }
     if (open) {

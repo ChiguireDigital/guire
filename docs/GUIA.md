@@ -71,8 +71,10 @@ Each page has its own header and composition:
 - **Game detail (Steam):** cover, art, Steam review rating, description, a **Personal note** panel with your collection status/rating/platform/review/notes and **completion date** (Terminado: month/year + optional day; used by Metas), achievement plan, achievement list with real icons, a **Steam Trading Cards** section with every card in the set (owned cards in color, missing cards in gray, using the Steam player's card page), **Friends' reviews** (1–10 with decimals and optional text, shared only among Güire users who are Steam friends), and **Challenge a friend** (trophy or platinum).
 - **Game detail (external games):** external games open the same dossier template whether or not they are in your **Mis juegos** (from Mis juegos, a catalog card, **Ver detalle y reseñas**, or a direct `/juegos/ext/<source>/<id>` link): breadcrumb back to Mis juegos, cover and backdrop hero, source/status/rating/genre tags, title, summary, hours/platform/release year, personal rating ring, **Editar nota** (or **Agregar a Mis juegos** when not in your collection), **Ver en IGDB/Steam**, the **Nota personal** panel (including completion date), and **Reseñas de amigos** at the bottom. Steam-only information (Steam review summary, price, trading cards, challenge a friend, last played, achievements and platinum progress) is omitted. A game outside your collection shows an add prompt and no personal tags/rating ring/hours, but its friends' reviews and review composer are available; adding it from the page updates the detail in place. Friends' reviews work on external games too: external games with a Steam appid use the same review thread as the Steam game, while games without a Steam appid (such as *GTA VI*) use an `igdb:<id>` key in Güire Cloud; only you and your Steam friends can see them, even if a friend has not added the game to Mis juegos.
 - **Friends:** ruled roster with search, **Refresh** (also refreshes automatically when empty or older than 15 minutes), **Compare libraries** as a floating sheet (shared games, hours and trophies for both) and a small share button at the end of each game row that opens the redesigned downloadable comparison card.
-- **Challenges:** received and sent challenges, pending/completed counters, notifications (bell + sidebar badge + Home banner + toast), and screenshot replies when a friend completes the challenge. The list refreshes live every few seconds while the page is visible (new challenges, replies and screenshots appear without reloading). Each challenge shows the game's official cover; tap the trophy row to open a small popup with the trophy's name, description and global rarity (or the platinum requirement) and a link to find a guide on Steam.
-- **Settings:** language, account, support, updates, privacy, help, and session.
+- **Challenges:** received and sent challenges, pending/completed counters, notifications (bell + sidebar badge + Home banner + toast), and screenshot replies when a friend completes the challenge. The list refreshes live every 10 seconds while the page is visible (new challenges, replies and screenshots appear without reloading). Each challenge shows the game's official cover; tap the trophy row to open a small popup with the trophy's name, description and global rarity (or the platinum requirement) and a link to find a guide on Steam.
+- **Settings:** language, widget, account, support, updates, privacy, help, session and **07 Your data** (export collection CSV, JSON backup, CSV/JSON import with local preview - Backloggd-style exports welcome - and a shortcut to open the data folder).
+
+**Rush de notas:** the form starts clean for every game (the previous game's notes, review, date and rating are never carried over). Rating is optional: press **Puntuar** to enable the 1-10 slider (or **Sin puntuación** to clear it); saving only notes leaves the game unrated.
 
 ### Language
 
@@ -212,10 +214,12 @@ The installed app stores everything in `%LOCALAPPDATA%\Guire\data`:
 | `autostart.json` | Start with Windows preference (if you turned it off from the tray). |
 | `widget.json` | Game widget preference (enabled by default; toggled from Settings or the tray). |
 | `now-playing.json` | Running Steam game and current session start time, updated by the desktop process every 5 seconds. |
-| `backend.log` | Technical log of the local engine for diagnostics. |
+| `backend.log` (and `backend.log.1` after rotation) | Technical log of the local engine with timestamps. |
+| `ui-prefs.json` | UI language shared with the native tray menu. |
+| `backups\guire-pre-v*.db` | Automatic copy of the database created before a schema upgrade (last 5 kept). |
 | `backend-error.txt` | Only if the engine failed to start. |
 
-To make a backup, quit Güire from the tray and copy the `data` folder (with the app closed). To delete the data completely, uninstall Güire and delete `%LOCALAPPDATA%\Guire`.
+To make a backup, open **Settings -> 07 Your data** and download the **JSON backup** (collection, goals and preferences) or the **CSV export**; you can also quit Güire from the tray and copy the `data` folder. To delete the data completely, uninstall Güire and delete `%LOCALAPPDATA%\Guire`.
 
 ### What is synced to the cloud
 
@@ -226,7 +230,7 @@ To make a backup, quit Güire from the tray and copy the `data` folder (with the
 
 The Steam Web API key lives only on the server; it is **never** included in the app or the repository. IGDB credentials (Twitch Client ID/Secret) live only in Güire Cloud (D1 or Worker secrets) and are never sent to the app. Your personal collection entries (external games, status, rating, platform, hours, private review and notes) are stored only in your local SQLite database and are not uploaded to Güire Cloud; only reviews you explicitly publish in **Reseñas de amigos** (rating, text and game identifier) are shared through Güire Cloud with your Steam friends. The **Juegos externos** tab queries the Steam store and, when configured, Güire Cloud's IGDB proxy (only the search text is sent; no account data). Güire does not sell data or show advertising.
 
-Backloggd import: Güire does not scrape Backloggd. Its Terms of Service and `robots.txt` restrict automated access to user libraries, logs and internal endpoints, so no username scraper is bundled; the catalog uses IGDB's official API instead. See [`docs/BACKLOGGD.md`](BACKLOGGD.md) for the research and recommended compliant migration options (CSV/JSON file import or a partnership).
+Backloggd import: **Settings -> 07 Your data -> Import CSV / JSON** accepts Backloggd-style CSV files (and Güire CSV/JSON backups) fully locally: it previews each row, matches it against your Steam library, existing collection entries and the catalog, merges without duplicating and keeps private notes local. Güire does not scrape Backloggd. Its Terms of Service and `robots.txt` restrict automated access to user libraries, logs and internal endpoints, so no username scraper is bundled; the catalog uses IGDB's official API instead. See [`docs/BACKLOGGD.md`](BACKLOGGD.md) for the research and recommended compliant migration options (CSV/JSON file import or a partnership).
 
 ### Uninstallation
 

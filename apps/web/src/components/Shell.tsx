@@ -9,7 +9,8 @@ import { useI18n } from '../i18n';
 import { Avatar, Cover, Logo } from './Bits';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
-import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
+import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
+import { api } from '../api';
 import { APP_VERSION, RELEASES_URL } from '../version';
 import { openExternal } from '../external';
 
@@ -71,7 +72,8 @@ export default function Shell() {
       setUnreadChallenges(total);
       if (broadcast) window.dispatchEvent(new CustomEvent('guire:challenges', { detail: d }));
       const prev = lastUnreadRef.current;
-      if (notify && total > 0 && (prev == null || total > prev)) {
+      // Only announce increases after the initial load (opening the app with old unread items should not toast).
+      if (notify && total > 0 && prev != null && total > prev) {
         toast(tRef.current('challenges.toastNew'), 'ok');
       }
       lastUnreadRef.current = total;
@@ -86,7 +88,8 @@ export default function Shell() {
     // Home's live snapshot already carries the unread counts; reuse it for instant badges/toast.
     const onLiveData = (e: Event) => applyUnread((e as CustomEvent).detail, true, false);
     poll(true);
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 10000);
+    // Backed by the shared live cache on the server; 30 s is enough and keeps cloud requests low.
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 30000);
     const onRefresh = () => { void poll(false); };
     const onWake = () => { if (document.visibilityState === 'visible') void poll(true); };
     window.addEventListener('guire:challenges-data', onLiveData);
@@ -102,6 +105,21 @@ export default function Shell() {
       window.removeEventListener('focus', onWake);
     };
   }, [toast]);
+
+  // Native tray "Open and sync": show the window, start a sync and display the onboarding progress screen.
+  useEffect(() => {
+    if (!isTauriApp()) return;
+    let alive = true;
+    let unlisten: (() => void) | null = null;
+    import('@tauri-apps/api/event').then(({ listen }) => listen('guire-open-sync', async () => {
+      if (!alive) return;
+      try { await api('/api/sync', { method: 'POST' }); } catch { /* onboarding shows the status */ }
+      navigate('/onboarding');
+    })).then((fn) => {
+      if (alive) unlisten = fn; else { try { fn(); } catch { /* noop */ } }
+    }).catch(() => {});
+    return () => { alive = false; try { unlisten?.(); } catch { /* noop */ } };
+  }, [navigate]);
 
   // Watches whether Steam has a game running and tells the pages (the Home focus card switches to
   // "Jugando ahora" while playing and back to "Último jugado" when the game closes). No top-bar chip.

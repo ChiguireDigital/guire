@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, Copy, ExternalLink, Share2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
@@ -11,6 +11,12 @@ export default function InviteModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useApp();
   const [copied, setCopied] = useState<string | null>(null);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   async function copy(text: string, key: string) {
     try {

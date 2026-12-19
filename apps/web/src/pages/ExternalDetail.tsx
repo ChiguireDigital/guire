@@ -6,7 +6,7 @@ import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtCompletedDate, fmtPlaytime, fmtRating, timeAgo } from '../format';
+import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre, timeAgo } from '../format';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 
@@ -95,6 +95,7 @@ export default function ExternalDetail() {
   }
 
   async function removeReview() {
+    if (!window.confirm(t('reviews.confirmDelete'))) return;
     setReviewSaving(true);
     setReviewError(null);
     try {
@@ -170,7 +171,7 @@ export default function ExternalDetail() {
               {!inCollection && entry.communityRating != null && (
                 <span className="tag">IGDB {entry.communityRating}</span>
               )}
-              {(entry.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
+              {(entry.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
             </div>
             <h1 className="dossier-title">{entry.name}</h1>
             {entry.summary && <p className="dossier-desc">{entry.summary}</p>}
@@ -233,7 +234,7 @@ export default function ExternalDetail() {
               {entry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>}
               {entry.platform && <span className="tag">{entry.platform}</span>}
               {entry.hours != null && <span className="tag">{fmtPlaytime(entry.hours)}</span>}
-              {entry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(entry.completedDate) })}</span>}
+              {entry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(entry.completedDate, entry.completedMonthOnly) })}</span>}
             </div>
             {entry.review && (
               <div className="personal-block">

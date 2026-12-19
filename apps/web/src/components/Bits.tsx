@@ -32,13 +32,22 @@ export function Cover({ appid, name, iconUrl, coverUrl, headerImage, className =
   appid: number | string; name: string; iconUrl?: string | null; coverUrl?: string | null; headerImage?: string | null;
   className?: string; style?: CSSProperties; eager?: boolean;
 }) {
-  const sources = [
-    ...([coverUrl, steamCoverUrl(appid), steamCover2xUrl(appid)].filter(Boolean) as string[]).map((url) => ({ url, kind: 'portrait' as const })),
-    ...([headerImage, steamHeaderUrl(appid)].filter(Boolean) as string[]).map((url) => ({ url, kind: 'landscape' as const })),
-    ...(iconUrl ? [{ url: iconUrl, kind: 'icon' as const }] : []),
-  ];
+  // Deduplicated candidates: repeated URLs (e.g. headerImage === steamHeaderUrl) made React keep the
+  // same failed <img> forever, so the error handler never advanced to the initials plate.
+  const sources: { url: string; kind: 'portrait' | 'landscape' | 'icon' }[] = [];
+  const addSource = (url: any, kind: 'portrait' | 'landscape' | 'icon') => {
+    const u = String(url || '').trim();
+    if (u && !sources.some((s) => s.url === u)) sources.push({ url: u, kind });
+  };
+  addSource(coverUrl, 'portrait');
+  addSource(steamCoverUrl(appid), 'portrait');
+  addSource(steamCover2xUrl(appid), 'portrait');
+  addSource(headerImage, 'landscape');
+  addSource(steamHeaderUrl(appid), 'landscape');
+  addSource(iconUrl, 'icon');
+  const sourcesKey = sources.map((s) => s.url).join('|');
   const [idx, setIdx] = useState(0);
-  useEffect(() => { setIdx(0); }, [appid, coverUrl, headerImage, iconUrl]);
+  useEffect(() => { setIdx(0); }, [sourcesKey]);
   // Once every candidate image fails, fall back to the initials plate instead of repeating the last broken <img>.
   const cur = sources[idx];
   return (

@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, ArrowRight, Flag, Loader2, Save } from 'lucide-react';
+import { AlertCircle, ArrowRight, Flag, Loader2, Save, Star, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
@@ -32,7 +32,8 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const [queue] = useState<any[]>(() => allGames.filter((g) => !hasPersonalNote(g.entry)));
   const [idx, setIdx] = useState(0);
   const [status, setStatus] = useState('played');
-  const [rating, setRating] = useState('8.5');
+  // '' means "not rated": Rush never assigns a score unless the user chooses to rate the game.
+  const [rating, setRating] = useState('');
   const [platform, setPlatform] = useState('');
   const [hours, setHours] = useState('');
   const [completedMonth, setCompletedMonth] = useState('');
@@ -43,19 +44,21 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const [saving, setSaving] = useState(false);
   const current = idx < queue.length ? queue[idx] : null;
 
+  // Reset the form whenever the current game changes (the queue items have no `key` field, and
+  // depending on `current?.key` left the previous game's notes/review/date/rating on the form).
   useEffect(() => {
     const e = current?.entry || null;
     setStatus(e?.status || 'played');
-    setRating(e?.rating != null ? String(e.rating) : '8.5');
+    setRating(e?.rating != null ? String(e.rating) : '');
     setPlatform(e?.platform || '');
     setHours(e?.hours != null ? String(e.hours) : '');
     const cd = e?.completedDate ? String(e.completedDate) : '';
     setCompletedMonth(cd ? cd.slice(0, 7) : '');
-    setCompletedDay(cd && Number(cd.slice(8, 10)) > 1 ? String(Number(cd.slice(8, 10))) : '');
+    setCompletedDay(cd && !e?.completedMonthOnly ? String(Number(cd.slice(8, 10))) : '');
     setReview(e?.review || '');
     setNotes(e?.notes || '');
     setError(null);
-  }, [current?.key]);
+  }, [current]);
 
   useEffect(() => {
     function onKey(ev: KeyboardEvent) {
@@ -77,24 +80,35 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
     if (!current) return;
     setError(null);
     const isExternal = !!current.isExternal;
-    const r = String(rating || '8.5').trim().replace(',', '.');
-    const ratingNum = Number(r);
-    if (!Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 10) { setError(t('collection.errorRating')); return; }
+    const r = String(rating ?? '').trim().replace(',', '.');
+    let ratingValue: number | null = null;
+    if (r !== '') {
+      const ratingNum = Number(r);
+      if (!Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 10) { setError(t('collection.errorRating')); return; }
+      ratingValue = Math.round(ratingNum * 10) / 10;
+    }
     const h = hours.trim().replace(',', '.');
     if (isExternal && h !== '') {
       const n = Number(h);
       if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
     }
     let completedDate: string | null = null;
+    let completedMonthOnly = false;
     if (completedMonth) {
       if (!/^\d{4}-\d{2}$/.test(completedMonth)) { setError(t('collection.errorCompleted')); return; }
       const y = Number(completedMonth.slice(0, 4));
       const mo = Number(completedMonth.slice(5, 7));
       const maxDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
       const dayRaw = completedDay.trim();
-      const dayNum = dayRaw === '' ? 1 : Number(dayRaw);
-      if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) { setError(t('collection.errorCompleted')); return; }
-      completedDate = `${completedMonth}-${String(dayNum).padStart(2, '0')}`;
+      if (dayRaw === '') {
+        // Month-only: stored as YYYY-MM-01 with completedMonthOnly = true (shown as month + year).
+        completedDate = completedMonth;
+        completedMonthOnly = true;
+      } else {
+        const dayNum = Number(dayRaw);
+        if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) { setError(t('collection.errorCompleted')); return; }
+        completedDate = `${completedMonth}-${String(dayNum).padStart(2, '0')}`;
+      }
     } else if (completedDay.trim() !== '') {
       setError(t('collection.errorCompleted'));
       return;
@@ -104,8 +118,9 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
       const entry = current.entry || null;
       const body: any = {
         status,
-        rating: Math.round(ratingNum * 10) / 10,
+        rating: ratingValue,
         completedDate,
+        completedMonthOnly,
         review: review.trim(),
         notes: notes.trim(),
         name: current.name,
@@ -201,20 +216,38 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
 
           <form ref={formRef} className="rush-form" onSubmit={save}>
             <div className="entry-field rush-rating-field">
-              <span>{t('collection.ratingLabel')}</span>
-              <div className="rating-row rush-rating-row">
-                <div className="rating-big"><b>{fmtRating(Number(rating))}</b><span>/ 10</span></div>
-                <div className="rating-control">
-                  <input
-                    type="range" min={1} max={10} step={0.1} value={Number(rating)}
-                    onChange={(e) => setRating(e.target.value)}
-                    aria-label={t('reviews.ratingAria')}
-                    disabled={saving}
-                    style={{ ['--pct' as any]: `${((Number(rating) - 1) / 9) * 100}%` }}
-                  />
-                  <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
-                </div>
+              <div className="rush-rating-head">
+                <span>{t('collection.ratingLabel')}</span>
+                {rating !== '' ? (
+                  <button type="button" className="rush-rating-toggle" onClick={() => setRating('')} disabled={saving} title={t('rush.clearRating')} aria-label={t('rush.clearRating')}>
+                    <X size={11} /> {t('rush.noRating')}
+                  </button>
+                ) : (
+                  <button type="button" className="rush-rating-toggle is-off" onClick={() => setRating('8.5')} disabled={saving}>
+                    <Star size={11} /> {t('rush.rateBtn')}
+                  </button>
+                )}
               </div>
+              {rating === '' ? (
+                <div className="rush-rating-empty">
+                  <span className="rush-rating-none">— <em>/ 10</em></span>
+                  <span className="rush-rating-hint">{t('rush.sliderHint')}</span>
+                </div>
+              ) : (
+                <div className="rating-row rush-rating-row">
+                  <div className="rating-big"><b>{fmtRating(Number(rating))}</b><span>/ 10</span></div>
+                  <div className="rating-control">
+                    <input
+                      type="range" min={1} max={10} step={0.1} value={Number(rating)}
+                      onChange={(e) => setRating(e.target.value)}
+                      aria-label={t('reviews.ratingAria')}
+                      disabled={saving}
+                      style={{ ['--pct' as any]: `${((Number(rating) - 1) / 9) * 100}%` }}
+                    />
+                    <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {isExternal ? (

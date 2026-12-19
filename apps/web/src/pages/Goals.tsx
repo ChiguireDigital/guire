@@ -127,6 +127,7 @@ export default function GoalsPage() {
   }, []);
 
   async function removeGoal(goal: any) {
+    if (!window.confirm(t('goals.confirmDelete', { title: goal.title }))) return;
     setDeleting(goal.id);
     try {
       const res = await api(`/api/goals/${goal.id}`, { method: 'DELETE' });
@@ -213,7 +214,7 @@ export default function GoalsPage() {
                             <Cover appid={game.steamAppid || 0} name={game.name} iconUrl={game.iconUrl} coverUrl={game.coverImage} headerImage={game.headerImage} className="goal-game-cover" />
                             <div className="goal-game-info">
                               <b>{game.name}</b>
-                              <span>{fmtCompletedDate(game.completedDate)}</span>
+                              <span>{fmtCompletedDate(game.completedDate, game.completedMonthOnly)}</span>
                             </div>
                             {game.rating != null && <span className="goal-game-rating"><Star size={10} fill="currentColor" /> {fmtRating(game.rating)}</span>}
                           </Link>

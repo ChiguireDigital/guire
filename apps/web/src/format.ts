@@ -32,7 +32,10 @@ export function fmtHours(h: number | null | undefined): string {
 
 /** Friend review rating 1-10 with one decimal, using the current UI locale ("8.5" / "8,5"). */
 export function fmtRating(v: number | null | undefined): string {
-  const n = Math.max(1, Math.min(10, Number(v || 0)));
+  if (v === null || v === undefined || v === ('' as any)) return '—';
+  const raw = Number(v);
+  if (!Number.isFinite(raw) || raw <= 0) return '—';
+  const n = Math.max(1, Math.min(10, raw));
   try { return new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n); }
   catch { return n.toFixed(1); }
 }
@@ -62,8 +65,11 @@ export function fmtMoney(cents: number | null | undefined, currency = 'PEN'): st
   return `${sym} ${whole ? nf0.format(Math.round(v)) : nf2.format(v)}`;
 }
 
-/** Completion date stored as YYYY-MM-DD: shows month/year when only the month is known (day = 1), otherwise day + month + year. */
-export function fmtCompletedDate(dateStr: string | null | undefined): string {
+/**
+ * Completion date stored as YYYY-MM-DD. Month-only dates (completed_month_only = 1) show
+ * month + year; full dates (including an explicit day 1) show day + month + year.
+ */
+export function fmtCompletedDate(dateStr: string | null | undefined, monthOnly = false): string {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
   const y = Number(dateStr.slice(0, 4));
   const m = Number(dateStr.slice(5, 7));
@@ -71,13 +77,55 @@ export function fmtCompletedDate(dateStr: string | null | undefined): string {
   try {
     const dt = new Date(Date.UTC(y, m - 1, d, 12));
     if (Number.isNaN(dt.getTime())) return dateStr;
-    const opts: Intl.DateTimeFormatOptions = d > 1
+    const opts: Intl.DateTimeFormatOptions = !monthOnly
       ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }
       : { month: 'short', year: 'numeric', timeZone: 'UTC' };
     return new Intl.DateTimeFormat(currentLocale, opts).format(dt);
   } catch {
     return dateStr;
   }
+}
+
+/** Known Steam genres translated to the current UI language (handles legacy Spanish stored values too). */
+const GENRES: Record<string, Record<string, string>> = {
+  action: { en: 'Action', es: 'Acción', pt: 'Ação', fr: 'Action', de: 'Action' },
+  adventure: { en: 'Adventure', es: 'Aventura', pt: 'Aventura', fr: 'Aventure', de: 'Abenteuer' },
+  indie: { en: 'Indie', es: 'Indie', pt: 'Indie', fr: 'Indépendant', de: 'Indie' },
+  rpg: { en: 'RPG', es: 'Rol', pt: 'RPG', fr: 'RPG', de: 'RPG' },
+  strategy: { en: 'Strategy', es: 'Estrategia', pt: 'Estratégia', fr: 'Stratégie', de: 'Strategie' },
+  simulation: { en: 'Simulation', es: 'Simulación', pt: 'Simulação', fr: 'Simulation', de: 'Simulation' },
+  sports: { en: 'Sports', es: 'Deportes', pt: 'Esportes', fr: 'Sport', de: 'Sport' },
+  racing: { en: 'Racing', es: 'Carreras', pt: 'Corridas', fr: 'Course', de: 'Rennen' },
+  casual: { en: 'Casual', es: 'Casual', pt: 'Casual', fr: 'Occasionnel', de: 'Gelegenheitsspiel' },
+  freetoplay: { en: 'Free to Play', es: 'Gratis', pt: 'Gratuito', fr: 'Free-to-Play', de: 'Free-to-Play' },
+  earlyaccess: { en: 'Early Access', es: 'Acceso anticipado', pt: 'Acesso antecipado', fr: 'Accès anticipé', de: 'Early Access' },
+  massivelymultiplayer: { en: 'Massively Multiplayer', es: 'Multijugador masivo', pt: 'Multijogador massivo', fr: 'Multijoueur massif', de: 'Massive Multiplayer' },
+  multiplayer: { en: 'Multiplayer', es: 'Multijugador', pt: 'Multijogador', fr: 'Multijoueur', de: 'Mehrspieler' },
+  sexualcontent: { en: 'Sexual Content', es: 'Contenido sexual', pt: 'Conteúdo sexual', fr: 'Contenu sexuel', de: 'Sexuelle Inhalte' },
+  nudity: { en: 'Nudity', es: 'Desnudos', pt: 'Nudez', fr: 'Nudité', de: 'Nacktheit' },
+  violent: { en: 'Violent', es: 'Violento', pt: 'Violento', fr: 'Violent', de: 'Gewalt' },
+  gore: { en: 'Gore', es: 'Sangriento', pt: 'Sangue', fr: 'Gore', de: 'Brutal' },
+  horror: { en: 'Horror', es: 'Terror', pt: 'Terror', fr: 'Horreur', de: 'Horror' },
+  puzzle: { en: 'Puzzle', es: 'Puzles', pt: 'Quebra-cabeça', fr: 'Puzzle', de: 'Puzzle' },
+  platformer: { en: 'Platformer', es: 'Plataformas', pt: 'Plataforma', fr: 'Plateforme', de: 'Jump ’n’ Run' },
+  shooter: { en: 'Shooter', es: 'Disparos', pt: 'Tiro', fr: 'Tir', de: 'Shooter' },
+};
+const GENRE_ALIASES: Record<string, string> = {
+  accion: 'action', aventura: 'adventure', rol: 'rpg', estrategia: 'strategy', simulacion: 'simulation', simuladores: 'simulation',
+  deportes: 'sports', carreras: 'racing', accesoanticipado: 'earlyaccess', multijugadormasivo: 'massivelymultiplayer',
+  multijugador: 'multiplayer', disparos: 'shooter', puzles: 'puzzle', puzzle: 'puzzle', terror: 'horror', sangriento: 'gore',
+  violento: 'violent', desnudos: 'nudity', contenidosexual: 'sexualcontent', gratuitos: 'freetoplay', gratuito: 'freetoplay',
+};
+
+export function localizeGenre(name: string): string {
+  const raw = String(name || '').trim();
+  if (!raw) return '';
+  const key = raw.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '');
+  const canonical = GENRE_ALIASES[key] || key;
+  const entry = GENRES[canonical];
+  if (!entry) return raw;
+  const lang = (currentLocale.split('-')[0] || 'en').toLowerCase();
+  return entry[lang] || entry.en;
 }
 
 export function fmtDate(ts: number | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {

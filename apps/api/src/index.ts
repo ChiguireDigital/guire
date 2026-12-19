@@ -6,14 +6,14 @@ import { bodyLimit } from 'hono/body-limit';
 import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, PORT, WEB_DIST, TZ } from './env.ts';
-import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
+import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet, pruneAppCache } from './db.ts';
 import { seedDemo } from './demo.ts';
 import { startSync, isSyncRunning, lightSync, ensureAchLocale, refreshFriends } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
 import {
-  cloudEnabled, deleteCloudAccount, getCloudSteamId, hasCloudSync,
+  cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
   getCloudReviews, saveCloudReview, deleteCloudReview, getCloudLive,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
@@ -38,6 +38,7 @@ import {
   upsertCollectionEntry, deleteCollectionEntry, searchCatalog, resolveExternalGame,
 } from './collection.ts';
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
+import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -90,7 +91,8 @@ app.use('/api/*', bodyLimit({
 }));
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-const YEAR = Number(todayLima().slice(0, 4));
+/** Current calendar year in Lima. Computed on demand so a long-running app is correct after New Year. */
+function currentYear(): number { return Number(todayLima().slice(0, 4)); }
 
 // ---------- helpers ----------
 function parseJson<T>(s: any, fallback: T): T {
@@ -101,6 +103,7 @@ function parseJson<T>(s: any, fallback: T): T {
 function createSession(c: any, userId: number) {
   const token = crypto.randomBytes(32).toString('hex');
   const now = nowSec();
+  run('DELETE FROM auth_sessions WHERE expires_at <= ?', now);
   run('INSERT INTO auth_sessions (token, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)', token, userId, now, now + 30 * 86400);
   setCookie(c, COOKIE, token, { httpOnly: true, sameSite: 'Strict', path: '/', maxAge: 30 * 86400 });
 }
@@ -318,16 +321,17 @@ function getHourRanges(userId: number, createdTs: number) {
   // Month: last 12 months (from snapshots)
   const monthly = getMonthlySeries(userId, 12);
   const monthPoints = monthly.map((m: any) => ({ key: m.month, label: m.label, fullLabel: m.fullLabel, hours: m.hours }));
-  const monthStart = `${YEAR}-${today.slice(5, 7)}-01`;
-  const daysInCurMonth = new Date(YEAR, tp.m, 0).getDate();
+  const curYear = currentYear();
+  const monthStart = `${curYear}-${today.slice(5, 7)}-01`;
+  const daysInCurMonth = new Date(curYear, tp.m, 0).getDate();
   const mRegStart = createdDate > monthStart ? createdDate : monthStart;
   const mDaysReg = createdDate > today ? 0 : Math.min(daysInCurMonth, Math.max(0, daysBetweenInclusive(mRegStart, today)));
   const curMonthPoint = monthPoints.find((p: any) => p.key === today.slice(0, 7));
   const month = {
     points: monthPoints, hasData: monthPoints.length > 0, stats: rangeStats(monthPoints),
     current: {
-      label: `${FULL_MONTHS[tp.m - 1]} ${YEAR}`, hours: curMonthPoint ? curMonthPoint.hours : 0, daysRegistered: mDaysReg, daysTotal: daysInCurMonth,
-      periodStart: monthStart, periodEnd: `${YEAR}-${today.slice(5, 7)}-${String(daysInCurMonth).padStart(2, '0')}`, partialFromStart: createdDate > monthStart,
+      label: `${FULL_MONTHS[tp.m - 1]} ${curYear}`, hours: curMonthPoint ? curMonthPoint.hours : 0, daysRegistered: mDaysReg, daysTotal: daysInCurMonth,
+      periodStart: monthStart, periodEnd: `${curYear}-${today.slice(5, 7)}-${String(daysInCurMonth).padStart(2, '0')}`, partialFromStart: createdDate > monthStart,
       topGames: topGamesInPeriod(userId, monthStart, today),
     },
   };
@@ -340,15 +344,15 @@ function getHourRanges(userId: number, createdTs: number) {
     byYear.set(y, (byYear.get(y) || 0) + Number(m.hours || 0));
   }
   const yearPoints = [...byYear.entries()].sort((a, b) => a[0] - b[0]).map(([y, h]) => ({ key: String(y), label: String(y), fullLabel: String(y), hours: round1(h) }));
-  const yearStart = `${YEAR}-01-01`;
-  const daysInYear = (YEAR % 4 === 0 && YEAR % 100 !== 0) || YEAR % 400 === 0 ? 366 : 365;
+  const yearStart = `${curYear}-01-01`;
+  const daysInYear = (curYear % 4 === 0 && curYear % 100 !== 0) || curYear % 400 === 0 ? 366 : 365;
   const yRegStart = createdDate > yearStart ? createdDate : yearStart;
   const yDaysReg = createdDate > today ? 0 : Math.min(daysInYear, Math.max(0, daysBetweenInclusive(yRegStart, today)));
   const year = {
     points: yearPoints, hasData: yearPoints.some((p: any) => p.hours > 0), stats: rangeStats(yearPoints),
     current: {
-      label: String(YEAR), hours: yearPoints.find((p: any) => p.key === String(YEAR))?.hours || 0, daysRegistered: yDaysReg, daysTotal: daysInYear,
-      periodStart: yearStart, periodEnd: `${YEAR}-12-31`, partialFromStart: createdDate > yearStart,
+      label: String(curYear), hours: yearPoints.find((p: any) => p.key === String(curYear))?.hours || 0, daysRegistered: yDaysReg, daysTotal: daysInYear,
+      periodStart: yearStart, periodEnd: `${curYear}-12-31`, partialFromStart: createdDate > yearStart,
       topGames: topGamesInPeriod(userId, yearStart, today),
     },
   };
@@ -431,7 +435,32 @@ function hasTradingCards(categories: string[]): boolean {
 const STEAM_LANG: Record<string, string> = { es: 'spanish', en: 'english', pt: 'portuguese', fr: 'french', de: 'german' };
 
 /** Steam Trading Cards section for game detail (owned + missing cards with images). */
-async function loadTradingCards(user: any, appid: number, categories: string[], uiLang: string) {
+const cardFetches = new Map<string, Promise<any>>();
+
+function fetchTradingCards(user: any, appid: number, uiLang: string): Promise<any> {
+  const steamLang = STEAM_LANG[uiLang] || 'english';
+  const inflightKey = `${user.steamid64}:${appid}:${steamLang}`;
+  const prev = cardFetches.get(inflightKey);
+  if (prev) return prev;
+  const cacheKey = `steamcards:${inflightKey}`;
+  const task = (async () => {
+    let cards: any = cacheGet(cacheKey, 6 * 3600);
+    if (!cards) {
+      cards = await getTradingCards(String(user.steamid64), appid, steamLang).catch(() => null);
+      if (cards) cacheSet(cacheKey, cards);
+    }
+    return cards || null;
+  })().finally(() => { cardFetches.delete(inflightKey); });
+  cardFetches.set(inflightKey, task);
+  return task;
+}
+
+/**
+ * Steam Trading Cards section for game detail (owned + missing cards with images).
+ * When `wait` is false (default) only the 6 h cache is used and a miss is fetched in the background,
+ * so opening a game never blocks on the Steam Community page; /api/games/:appid/cards awaits it.
+ */
+async function loadTradingCards(user: any, appid: number, categories: string[], uiLang: string, wait = false) {
   if (user.is_demo) {
     const cards = getDemoTradingCards(appid);
     return { hasCards: !!cards, cards: cards || null };
@@ -439,38 +468,57 @@ async function loadTradingCards(user: any, appid: number, categories: string[], 
   if (!hasTradingCards(categories)) return { hasCards: false, cards: null };
   const steamLang = STEAM_LANG[uiLang] || 'english';
   const cacheKey = `steamcards:${user.steamid64}:${appid}:${steamLang}`;
-  let cards: any = cacheGet(cacheKey, 6 * 3600);
-  if (!cards) {
-    cards = await getTradingCards(String(user.steamid64), appid, steamLang).catch(() => null);
-    if (cards) cacheSet(cacheKey, cards);
-  }
-  return { hasCards: true, cards: cards || null };
+  const cached: any = cacheGet(cacheKey, 6 * 3600);
+  if (cached) return { hasCards: true, cards: cached };
+  if (wait) return { hasCards: true, cards: await fetchTradingCards(user, appid, uiLang) };
+  void fetchTradingCards(user, appid, uiLang);
+  return { hasCards: true, cards: null };
 }
 
 /** Friends' reviews for one game + the current user's own review. */
-async function loadGameReviews(user: any, appid: number) {
+async function loadGameReviews(user: any, appid: number, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoReviews(user, appid) };
-  if (!hasCloudSync(Number(user.id))) {
+  const uid = Number(user.id);
+  if (!hasCloudSync(uid)) {
     return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   }
-  const res = await getCloudReviews(Number(user.id), appid);
-  if (!res.ok) {
-    return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  const cacheKey = `revcache:v1:${uid}:appid:${appid}`;
+  if (!fresh) {
+    const cached = cacheGet(cacheKey, 60);
+    if (cached) return cached;
   }
-  return { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+  const res = await getCloudReviews(uid, appid);
+  if (res.ok) {
+    const out = { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+    try { cacheSet(cacheKey, out); } catch { /* noop */ }
+    return out;
+  }
+  const stale = cacheGet(cacheKey, 7 * 86400);
+  if (stale) return { ...stale, stale: true };
+  return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
 }
 
 /** Social reviews for an external catalog game without a Steam appid (key: igdb:<id> / steam:<id>). */
-async function loadCatalogReviews(user: any, gameKey: string) {
+async function loadCatalogReviews(user: any, gameKey: string, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoCatalogReviews(user, gameKey) };
-  if (!hasCloudSync(Number(user.id))) {
+  const uid = Number(user.id);
+  if (!hasCloudSync(uid)) {
     return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   }
-  const res = await getCloudCatalogReviews(Number(user.id), gameKey);
-  if (!res.ok) {
-    return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  const cacheKey = `revcache:v1:${uid}:game:${gameKey}`;
+  if (!fresh) {
+    const cached = cacheGet(cacheKey, 60);
+    if (cached) return cached;
   }
-  return { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+  const res = await getCloudCatalogReviews(uid, gameKey);
+  if (res.ok) {
+    const out = { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+    try { cacheSet(cacheKey, out); } catch { /* noop */ }
+    return out;
+  }
+  const stale = cacheGet(cacheKey, 7 * 86400);
+  if (stale) return { ...stale, stale: true };
+  return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
 }
 
 /** External games with a Steam appid reuse the appid reviews table (visible from both pages); others use igdb:<id>. */
@@ -483,6 +531,9 @@ function catalogKeyForEntry(entry: any): string {
 // avoids blocking Home on a Worker round-trip every 4 s per tab.
 const liveCache = new Map<number, { at: number; data: any }>();
 const liveInflight = new Map<number, Promise<any>>();
+// Home polls /api/live every 4 s; refresh the cloud snapshot in the background at most every 10 s
+// (served from memory in between). Summary/counts reuse this same snapshot.
+const LIVE_REFRESH_MS = 10000;
 
 async function refreshLivePayload(user: any): Promise<any | null> {
   const userId = Number(user.id);
@@ -515,6 +566,20 @@ async function refreshLivePayload(user: any): Promise<any | null> {
   return task;
 }
 
+/**
+ * Returns the shared live snapshot (friends' sessions + challenge unread). Serves cached data instantly and
+ * refreshes in the background once it is older than LIVE_REFRESH_MS; blocks only on the very first call.
+ */
+async function getLiveSnapshot(freshUser: any): Promise<any | null> {
+  const userId = Number(freshUser.id);
+  if (!hasCloudSync(userId)) return null;
+  const cached = liveCache.get(userId);
+  let payload: any = cached ? cached.data : null;
+  if (!payload) payload = await refreshLivePayload(freshUser).catch(() => null);
+  else if (Date.now() - cached!.at > LIVE_REFRESH_MS) void refreshLivePayload(freshUser).catch(() => {});
+  return payload;
+}
+
 /** Friends' active + recent play sessions (cloud presence) for Home. */
 async function loadFriendSessions(user: any) {
   const userId = Number(user.id);
@@ -538,7 +603,7 @@ function getAchYearDetail(userId: number, year: number, lang: string) {
      JOIN games g ON g.appid = ua.appid
      LEFT JOIN achievements_catalog ac ON ac.appid = ua.appid AND ac.apiname = ua.apiname
      LEFT JOIN achievements_i18n ai ON ai.appid = ua.appid AND ai.apiname = ua.apiname AND ai.lang = ?
-     WHERE ua.user_id = ? AND ua.unlocktime > 0 AND CAST(strftime('%Y', ua.unlocktime, 'unixepoch') AS INTEGER) = ?
+     WHERE ua.user_id = ? AND ua.unlocktime > 0 AND CAST(strftime('%Y', ua.unlocktime, 'unixepoch', '-5 hours') AS INTEGER) = ?
      ORDER BY ua.unlocktime DESC`, lang, userId, year
   );
   const playedRows = all(
@@ -584,7 +649,7 @@ function getAchYearDetail(userId: number, year: number, lang: string) {
 
 function getAchByYear(userId: number) {
   const rows = all(
-    `SELECT CAST(strftime('%Y', unlocktime, 'unixepoch') AS INTEGER) AS year, COUNT(*) AS count
+    `SELECT CAST(strftime('%Y', unlocktime, 'unixepoch', '-5 hours') AS INTEGER) AS year, COUNT(*) AS count
      FROM user_achievements WHERE user_id = ? AND unlocktime > 0 GROUP BY year ORDER BY year`,
     userId
   );
@@ -605,7 +670,7 @@ function getAchByYear(userId: number) {
   );
   const platByYear = new Map<number, any[]>();
   for (const p of platRows) {
-    const yr = new Date(Number(p.last_ts) * 1000).getUTCFullYear();
+    const yr = Number(todayLima(new Date(Number(p.last_ts) * 1000)).slice(0, 4));
     const list = platByYear.get(yr) || [];
     list.push({
       appid: Number(p.appid), name: p.name, iconUrl: p.icon_url || null,
@@ -847,16 +912,30 @@ const UI_LANG_KEY = 'ui_lang:v1';
 
 function initialUiLanguage(): string {
   const cached = cacheGet(UI_LANG_KEY, 20 * 365 * 86400);
-  if (cached && UI_LANGS.includes(cached.language)) return String(cached.language);
+  if (cached && UI_LANGS.includes(cached.language)) { const l = String(cached.language); writeLanguageFile(l); return l; }
   // Existing installations keep Spanish (the previous interface language); fresh installs open in English.
   const users = Number((get('SELECT COUNT(*) AS c FROM users') as any)?.c || 0);
   const lang = users > 0 ? 'es' : 'en';
   cacheSet(UI_LANG_KEY, { language: lang });
+  writeLanguageFile(lang);
   return lang;
 }
 
 function widgetPrefPath(): string {
   return path.join(DATA_DIR, 'widget.json');
+}
+
+// Small JSON file read by the Rust tray thread so native tray strings follow the UI language.
+let lastLanguageFile = '';
+function writeLanguageFile(language: string): void {
+  if (language === lastLanguageFile) return;
+  lastLanguageFile = language;
+  try {
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(path.join(DATA_DIR, 'ui-prefs.json'), JSON.stringify({ language }), 'utf8');
+  } catch (e) {
+    console.warn('[prefs] could not write the language file', e);
+  }
 }
 
 /** Shared with the desktop tray thread: widget enabled by default, persisted in widget.json. */
@@ -889,6 +968,7 @@ app.post('/api/prefs', async (c) => {
     const language = String(body.language || '');
     if (!UI_LANGS.includes(language)) return c.json({ error: 'Invalid language' }, 400);
     cacheSet(UI_LANG_KEY, { language });
+    writeLanguageFile(language);
   }
   if (hasWidget) {
     if (typeof body.widgetEnabled !== 'boolean') return c.json({ error: 'Invalid widget preference' }, 400);
@@ -1009,9 +1089,17 @@ app.get('/api/auth/steam/callback', async (c) => {
   }
 });
 
-app.post('/api/auth/logout', (c) => {
+app.post('/api/auth/logout', async (c) => {
+  const user = currentUser(c);
   const token = getCookie(c, COOKIE);
   if (token) run('DELETE FROM auth_sessions WHERE token = ?', token);
+  if (user && !user.is_demo) {
+    const uid = Number(user.id);
+    // Revoke this device's cloud token and clear shared caches (best effort; sign-out always succeeds locally).
+    await revokeCloudToken(uid).catch(() => false);
+    liveCache.delete(uid);
+    liveInflight.delete(uid);
+  }
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
   setActiveTrackerUser(null);
   return c.json({ ok: true });
@@ -1082,7 +1170,7 @@ app.get('/api/dashboard', async (c) => {
     user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
     lastPlayed: getLastPlayedGame(userId), recentSessions: getRecentSessions(freshUser), friendSessions,
-    year: YEAR,
+    year: currentYear(),
     trackedSince: freshUser.created_at,
     syncing,
   });
@@ -1107,21 +1195,14 @@ app.get('/api/live', async (c) => {
   let friendSessions: any = { linked: false, demo: false, active: [], recent: [] };
   let challengeSummary: any = { linked: false, unread: { incoming: 0, replies: 0, total: 0 } };
   if (hasCloudSync(userId)) {
-    const cached = liveCache.get(userId);
-    let payload: any = cached ? cached.data : null;
-    if (!payload) payload = await refreshLivePayload(freshUser).catch(() => null);
-    if (payload && cached && Date.now() - cached.at > 5000) {
-      // Serve the cached snapshot instantly; refresh in the background for the next poll.
-      void refreshLivePayload(freshUser).catch(() => {});
+    const payload = await getLiveSnapshot(freshUser);
+    if (payload) {
+      friendSessions = payload.friendSessions;
+      challengeSummary = { linked: true, unread: payload.unread };
+    } else {
+      friendSessions = { linked: true, demo: false, active: [], recent: [] };
+      challengeSummary = { linked: true, unread: { incoming: 0, replies: 0, total: 0 } };
     }
-    if (!payload) {
-      payload = {
-        friendSessions: { linked: true, demo: false, active: [], recent: [] },
-        unread: { incoming: 0, replies: 0, total: 0 },
-      };
-    }
-    friendSessions = payload.friendSessions;
-    challengeSummary = { linked: true, unread: payload.unread };
   }
   return c.json({ recentSessions, friendSessions, challengeSummary, now: nowSec() });
 });
@@ -1215,7 +1296,7 @@ app.get('/api/games/:appid', async (c) => {
     if (reviewSummary) cacheSet(`steamreviews:${appid}`, reviewSummary);
   }
   const [cardsInfo, reviewsInfo] = await Promise.all([
-    loadTradingCards(user, appid, categories, uiLang).catch(() => ({ hasCards: hasTradingCards(categories), cards: null })),
+    loadTradingCards(user, appid, categories, uiLang, false).catch(() => ({ hasCards: hasTradingCards(categories), cards: null })),
     loadGameReviews(user, appid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null })),
   ]);
   return c.json({
@@ -1239,6 +1320,20 @@ app.get('/api/games/:appid', async (c) => {
     achievements, plan, hasCatalog: achRows.length > 0,
     collectionEntry: getCollectionEntry(userId, 'steam', String(appid)),
   });
+});
+
+// ---------- Steam trading cards (lazy endpoint for game detail) ----------
+app.get('/api/games/:appid/cards', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const appid = Number(c.req.param('appid'));
+  if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Game not found in your library' }, 404);
+  const row: any = get('SELECT categories FROM games WHERE appid = ?', appid);
+  const langParam = String(c.req.query('lang') || '');
+  const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const info = await loadTradingCards(user, appid, parseJson<string[]>(row?.categories, []), uiLang, true)
+    .catch(() => ({ hasCards: false, cards: null }));
+  return c.json({ hasCards: info.hasCards, cards: info.hasCards ? (info.cards || null) : null, language: uiLang });
 });
 
 // ---------- goals / metas (0.15.0) ----------
@@ -1349,10 +1444,10 @@ async function resolveDetailContext(c: any, user: any) {
 
 function detailReviewsReload(user: any, resolved: any) {
   if (resolved.steamAppid) {
-    return loadGameReviews(user, resolved.steamAppid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+    return loadGameReviews(user, resolved.steamAppid, true).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
   }
   const gameKey = resolved.gameKey || catalogKeyForEntry(resolved.entry || resolved.game);
-  return loadCatalogReviews(user, gameKey).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  return loadCatalogReviews(user, gameKey, true).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
 }
 
 app.get('/api/collection/detail/:source/:sourceId', async (c) => {
@@ -1395,7 +1490,7 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
       appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
     });
     if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
+    return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
   }
   const game = resolved.entry || resolved.game;
   const gameKey = resolved.gameKey || catalogKeyForEntry(game);
@@ -1408,7 +1503,7 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
     authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey) });
+  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey, true) });
 });
 
 app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
@@ -1424,7 +1519,7 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
     if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
     const res = await deleteCloudReview(Number(user.id), appid);
     if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
+    return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
   }
   const game = resolved.entry || resolved.game;
   const gameKey = resolved.gameKey || catalogKeyForEntry(game);
@@ -1434,7 +1529,7 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await deleteCloudCatalogReview(Number(user.id), gameKey);
   if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey) });
+  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey, true) });
 });
 
 app.get('/api/catalog/search', async (c) => {
@@ -1475,7 +1570,7 @@ app.post('/api/games/:appid/reviews', async (c) => {
     appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
+  return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
 });
 
 app.delete('/api/games/:appid/reviews', async (c) => {
@@ -1489,7 +1584,7 @@ app.delete('/api/games/:appid/reviews', async (c) => {
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await deleteCloudReview(Number(user.id), appid);
   if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
+  return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
 });
 
 // ---------- achievements / platinums ----------
@@ -1542,7 +1637,7 @@ app.get('/api/achievements/year/:year', async (c) => {
   const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
   if (!user.is_demo) {
     const ids = all(
-      "SELECT DISTINCT appid FROM user_achievements WHERE user_id = ? AND unlocktime > 0 AND CAST(strftime('%Y', unlocktime, 'unixepoch') AS INTEGER) = ? LIMIT 12",
+      "SELECT DISTINCT appid FROM user_achievements WHERE user_id = ? AND unlocktime > 0 AND CAST(strftime('%Y', unlocktime, 'unixepoch', '-5 hours') AS INTEGER) = ? LIMIT 12",
       userId, year
     ).map((r: any) => Number(r.appid));
     await mapLimit(ids, 4, (appid: number) => ensureAchLocale(appid, uiLang)).catch(() => {});
@@ -1709,10 +1804,12 @@ app.get('/api/challenges/summary', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   if (user.is_demo) return c.json({ linked: true, demo: true, ...getDemoChallengeSummary(user) });
-  if (!hasCloudSync(Number(user.id))) return c.json({ linked: false, unread: { incoming: 0, replies: 0, total: 0 } });
-  const res = await getCloudChallenges(Number(user.id), true);
-  if (!res.ok) return c.json({ linked: !res.unlinked, unread: { incoming: 0, replies: 0, total: 0 } });
-  return c.json({ linked: true, unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 } });
+  const uid = Number(user.id);
+  if (!hasCloudSync(uid)) return c.json({ linked: false, unread: { incoming: 0, replies: 0, total: 0 } });
+  // Reuses the same cached live snapshot as /api/live so Shell polling does not hit the cloud directly.
+  const freshUser = get('SELECT * FROM users WHERE id = ?', uid) || user;
+  const payload = await getLiveSnapshot(freshUser);
+  return c.json({ linked: true, unread: payload?.unread || { incoming: 0, replies: 0, total: 0 } });
 });
 
 app.post('/api/challenges', async (c) => {
@@ -1886,10 +1983,84 @@ app.delete('/api/account', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   if (user.is_demo) return c.json({ error: 'The demo account cannot be deleted' }, 400);
-  if (!user.is_demo) await deleteCloudAccount(Number(user.id));
-  run('DELETE FROM users WHERE id = ?', user.id);
+  const uid = Number(user.id);
+  const del = await deleteCloudAccount(uid);
+  if (!del.ok) {
+    // Keep the local account so the user can retry; never leave half-deleted cloud data behind silently.
+    console.warn('[account] cloud delete failed:', del.error);
+    return c.json({ error: 'Could not delete your Güire Cloud data. Check your connection and try again.', code: 'cloud_delete_failed' }, 502);
+  }
+  const steamid = String(user.steamid64 || '');
+  try {
+    run('DELETE FROM app_cache WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
+      `compare:${uid}:%`, `revcache:v1:${uid}:%`, `steamcards:${steamid}:%`, `paidids:v1:${steamid}`);
+  } catch { /* noop */ }
+  run('DELETE FROM users WHERE id = ?', uid);
+  liveCache.delete(uid);
+  liveInflight.delete(uid);
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
   return c.json({ ok: true });
+});
+
+// ---------- personal data export / import (0.16.0) ----------
+app.get('/api/export', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  const format = String(c.req.query('format') || 'json').toLowerCase();
+  const day = todayLima();
+  if (format === 'csv') {
+    const csv = buildCollectionCsv(listCollection(uid));
+    return new Response(csv, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/csv; charset=utf-8',
+        'Content-Disposition': `attachment; filename="guire-collection-${day}.csv"`,
+        'Cache-Control': 'no-store',
+      },
+    });
+  }
+  const prefs = { language: initialUiLanguage(), widgetEnabled: readWidgetEnabled() };
+  const json = buildExportJson(uid, { prefs });
+  return new Response(JSON.stringify(json, null, 2), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Disposition': `attachment; filename="guire-backup-${day}.json"`,
+      'Cache-Control': 'no-store',
+    },
+  });
+});
+
+app.post('/api/import/preview', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const langParam = String(body?.lang || c.req.query('lang') || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const pricing = pricingOfUser(user);
+  const country = String(pricing.country || 'US').toUpperCase();
+  try {
+    const result = await previewImport(user, body, lang, country);
+    return c.json(result);
+  } catch (e: any) {
+    if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.post('/api/import/apply', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  const body: any = await c.req.json().catch(() => ({}));
+  try {
+    const result = applyImport(uid, body);
+    return c.json({ ...result, entries: listCollection(uid), goals: listGoals(uid) });
+  } catch (e: any) {
+    if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
 });
 
 // ---------- error handling ----------
@@ -1941,6 +2112,15 @@ serve(serveOpts, (info) => {
   console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, cloud ${cloudEnabled() ? 'enabled' : 'disabled'})`);
 });
 startSessionTracker();
+
+// The shared app_cache is pruned at startup and once a day (keeps it from growing forever).
+try {
+  const pruned = pruneAppCache();
+  if (pruned) console.log(`[cache] pruned ${pruned} old entries`);
+} catch { /* noop */ }
+setInterval(() => { try { pruneAppCache(); } catch { /* noop */ } }, 24 * 3600 * 1000).unref?.();
+// Make sure the native tray language file exists from the first launch.
+try { writeLanguageFile(initialUiLanguage()); } catch { /* noop */ }
 
 // Automatic light sync in the background: checks real users every 30 s.
 // With a game open in Steam it syncs every minute; at rest, every 4 minutes.

@@ -130,21 +130,54 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
   }
 }
 
-/** Deletes the user's cloud sync data (when deleting the account). */
-export async function deleteCloudAccount(userId: number): Promise<void> {
+/** Revokes this device's cloud token (on local sign-out). Removes the local link if the cloud confirms or the token is already invalid. */
+export async function revokeCloudToken(userId: number): Promise<boolean> {
   const sync = getCloudSync(userId);
-  if (CLOUD_URL && sync) {
-    try {
-      await fetch(CLOUD_URL + '/sync/delete', {
-        method: 'POST',
-        headers: { authorization: `Bearer ${sync.token}` },
-        signal: AbortSignal.timeout(12000),
-      });
-    } catch (e: any) {
-      console.warn('[cloud] delete error:', e?.message || e);
+  if (!CLOUD_URL || !sync) return true;
+  try {
+    const res = await fetch(CLOUD_URL + '/auth/revoke', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${sync.token}` },
+      signal: AbortSignal.timeout(6000),
+    });
+    if (res.ok || res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      return true;
     }
+    console.warn('[cloud] revoke failed:', res.status);
+    return false;
+  } catch (e: any) {
+    console.warn('[cloud] revoke error:', e?.message || e);
+    return false;
   }
-  try { run('DELETE FROM cloud_sync WHERE user_id = ?', userId); } catch { /* noop */ }
+}
+
+export type CloudDeleteResult = { ok: boolean; unlinked: boolean; error?: string };
+
+/**
+ * Deletes the user's cloud sync data (when deleting the account).
+ * Returns ok=false if the cloud could not be reached so the caller can avoid deleting only the local copy.
+ */
+export async function deleteCloudAccount(userId: number): Promise<CloudDeleteResult> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return { ok: true, unlinked: true };
+  try {
+    const res = await fetch(CLOUD_URL + '/sync/delete', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${sync.token}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      return { ok: true, unlinked: true };
+    }
+    if (!res.ok) return { ok: false, unlinked: false, error: `HTTP ${res.status}` };
+    run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+    return { ok: true, unlinked: false };
+  } catch (e: any) {
+    console.warn('[cloud] delete error:', e?.message || e);
+    return { ok: false, unlinked: false, error: e?.message || 'network error' };
+  }
 }
 
 // ---------- Social layer (reviews, challenges, presence, friends' sessions) ----------

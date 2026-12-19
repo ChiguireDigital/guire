@@ -2,14 +2,14 @@ use std::fs;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
@@ -87,6 +87,16 @@ mod child_guard {
     impl Drop for ChildGuard {
         fn drop(&mut self) {
             unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod child_guard {
+    pub struct ChildGuard;
+    impl ChildGuard {
+        pub fn attach(_pid: u32) -> std::io::Result<Self> {
+            Ok(ChildGuard)
         }
     }
 }
@@ -280,36 +290,89 @@ fn game_name(appid: u32) -> Option<String> {
     None
 }
 
-fn status_text_from(accounts: &[SteamAccount], running: Option<&(u32, String)>) -> String {
+fn load_tray_lang(dir: &Path) -> String {
+    if let Ok(txt) = fs::read_to_string(dir.join("ui-prefs.json")) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) {
+            if let Some(l) = v.get("language").and_then(|x| x.as_str()) {
+                if matches!(l, "es" | "en" | "pt" | "fr" | "de") {
+                    return l.to_string();
+                }
+            }
+        }
+    }
+    "en".to_string()
+}
+
+fn tray_text(lang: &str, key: &str) -> &'static str {
+    match (lang, key) {
+        ("es", "open") => "Abrir Güire",
+        ("es", "sync") => "Abrir y sincronizar",
+        ("es", "autostart") => "Iniciar con Windows",
+        ("es", "widget") => "Widget de juego",
+        ("es", "quit") => "Salir de Güire",
+        ("es", "steamOff") => "Steam no está abierto",
+        ("es", "connected") => "Steam conectado",
+        ("es", "playing") => "Jugando a",
+        ("pt", "open") => "Abrir Güire",
+        ("pt", "sync") => "Abrir e sincronizar",
+        ("pt", "autostart") => "Iniciar com o Windows",
+        ("pt", "widget") => "Widget de jogo",
+        ("pt", "quit") => "Sair do Güire",
+        ("pt", "steamOff") => "Steam não está aberto",
+        ("pt", "connected") => "Steam conectado",
+        ("pt", "playing") => "Jogando",
+        ("fr", "open") => "Ouvrir Güire",
+        ("fr", "sync") => "Ouvrir et synchroniser",
+        ("fr", "autostart") => "Démarrer avec Windows",
+        ("fr", "widget") => "Widget de jeu",
+        ("fr", "quit") => "Quitter Güire",
+        ("fr", "steamOff") => "Steam n'est pas ouvert",
+        ("fr", "connected") => "Steam connecté",
+        ("fr", "playing") => "Joue à",
+        ("de", "open") => "Güire öffnen",
+        ("de", "sync") => "Öffnen und synchronisieren",
+        ("de", "autostart") => "Mit Windows starten",
+        ("de", "widget") => "Spiel-Widget",
+        ("de", "quit") => "Güire beenden",
+        ("de", "steamOff") => "Steam ist nicht geöffnet",
+        ("de", "connected") => "Steam verbunden",
+        ("de", "playing") => "Spielt",
+        (_, "open") => "Open Güire",
+        (_, "sync") => "Open and sync",
+        (_, "autostart") => "Start with Windows",
+        (_, "widget") => "Game widget",
+        (_, "quit") => "Quit Güire",
+        (_, "steamOff") => "Steam is not open",
+        (_, "connected") => "Steam connected",
+        (_, "playing") => "Playing",
+        _ => "",
+    }
+}
+
+fn status_text_from_lang(accounts: &[SteamAccount], running: Option<&(u32, String)>, lang: &str) -> String {
     let active = accounts
         .iter()
         .find(|a| a.active)
         .or_else(|| accounts.iter().find(|a| a.most_recent));
     match (active, running) {
         (Some(acc), Some((_, game))) => {
-            let name = if acc.persona_name.is_empty() {
-                acc.account_name.clone()
-            } else {
-                acc.persona_name.clone()
-            };
-            format!("{} · Playing {}", name, game)
+            let name = if acc.persona_name.is_empty() { acc.account_name.clone() } else { acc.persona_name.clone() };
+            format!("{} · {} {}", name, tray_text(lang, "playing"), game)
         }
         (Some(acc), None) => {
-            let name = if acc.persona_name.is_empty() {
-                acc.account_name.clone()
-            } else {
-                acc.persona_name.clone()
-            };
-            format!("{} · Steam connected", name)
+            let name = if acc.persona_name.is_empty() { acc.account_name.clone() } else { acc.persona_name.clone() };
+            format!("{} · {}", name, tray_text(lang, "connected"))
         }
-        (None, _) => "Steam is not open".to_string(),
+        (None, _) => tray_text(lang, "steamOff").to_string(),
     }
 }
 
-fn status_text() -> String {
+fn status_text_for(app: &AppHandle) -> String {
+    let dir = data_dir(app);
+    let lang = load_tray_lang(&dir);
     let accounts = local_accounts();
     let running = running_game();
-    status_text_from(&accounts, running.as_ref())
+    status_text_from_lang(&accounts, running.as_ref(), &lang)
 }
 
 fn json_escape(s: &str) -> String {
@@ -455,6 +518,65 @@ struct WidgetRuntime {
 
 struct WidgetState(std::sync::Arc<WidgetRuntime>);
 
+/// Base URL of the local engine (updated when the sidecar is restarted). The widget webview reads /widget from it.
+struct WidgetBase(Mutex<Option<String>>);
+
+fn widget_wanted(runtime: &WidgetRuntime) -> bool {
+    runtime.enabled.load(Ordering::SeqCst)
+        && runtime.running.load(Ordering::SeqCst)
+        && runtime.logged_in.load(Ordering::SeqCst)
+        && !runtime.hidden_by_hotkey.load(Ordering::SeqCst)
+}
+
+fn create_widget_window(app: &AppHandle) -> Result<(), String> {
+    let base = app
+        .try_state::<WidgetBase>()
+        .and_then(|b| b.0.lock().ok().and_then(|g| g.clone()))
+        .ok_or_else(|| "local engine URL is not available".to_string())?;
+    let widget_url: tauri::Url = format!("{base}/widget").parse().map_err(|_| "invalid widget URL".to_string())?;
+    WebviewWindowBuilder::new(app, "widget", WebviewUrl::External(widget_url))
+        .title("Güire · Game widget")
+        .inner_size(WIDGET_WIDTH as f64, WIDGET_HEIGHT as f64)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .shadow(false)
+        .skip_taskbar(true)
+        .always_on_top(true)
+        .focused(false)
+        .visible(false)
+        .on_navigation(local_navigation_allowed)
+        .build()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+/// Creates the widget webview only while it is actually needed (game running + signed in + enabled)
+/// and destroys it otherwise, so no second WebView2 renderer/GPU memory stays alive while idle.
+fn sync_widget_window(app: &AppHandle, runtime: &std::sync::Arc<WidgetRuntime>) {
+    let app_main = app.clone();
+    let rt = runtime.clone();
+    let _ = app.run_on_main_thread(move || {
+        let want = widget_wanted(&rt);
+        let existing = app_main.get_webview_window("widget");
+        if want {
+            if existing.is_none() {
+                if let Err(e) = create_widget_window(&app_main) {
+                    eprintln!("[Güire] could not create the game widget: {e}");
+                    return;
+                }
+            }
+            if let Some(w) = app_main.get_webview_window("widget") {
+                position_widget(&w);
+                let _ = w.show();
+            }
+        } else if let Some(w) = existing {
+            let _ = w.hide();
+            let _ = w.destroy();
+        }
+    });
+}
+
 /// Keeps the game widget hidden until a user is signed in (for example on the login screen).
 #[tauri::command]
 fn set_widget_logged_in(app: AppHandle, state: tauri::State<'_, WidgetState>, logged_in: bool) {
@@ -462,24 +584,7 @@ fn set_widget_logged_in(app: AppHandle, state: tauri::State<'_, WidgetState>, lo
     if !logged_in {
         state.0.hidden_by_hotkey.store(false, Ordering::SeqCst);
     }
-    apply_widget_visibility(&app, &state.0);
-}
-
-fn apply_widget_visibility(app: &AppHandle, runtime: &WidgetRuntime) {
-    let Some(w) = app.get_webview_window("widget") else {
-        return;
-    };
-    let want = runtime.enabled.load(Ordering::SeqCst)
-        && runtime.running.load(Ordering::SeqCst)
-        && runtime.logged_in.load(Ordering::SeqCst)
-        && !runtime.hidden_by_hotkey.load(Ordering::SeqCst);
-    let visible = w.is_visible().unwrap_or(false);
-    if want && !visible {
-        position_widget(&w);
-        let _ = w.show();
-    } else if !want && visible {
-        let _ = w.hide();
-    }
+    sync_widget_window(&app, &state.0);
 }
 
 #[cfg(windows)]
@@ -488,14 +593,14 @@ static HOTKEY_CTX: OnceLock<(AppHandle, std::sync::Arc<WidgetRuntime>)> = OnceLo
 static HOTKEY_A_DOWN: AtomicBool = AtomicBool::new(false);
 
 #[cfg(windows)]
-fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &WidgetRuntime) {
+fn toggle_widget_with_hotkey(app: &AppHandle, runtime: &std::sync::Arc<WidgetRuntime>) {
     if runtime.enabled.load(Ordering::SeqCst)
         && runtime.running.load(Ordering::SeqCst)
         && runtime.logged_in.load(Ordering::SeqCst)
     {
         let hidden = runtime.hidden_by_hotkey.load(Ordering::SeqCst);
         runtime.hidden_by_hotkey.store(!hidden, Ordering::SeqCst);
-        apply_widget_visibility(app, runtime);
+        sync_widget_window(app, runtime);
     }
 }
 
@@ -546,7 +651,8 @@ unsafe extern "system" fn widget_keyboard_hook(code: i32, wparam: usize, lparam:
 fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRuntime>) {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{RegisterHotKey, UnregisterHotKey};
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        GetMessageW, SetWindowsHookExW, UnhookWindowsHookEx, MSG, WH_KEYBOARD_LL, WM_HOTKEY,
+        DispatchMessageW, MsgWaitForMultipleObjectsEx, PeekMessageW, SetWindowsHookExW, TranslateMessage,
+        UnhookWindowsHookEx, MSG, PM_REMOVE, QS_ALLINPUT, WH_KEYBOARD_LL, WM_HOTKEY,
     };
     let _ = HOTKEY_CTX.set((app, runtime));
     std::thread::spawn(move || unsafe {
@@ -554,34 +660,50 @@ fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRunt
         const MOD_ALT: u32 = 0x0001;
         const MOD_NOREPEAT: u32 = 0x4000;
         const VK_A: u32 = 0x41;
+        let Some((_app, runtime)) = HOTKEY_CTX.get() else {
+            return;
+        };
         let mut msg: MSG = std::mem::zeroed();
-        if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_A) != 0 {
-            loop {
-                let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
-                if r <= 0 {
-                    break;
+        // 0 = idle (Alt+A is not captured at all), 1 = RegisterHotKey, 2 = low-level hook fallback.
+        let mut mode: u8 = 0;
+        let mut hook = std::ptr::null_mut();
+        loop {
+            let active = runtime.enabled.load(Ordering::SeqCst)
+                && runtime.running.load(Ordering::SeqCst)
+                && runtime.logged_in.load(Ordering::SeqCst);
+            if active && mode == 0 {
+                HOTKEY_A_DOWN.store(false, Ordering::SeqCst);
+                if RegisterHotKey(std::ptr::null_mut(), HOTKEY_ID, MOD_ALT | MOD_NOREPEAT, VK_A) != 0 {
+                    mode = 1;
+                } else {
+                    hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(widget_keyboard_hook), std::ptr::null_mut(), 0);
+                    if !hook.is_null() {
+                        mode = 2;
+                    }
                 }
+            } else if !active && mode != 0 {
+                if mode == 1 {
+                    UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
+                }
+                if mode == 2 && !hook.is_null() {
+                    UnhookWindowsHookEx(hook);
+                    hook = std::ptr::null_mut();
+                }
+                mode = 0;
+                HOTKEY_A_DOWN.store(false, Ordering::SeqCst);
+            }
+            while PeekMessageW(&mut msg, std::ptr::null_mut(), 0, 0, PM_REMOVE) != 0 {
                 if msg.message == WM_HOTKEY && msg.wParam == HOTKEY_ID as usize {
                     if let Some((app, runtime)) = HOTKEY_CTX.get() {
                         toggle_widget_with_hotkey(app, runtime);
                     }
+                } else {
+                    TranslateMessage(&msg);
+                    DispatchMessageW(&msg);
                 }
             }
-            UnregisterHotKey(std::ptr::null_mut(), HOTKEY_ID);
-            return;
+            MsgWaitForMultipleObjectsEx(0, std::ptr::null(), 200, QS_ALLINPUT, 0);
         }
-        // Alt+A is already registered by another application: use a low-level hook instead.
-        let hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(widget_keyboard_hook), std::ptr::null_mut(), 0);
-        if hook.is_null() {
-            return;
-        }
-        loop {
-            let r = GetMessageW(&mut msg, std::ptr::null_mut(), 0, 0);
-            if r <= 0 {
-                break;
-            }
-        }
-        UnhookWindowsHookEx(hook);
     });
 }
 
@@ -641,28 +763,52 @@ fn data_dir(app: &AppHandle) -> PathBuf {
         .unwrap_or_else(|_| std::env::temp_dir().join("Guire").join("data"))
 }
 
+fn timestamp_now() -> String {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::System::SystemInformation::GetLocalTime;
+        use windows_sys::Win32::Foundation::SYSTEMTIME;
+        unsafe {
+            let mut st: SYSTEMTIME = std::mem::zeroed();
+            GetLocalTime(&mut st);
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond
+            )
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let secs = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+        format!("[{}]", secs)
+    }
+}
+
 fn append_log(log_path: &Path, line: &str) {
+    let ts = timestamp_now();
     if let Ok(mut f) = fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path)
     {
-        let _ = writeln!(f, "{}", line.trim_end());
+        for part in line.trim_end().lines() {
+            let _ = writeln!(f, "{} {}", ts, part);
+        }
     }
 }
 
 struct BackendState {
     child: Mutex<Option<CommandChild>>,
-    #[cfg(windows)]
-    _job_guard: Option<child_guard::ChildGuard>,
+    job_guard: Mutex<Option<child_guard::ChildGuard>>,
+    url: Mutex<String>,
 }
 
 impl BackendState {
-    fn new(child: CommandChild, #[cfg(windows)] job_guard: Option<child_guard::ChildGuard>) -> Self {
+    fn new(child: CommandChild, job_guard: Option<child_guard::ChildGuard>, url: String) -> Self {
         Self {
             child: Mutex::new(Some(child)),
-            #[cfg(windows)]
-            _job_guard: job_guard,
+            job_guard: Mutex::new(job_guard),
+            url: Mutex::new(url),
         }
     }
 
@@ -673,10 +819,29 @@ impl BackendState {
             }
         }
     }
+
+    fn replace(&self, child: CommandChild, job_guard: Option<child_guard::ChildGuard>, url: String) {
+        let old = self.child.lock().ok().and_then(|mut g| g.replace(child));
+        drop(old);
+        if let Ok(mut g) = self.job_guard.lock() {
+            *g = job_guard;
+        }
+        if let Ok(mut u) = self.url.lock() {
+            *u = url;
+        }
+    }
 }
 
-/// Starts the local engine bundled with the app (Node sidecar + Hono backend + SQLite).
-fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
+struct SpawnedBackend {
+    url: String,
+    child: CommandChild,
+    guard: Option<child_guard::ChildGuard>,
+}
+
+static RESTARTS: AtomicU32 = AtomicU32::new(0);
+
+/// Starts the local engine bundled with the app (Node sidecar + Hono backend + SQLite) and returns it.
+fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
     let dir = data_dir(app);
     fs::create_dir_all(&dir).map_err(|e| format!("Could not create the data folder: {e}"))?;
 
@@ -695,7 +860,9 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
     let log_path = dir.join("backend.log");
     if let Ok(meta) = fs::metadata(&log_path) {
         if meta.len() > 1_500_000 {
-            let _ = fs::write(&log_path, "");
+            let prev = dir.join("backend.log.1");
+            let _ = fs::remove_file(&prev);
+            let _ = fs::rename(&log_path, &prev);
         }
     }
     append_log(&log_path, "--- Starting Güire ---");
@@ -716,7 +883,6 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
         .spawn()
         .map_err(|e| format!("Could not start the local engine: {e}"))?;
 
-    #[cfg(windows)]
     let job_guard = match child_guard::ChildGuard::attach(child.pid()) {
         Ok(guard) => Some(guard),
         Err(e) => {
@@ -729,6 +895,7 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
     };
 
     let log_for_task = log_path.clone();
+    let app_for_task = app.clone();
     tauri::async_runtime::spawn(async move {
         while let Some(event) = rx.recv().await {
             match event {
@@ -749,6 +916,13 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
                         &log_for_task,
                         &format!("[terminated] code {:?}", payload.code),
                     );
+                    let quitting = app_for_task
+                        .try_state::<Quitting>()
+                        .map(|q| q.0.load(Ordering::SeqCst))
+                        .unwrap_or(false);
+                    if !quitting {
+                        handle_sidecar_terminated(app_for_task.clone(), log_for_task.clone());
+                    }
                 }
                 _ => {}
             }
@@ -757,15 +931,65 @@ fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
 
     for _ in 0..75 {
         if api_ready(port) {
-            return Ok((
-                base_url,
-                BackendState::new(child, #[cfg(windows)] job_guard),
-            ));
+            return Ok(SpawnedBackend { url: base_url, child, guard: job_guard });
         }
         std::thread::sleep(Duration::from_millis(200));
     }
     let _ = child.kill();
     Err("The local engine did not respond in time.".to_string())
+}
+
+/// If Node crashes unexpectedly, restart the local engine and reload the window to the new port.
+fn handle_sidecar_terminated(app: AppHandle, log_path: PathBuf) {
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(1200));
+        for attempt in 1..=3u32 {
+            let quitting = app
+                .try_state::<Quitting>()
+                .map(|q| q.0.load(Ordering::SeqCst))
+                .unwrap_or(false);
+            if quitting {
+                return;
+            }
+            let total = RESTARTS.fetch_add(1, Ordering::SeqCst) + 1;
+            if total > 5 {
+                append_log(&log_path, "[restart] too many engine restarts; giving up");
+                return;
+            }
+            match spawn_sidecar(&app) {
+                Ok(spawned) => {
+                    if let Some(state) = app.try_state::<BackendState>() {
+                        state.replace(spawned.child, spawned.guard, spawned.url.clone());
+                    }
+                    if let Some(base) = app.try_state::<WidgetBase>() {
+                        if let Ok(mut b) = base.0.lock() {
+                            *b = Some(spawned.url.clone());
+                        }
+                    }
+                    if let Some(w) = app.get_webview_window("widget") {
+                        let _ = w.destroy();
+                    }
+                    if let Some(w) = app.get_webview_window("main") {
+                        let js = format!("window.location.replace('{}')", spawned.url.replace('\'', ""));
+                        let _ = w.eval(&js);
+                    }
+                    append_log(&log_path, &format!("[restart] local engine restarted at {}", spawned.url));
+                    return;
+                }
+                Err(e) => {
+                    append_log(&log_path, &format!("[restart] attempt {attempt} failed: {e}"));
+                    std::thread::sleep(Duration::from_millis(1500));
+                }
+            }
+        }
+    });
+}
+
+/// Starts the local engine for the first time (state is managed by the caller).
+fn start_backend(app: &AppHandle) -> Result<(String, BackendState), String> {
+    let spawned = spawn_sidecar(app)?;
+    let state = BackendState::new(spawned.child, spawned.guard, spawned.url.clone());
+    Ok((spawned.url, state))
 }
 
 struct Quitting(AtomicBool);
@@ -823,8 +1047,8 @@ fn get_steam_accounts() -> Vec<SteamAccount> {
 }
 
 #[tauri::command]
-fn get_steam_status() -> String {
-    status_text()
+fn get_steam_status(app: AppHandle) -> String {
+    status_text_for(&app)
 }
 
 /// Opens an http/https link in the user's default browser (external links cannot navigate the local webview).
@@ -863,6 +1087,25 @@ fn open_external(url: String) -> Result<(), String> {
     }
 }
 
+/// Opens the data folder (%LOCALAPPDATA%\Guire\data) in Explorer (logs, database, backups).
+#[tauri::command]
+fn open_data_folder(app: AppHandle) -> Result<(), String> {
+    let dir = data_dir(&app);
+    fs::create_dir_all(&dir).map_err(|e| format!("Could not create the data folder: {e}"))?;
+    #[cfg(windows)]
+    {
+        std::process::Command::new("explorer.exe")
+            .arg(&dir)
+            .spawn()
+            .map_err(|e| format!("Could not open the data folder: {e}"))?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("Opening the data folder is only supported on Windows".to_string())
+    }
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -881,15 +1124,15 @@ pub fn run() {
 
             // Bundled local engine: Node sidecar + Hono backend + SQLite in %LOCALAPPDATA%\Guire\data.
             // If it fails, the diagnostics page from apps/desktop/ui/index.html is shown.
-            let mut backend_base: Option<String> = None;
             let window_url = match start_backend(&handle) {
                 Ok((url, state)) => {
                     app.manage(state);
-                    backend_base = Some(url.clone());
+                    app.manage(WidgetBase(Mutex::new(Some(url.clone()))));
                     WebviewUrl::External(url.parse().unwrap())
                 }
                 Err(err) => {
                     eprintln!("[Güire] {}", err);
+                    app.manage(WidgetBase(Mutex::new(None)));
                     let _ = fs::create_dir_all(data_dir(&handle));
                     let _ = fs::write(data_dir(&handle).join("backend-error.txt"), &err);
                     WebviewUrl::App(PathBuf::from("index.html"))
@@ -917,39 +1160,25 @@ pub fn run() {
                 }
             });
 
-            // Small always-on-top game widget, created hidden and docked above the taskbar while a game runs.
-            if let Some(base) = backend_base {
-                if let Ok(widget_url) = format!("{base}/widget").parse() {
-                    let _ = WebviewWindowBuilder::new(app, "widget", WebviewUrl::External(widget_url))
-                        .title("Güire · Game widget")
-                        .inner_size(WIDGET_WIDTH as f64, WIDGET_HEIGHT as f64)
-                        .resizable(false)
-                        .decorations(false)
-                        .transparent(true)
-                        .shadow(false)
-                        .skip_taskbar(true)
-                        .always_on_top(true)
-                        .focused(false)
-                        .visible(false)
-                        .on_navigation(local_navigation_allowed)
-                        .build();
-                }
-            }
+            // The game widget webview is created lazily by sync_widget_window() only while a game is running.
 
-            let status = MenuItem::with_id(app, "status", status_text(), false, None::<&str>)?;
-            let open = MenuItem::with_id(app, "open", "Open Güire", true, None::<&str>)?;
-            let sync = MenuItem::with_id(app, "open_sync", "Open and sync", true, None::<&str>)?;
+            let tray_dir = data_dir(&handle);
+            let initial_lang = load_tray_lang(&tray_dir);
+            let status = MenuItem::with_id(app, "status", status_text_for(&handle), false, None::<&str>)?;
+            let open = MenuItem::with_id(app, "open", tray_text(&initial_lang, "open"), true, None::<&str>)?;
+            let sync = MenuItem::with_id(app, "open_sync", tray_text(&initial_lang, "sync"), true, None::<&str>)?;
             // By default Güire starts with Windows in the background to track Steam playtime.
             let auto_on = ensure_autostart_default(&handle);
             let autostart = CheckMenuItem::with_id(
                 app,
                 "autostart",
-                "Start with Windows",
+                tray_text(&initial_lang, "autostart"),
                 true,
                 auto_on,
                 None::<&str>,
             )?;
             let autostart_item = autostart.clone();
+            let autostart_item_thread = autostart.clone();
             let widget_on = widget_enabled_default(&handle);
             let widget_runtime = std::sync::Arc::new(WidgetRuntime {
                 enabled: AtomicBool::new(widget_on),
@@ -961,7 +1190,7 @@ pub fn run() {
             let widget = CheckMenuItem::with_id(
                 app,
                 "widget",
-                "Game widget",
+                tray_text(&initial_lang, "widget"),
                 true,
                 widget_on,
                 None::<&str>,
@@ -969,7 +1198,7 @@ pub fn run() {
             let widget_item = widget.clone();
             let widget_item_thread = widget.clone();
             let runtime_menu = widget_runtime.clone();
-            let quit = MenuItem::with_id(app, "quit", "Quit Güire", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", tray_text(&initial_lang, "quit"), true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
             let sep3 = PredefinedMenuItem::separator(app)?;
@@ -979,13 +1208,20 @@ pub fn run() {
             )?;
 
             let status_item = status.clone();
+            let open_item_thread = open.clone();
+            let sync_item_thread = sync.clone();
+            let quit_item_thread = quit.clone();
             let _tray = TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("Güire")
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id().as_ref() {
-                    "open" | "open_sync" => show_main(app),
+                    "open" => show_main(app),
+                    "open_sync" => {
+                        show_main(app);
+                        let _ = app.emit("guire-open-sync", ());
+                    }
                     "autostart" => {
                         let al = app.autolaunch();
                         let now_enabled = if al.is_enabled().unwrap_or(false) {
@@ -1004,7 +1240,7 @@ pub fn run() {
                         runtime_menu.enabled.store(now_enabled, Ordering::SeqCst);
                         set_widget_enabled(app, now_enabled);
                         let _ = widget_item.set_checked(now_enabled);
-                        apply_widget_visibility(app, &runtime_menu);
+                        sync_widget_window(app, &runtime_menu);
                     }
                     "quit" => {
                         if let Some(state) = app.try_state::<Quitting>() {
@@ -1054,11 +1290,13 @@ pub fn run() {
             let mut saved_session = read_saved_session(&now_playing_path);
             std::thread::spawn(move || {
                 let mut last = String::new();
+                let mut last_lang = String::new();
                 let mut current_appid: Option<u32> = None;
                 let mut session_started: Option<u64> = None;
                 let mut last_tick = Instant::now();
                 let mut tick_count: u64 = 0;
                 let mut cached_accounts: Vec<SteamAccount> = Vec::new();
+                let mut widget_synced: Option<bool> = None;
                 loop {
                     // If Windows slept/hibernated, the loop resumes with a large wall-clock jump:
                     // shift the open session start so sleep time is not counted as playtime.
@@ -1078,6 +1316,17 @@ pub fn run() {
                     let running = tray_running_game();
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                     let running_appid = running.as_ref().map(|(id, _)| *id);
+                    // Follow the UI language chosen in Settings (written by the local backend to ui-prefs.json).
+                    let lang = load_tray_lang(&data_dir(&tray_app));
+                    if lang != last_lang {
+                        last_lang = lang.clone();
+                        let _ = open_item_thread.set_text(tray_text(&lang, "open"));
+                        let _ = sync_item_thread.set_text(tray_text(&lang, "sync"));
+                        let _ = autostart_item_thread.set_text(tray_text(&lang, "autostart"));
+                        let _ = widget_item_thread.set_text(tray_text(&lang, "widget"));
+                        let _ = quit_item_thread.set_text(tray_text(&lang, "quit"));
+                        last.clear();
+                    }
                     // Settings can change widget.json through the local backend; keep tray menu and runtime in sync.
                     let file_enabled = widget_enabled_default(&tray_app);
                     if runtime_thread.enabled.load(Ordering::SeqCst) != file_enabled {
@@ -1104,7 +1353,7 @@ pub fn run() {
                         };
                     }
                     write_now_playing(&now_playing_path, running.as_ref(), session_started);
-                    let txt = status_text_from(&accounts, running.as_ref());
+                    let txt = status_text_from_lang(&accounts, running.as_ref(), &lang);
                     if txt != last {
                         last = txt.clone();
                         let _ = status_item.set_text(txt.clone());
@@ -1112,12 +1361,19 @@ pub fn run() {
                             let _ = tray.set_tooltip(Some(format!("Güire · {}", txt)));
                         }
                     }
-                    apply_widget_visibility(&tray_app, &runtime_thread);
+                    // Create the widget webview when a game starts and destroy it when it is not needed.
+                    let want_widget = widget_wanted(&runtime_thread);
+                    if widget_synced != Some(want_widget) {
+                        widget_synced = Some(want_widget);
+                        sync_widget_window(&tray_app, &runtime_thread);
+                    }
                     // Games can change the desktop resolution (especially low-res fullscreen modes),
                     // which moves the taskbar/work area: re-dock the visible widget every tick.
-                    if let Some(w) = tray_app.get_webview_window("widget") {
-                        if w.is_visible().unwrap_or(false) {
-                            position_widget(&w);
+                    if want_widget {
+                        if let Some(w) = tray_app.get_webview_window("widget") {
+                            if w.is_visible().unwrap_or(false) {
+                                position_widget(&w);
+                            }
                         }
                     }
                     std::thread::sleep(Duration::from_secs(5));
@@ -1130,6 +1386,7 @@ pub fn run() {
             get_steam_accounts,
             get_steam_status,
             open_external,
+            open_data_folder,
             set_widget_logged_in
         ])
         .build(tauri::generate_context!())

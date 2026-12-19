@@ -152,6 +152,17 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 
 - `/api/dashboard` and `/api/live` share `liveCache`/`liveInflight` (`refreshLivePayload` in `index.ts`). Dashboard reuses cached friend sessions up to 30 s; `/api/live` returns cached snapshots instantly and triggers a background refresh when older than 5 s, deduping concurrent requests. Worker 1.5.1 removed `cf: { cacheTtl: 30, cacheEverything: true }` from the updater manifest fetch so new releases appear immediately; health 1.5.1.
 
+### Audit release (0.16.0)
+
+- **Rush:** NotesRush.tsx resets the form on every current change; rating is optional ('' = no rating, "Puntuar"/"Sin puntuación" toggle; notes-only saves store rating: null).
+- **Catalog/covers:** collection.ts enriches Steam results via StoreBrowse (storeBrowseGames/storeBrowseSteamGame, only type === 0 games) for popular and search; Cover in Bits.tsx deduplicates candidate URLs; CatalogPanel has source filters, persistent query and error banner. Unlinked IGDB status cached 10 min.
+- **Sleep tracking:** sessions.ts applies the shifted startedAt to the open desktop_sessions row (verified by sleep-session-test.mjs, 5/5).
+- **Library accuracy:** getOwnedGames returns [] for public empty libraries (game_count: 0); resolvePaidIds handles object lists/empty paid lists/cache/DB fallback; pruneRemovedGames removes refunded/removed games and converts their owned notes to external=1; metadata fetched in English with games.details_lang; genres localized client-side (localizeGenre).
+- **Dates & achievements:** Lima-offset year grouping ('-5 hours') and dynamic currentYear(); collection_entries.completed_month_only (schema v2, backfilled for existing day-01 rows; completedDate accepts YYYY-MM); migration backup in data/backups via PRAGMA user_version (SCHEMA_VERSION 2).
+- **Data control:** transfer.ts + /api/export, /api/import/preview, /api/import/apply; CSV export, JSON backup, Backloggd-style CSV/JSON import with preview/match/merge; ImportModal.tsx in Settings -> 07 Your data; open data folder command; confirmations for destructive actions.
+- **Privacy/robustness:** D1 tokens.expires_at (180 days, max 20/account, /auth/revoke called on logout; stale tokens pruned); account deletion fails safely if cloud delete fails and purges personal app_cache; Rust sidecar auto-restart + timestamped/rotated logs; tray localized 5 languages; "Open and sync" emits guire-open-sync; Alt+A only registered while a game runs; game widget webview created lazily and destroyed when idle (Rust WidgetBase/sync_widget_window).
+- **Performance:** shared getLiveSnapshot used by /api/live and /api/challenges/summary; LIVE_REFRESH_MS = 10000; Shell summary 30 s, Retos 10 s, Home duplicate summary fetch removed; Worker bumpUsage batched with ctx.waitUntil; catalog cache writes in one transaction; review cache revcache:v1 (60 s + stale fallback); lazy Trading Cards endpoint /api/games/:appid/cards; throttled scroll persistence; pruneAppCache() at startup + daily. Worker 1.5.2 deployed.
+
 ### Rush de notas polish (0.15.2)
 
 - `NotesRush.tsx`: 1–10 rating now uses the shared review slider markup (`.rating-row`/`.rating-big`/`.rating-control`/`.rating-scale`, range 1..10 step 0.1, `--pct` fill), defaulting to 8.5 (or existing entry rating); Steam library games (`!isExternal`) hide Plataforma/Horas jugadas and omit them from the saved body, showing Status + Terminado (mes y año) + Día (opcional) on one row; external entries keep Status/Plataforma/Horas and Terminado/Día rows.

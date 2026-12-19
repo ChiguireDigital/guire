@@ -225,6 +225,43 @@ async function buildLibrary(
   };
 }
 
+/**
+ * Set of paid appids (owned games that are not free-to-play). An empty paid list is valid data
+ * (account with only free games); only when the request failed (`freshPaid == null`) do we reuse
+ * the cached list or the classification stored by the previous sync.
+ */
+function resolvePaidIds(userId: number, steamid: string, freshPaid: any[] | null | undefined): Set<number> {
+  if (Array.isArray(freshPaid)) {
+    // freshPaid is the GetOwnedGames list (game objects with appid); cached/DB fallbacks store plain appids.
+    const list = freshPaid.map((x: any) => Number(x && typeof x === 'object' ? x.appid : x)).filter((n) => Number.isInteger(n) && n > 0);
+    try { cacheSet(`paidids:v1:${steamid}`, list); } catch { /* noop */ }
+    return new Set(list);
+  }
+  const cached = cacheGet(`paidids:v1:${steamid}`, 30 * 86400);
+  if (Array.isArray(cached)) return new Set(cached.map((x: any) => Number(x)).filter((n: number) => n > 0));
+  return new Set(all('SELECT appid FROM user_games WHERE user_id = ? AND is_free = 0', userId).map((r: any) => Number(r.appid)));
+}
+
+/**
+ * Deletes games that are no longer in the Steam library (refunded, removed from the account) and
+ * keeps any personal note/review/rating as an external collection entry so nothing is lost.
+ */
+function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set<number>, familyComplete: boolean): void {
+  const rows = all('SELECT appid, is_family FROM user_games WHERE user_id = ?', userId);
+  for (const r of rows) {
+    const appid = Number(r.appid);
+    if (ownedIds.has(appid)) continue;
+    if (Number(r.is_family || 0) === 1) {
+      if (familyComplete && !familyIds.has(appid)) {
+        run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
+      }
+      continue;
+    }
+    run("UPDATE collection_entries SET external = 1 WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, String(appid));
+    run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
+  }
+}
+
 async function syncPlaytimeToCloud(userId: number, steamid: string, opts: { skipDeltas: boolean; pendingBaseline: boolean }): Promise<void> {
   const linked = hasCloudSync(userId);
   const ok = await syncCloudPlaytime(userId, steamid, { skipDeltas: opts.skipDeltas }).catch(() => false);
@@ -366,8 +403,7 @@ async function runSync(userId: number) {
   setSync(userId, 'running', 10, 'Reading your library…');
   const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
-  const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
-  try { cacheSet(`paidids:v1:${steamid}`, [...ownPaidIds]); } catch { /* noop */ }
+  const paidIds = resolvePaidIds(userId, steamid, ownedPaid);
   const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
   const prev = new Map<number, number>();
   let prevTotal = 0;
@@ -376,7 +412,6 @@ async function runSync(userId: number) {
   const merge = built.merge;
   const owned = built.games;
   const local = merge.local;
-  const paidIds = new Set<number>(ownPaidIds);
   for (const g of built.familyGames) paidIds.add(Number(g.appid));
   run(
     'UPDATE users SET is_private = 0, playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
@@ -424,14 +459,13 @@ async function runSync(userId: number) {
         run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
       }
     }
-    if (built.familyComplete) {
-      const keep = new Set<number>(built.familyGames.map((g: any) => Number(g.appid)));
-      const current = all('SELECT appid FROM user_games WHERE user_id = ? AND is_family = 1', userId);
-      for (const r of current) {
-        const appid = Number(r.appid);
-        if (!keep.has(appid)) run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
-      }
-    }
+    // Remove refunded/removed owned games and stale family games (keeps personal notes as external entries).
+    pruneRemovedGames(
+      userId,
+      new Set<number>(merge.games.map((g: any) => Number(g.appid))),
+      new Set<number>(built.familyGames.map((g: any) => Number(g.appid))),
+      built.familyComplete
+    );
   });
 
   // 3. Recent (2-week window): API and, if Steam hides hours, localconfig.vdf fallback
@@ -528,22 +562,23 @@ async function runSync(userId: number) {
     .sort((a: any, b: any) => Number(b.playtime_forever || 0) - Number(a.playtime_forever || 0))
     .slice(0, 60);
   const toEnrich = topForCatalog.filter((g: any) => {
-    const row = get('SELECT details_fetched_at FROM games WHERE appid = ?', Number(g.appid)) as any;
-    return !row || !row.details_fetched_at || Number(row.details_fetched_at) < freshCutoff;
+    const row = get('SELECT details_fetched_at, details_lang FROM games WHERE appid = ?', Number(g.appid)) as any;
+    return !row || row.details_lang !== 'english' || !row.details_fetched_at || Number(row.details_fetched_at) < freshCutoff;
   });
   setSync(userId, 'running', 70, `Updating genres and details (${toEnrich.length} games)…`);
   await mapLimit(toEnrich, 3, async (g: any) => {
     const appid = Number(g.appid);
     try {
-      // Metadata (genres, description, images) does not depend on the store country; prices are handled separately.
-      const d = await getAppDetails(appid, 'US', 'spanish');
+      // Metadata (genres, description, images) is fetched in English (neutral store, no country dependency)
+      // so players with any UI language get consistent Steam labels; prices are handled separately.
+      const d = await getAppDetails(appid, 'US', 'english');
       if (!d) {
-        run('UPDATE games SET details_fetched_at = ? WHERE appid = ?', now, appid);
+        run("UPDATE games SET details_fetched_at = ?, details_lang = 'english' WHERE appid = ?", now, appid);
         return;
       }
       const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
       run(
-        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ? WHERE appid = ?`,
+        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ?, details_lang = 'english' WHERE appid = ?`,
         d.header_image || null, hero, now,
         JSON.stringify((d.genres || []).map((x: any) => x.description)),
         JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
@@ -599,17 +634,13 @@ export async function lightSync(userId: number): Promise<boolean> {
   const steamid = String(user.steamid64);
   try {
     const cachedPaid = cacheGet(`paidids:v1:${steamid}`, 2 * 3600);
+    const hasCachedPaid = Array.isArray(cachedPaid);
     const [ownedRaw, ownedPaid] = await Promise.all([
       getOwnedGames(steamid, true),
-      Array.isArray(cachedPaid) && cachedPaid.length ? Promise.resolve(null) : getOwnedGames(steamid, false),
+      hasCachedPaid ? Promise.resolve(null) : getOwnedGames(steamid, false),
     ]);
     if (!ownedRaw) return false;
-    let paidList: number[] | null = Array.isArray(cachedPaid) && cachedPaid.length ? cachedPaid.map((x: any) => Number(x)) : null;
-    if (!paidList) {
-      paidList = (ownedPaid || ownedRaw).map((g: any) => Number(g.appid));
-      try { cacheSet(`paidids:v1:${steamid}`, paidList); } catch { /* noop */ }
-    }
-    const ownPaidIds = new Set<number>(paidList);
+    const paidIds = resolvePaidIds(userId, steamid, hasCachedPaid ? null : ownedPaid);
     const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
     const prev = new Map<number, number>();
     let prevTotal = 0;
@@ -617,7 +648,6 @@ export async function lightSync(userId: number): Promise<boolean> {
     const built = await buildLibrary(user, ownedRaw, { hadRows: prevRows.length > 0, prevTotal }, { freshFamily: false });
     const merge = built.merge;
     const owned = built.games;
-    const paidIds = new Set<number>(ownPaidIds);
     for (const g of built.familyGames) paidIds.add(Number(g.appid));
     const today = todayLima();
     const now = nowSec();
@@ -658,14 +688,12 @@ export async function lightSync(userId: number): Promise<boolean> {
           run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
         }
       }
-      if (built.familyComplete) {
-        const keep = new Set<number>(built.familyGames.map((g: any) => Number(g.appid)));
-        const current = all('SELECT appid FROM user_games WHERE user_id = ? AND is_family = 1', userId);
-        for (const r of current) {
-          const appid = Number(r.appid);
-          if (!keep.has(appid)) run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
-        }
-      }
+      pruneRemovedGames(
+        userId,
+        new Set<number>(merge.games.map((g: any) => Number(g.appid))),
+        new Set<number>(built.familyGames.map((g: any) => Number(g.appid))),
+        built.familyComplete
+      );
     });
     run(
       'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',

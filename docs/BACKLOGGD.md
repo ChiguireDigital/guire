@@ -112,10 +112,10 @@ was decided.
    store and explains that the global IGDB catalog is not connected.
 
 
-## Planned CSV/JSON importer design (Güire)
+## CSV/JSON importer (implemented in 0.16.0) (Güire)
 
 Backloggd still has no official CSV export (the "Exporting — CSV export tool" item is on its
-roadmap). When it ships — or for any user spreadsheet — Güire's importer would work fully locally:
+roadmap). When it ships — or for any user spreadsheet — Güire's importer works fully locally (Settings -> 07 Your data -> Import CSV / JSON; backend `apps/api/src/transfer.ts`, routes `/api/import/preview` and `/api/import/apply`):
 
 1. **Select a file:** the user picks a `.csv` or `.json` file exported from Backloggd (or built
    from the template) in **Mis juegos → Importar**. The file is parsed on the local backend; no
@@ -124,15 +124,23 @@ roadmap). When it ships — or for any user spreadsheet — Güire's importer wo
    1–10 or 0.5–5 stars converted ×2), `status` (Played, Playing, Completed, Backlog, Wishlist,
    Dropped, Retired → Güire statuses), `review/notes` (personal notes), `platform`, `hours`,
    `finished/completed date` (day/month/year or month/year), optional `steam_appid`/`igdb_id`.
-3. **Preview and match:** each row is shown in a preview table. Rows are matched in this order:
+3. **Preview and match (implemented):** each row is shown in a preview table before anything is written. Rows are matched in this order:
    existing Steam library by appid or normalized title; IGDB search through Güire Cloud's official
    proxy (best match by title/year, with a manual picker for ambiguous names); unresolved rows can
    be skipped or fixed by hand. Only the game title is sent to the IGDB proxy.
-4. **Merge without duplicates:** if a game already has a collection entry, empty fields are filled
+4. **Merge without duplicates (implemented):** if a game already has a collection entry it is updated in place
    and the user chooses whether to keep or replace existing notes/ratings; entries are keyed by
    `(user_id, source, source_id)` as today. External games use `source='steam'` or `'igdb'` with
    `external=1`; owned Steam games `external=0`.
 5. **Optional social review:** imported private notes/reviews stay in local SQLite; publishing
    them in **Reseñas de amigos** remains a separate explicit action.
-6. **Idempotent re-import:** running the same file again only updates entries by stable key and
-   never duplicates games.
+6. **Idempotent re-import (implemented, verified):** running the same file again only updates entries by stable key and never duplicates games.
+
+### Implemented details (0.16.0)
+
+- **Settings -> 07 Your data** has **Export collection (CSV)**, **Backup (JSON)** and **Import CSV / JSON**.
+- CSV export is UTF-8 with BOM and includes title, status, rating, platform, hours, completed_date, completed_month_only, review, notes, steam_appid, igdb_id, source, source_id, external, release_year, genres, platforms, summary, cover_image, header_image, icon_url and source_url. Importing that same CSV detects it as a Guire export and does not re-convert ratings.
+- Backloggd-style CSV: flexible headers (Spanish/English aliases), comma/semicolon/tab delimiters, quoted cells with commas or newlines, ratings 1-10 or 0.5-5 stars (x2 unless it is a Guire export), status words in several languages, completion dates (YYYY-MM-DD, YYYY-MM, DD/MM/YYYY, month names); unmatched rows are skipped with a visible reason; rows with explicit Steam/IGDB ids are matched directly; up to 30 catalog lookups per file.
+- Owned Steam library games import status, rating, completion date, review and notes while keeping Steam's platform and hours; external games keep platform, hours and month-only completion dates; new external games take metadata (cover, summary, genres, platforms) from IGDB or the Steam store via the catalog.
+- JSON backups (`guireBackup: 1`) preview as Guire format, update existing entries by (source, sourceId) and restore goals that do not already exist.
+- Verified with `import-export-ui-test.mjs` (10/10) and the API transfer checks.

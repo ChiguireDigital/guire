@@ -161,6 +161,20 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
               <Send size={13} /> {busy ? t('feedback.sending') : t('feedback.send')}
             </button>
             <p className="fineprint center">{t('feedback.fineprint')}</p>
+            {typeof window !== 'undefined' && (window as any).__TAURI_INTERNALS__ && (
+              <button
+                type="button"
+                className="fb-logs-link"
+                onClick={async () => {
+                  try {
+                    const { invoke } = await import('@tauri-apps/api/core');
+                    await invoke('open_data_folder');
+                  } catch { /* noop */ }
+                }}
+              >
+                {t('feedback.openLogs')}
+              </button>
+            )}
           </>
         )}
       </div>

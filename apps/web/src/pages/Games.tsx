@@ -3,10 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Globe2, Library, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
-import { fmtPlaytime, fmtInt, fmtRating, getFormatLocale, pctLabel } from '../format';
+import { fmtPlaytime, fmtInt, fmtRating, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
-import EntryEditor from '../components/EntryEditor';
+import EntryEditor, { COLLECTION_STATUSES } from '../components/EntryEditor';
 import type { EntryInitial } from '../components/EntryEditor';
 import NotesRush, { hasPersonalNote } from '../components/NotesRush';
 
@@ -42,6 +42,7 @@ export default function GamesPage() {
   const initialUi = useRef(loadGamesUi());
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
+  const [statusFilter, setStatusFilter] = useState(initialUi.current.statusFilter || 'all');
   const [sort, setSort] = useState(initialUi.current.sort || 'hours');
   const [editor, setEditor] = useState<{ initial: EntryInitial; entry: any | null } | null>(null);
   const restoredScroll = useRef(false);
@@ -61,22 +62,34 @@ export default function GamesPage() {
     try {
       if (scrollY !== undefined) scrollRef.current = scrollY;
       sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({
-        q, filter, sort,
+        q, filter, statusFilter, sort,
         scrollY: scrollRef.current,
       }));
     } catch { /* noop */ }
   }
 
+  const persistTimer = useRef<number | null>(null);
   useEffect(() => {
     persistUi(scrollRef.current);
-    const onScroll = () => persistUi(window.scrollY);
+    // Throttle storage writes while scrolling (previously every scroll event did a synchronous JSON write).
+    const onScroll = () => {
+      scrollRef.current = window.scrollY;
+      if (persistTimer.current) return;
+      persistTimer.current = window.setTimeout(() => {
+        persistTimer.current = null;
+        try {
+          sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({ q, filter, statusFilter, sort, scrollY: scrollRef.current }));
+        } catch { /* noop */ }
+      }, 220);
+    };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => {
       window.removeEventListener('scroll', onScroll);
+      if (persistTimer.current) { window.clearTimeout(persistTimer.current); persistTimer.current = null; }
       persistUi(scrollRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, filter, sort]);
+  }, [q, filter, statusFilter, sort]);
 
   useEffect(() => {
     if (!data || restoredScroll.current) return;
@@ -162,6 +175,7 @@ export default function GamesPage() {
       if (filter === 'unplayed' && !isUnplayedGame(g)) return false;
       if (filter === 'achievements' && (g.isExternal || !g.completion)) return false;
       if (filter === 'free' && (g.isExternal || !g.isFree)) return false;
+      if (statusFilter !== 'all' && (g.entry?.status || '') !== statusFilter) return false;
       return true;
     });
     const cp = [...list];
@@ -176,7 +190,7 @@ export default function GamesPage() {
       });
     }
     return cp;
-  }, [allGames, q, filter, sort]);
+  }, [allGames, q, filter, statusFilter, sort]);
 
   function updateQuery(value: string) {
     setQ(value);
@@ -293,6 +307,13 @@ export default function GamesPage() {
                 </button>
               ))}
             </div>
+            <label className="sort-box status-box">
+              <span className="k">{t('collection.statusLabel')}</span>
+              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={t('games.statusFilterAria')}>
+                <option value="all">{t('games.statusFilterAll')}</option>
+                {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
+              </select>
+            </label>
             <label className="sort-box">
               <span className="k">{t('games.sortLabel')}</span>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
@@ -336,7 +357,7 @@ export default function GamesPage() {
                       {g.entry?.rating != null && <span className="ext-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
                     </div>
                     <div className="gc-title">{g.name}</div>
-                    <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
                     <div className="gc-meta">
                       <b>{g.hours != null ? fmtPlaytime(g.hours) : '—'}</b>
                     </div>
@@ -364,7 +385,7 @@ export default function GamesPage() {
                       {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
                     </div>
                     <div className="gc-title">{g.name}</div>
-                    <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || t('common.sinGenero')}</div>
                     <div className="gc-meta">
                       <b>{fmtPlaytime(g.playtimeHours)}</b>
                       {g.completion ? (

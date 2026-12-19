@@ -60,13 +60,14 @@ async function downloadWithRetry(
   update: any,
   nextVersion: string,
   setState: (value: UpdateState | ((prev: UpdateState) => UpdateState)) => void,
+  notes: string | null = null,
 ) {
   let lastError: any = null;
   for (let attempt = 0; attempt <= DOWNLOAD_RETRY_DELAYS.length; attempt++) {
     let total = 0;
     let downloaded = 0;
     try {
-      setState({ phase: 'downloading', version: nextVersion, progress: 0 });
+      setState({ phase: 'downloading', version: nextVersion, progress: 0, notes });
       await update.download((event: any) => {
         if (event?.event === 'Started') {
           total = Number(event.data?.contentLength || 0);
@@ -75,14 +76,14 @@ async function downloadWithRetry(
           const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((downloaded / total) * 100))) : null;
           setState((prev) => prev.phase === 'downloading' ? { ...prev, progress: pct ?? prev.progress ?? 0 } : prev);
         } else if (event?.event === 'Finished') {
-          setState({ phase: 'restarting', version: nextVersion, progress: 100 });
+          setState({ phase: 'restarting', version: nextVersion, progress: 100, notes });
         }
       }, { timeout: DOWNLOAD_TIMEOUT_MS });
       return;
     } catch (e) {
       lastError = e;
       if (attempt < DOWNLOAD_RETRY_DELAYS.length) {
-        setState({ phase: 'downloading', version: nextVersion, progress: 0 });
+        setState({ phase: 'downloading', version: nextVersion, progress: 0, notes });
         await sleep(DOWNLOAD_RETRY_DELAYS[attempt]);
       }
     }
@@ -111,15 +112,16 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         return;
       }
       const nextVersion = String(update.version || '');
-      setState({ phase: 'available', version: nextVersion });
+      const notes = update?.body ? String(update.body).slice(0, 4000) : null;
+      setState({ phase: 'available', version: nextVersion, notes });
       await sleep(700);
 
-      await downloadWithRetry(update, nextVersion, setState as any);
+      await downloadWithRetry(update, nextVersion, setState as any, notes);
 
       // On Windows, install() launches the installer and exits with std::process::exit(0). The shell's
       // KILL_ON_JOB_CLOSE Job Object automatically kills the Node sidecar when the process dies, so
       // the installer can replace node.exe and Güire.exe without locked files.
-      setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100 });
+      setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100, notes });
       await update.install({ restartAfterInstall: true });
 
       // On Windows, install closes Güire and the installer reopens it; on other platforms we relaunch.
@@ -144,7 +146,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       const { check } = await import('@tauri-apps/plugin-updater');
       update = await checkWithRetry(check);
       const nextVersion = update ? String(update.version || '') : null;
-      setState((prev) => resolveAutoCheckState(prev, nextVersion, APP_VERSION));
+      const notes = update?.body ? String(update.body).slice(0, 4000) : null;
+      setState((prev) => resolveAutoCheckState(prev, nextVersion, APP_VERSION, Date.now(), notes));
     } catch (e) {
       // Background checks are silent: keep the current UI state if the request fails.
       console.warn('[update] background check failed', e);

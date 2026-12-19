@@ -6,7 +6,7 @@ import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtCompletedDate, fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, pctLabel, timeAgo, steamHeroUrl } from '../format';
+import { fmtCompletedDate, fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGenre, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
 import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
@@ -64,6 +64,9 @@ export default function GameDetail() {
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [collectionEntry, setCollectionEntry] = useState<any>(() => peekCache(apiPath)?.collectionEntry || null);
   const [collectionOpen, setCollectionOpen] = useState(false);
+  const [cards, setCards] = useState<any>(() => peekCache(apiPath)?.tradingCards || null);
+  const [cardsLoading, setCardsLoading] = useState(false);
+  const cardsTried = useRef('');
 
   function applyReviews(rev: any) {
     setReviews(rev || null);
@@ -79,6 +82,7 @@ export default function GameDetail() {
       setD(res);
       setErr(null);
       setCollectionEntry(res.collectionEntry || null);
+      if (res.tradingCards) setCards(res.tradingCards);
       if (res.reviews) {
         if (reviewDirty.current) setReviews(res.reviews);
         else applyReviews(res.reviews);
@@ -93,6 +97,9 @@ export default function GameDetail() {
     setChallengeOpen(false);
     setCollectionOpen(false);
     setCollectionEntry(cached?.collectionEntry || null);
+    setCards(cached?.tradingCards || null);
+    setCardsLoading(false);
+    cardsTried.current = '';
     setReviewError(null);
     setReviews(cached?.reviews || null);
     if (appid && cached?.game?.appid !== Number(appid)) {
@@ -103,6 +110,22 @@ export default function GameDetail() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [appid, lang]);
+
+  // Trading cards are not awaited when opening the page (the Steam Community page can take seconds);
+  // they load in a second lightweight request once the detail is already visible.
+  useEffect(() => {
+    if (!d?.game?.hasTradingCards || cards) return;
+    const key = `${appid}:${lang}`;
+    if (cardsTried.current === key) return;
+    cardsTried.current = key;
+    let alive = true;
+    setCardsLoading(true);
+    api(`/api/games/${appid}/cards?lang=${lang}`, { fresh: true })
+      .then((res: any) => { if (alive && res?.cards) setCards(res.cards); })
+      .catch(() => { /* keep the unavailable state */ })
+      .finally(() => { if (alive) setCardsLoading(false); });
+    return () => { alive = false; };
+  }, [d, cards, appid, lang]);
 
   async function saveReview(e: FormEvent) {
     e.preventDefault();
@@ -123,6 +146,7 @@ export default function GameDetail() {
   }
 
   async function removeReview() {
+    if (!window.confirm(t('reviews.confirmDelete'))) return;
     setReviewSaving(true);
     setReviewError(null);
     try {
@@ -160,7 +184,7 @@ export default function GameDetail() {
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
   const heroSources = [g.heroImage, steamHeroUrl(g.appid), g.coverImage, g.headerImage];
   const pending = Math.max(0, ach.length - (comp?.earned ?? 0));
-  const tcards = d.tradingCards;
+  const tcards = cards;
   const cardsPct = tcards && tcards.total ? Math.round((tcards.owned / tcards.total) * 100) : 0;
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
@@ -187,7 +211,7 @@ export default function GameDetail() {
                   ★ {t(`rating.${d.reviewSummary.score}`)} · {d.reviewSummary.pct}%
                 </span>
               )}
-              {(g.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
+              {(g.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
               {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
               {g.hasTradingCards && (
                 <a className="tag gold trading-tag" href={`https://steamcommunity.com/app/${g.appid}/tradingcards/`} target="_blank" rel="noreferrer" onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/tradingcards/`, e)}>
@@ -337,6 +361,10 @@ export default function GameDetail() {
                 {tcards.cards.map((c: any, i: number) => <TradingCardTile key={`${c.name}-${i}`} card={c} t={t} />)}
               </div>
             </>
+          ) : cardsLoading ? (
+            <div className="cards-unavailable">
+              <Empty icon={<Star size={20} />} title={t('common.loading')} />
+            </div>
           ) : (
             <div className="cards-unavailable">
               <Empty
@@ -370,7 +398,7 @@ export default function GameDetail() {
               {collectionEntry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(collectionEntry.rating)} / 10</span>}
               {collectionEntry.platform && <span className="tag">{collectionEntry.platform}</span>}
               {collectionEntry.hours != null && <span className="tag">{fmtPlaytime(collectionEntry.hours)}</span>}
-              {collectionEntry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(collectionEntry.completedDate) })}</span>}
+              {collectionEntry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(collectionEntry.completedDate, collectionEntry.completedMonthOnly) })}</span>}
             </div>
             {collectionEntry.review && (
               <div className="personal-block">

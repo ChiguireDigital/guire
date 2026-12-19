@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, Gamepad2, Heart, Languages, LogOut, RefreshCw, Sparkles, Trash2 } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -8,8 +8,9 @@ import { useI18n, LANGS } from '../i18n';
 import type { Lang } from '../i18n';
 import { fmtDate, fmtMoney, timeAgo } from '../format';
 import { Avatar, CountryFlag, Logo } from '../components/Bits';
-import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
+import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../version';
+import ImportModal from '../components/ImportModal';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
 
@@ -22,6 +23,9 @@ export default function SettingsPage() {
   const [supportInfo, setSupportInfo] = useState<any>(null);
   const [widgetEnabled, setWidgetEnabled] = useState(true);
   const [widgetSaving, setWidgetSaving] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [exporting, setExporting] = useState<string | null>(null);
+  const tauri = isTauriApp();
   const user = me.user;
   const cloud = me.cloud || {};
   const { supported: updateSupported, state: updateState, busy: updateBusy, checkAndUpdate } = useUpdate();
@@ -80,6 +84,41 @@ export default function SettingsPage() {
       navigate('/');
       toast(t('settings.toastDemo'));
     } catch (e: any) { toast(e.message || t('common.error'), 'err'); setBusy(null); }
+  }
+
+  async function exportData(format: 'csv' | 'json') {
+    if (exporting) return;
+    setExporting(format);
+    try {
+      const res = await fetch(`/api/export?format=${format}`, { credentials: 'include', cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const cd = res.headers.get('content-disposition') || '';
+      const m = cd.match(/filename="([^"]+)"/);
+      const filename = m ? m[1] : `guire-export.${format}`;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      toast(t('settings.exportedToast', { name: filename }), 'ok');
+    } catch {
+      toast(t('settings.exportError'), 'err');
+    } finally {
+      setExporting(null);
+    }
+  }
+
+  async function openDataFolder() {
+    try {
+      const { invoke } = await import('@tauri-apps/api/core');
+      await invoke('open_data_folder');
+    } catch {
+      toast(t('common.error'), 'err');
+    }
   }
 
   async function deleteAccount() {
@@ -203,7 +242,7 @@ export default function SettingsPage() {
             <div><dt>{t('settings.cloudSync')}</dt><dd className={cloud.linked ? 'kv-ok' : ''}>{cloudLabel}</dd></div>
             <div><dt>{t('settings.supportStatus')}</dt><dd>{user.supporter ? `${t('settings.supportYes')}${supportTotal ? ` · ${fmtMoney(supportTotal)}` : ''}` : t('settings.supportNo')}</dd></div>
           </dl>
-          {user.syncError && <div className="alert warn" style={{ marginTop: 12 }}>{user.isPrivate ? t('errors.privateProfile') : user.syncError}</div>}
+          {user.syncError && <div className="alert warn" style={{ marginTop: 12 }} title={user.syncError}>{user.isPrivate ? t('errors.privateProfile') : t('settings.syncError')}</div>}
           <div className="panel-actions">
             <button className="btn btn-accent" onClick={syncNow} disabled={syncing || user.isDemo}>
               <RefreshCw size={13} className={syncing ? 'spin' : ''} /> {syncing ? t('settings.syncing') : t('settings.syncNow')}
@@ -269,6 +308,12 @@ export default function SettingsPage() {
                 {updatePhase === 'downloading' && (
                   <div className="update-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateState.progress || 0}>
                     <i style={{ width: `${updateState.progress || 0}%` }} />
+                  </div>
+                )}
+                {updateState.notes && (updatePhase === 'update-available' || updatePhase === 'available') && (
+                  <div className="update-notes">
+                    <b>{t('update.notesTitle')}</b>
+                    <p>{updateState.notes.replace(/^#+\s*/gm, '').trim().slice(0, 900)}</p>
                   </div>
                 )}
               </div>
@@ -346,6 +391,33 @@ export default function SettingsPage() {
           <p className="fineprint">{t('settings.sessionFineprint')}</p>
         </section>
 
+        <section className="panel set-panel set-panel-wide data-panel">
+          <div className="panel-head">
+            <div>
+              <div className="kicker">{t('settings.dataKicker')}</div>
+              <h2 className="panel-title">{t('settings.dataTitle')}</h2>
+            </div>
+          </div>
+          <p className="set-text">{t('settings.dataSub')}</p>
+          <div className="panel-actions data-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => exportData('csv')} disabled={!!exporting}>
+              <FileDown size={13} /> {exporting === 'csv' ? t('settings.exporting') : t('settings.exportCsv')}
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => exportData('json')} disabled={!!exporting}>
+              <FileDown size={13} /> {exporting === 'json' ? t('settings.exporting') : t('settings.exportJson')}
+            </button>
+            <button type="button" className="btn btn-accent" onClick={() => setImportOpen(true)}>
+              <Upload size={13} /> {t('settings.importBtn')}
+            </button>
+            {tauri && (
+              <button type="button" className="btn btn-ghost" onClick={openDataFolder}>
+                <FolderOpen size={13} /> {t('settings.openDataFolder')}
+              </button>
+            )}
+          </div>
+          <p className="fineprint">{t('settings.dataHint')}</p>
+        </section>
+
         <footer className="settings-about">
           <Logo size={34} withText />
           <div>
@@ -357,6 +429,7 @@ export default function SettingsPage() {
           </div>
         </footer>
       </div>
+      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
     </>
   );
 }

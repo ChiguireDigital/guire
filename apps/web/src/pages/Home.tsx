@@ -180,7 +180,7 @@ export default function HomePage() {
   useEffect(() => {
     let alive = true;
     const apply = (d: any) => { if (alive && d) setChSummary(d); };
-    fetch('/api/challenges/summary', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then(apply).catch(() => {});
+    // Unread challenges arrive through Shell's summary poll and through /api/live below (no extra cloud call here).
     const onCh = (e: Event) => apply((e as CustomEvent).detail);
     window.addEventListener('guire:challenges', onCh);
 

@@ -59,7 +59,9 @@ export async function getOwnedGames(steamid: string, includePlayedFree = true): 
   }));
   if (!j || !j.response) return null;
   if (Array.isArray(j.response.games)) return j.response.games;
-  // No games or private profile
+  // A public library with no games (or no paid games when include_played_free_games=0) returns
+  // `game_count: 0` with no `games` array. A private profile / failed lookup returns `{}` (no game_count).
+  if (j.response.game_count !== undefined) return [];
   return null;
 }
 

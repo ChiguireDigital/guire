@@ -5,12 +5,45 @@ import { DB_PATH, TZ } from './env.ts';
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
+/** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
+const SCHEMA_VERSION = 2;
+
+function backupBeforeUpgrade(): void {
+  try {
+    if (!fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size === 0) return;
+    // A brand-new database file has no user tables yet: nothing to back up.
+    const tables = db.prepare("SELECT COUNT(*) AS c FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").get() as any;
+    if (Number(tables?.c || 0) === 0) return;
+    db.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    const dir = path.join(path.dirname(DB_PATH), 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+    const dest = path.join(dir, `guire-pre-v${SCHEMA_VERSION}-${stamp}.db`);
+    fs.copyFileSync(DB_PATH, dest);
+    const backups = fs.readdirSync(dir).filter((f) => /^guire-pre-v\d+-.*\.db$/.test(f)).sort();
+    while (backups.length > 5) {
+      const old = backups.shift();
+      if (old) { try { fs.unlinkSync(path.join(dir, old)); } catch { /* noop */ } }
+    }
+    console.log(`[db] backup created before schema v${SCHEMA_VERSION}: ${path.basename(dest)}`);
+  } catch (e) {
+    console.warn('[db] could not create the pre-migration backup', e);
+  }
+}
+
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
 db.exec('PRAGMA synchronous = NORMAL;');
 db.exec('PRAGMA cache_size = -8000;');
 db.exec('PRAGMA temp_store = MEMORY;');
 db.exec('PRAGMA foreign_keys = ON;');
+
+// Before running migrations on an existing database (from an earlier version), save a copy.
+{
+  let prevVersion = 0;
+  try { prevVersion = Number((db.prepare('PRAGMA user_version').get() as any)?.user_version || 0); } catch { /* new database */ }
+  if (prevVersion < SCHEMA_VERSION) backupBeforeUpgrade();
+}
 
 db.exec(`
 CREATE TABLE IF NOT EXISTS users (
@@ -68,6 +101,7 @@ CREATE TABLE IF NOT EXISTS games (
   hero_image TEXT,
   art_fetched_at INTEGER,
   art_version INTEGER DEFAULT 0,
+  details_lang TEXT,
   is_demo INTEGER DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS game_prices (
@@ -236,6 +270,7 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   platform TEXT,
   hours REAL,
   completed_date TEXT,
+  completed_month_only INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, source, source_id)
@@ -274,8 +309,14 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
   if (!gameCols.includes('hero_image')) db.exec('ALTER TABLE games ADD COLUMN hero_image TEXT');
   if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
   if (!gameCols.includes('art_version')) db.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
+  if (!gameCols.includes('details_lang')) db.exec('ALTER TABLE games ADD COLUMN details_lang TEXT');
   const colCols = (db.prepare('PRAGMA table_info(collection_entries)').all() as any[]).map((r) => r.name);
   if (!colCols.includes('completed_date')) db.exec('ALTER TABLE collection_entries ADD COLUMN completed_date TEXT');
+  if (!colCols.includes('completed_month_only')) {
+    db.exec('ALTER TABLE collection_entries ADD COLUMN completed_month_only INTEGER NOT NULL DEFAULT 0');
+    // Before 0.16.0 the UI stored month-only dates as day 01 and showed them as month/year.
+    db.exec("UPDATE collection_entries SET completed_month_only = 1 WHERE completed_date IS NOT NULL AND completed_date != '' AND substr(completed_date, 9, 2) = '01'");
+  }
   db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
 
   // Per-country/store prices in their own table. Old prices (always cc=pe) are preserved for PE/PEN.
@@ -288,6 +329,7 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
   `);
   // The Peru store always uses soles; this way old data and the demo do not depend on a network query.
   db.exec(`INSERT OR IGNORE INTO app_cache (key, payload, fetched_at) VALUES ('pricecur:v2:PE', '{"currency":"PEN"}', CAST(strftime('%s','now') AS INTEGER))`);
+  db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
 }
 
 export type Row = Record<string, any>;
@@ -333,6 +375,31 @@ export function cacheSet(key: string, value: any) {
     'INSERT INTO app_cache (key, payload, fetched_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET payload = excluded.payload, fetched_at = excluded.fetched_at',
     key, JSON.stringify(value), nowSec()
   );
+}
+
+/** Removes old rows from the shared cache so it does not grow forever (keeps user-independent API caches bounded). */
+export function pruneAppCache(): number {
+  const now = nowSec();
+  const rules: [string, number][] = [
+    ['cataloggame:%', 30 * 86400],
+    ['steamsearch:%', 7 * 86400],
+    ['steamfeatured:%', 2 * 86400],
+    ['steamapp:%', 30 * 86400],
+    ['compare:%', 30 * 86400],
+    ['gameart:%', 14 * 86400],
+    ['steamreviews:%', 14 * 86400],
+    ['chaltarget:%', 14 * 86400],
+    ['challengepct:%', 14 * 86400],
+    ['revcache:%', 14 * 86400],
+  ];
+  let removed = 0;
+  for (const [pat, maxAge] of rules) {
+    try {
+      const res: any = run('DELETE FROM app_cache WHERE key LIKE ? AND fetched_at < ?', pat, now - maxAge);
+      removed += Number(res?.changes || 0);
+    } catch { /* noop */ }
+  }
+  return removed;
 }
 
 export function getUserBySteamId(steamid64: string): Row | undefined {

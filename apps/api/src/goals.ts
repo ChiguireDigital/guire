@@ -54,7 +54,7 @@ export function listGoals(userId: number) {
   const today = todayLima();
   const rows = all('SELECT * FROM goals WHERE user_id = ? ORDER BY created_at DESC, id DESC', userId);
   const entries = all(
-    `SELECT source, source_id, steam_appid, name, cover_url, header_url, icon_url, external, rating, completed_date
+    `SELECT source, source_id, steam_appid, name, cover_url, header_url, icon_url, external, rating, completed_date, completed_month_only
      FROM collection_entries
      WHERE user_id = ? AND completed_date IS NOT NULL AND completed_date != ''
      ORDER BY completed_date ASC, name COLLATE NOCASE ASC`,
@@ -71,6 +71,7 @@ export function listGoals(userId: number) {
         source: e.source, sourceId: String(e.source_id), steamAppid: e.steam_appid ? Number(e.steam_appid) : null,
         name: e.name, coverImage: e.cover_url || null, headerImage: e.header_url || null, iconUrl: e.icon_url || null,
         external: !!e.external, rating: e.rating != null ? Number(e.rating) : null, completedDate: String(e.completed_date),
+        completedMonthOnly: !!e.completed_month_only,
       }));
     const completedCount = games.length;
     const status = goalStatus(completedCount, target, startDate, endDate, today);
@@ -112,7 +113,10 @@ export function updateGoal(userId: number, id: number, payload: any) {
   const existing: any = get('SELECT * FROM goals WHERE id = ? AND user_id = ?', id, userId);
   if (!existing) throw new GoalError('Goal not found', 404);
   const title = safeText(payload?.title, 120) || existing.title;
-  const range = parseRange(payload);
+  const range = parseRange({
+    startMonth: payload?.startMonth ?? payload?.startDate ?? String(existing.start_date || '').slice(0, 7),
+    endMonth: payload?.endMonth ?? payload?.endDate ?? String(existing.end_date || '').slice(0, 7),
+  });
   const targetCount = parseTarget(payload?.targetCount ?? existing.target_count);
   run(
     'UPDATE goals SET title = ?, start_date = ?, end_date = ?, target_count = ?, updated_at = ? WHERE id = ? AND user_id = ?',

@@ -5,6 +5,7 @@ import { api } from '../api';
 import { openExternal } from '../external';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
+import { localizeGenre } from '../format';
 import { Cover } from './Bits';
 
 export const COLLECTION_STATUSES = ['played', 'playing', 'completed', 'backlog', 'wishlist', 'dropped'] as const;
@@ -48,7 +49,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
   const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
   const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
-  const [completedDay, setCompletedDay] = useState<string>(completedInit && Number(completedInit.slice(8, 10)) > 1 ? String(Number(completedInit.slice(8, 10))) : '');
+  const [completedDay, setCompletedDay] = useState<string>(completedInit && !entry?.completedMonthOnly ? String(Number(completedInit.slice(8, 10))) : '');
   const [review, setReview] = useState<string>(entry?.review || '');
   const [notes, setNotes] = useState<string>(entry?.notes || '');
   const [error, setError] = useState<string | null>(null);
@@ -87,15 +88,22 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
     }
     let completedDate: string | null = null;
+    let completedMonthOnly = false;
     if (completedMonth) {
       if (!/^\d{4}-\d{2}$/.test(completedMonth)) { setError(t('collection.errorCompleted')); return; }
       const y = Number(completedMonth.slice(0, 4));
       const mo = Number(completedMonth.slice(5, 7));
       const maxDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
       const dayRaw = completedDay.trim();
-      const dayNum = dayRaw === '' ? 1 : Number(dayRaw);
-      if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) { setError(t('collection.errorCompleted')); return; }
-      completedDate = `${completedMonth}-${String(dayNum).padStart(2, '0')}`;
+      if (dayRaw === '') {
+        // Month only: store as "YYYY-MM" so the server keeps the month-only flag (shown as month + year).
+        completedDate = completedMonth;
+        completedMonthOnly = true;
+      } else {
+        const dayNum = Number(dayRaw);
+        if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) { setError(t('collection.errorCompleted')); return; }
+        completedDate = `${completedMonth}-${String(dayNum).padStart(2, '0')}`;
+      }
     } else if (completedDay.trim() !== '') {
       setError(t('collection.errorCompleted'));
       return;
@@ -106,6 +114,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
         status,
         rating: r === '' ? null : Number(r),
         completedDate,
+        completedMonthOnly,
         review: review.trim(),
         notes: notes.trim(),
       };
@@ -135,6 +144,9 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   }
 
   async function remove() {
+    const isExternalEntry = !!entry?.external;
+    const confirmMsg = t(isExternalEntry ? 'collection.confirmDelete' : 'collection.confirmDeleteNote', { name: entry?.name || initial.name });
+    if (!window.confirm(confirmMsg)) return;
     setError(null);
     setDeleting(true);
     try {
@@ -150,7 +162,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
 
   const metaBits = [
     initial.releaseYear ? String(initial.releaseYear) : '',
-    (initial.genres || []).slice(0, 3).join(', '),
+    (initial.genres || []).slice(0, 3).map(localizeGenre).join(', '),
     (initial.platforms || []).slice(0, 3).join(', '),
   ].filter(Boolean);
 

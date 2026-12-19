@@ -85,7 +85,8 @@ export default function Onboarding() {
   const currentStep = [...STEPS].reverse().find((s) => progress >= s.at) || STEPS[0];
   const serverError = String(status.error || '');
   const isPrivateError = /privad|private/i.test(serverError) || status.message === 'Perfil privado';
-  const errorText = isPrivateError || !serverError ? t('onboarding.errorDefault') : serverError;
+  // The server reports sync errors in English; show the localized explanation instead of the raw message.
+  const errorText = isPrivateError ? t('errors.privateProfile') : t('onboarding.errorDefault');
 
   return (
     <div className="onboarding-page">

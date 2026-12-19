@@ -2,6 +2,30 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.16.0] - 2026-12-19
+
+Audit release: Rush fixes, catalog covers, sleep tracking, data export/import, reliability, privacy and performance. Worker 1.5.2.
+
+### Fixed
+
+- **Rush de notas (`NotesRush.tsx`):** form now resets on every game change (`useEffect` keyed on `current` instead of the missing `current?.key`); rating starts empty and is optional ("Puntuar" enables the 1–10 slider, "Sin puntuación" clears it; notes-only saves store `rating = null`).
+- **External catalog (`collection.ts`, `Bits.tsx`, `CatalogPanel.tsx`):** Steam results enriched with StoreBrowse assets (`storeBrowseSteamGame`, `storeBrowseGames`) and filtered to real games (Steam `type === 0`, excludes hardware/software/soundtracks); `Cover` deduplicates candidate URLs (identical `headerImage`/`steamHeaderUrl` stalled the fallback); source filter (All/IGDB/Steam), error banner on stale-data failures, persisted query.
+- **Sleep tracking (`sessions.ts`):** the corrected `startedAt` from `now-playing.json` updates `desktop_sessions.started_at` for the open session, so recorded sessions, "playing now" minutes and cloud presence exclude sleep time.
+- **Library correctness (`steam.ts`, `sync.ts`):** `getOwnedGames` distinguishes public empty libraries (`game_count: 0` → `[]`) from private/failed (`null`); free-only accounts no longer mark free games as paid (`resolvePaidIds` handles empty paid lists and cached/DB fallback); refunded/removed games are pruned (`pruneRemovedGames`) and personal notes kept as external entries; metadata fetched in English with `games.details_lang`.
+- **Achievements by year (`index.ts`):** grouped with Lima offset (`'-5 hours'`) and `todayLima` for platinum years; `currentYear()` replaces the module-load `YEAR` constant.
+- **Completion date precision (`db.ts`, `collection.ts`, `transfer.ts`, UI):** new `completed_month_only` column (migration backfills existing day-01 rows), accepts `YYYY-MM` as month-only, explicit day 1 now displays "1 feb. 2027"; JSON/CSV include `completedMonthOnly`.
+- **Confirmations:** delete collection entry/note (`EntryEditor`), goal (`Goals`), published review (`GameDetail`, `ExternalDetail`) and cancel challenge (`Challenges`) now ask before deleting; `InviteModal` closes with Escape; goal partial updates accept missing months.
+- **Localized sync errors** in Onboarding and Settings; `fmtRating(null)` returns "—".
+
+### Added
+
+- **Export / backup / import (`transfer.ts`, `/api/export`, `/api/import/preview`, `/api/import/apply`, `ImportModal.tsx`, Settings → 07 Tus datos):** CSV export (UTF-8 BOM), JSON backup (collection + goals + prefs), Backloggd-style CSV/JSON import with local preview, matching against Steam library/existing entries/catalog (bounded IGDB/Steam lookups), merge without duplicates and idempotent re-import.
+- **API hardening:** cloud tokens expire after 180 days, max 20 per account, `/auth/revoke` on local sign-out (Worker 1.5.2 `handleAuthRevoke`), batched usage counter (`bumpUsage`/`flushUsage` with `ctx.waitUntil`), `tokens.expires_at` D1 migration and one-time cleanup of stale tokens.
+- **Robustness (Rust/API):** pre-migration DB backups in `data/backups` (`SCHEMA_VERSION = 2`, `PRAGMA user_version`); sidecar auto-restart with window reload (`spawn_sidecar`, `handle_sidecar_terminated`, `BackendState::replace`); timestamped + rotated `backend.log`; `open_data_folder` command (Settings/Feedback buttons); cloud account deletion returns error if the cloud cannot be reached; account deletion purges personal `app_cache` rows.
+- **Lazy game widget (Rust):** widget webview created only while needed (`WidgetBase`, `sync_widget_window`, `create_widget_window`) and destroyed when idle; Alt+A registered only while a game is running; tray menu/status localized in 5 languages from `ui-prefs.json`; "Open and sync" emits `guire-open-sync` and starts a sync.
+- **Performance:** `/api/challenges/summary` reuses `liveCache` via `getLiveSnapshot`; live refresh window 10 s; Shell summary 30 s, Retos 10 s, Home duplicate summary call removed; catalog cache writes in a single transaction; unlinked IGDB status cached 10 min; review cache (`revcache:v1`, 60 s + stale fallback); lazy trading cards (`/api/games/:appid/cards`); throttled scroll persistence; `pruneAppCache()` at startup and daily; `igdbstatus:v1`.
+- **UI:** personal status filter in Mis juegos; updater shows release notes (`update.body`); localized genres (`localizeGenre`); NSIS languages Spanish/English/PortugueseBR/French/German; locales at 936 keys × 5 languages.
+
 ## [0.15.2] - 2026-12-19
 
 Rush de notas polish: review-style rating slider and Steam-only field cleanup.
@@ -819,6 +843,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.16.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.0
 [0.15.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.2
 [0.15.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.1
 [0.15.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.0

@@ -64,6 +64,17 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.16.0
+
+- **Rush de notas fixed:** the form now resets between games (notes, review, date and rating no longer carry over), and rating is optional again — press **Puntuar** to use the 1–10 review slider or leave the game unrated when you only want to save notes.
+- **Better external catalog:** only real games are listed (Steam hardware/software/soundtracks are filtered out), new Steam releases get official covers, cover fallbacks never stay stuck, and there is a source filter (All / IGDB / Steam).
+- **Sleep tracking fixed end-to-end:** recorded sessions, “Jugando ahora”, cloud presence and the sessions friends see no longer count time while the PC was asleep.
+- **Export, backup and import (Settings → 07 Your data):** export your collection as CSV, download a JSON backup (collection, goals, preferences) and import Backloggd-style CSV/JSON files with a local preview and merge without duplicates.
+- **Privacy and robustness:** cloud tokens expire after 180 days and are revoked on sign-out; account deletion retries safely; automatic database backup before upgrades; the local engine restarts by itself if it crashes; timestamped logs and an “Open data folder” shortcut.
+- **Accuracy:** free-only Steam accounts are classified correctly, refunded/removed games leave the library (personal notes are kept as external entries), Steam metadata is fetched in English with genres translated in the UI, achievements by year use Lima time, and an explicit completion day 1 is shown as day 1.
+- **Performance:** consolidated cloud polling, batched Worker usage counter, lazily loaded Steam Trading Cards, cached reviews and a game widget that only exists while a game is running (lower memory use at idle).
+- **Interface:** localized tray menu in 5 languages, a working **Open and sync** tray action, Alt+A only captured while playing, installer in 5 languages, release notes shown in the updates panel, and a personal status filter in Mis juegos.
+
 ## What's new in 0.15.2
 
 - **Rush de notas:** the 1–10 score now uses the same slider as the game-detail review form (big value, golden bar with 1–5–10 scale, decimals). Owned Steam games no longer show **Platform** or **Hours played** in Rush or in the personal note editor, because Steam already provides them; those fields appear only for external games.

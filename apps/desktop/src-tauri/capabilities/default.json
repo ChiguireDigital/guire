@@ -16,6 +16,7 @@
     "core:window:allow-close",
     "core:window:allow-start-dragging",
     "allow-open-external",
+    "allow-open-data-folder",
     "allow-set-widget-logged-in"
   ]
 }

@@ -6,6 +6,8 @@ export type UpdateState = {
   progress?: number | null;
   error?: string | null;
   checkedAt?: number;
+  /** Release notes from the updater manifest (update.body). */
+  notes?: string | null;
 };
 
 type TFunc = (key: string, vars?: Record<string, string | number>) => string;
@@ -50,15 +52,16 @@ export function resolveAutoCheckState(
   remoteVersion: string | null,
   currentVersion: string,
   now = Date.now(),
+  notes: string | null = null,
 ): UpdateState {
   if (prev.phase === 'checking' || prev.phase === 'available' || prev.phase === 'downloading' || prev.phase === 'restarting') {
     return prev;
   }
   if (remoteVersion) {
     if (prev.phase === 'update-available' && prev.version === remoteVersion) {
-      return { ...prev, checkedAt: now };
+      return { ...prev, checkedAt: now, ...(notes ? { notes } : {}) };
     }
-    return { phase: 'update-available', version: remoteVersion, checkedAt: now };
+    return { phase: 'update-available', version: remoteVersion, checkedAt: now, notes };
   }
   return { phase: 'up-to-date', version: currentVersion, checkedAt: now };
 }
