@@ -8,8 +8,6 @@ import { useApp } from '../store';
 import { localizeGenre } from '../format';
 import { Cover } from './Bits';
 
-export const COLLECTION_STATUSES = ['played', 'playing', 'completed', 'backlog', 'wishlist', 'dropped'] as const;
-
 export type EntryInitial = {
   source: 'steam' | 'igdb';
   sourceId: string;
@@ -43,7 +41,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const { t } = useI18n();
   const { toast } = useApp();
   const fid = useId();
-  const [status, setStatus] = useState<string>(entry?.status || 'played');
   const [rating, setRating] = useState<string>(entry?.rating != null ? String(entry.rating) : '');
   const [platform, setPlatform] = useState<string>(entry?.platform || '');
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
@@ -51,7 +48,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
   const [completedDay, setCompletedDay] = useState<string>(completedInit && !entry?.completedMonthOnly ? String(Number(completedInit.slice(8, 10))) : '');
   const [review, setReview] = useState<string>(entry?.review || '');
-  const [notes, setNotes] = useState<string>(entry?.notes || '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -111,12 +107,10 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
     setSaving(true);
     try {
       const body: any = {
-        status,
         rating: r === '' ? null : Number(r),
         completedDate,
         completedMonthOnly,
         review: review.trim(),
-        notes: notes.trim(),
       };
       if (showPlatformHours) {
         body.platform = platform.trim();
@@ -197,53 +191,56 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
         <p className="entry-lead">{t('collection.modalLead')} <span className="entry-private"><Lock size={11} /> {t('collection.privateHint')}</span></p>
 
         <form className="entry-form" onSubmit={save}>
-          <div className={`entry-grid ${showPlatformHours ? 'entry-grid-3' : 'entry-grid-2'}`}>
-            <label className="entry-field" htmlFor={`${fid}-status`}>
-              <span>{t('collection.statusLabel')}</span>
-              <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={busy}>
-                {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
-              </select>
-            </label>
-            <label className="entry-field" htmlFor={`${fid}-rating`}>
-              <span>{t('collection.ratingLabel')}</span>
-              <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
-            </label>
-            {showPlatformHours && (
-              <label className="entry-field" htmlFor={`${fid}-platform`}>
-                <span>{t('collection.platformLabel')}</span>
-                <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
-                <datalist id={`${fid}-platforms`}>
-                  {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
-                </datalist>
+          {showPlatformHours ? (
+            <>
+              <div className="entry-grid entry-grid-2">
+                <label className="entry-field" htmlFor={`${fid}-rating`}>
+                  <span>{t('collection.ratingLabel')}</span>
+                  <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-platform`}>
+                  <span>{t('collection.platformLabel')}</span>
+                  <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
+                  <datalist id={`${fid}-platforms`}>
+                    {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
+                  </datalist>
+                </label>
+              </div>
+              <div className="entry-grid entry-grid-3">
+                <label className="entry-field" htmlFor={`${fid}-hours`}>
+                  <span>{t('collection.hoursLabel')}</span>
+                  <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-completed-month`}>
+                  <span>{t('collection.completedMonthLabel')}</span>
+                  <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-completed-day`}>
+                  <span>{t('collection.completedDayLabel')}</span>
+                  <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
+                </label>
+              </div>
+            </>
+          ) : (
+            <div className="entry-grid entry-grid-3">
+              <label className="entry-field" htmlFor={`${fid}-rating`}>
+                <span>{t('collection.ratingLabel')}</span>
+                <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
               </label>
-            )}
-          </div>
-
-          <div className={`entry-grid ${showPlatformHours ? 'entry-grid-3' : 'entry-grid-2'}`}>
-            {showPlatformHours && (
-              <label className="entry-field" htmlFor={`${fid}-hours`}>
-                <span>{t('collection.hoursLabel')}</span>
-                <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+              <label className="entry-field" htmlFor={`${fid}-completed-month`}>
+                <span>{t('collection.completedMonthLabel')}</span>
+                <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
               </label>
-            )}
-            <label className="entry-field" htmlFor={`${fid}-completed-month`}>
-              <span>{t('collection.completedMonthLabel')}</span>
-              <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
-            </label>
-            <label className="entry-field" htmlFor={`${fid}-completed-day`}>
-              <span>{t('collection.completedDayLabel')}</span>
-              <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
-            </label>
-          </div>
+              <label className="entry-field" htmlFor={`${fid}-completed-day`}>
+                <span>{t('collection.completedDayLabel')}</span>
+                <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
+              </label>
+            </div>
+          )}
 
           <label className="entry-field" htmlFor={`${fid}-review`}>
             <span>{t('collection.reviewLabel')}</span>
             <textarea id={`${fid}-review`} className="entry-textarea" rows={3} maxLength={4000} placeholder={t('collection.reviewPlaceholder')} value={review} onChange={(e) => setReview(e.target.value)} disabled={busy} />
-          </label>
-
-          <label className="entry-field" htmlFor={`${fid}-notes`}>
-            <span>{t('collection.notesLabel')}</span>
-            <textarea id={`${fid}-notes`} className="entry-textarea" rows={2} maxLength={2000} placeholder={t('collection.notesPlaceholder')} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={busy} />
           </label>
 
           {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}

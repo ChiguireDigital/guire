@@ -7,7 +7,6 @@ import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, PORT, WEB_DIST, TZ } from './env.ts';
 import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet, pruneAppCache } from './db.ts';
-import { seedDemo } from './demo.ts';
 import { startSync, isSyncRunning, lightSync, ensureAchLocale, refreshFriends } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
@@ -1007,12 +1006,6 @@ app.post('/api/feedback', async (c) => {
   } catch {
     return c.json({ error: 'We could not send the report. Check your connection and try again.' }, 502);
   }
-});
-
-app.post('/api/auth/demo', (c) => {
-  const user = seedDemo();
-  createSession(c, Number(user.id));
-  return c.json({ ok: true, user: serializeUser(get('SELECT * FROM users WHERE id = ?', user.id)) });
 });
 
 app.get('/api/auth/steam', (c) => {

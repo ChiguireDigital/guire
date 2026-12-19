@@ -6,7 +6,7 @@ import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, fmtRating, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
-import EntryEditor, { COLLECTION_STATUSES } from '../components/EntryEditor';
+import EntryEditor from '../components/EntryEditor';
 import type { EntryInitial } from '../components/EntryEditor';
 import NotesRush, { hasPersonalNote } from '../components/NotesRush';
 
@@ -24,11 +24,11 @@ const FILTERS = [
 ];
 
 function isPlayedGame(g: any): boolean {
-  if (g.isExternal) return ['played', 'completed', 'playing', 'dropped'].includes(g.entry?.status || 'played') || Number(g.playtimeHours || 0) > 0;
+  if (g.isExternal) return true;
   return Number(g.playtimeHours || 0) > 0;
 }
 function isUnplayedGame(g: any): boolean {
-  if (g.isExternal) return ['backlog', 'wishlist'].includes(g.entry?.status || '') && !(Number(g.playtimeHours || 0) > 0);
+  if (g.isExternal) return false;
   return Number(g.playtimeHours || 0) <= 0;
 }
 
@@ -42,7 +42,6 @@ export default function GamesPage() {
   const initialUi = useRef(loadGamesUi());
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
-  const [statusFilter, setStatusFilter] = useState(initialUi.current.statusFilter || 'all');
   const [sort, setSort] = useState(initialUi.current.sort || 'hours');
   const [editor, setEditor] = useState<{ initial: EntryInitial; entry: any | null } | null>(null);
   const restoredScroll = useRef(false);
@@ -62,7 +61,7 @@ export default function GamesPage() {
     try {
       if (scrollY !== undefined) scrollRef.current = scrollY;
       sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({
-        q, filter, statusFilter, sort,
+        q, filter, sort,
         scrollY: scrollRef.current,
       }));
     } catch { /* noop */ }
@@ -78,7 +77,7 @@ export default function GamesPage() {
       persistTimer.current = window.setTimeout(() => {
         persistTimer.current = null;
         try {
-          sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({ q, filter, statusFilter, sort, scrollY: scrollRef.current }));
+          sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({ q, filter, sort, scrollY: scrollRef.current }));
         } catch { /* noop */ }
       }, 220);
     };
@@ -89,7 +88,7 @@ export default function GamesPage() {
       persistUi(scrollRef.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [q, filter, statusFilter, sort]);
+  }, [q, filter, sort]);
 
   useEffect(() => {
     if (!data || restoredScroll.current) return;
@@ -175,7 +174,6 @@ export default function GamesPage() {
       if (filter === 'unplayed' && !isUnplayedGame(g)) return false;
       if (filter === 'achievements' && (g.isExternal || !g.completion)) return false;
       if (filter === 'free' && (g.isExternal || !g.isFree)) return false;
-      if (statusFilter !== 'all' && (g.entry?.status || '') !== statusFilter) return false;
       return true;
     });
     const cp = [...list];
@@ -190,7 +188,7 @@ export default function GamesPage() {
       });
     }
     return cp;
-  }, [allGames, q, filter, statusFilter, sort]);
+  }, [allGames, q, filter, sort]);
 
   function updateQuery(value: string) {
     setQ(value);
@@ -307,13 +305,6 @@ export default function GamesPage() {
                 </button>
               ))}
             </div>
-            <label className="sort-box status-box">
-              <span className="k">{t('collection.statusLabel')}</span>
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)} aria-label={t('games.statusFilterAria')}>
-                <option value="all">{t('games.statusFilterAll')}</option>
-                {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
-              </select>
-            </label>
             <label className="sort-box">
               <span className="k">{t('games.sortLabel')}</span>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
@@ -361,11 +352,12 @@ export default function GamesPage() {
                     <div className="gc-meta">
                       <b>{g.hours != null ? fmtPlaytime(g.hours) : '—'}</b>
                     </div>
-                    <div className="gc-personal">
-                      <span className="gp-status">{t(`collection.status.${g.entry?.status || 'played'}`)}</span>
-                      {g.platform && <span className="gp-platform">{g.platform}</span>}
-                      {(g.entry?.review || g.entry?.notes) && <span className="gp-note">{g.entry.review || g.entry.notes}</span>}
-                    </div>
+                    {(g.platform || g.entry?.review) && (
+                      <div className="gc-personal">
+                        {g.platform && <span className="gp-platform">{g.platform}</span>}
+                        {g.entry?.review && <span className="gp-note">{g.entry.review}</span>}
+                      </div>
+                    )}
                   </Link>
                   <button
                     type="button"
@@ -397,10 +389,9 @@ export default function GamesPage() {
                         <span className="pct">{t('common.sinLogros')}</span>
                       )}
                     </div>
-                    {g.entry && (
+                    {g.entry && g.entry.rating != null && (
                       <div className="gc-personal">
-                        <span className="gp-status">{t(`collection.status.${g.entry.status}`)}</span>
-                        {g.entry.rating != null && <span className="gp-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
+                        <span className="gp-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>
                       </div>
                     )}
                   </Link>

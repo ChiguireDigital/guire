@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, RefreshCw, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { api } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -73,17 +73,6 @@ export default function SettingsPage() {
   async function logout() {
     setBusy('logout');
     try { await api('/api/auth/logout', { method: 'POST' }); await refreshMe(); navigate('/login'); } catch { setBusy(null); }
-  }
-
-  async function enterDemo() {
-    setBusy('demo');
-    try {
-      await api('/api/auth/logout', { method: 'POST' }).catch(() => {});
-      await api('/api/auth/demo', { method: 'POST' });
-      await refreshMe();
-      navigate('/');
-      toast(t('settings.toastDemo'));
-    } catch (e: any) { toast(e.message || t('common.error'), 'err'); setBusy(null); }
   }
 
   async function exportData(format: 'csv' | 'json') {
@@ -381,7 +370,6 @@ export default function SettingsPage() {
           <p className="set-text">{t('settings.sessionText')}</p>
           <div className="panel-actions">
             <button className="btn btn-ghost" onClick={logout} disabled={busy === 'logout'}><LogOut size={13} /> {busy === 'logout' ? t('settings.loggingOut') : t('settings.logout')}</button>
-            {!user.isDemo && <button className="btn btn-ghost" onClick={enterDemo} disabled={busy === 'demo'}><Sparkles size={13} /> {busy === 'demo' ? t('settings.entering') : t('settings.tryDemo')}</button>}
             {!user.isDemo && (
               <button className="btn btn-danger" onClick={deleteAccount} disabled={busy === 'delete'}>
                 <Trash2 size={13} /> {busy === 'delete' ? t('settings.deleting') : t('settings.deleteAccount')}

@@ -2,6 +2,22 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [1.0.0] - 2026-12-19
+
+Official launch release.
+
+### Changed
+
+- **Demo account removed:** login page no longer shows "Enter demo account", Settings no longer offers "Try demo account", and the API no longer exposes `POST /api/auth/demo` (the app is Steam-only from 1.0.0).
+- **Game detail pages:** removed the "YOUR COLLECTION / Personal note" (`personal-panel`) section from Steam and external detail pages; owned Steam games no longer show "Add to my collection". Collection entries stay editable from the notebook button in **Mis juegos** and the hero action on external games.
+- **Back navigation:** the detail breadcrumb label changed from "My games" to **Back / Volver** and now returns to the previous history entry (Home friends' sessions, Logros, etc.) with `/juegos` as fallback.
+- **Collection editor simplified (EntryEditor / Rush):** removed the game **status** field (and the status filter in Mis juegos, plus status pills on cards), removed the **personal notes** field from the editor and Rush, and marked "Finished (month & year)" as optional alongside the optional day. Legacy status/notes values stay in SQLite for compatibility but are no longer shown or edited; API requests omit those fields so existing values are preserved.
+- **Rush de notas rating slider:** the 1–10 slider is always rendered and draggable (neutral muted state at 5 until dragged; optional rating preserved, "Sin puntuación" clears it) instead of hiding behind a "Puntuar" button.
+- **Sidebar user chip:** avatar, name and Steam age are centered inside the chip with balanced padding and a 10 px radius.
+- **README:** rewritten for launch — current features and real-account screenshots only; older "What's new" sections live in this changelog and the release notes.
+- **Güire Cloud Worker 1.5.3:** `handleSyncPlaytime` only upserts `play_events` rows that actually changed (unchanged events were rewritten on every light sync, exhausting D1's daily rows-written limit and causing HTTP 500); the usage counter flushes to D1 every 20 s or 50 requests. Token TTL, revoke and cap behavior from 1.5.2 unchanged.
+- **Sharper share card (0.16.4):** 2× canvas (2400×1520) and logo drawn crisp without shadow; includes the 0.16.3 share card redesign.
+
 ## [0.16.4] - 2026-12-19
 
 Sharper friends share card: 2× resolution and a crisp logo.
@@ -883,6 +899,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[1.0.0]: https://github.com/ChiguireDigital/guire/releases/tag/v1.0.0
 [0.16.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.4
 [0.16.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.3
 [0.16.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.2

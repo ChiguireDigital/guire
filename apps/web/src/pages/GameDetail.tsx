@@ -1,16 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, NotebookPen, Plus, Send, Star, Swords, Trash2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, Send, Star, Swords, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtCompletedDate, fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGenre, pctLabel, timeAgo, steamHeroUrl } from '../format';
+import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGenre, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
 import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
-import EntryEditor from '../components/EntryEditor';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -55,6 +54,11 @@ export default function GameDetail() {
   const [expanded, setExpanded] = useState(false);
   const planRef = useRef<HTMLDivElement>(null);
   const wantPlan = params.get('plan') === '1';
+  const goBack = () => {
+    const st: any = window.history.state;
+    if (st && typeof st.idx === 'number' && st.idx > 0) navigate(-1);
+    else navigate('/juegos');
+  };
   const [reviews, setReviews] = useState<any>(() => peekCache(apiPath)?.reviews || null);
   const [reviewRating, setReviewRating] = useState<string>('8.5');
   const [reviewText, setReviewText] = useState('');
@@ -62,8 +66,6 @@ export default function GameDetail() {
   const [reviewError, setReviewError] = useState<string | null>(null);
   const reviewDirty = useRef(false);
   const [challengeOpen, setChallengeOpen] = useState(false);
-  const [collectionEntry, setCollectionEntry] = useState<any>(() => peekCache(apiPath)?.collectionEntry || null);
-  const [collectionOpen, setCollectionOpen] = useState(false);
   const [cards, setCards] = useState<any>(() => peekCache(apiPath)?.tradingCards || null);
   const [cardsLoading, setCardsLoading] = useState(false);
   const cardsTried = useRef('');
@@ -81,7 +83,6 @@ export default function GameDetail() {
     api(apiPath).then((res) => {
       setD(res);
       setErr(null);
-      setCollectionEntry(res.collectionEntry || null);
       if (res.tradingCards) setCards(res.tradingCards);
       if (res.reviews) {
         if (reviewDirty.current) setReviews(res.reviews);
@@ -95,8 +96,6 @@ export default function GameDetail() {
     setErr(null);
     setExpanded(false);
     setChallengeOpen(false);
-    setCollectionOpen(false);
-    setCollectionEntry(cached?.collectionEntry || null);
     setCards(cached?.tradingCards || null);
     setCardsLoading(false);
     cardsTried.current = '';
@@ -193,7 +192,7 @@ export default function GameDetail() {
   return (
     <>
       <div className="crumbs">
-        <button type="button" className="crumb-link" onClick={() => navigate('/juegos')}><ArrowLeft size={13} /> {t('detail.back')}</button>
+        <button type="button" className="crumb-link" onClick={goBack}><ArrowLeft size={13} /> {t('detail.back')}</button>
         <span className="tb-sep">/</span>
         <span className="crumb-here">{g.name}</span>
       </div>
@@ -378,44 +377,6 @@ export default function GameDetail() {
         </section>
       )}
 
-      {/* Personal collection note (0.14.0) */}
-      <section className="panel personal-panel">
-        <div className="panel-head">
-          <div>
-            <div className="kicker">{t('detail.personalKicker')}</div>
-            <h2 className="panel-title">{t('detail.personalTitle')}</h2>
-            {!collectionEntry && <p className="panel-sub">{t('detail.personalEmpty')}</p>}
-          </div>
-          <button type="button" className="btn btn-accent btn-sm personal-edit-btn" onClick={() => setCollectionOpen(true)}>
-            {collectionEntry ? <NotebookPen size={13} /> : <Plus size={13} />}
-            {collectionEntry ? t('detail.personalEdit') : t('detail.personalAdd')}
-          </button>
-        </div>
-        {collectionEntry && (
-          <div className="personal-body">
-            <div className="personal-tags">
-              <span className="tag gold">{t(`collection.status.${collectionEntry.status}`)}</span>
-              {collectionEntry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(collectionEntry.rating)} / 10</span>}
-              {collectionEntry.platform && <span className="tag">{collectionEntry.platform}</span>}
-              {collectionEntry.hours != null && <span className="tag">{fmtPlaytime(collectionEntry.hours)}</span>}
-              {collectionEntry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(collectionEntry.completedDate, collectionEntry.completedMonthOnly) })}</span>}
-            </div>
-            {collectionEntry.review && (
-              <div className="personal-block">
-                <span className="personal-k">{t('collection.reviewLabel')}</span>
-                <p>{collectionEntry.review}</p>
-              </div>
-            )}
-            {collectionEntry.notes && (
-              <div className="personal-block">
-                <span className="personal-k">{t('collection.notesLabel')}</span>
-                <p>{collectionEntry.notes}</p>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
       {/* Friends' reviews that use Güire */}
       <section className="panel reviews-panel">
         <div className="panel-head">
@@ -505,22 +466,6 @@ export default function GameDetail() {
 
       {challengeOpen && <ChallengeModal game={g} achievements={ach} onClose={() => setChallengeOpen(false)} />}
 
-      {collectionOpen && (
-        <EntryEditor
-          initial={{
-            source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid), igdbId: collectionEntry?.igdbId || null,
-            name: g.name, coverImage: g.coverImage || collectionEntry?.coverImage || null, headerImage: g.headerImage || collectionEntry?.headerImage || null,
-            iconUrl: g.iconUrl || null, releaseYear: collectionEntry?.releaseYear || null,
-            genres: g.genres || collectionEntry?.genres || [], platforms: collectionEntry?.platforms || [],
-            summary: g.shortDescription || collectionEntry?.summary || '',
-            sourceUrl: collectionEntry?.sourceUrl || `https://store.steampowered.com/app/${g.appid}/`, owned: true,
-          }}
-          entry={collectionEntry}
-          onClose={() => setCollectionOpen(false)}
-          onSaved={(entry) => { setCollectionEntry(entry); setCollectionOpen(false); }}
-          onDeleted={() => { setCollectionEntry(null); setCollectionOpen(false); }}
-        />
-      )}
     </>
   );
 }

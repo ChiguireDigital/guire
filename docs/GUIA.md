@@ -24,7 +24,6 @@ Requirements: 64-bit Windows 10/11 with WebView2. You don't need to install Node
 
 When you open Güire for the first time, you'll see the sign-in screen:
 
-- **Enter with demo account:** opens a demo account with 214 games, achievements, and friends as sample data so you can try every screen without connecting Steam.
 - **Sign in with Steam:** uses **Steam OpenID**. Güire never sees or stores your password; it only receives your SteamID64.
 - If Güire detects Steam accounts on this computer, they will also appear as quick sign-in options.
 

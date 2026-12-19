@@ -1,6 +1,6 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
-> **Worker 1.5.2 (Guire 0.16.0):** cloud tokens now expire after 180 days, are capped at 20 per account and can be revoked on sign-out (`POST /auth/revoke`); `/usage` counts are batched in memory and flushed to D1 in batches instead of one write per request; the admin panel shows v1.5.2.
+> **Worker 1.5.3 (Güire 1.0.0):** `/sync/playtime` only upserts `play_events` rows that actually changed (unchanged events were rewritten on every light sync, exhausting D1's daily rows-written quota and causing 500s), and the `/usage` counter flushes in-memory batches to D1 every 20 s or 50 requests; the admin panel shows v1.5.3. Includes 1.5.2: cloud tokens expire after 180 days, are capped at 20 per account and are revoked on sign-out (`POST /auth/revoke`).
 
 Public Worker that supports the installed app **without the user needing to configure keys**:
 

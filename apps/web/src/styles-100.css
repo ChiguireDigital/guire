@@ -812,3 +812,19 @@ select.entry-input { padding-right: 6px; }
   .import-row .import-target { display: none; }
   .import-head span:nth-child(2) { display: none; }
 }
+
+/* 1.0.0: sidebar user chip — center the avatar and text inside the card with balanced padding */
+.sidebar .user-chip {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin-top: 8px; padding: 9px 10px;
+  border: 1px solid var(--line); border-top: 1px solid var(--line); border-radius: 10px;
+  background: transparent; text-decoration: none;
+}
+.sidebar .user-chip .uc-info { min-width: 0; }
+
+/* 1.0.0: Rush rating slider always visible — muted neutral state until the user drags it */
+.rush-rating-unrated { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--line); color: var(--faint); font-size: 11px; }
+.rush-rating-row.is-unrated .rating-big b { color: var(--faint); }
+.rush-rating-row.is-unrated .rating-control input[type=range] { background: linear-gradient(90deg, rgba(243,234,226,.20) var(--pct), rgba(243,234,226,.10) var(--pct)); }
+.rush-rating-row.is-unrated .rating-control input[type=range]::-webkit-slider-thumb { background: #8A7F82; box-shadow: 0 0 0 2px rgba(243,234,226,.10); }
+.rush-rating-row .rush-rating-hint { margin-top: 5px; }

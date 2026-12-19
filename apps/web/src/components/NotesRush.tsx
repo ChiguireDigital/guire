@@ -1,12 +1,11 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, ArrowRight, Flag, Loader2, Save, Star, X } from 'lucide-react';
+import { AlertCircle, ArrowRight, Flag, Loader2, Save, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { fmtPlaytime, fmtRating } from '../format';
 import { Cover, Empty } from './Bits';
-import { COLLECTION_STATUSES } from './EntryEditor';
 
 const PLATFORM_SUGGESTIONS = [
   'PC', 'Steam Deck', 'Windows', 'macOS', 'Linux', 'PlayStation 5', 'PlayStation 4', 'PlayStation 3',
@@ -17,7 +16,7 @@ const PLATFORM_SUGGESTIONS = [
 /** True when the entry already has a personal note/review or rating (so it does not need to appear in Notes Rush). */
 export function hasPersonalNote(entry: any): boolean {
   if (!entry) return false;
-  return !!(String(entry.review || '').trim() || String(entry.notes || '').trim() || entry.rating != null);
+  return !!(String(entry.review || '').trim() || entry.rating != null);
 }
 
 export default function NotesRush({ allGames, onEntries, onLeave }: {
@@ -31,7 +30,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const formRef = useRef<HTMLFormElement>(null);
   const [queue] = useState<any[]>(() => allGames.filter((g) => !hasPersonalNote(g.entry)));
   const [idx, setIdx] = useState(0);
-  const [status, setStatus] = useState('played');
   // '' means "not rated": Rush never assigns a score unless the user chooses to rate the game.
   const [rating, setRating] = useState('');
   const [platform, setPlatform] = useState('');
@@ -39,7 +37,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const [completedMonth, setCompletedMonth] = useState('');
   const [completedDay, setCompletedDay] = useState('');
   const [review, setReview] = useState('');
-  const [notes, setNotes] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const current = idx < queue.length ? queue[idx] : null;
@@ -48,7 +45,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   // depending on `current?.key` left the previous game's notes/review/date/rating on the form).
   useEffect(() => {
     const e = current?.entry || null;
-    setStatus(e?.status || 'played');
     setRating(e?.rating != null ? String(e.rating) : '');
     setPlatform(e?.platform || '');
     setHours(e?.hours != null ? String(e.hours) : '');
@@ -56,7 +52,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
     setCompletedMonth(cd ? cd.slice(0, 7) : '');
     setCompletedDay(cd && !e?.completedMonthOnly ? String(Number(cd.slice(8, 10))) : '');
     setReview(e?.review || '');
-    setNotes(e?.notes || '');
     setError(null);
   }, [current]);
 
@@ -117,12 +112,10 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
     try {
       const entry = current.entry || null;
       const body: any = {
-        status,
         rating: ratingValue,
         completedDate,
         completedMonthOnly,
         review: review.trim(),
-        notes: notes.trim(),
         name: current.name,
         coverImage: current.coverImage ?? null,
         headerImage: current.headerImage ?? null,
@@ -209,7 +202,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
         <div className="rush-main">
           <div className="rush-source-tags">
             <span className="tag">{sourceLabel}</span>
-            {current.entry?.status && <span className="tag gold">{t(`collection.status.${current.entry.status}`)}</span>}
           </div>
           <h2 className="rush-game-title">{current.name}</h2>
           {subBits.length > 0 && <div className="rush-game-sub">{subBits.join(' · ')}</div>}
@@ -223,42 +215,30 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
                     <X size={11} /> {t('rush.noRating')}
                   </button>
                 ) : (
-                  <button type="button" className="rush-rating-toggle is-off" onClick={() => setRating('8.5')} disabled={saving}>
-                    <Star size={11} /> {t('rush.rateBtn')}
-                  </button>
+                  <span className="rush-rating-unrated">{t('rush.unrated')}</span>
                 )}
               </div>
-              {rating === '' ? (
-                <div className="rush-rating-empty">
-                  <span className="rush-rating-none">— <em>/ 10</em></span>
-                  <span className="rush-rating-hint">{t('rush.sliderHint')}</span>
+              {/* The slider is always visible and draggable; leaving it untouched keeps the game unrated (rating = null). */}
+              <div className={`rating-row rush-rating-row ${rating === '' ? 'is-unrated' : ''}`}>
+                <div className="rating-big"><b>{rating === '' ? '—' : fmtRating(Number(rating))}</b><span>/ 10</span></div>
+                <div className="rating-control">
+                  <input
+                    type="range" min={1} max={10} step={0.1} value={rating === '' ? 5 : Number(rating)}
+                    onChange={(e) => setRating(e.target.value)}
+                    onPointerDown={() => { if (rating === '') setRating('5'); }}
+                    aria-label={t('reviews.ratingAria')}
+                    disabled={saving}
+                    style={{ ['--pct' as any]: `${(((rating === '' ? 5 : Number(rating)) - 1) / 9) * 100}%` }}
+                  />
+                  <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
+                  {rating === '' && <div className="rush-rating-hint">{t('rush.sliderHint')}</div>}
                 </div>
-              ) : (
-                <div className="rating-row rush-rating-row">
-                  <div className="rating-big"><b>{fmtRating(Number(rating))}</b><span>/ 10</span></div>
-                  <div className="rating-control">
-                    <input
-                      type="range" min={1} max={10} step={0.1} value={Number(rating)}
-                      onChange={(e) => setRating(e.target.value)}
-                      aria-label={t('reviews.ratingAria')}
-                      disabled={saving}
-                      style={{ ['--pct' as any]: `${((Number(rating) - 1) / 9) * 100}%` }}
-                    />
-                    <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
-                  </div>
-                </div>
-              )}
+              </div>
             </div>
 
             {isExternal ? (
               <>
-                <div className="entry-grid entry-grid-3">
-                  <label className="entry-field" htmlFor={`${fid}-status`}>
-                    <span>{t('collection.statusLabel')}</span>
-                    <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={saving}>
-                      {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
-                    </select>
-                  </label>
+                <div className="entry-grid entry-grid-2">
                   <label className="entry-field" htmlFor={`${fid}-platform`}>
                     <span>{t('collection.platformLabel')}</span>
                     <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={saving} />
@@ -281,13 +261,7 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
                 </div>
               </>
             ) : (
-              <div className="entry-grid entry-grid-3">
-                <label className="entry-field" htmlFor={`${fid}-status`}>
-                  <span>{t('collection.statusLabel')}</span>
-                  <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={saving}>
-                    {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
-                  </select>
-                </label>
+              <div className="entry-grid entry-grid-2">
                 <label className="entry-field" htmlFor={`${fid}-month`}>
                   <span>{t('collection.completedMonthLabel')}</span>
                   <input id={`${fid}-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={saving} />
@@ -302,10 +276,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
             <label className="entry-field" htmlFor={`${fid}-review`}>
               <span>{t('collection.reviewLabel')}</span>
               <textarea id={`${fid}-review`} className="entry-textarea" rows={3} maxLength={4000} placeholder={t('collection.reviewPlaceholder')} value={review} onChange={(e) => setReview(e.target.value)} disabled={saving} />
-            </label>
-            <label className="entry-field" htmlFor={`${fid}-notes`}>
-              <span>{t('collection.notesLabel')}</span>
-              <textarea id={`${fid}-notes`} className="entry-textarea" rows={2} maxLength={2000} placeholder={t('collection.notesPlaceholder')} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={saving} />
             </label>
 
             {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}

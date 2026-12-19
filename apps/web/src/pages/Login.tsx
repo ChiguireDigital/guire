@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
-import { api } from '../api';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { Cover, Logo } from '../components/Bits';
@@ -17,11 +16,9 @@ const SHELF = [
 ];
 
 export default function Login() {
-  const { refreshMe, toast, openFeedback } = useApp();
+  const { openFeedback } = useApp();
   const { t } = useI18n();
-  const navigate = useNavigate();
   const [params] = useSearchParams();
-  const [busy, setBusy] = useState(false);
   const [localAccounts, setLocalAccounts] = useState<any[]>([]);
   const [showAllAccounts, setShowAllAccounts] = useState(false);
   const error = params.get('error');
@@ -31,18 +28,6 @@ export default function Login() {
       if (Array.isArray(d.accounts)) setLocalAccounts(d.accounts);
     }).catch(() => {});
   }, []);
-
-  async function enterDemo() {
-    setBusy(true);
-    try {
-      await api('/api/auth/demo', { method: 'POST' });
-      await refreshMe();
-      navigate('/');
-    } catch (e: any) {
-      toast(e.message || t('login.demoError'), 'err');
-      setBusy(false);
-    }
-  }
 
   return (
     <div className="access-page">
@@ -105,9 +90,6 @@ export default function Login() {
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="1.6" /><circle cx="15.5" cy="8.5" r="2.4" stroke="currentColor" strokeWidth="1.6" /><path d="M4.5 14.5l6 2.5" stroke="currentColor" strokeWidth="1.6" /><circle cx="12.5" cy="17.5" r="2.2" stroke="currentColor" strokeWidth="1.6" /><path d="M13.8 10.5l-2.6 4.6" stroke="currentColor" strokeWidth="1.6" /></svg>
               {t('login.steamBtn')} <ArrowRight size={14} />
             </a>
-            <button type="button" className="login-demo" onClick={enterDemo} disabled={busy}>
-              {busy ? t('login.preparingDemo') : t('login.demoBtn')}
-            </button>
           </div>
 
         </div>

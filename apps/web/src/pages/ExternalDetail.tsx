@@ -143,7 +143,7 @@ export default function ExternalDetail() {
   return (
     <>
       <div className="crumbs">
-        <button type="button" className="crumb-link" onClick={() => navigate('/juegos')}><ArrowLeft size={13} /> {t('detail.back')}</button>
+        <button type="button" className="crumb-link" onClick={() => { const st: any = window.history.state; if (st && typeof st.idx === 'number' && st.idx > 0) navigate(-1); else navigate('/juegos'); }}><ArrowLeft size={13} /> {t('detail.back')}</button>
         <span className="tb-sep">/</span>
         <span className="crumb-here">{entry.name}</span>
       </div>
@@ -164,7 +164,6 @@ export default function ExternalDetail() {
           <div className="dossier-main">
             <div className="dossier-tags">
               <span className="tag">{sourceLabel}</span>
-              {inCollection && <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>}
               {inCollection && entry.rating != null && (
                 <span className="tag rating-tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>
               )}
@@ -213,43 +212,6 @@ export default function ExternalDetail() {
             )}
           </div>
         </div>
-      </section>
-
-      <section className="panel personal-panel">
-        <div className="panel-head">
-          <div>
-            <div className="kicker">{t('detail.personalKicker')}</div>
-            <h2 className="panel-title">{t('detail.personalTitle')}</h2>
-            {!inCollection && <p className="panel-sub">{t('detail.personalEmpty')}</p>}
-          </div>
-          <button type="button" className="btn btn-accent btn-sm personal-edit-btn" onClick={() => setCollectionOpen(true)}>
-            {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
-            {inCollection ? t('detail.personalEdit') : t('detail.personalAdd')}
-          </button>
-        </div>
-        {inCollection && (
-          <div className="personal-body">
-            <div className="personal-tags">
-              <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>
-              {entry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>}
-              {entry.platform && <span className="tag">{entry.platform}</span>}
-              {entry.hours != null && <span className="tag">{fmtPlaytime(entry.hours)}</span>}
-              {entry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(entry.completedDate, entry.completedMonthOnly) })}</span>}
-            </div>
-            {entry.review && (
-              <div className="personal-block">
-                <span className="personal-k">{t('collection.reviewLabel')}</span>
-                <p>{entry.review}</p>
-              </div>
-            )}
-            {entry.notes && (
-              <div className="personal-block">
-                <span className="personal-k">{t('collection.notesLabel')}</span>
-                <p>{entry.notes}</p>
-              </div>
-            )}
-          </div>
-        )}
       </section>
 
       {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}
