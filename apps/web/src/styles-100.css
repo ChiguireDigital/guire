@@ -447,7 +447,7 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
 /* ============================ 0.13.2: focus card matches Most played + playing-now state ============================ */
 .home-recent { grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); gap: 28px; align-items: stretch; }
 .home-hero .hero-game { height: 236px; min-height: 236px; }
-.home-recent .last-played-card { height: 236px; min-height: 236px; border-color: var(--line-2); }
+.home-recent .last-played-card { height: 236px; min-height: 236px; border-color: var(--line-2); border-radius: 0; }
 .last-played-card.is-playing { border-color: rgba(123, 201, 160, .46); }
 .last-played-kicker { display: inline-flex; align-items: center; gap: 6px; }
 .last-played-kicker.is-playing { color: #7BC9A0; }

@@ -2,6 +2,11 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.13.3] - 2026-12-19
+
+- **Home focus card squared:** `.home-recent .last-played-card` now uses `border-radius: 0` (the Jugando ahora / Último jugado card has sharp corners instead of rounded borders). Size, alignment and live playing/closed switching are unchanged.
+- Tests: `smoke-09.mjs` 74/74; web `tsc --noEmit` clean; computed `border-radius: 0px` on the installed app; real update 0.13.2 → 0.13.3.
+
 ## [0.13.2] - 2026-12-19
 
 Home focus card matching Most played and live playing/closed states; top-bar playing chip removed.
@@ -717,6 +722,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.13.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.3
 [0.13.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.2
 [0.13.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.1
 [0.13.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.0

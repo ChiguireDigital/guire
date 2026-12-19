@@ -63,6 +63,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.13.3
+
+- **Squared Home focus card:** the **Jugando ahora / Último jugado** card now has sharp corners instead of rounded borders, keeping the same size and live behavior.
+
 ## What's new in 0.13.2
 
 - **Último jugado = Más jugado:** the Home focus card now matches the Most played card in size and proportions, with a compact 3-row Recent sessions panel beside it.
