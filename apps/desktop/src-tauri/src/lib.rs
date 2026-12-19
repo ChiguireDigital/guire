@@ -411,14 +411,16 @@ fn write_now_playing(path: &Path, running: Option<&(u32, String)>, started_at: O
     }
 }
 
-/// Reads the appid and session start saved in now-playing.json, to keep the timer across app restarts.
-fn read_saved_session(path: &Path) -> Option<(u32, u64)> {
+/// Reads the appid, session start and write time saved in now-playing.json to keep the timer across
+/// app restarts. Returns `(appid, startedAt, writtenAt)`.
+fn read_saved_session(path: &Path) -> Option<(u32, u64, u64)> {
     let txt = fs::read_to_string(path).ok()?;
     let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
     let appid = v.get("game")?.get("appid")?.as_u64()? as u32;
     let started = v.get("startedAt")?.as_u64()?;
-    if appid > 0 && started > 0 {
-        Some((appid, started))
+    let written = v.get("at")?.as_u64()?;
+    if appid > 0 && started > 0 && written > 0 {
+        Some((appid, started, written))
     } else {
         None
     }
@@ -1351,9 +1353,15 @@ pub fn run() {
                         runtime_thread.running.store(running_appid.is_some(), Ordering::SeqCst);
                         session_started = match running_appid {
                             Some(id) => {
+                                // Reuse the saved start only when this is the first tick after a restart and
+                                // the previous process was writing now-playing.json seconds ago while the same
+                                // game was running. Otherwise a stale file made a new session start in the past.
                                 let start = match saved_session.take() {
-                                    Some((saved_appid, saved_start))
-                                        if saved_appid == id && saved_start > 0 && saved_start <= now =>
+                                    Some((saved_appid, saved_start, saved_written))
+                                        if saved_appid == id
+                                            && saved_start > 0
+                                            && saved_start <= now
+                                            && now.saturating_sub(saved_written) <= 45 =>
                                     {
                                         saved_start
                                     }
@@ -1361,7 +1369,11 @@ pub fn run() {
                                 };
                                 Some(start)
                             }
-                            None => None,
+                            None => {
+                                // No game is running at startup: never keep the saved session for later.
+                                saved_session = None;
+                                None
+                            }
                         };
                     }
                     write_now_playing(&now_playing_path, running.as_ref(), session_started);

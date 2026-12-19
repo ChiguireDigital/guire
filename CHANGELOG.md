@@ -2,6 +2,16 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.16.2] - 2026-12-19
+
+Hotfix for stale saved-session reuse (wrong session duration, e.g. 26 min for a ~5 min Balatro session).
+
+### Fixed
+
+- **Saved session reuse (Rust tray thread, `lib.rs`):** `read_saved_session` now returns `(appid, startedAt, writtenAt)`. The saved start is reused only on the first tick after launch when the same game is already running and the file was written within 45 s; when startup sees no game running the saved session is discarded (`None => { saved_session = None; None }`). Prevents a stale `now-playing.json` from setting a new session's start in the past (which inflated Home "Jugando ahora", the widget timer and recent-session minutes).
+- **Regression test:** `tray-saved-session-test.mjs` 3/3 (stale session discarded after idle startup; immediate restart with the same game keeps continuity; file older than 45 s never reused).
+- **Data:** the affected Balatro session (id 11) was corrected to 5 minutes in the local DB and in D1 `social_sessions`/`presence`.
+
 ## [0.16.1] - 2026-12-19
 
 Hotfix for the 0.16.0 game widget and background metadata refresh.
@@ -852,6 +862,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.16.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.2
 [0.16.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.1
 [0.16.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.0
 [0.15.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.2

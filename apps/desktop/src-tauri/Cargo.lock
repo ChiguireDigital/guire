@@ -1406,7 +1406,7 @@ dependencies = [
 
 [[package]]
 name = "guire"
-version = "0.16.1"
+version = "0.16.2"
 dependencies = [
  "regex",
  "serde",

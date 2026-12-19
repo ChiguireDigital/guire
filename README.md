@@ -64,6 +64,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.16.2
+
+- **Fixed inflated session time:** if Güire had been closed while a game was running, the old start timestamp could be reused when you started the same game again later (for example 26 min shown for a ~5 min session). The saved start is now only reused on an immediate restart while that same game is still running, and discarded as soon as startup sees no game running.
+
 ## What's new in 0.16.1
 
 - **Hotfix for the game widget:** on 0.16.0 the lazy widget could freeze the window when a game started and never appear. The widget now loads correctly while a game is running and is destroyed when idle; darting it off/on from Settings recreates it.
