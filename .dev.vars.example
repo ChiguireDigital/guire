@@ -5,6 +5,11 @@
 # In the installed app the key lives only as a Cloudflare Worker variable.
 STEAM_API_KEY=your_steam_key_here
 
+# Optional: IGDB catalog credentials (https://dev.twitch.tv/console/apps).
+# In production they are configured from the creator panel (D1 meta) and stay in the Worker.
+# IGDB_CLIENT_ID=your_twitch_client_id
+# IGDB_CLIENT_SECRET=your_twitch_client_secret
+
 # Güire Cloud URL. By default it points to the public production Worker;
 # change it only if you deploy your own Worker (cloudflare/README.md).
 # GUIRE_CLOUD_URL=https://guire-cloud.chiguiredigital.workers.dev

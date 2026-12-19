@@ -32,6 +32,10 @@ import {
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { startSessionTracker, setActiveTrackerUser, tickSessionsNow } from './sessions.ts';
+import {
+  CollectionError, listCollection, getCollectionEntry, mapCollectionRow,
+  upsertCollectionEntry, deleteCollectionEntry, searchCatalog,
+} from './collection.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -41,7 +45,7 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net https://flagcdn.com",
+  "img-src 'self' data: blob: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net https://images.igdb.com https://flagcdn.com",
   "font-src 'self' data:",
   "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
   "media-src 'none'",
@@ -1087,6 +1091,11 @@ app.get('/api/games', (c) => {
      LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
      WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC`, pricing.country, userId
   );
+  const personalByAppid = new Map<number, any>();
+  for (const row of all("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND external = 0", userId)) {
+    const entry = mapCollectionRow(row);
+    personalByAppid.set(Number(entry.sourceId), entry);
+  }
   const games = rows.map((r: any) => ({
     appid: Number(r.appid), name: r.name, iconUrl: r.icon_url,
     coverImage: r.cover_image || null, headerImage: r.header_image,
@@ -1097,6 +1106,7 @@ app.get('/api/games', (c) => {
     lastPlayed: r.rtime_last_played ? Number(r.rtime_last_played) : null,
     completion: pm.get(Number(r.appid)) || null,
     priceCents: r.pricing_price_cents, priceCurrency: r.pricing_currency || pricing.currency, discountPercent: Number(r.pricing_discount_percent || 0),
+    entry: personalByAppid.get(Number(r.appid)) || null,
   }));
   const missingArt = rows.filter((r: any) => !r.cover_image || !r.card_image || !r.header_image).map((r: any) => Number(r.appid));
   if (missingArt.length) queueGameArt(missingArt);
@@ -1177,7 +1187,74 @@ app.get('/api/games/:appid', async (c) => {
     },
     completion: total > 0 ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
     achievements, plan, hasCatalog: achRows.length > 0,
+    collectionEntry: getCollectionEntry(userId, 'steam', String(appid)),
   });
+});
+
+// ---------- personal collection + global catalog (0.14.0) ----------
+app.get('/api/collection', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const entries = listCollection(Number(user.id));
+  return c.json({ ok: true, entries, externalCount: entries.filter((e) => e.external).length });
+});
+
+app.put('/api/collection/:source/:sourceId', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const entry = upsertCollectionEntry(Number(user.id), {
+      ...body,
+      source: c.req.param('source'),
+      sourceId: c.req.param('sourceId'),
+    });
+    return c.json({ ok: true, entry, entries: listCollection(Number(user.id)) });
+  } catch (e: any) {
+    if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.post('/api/collection', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const entry = upsertCollectionEntry(Number(user.id), body);
+    return c.json({ ok: true, entry, entries: listCollection(Number(user.id)) });
+  } catch (e: any) {
+    if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.delete('/api/collection/:source/:sourceId', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const deleted = deleteCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
+    return c.json({ ok: true, deleted, entries: listCollection(Number(user.id)) });
+  } catch (e: any) {
+    if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.get('/api/catalog/search', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const q = String(c.req.query('q') || '');
+  const langParam = String(c.req.query('lang') || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const pricing = pricingOfUser(user);
+  const country = String(pricing?.country || user.pricing_country || 'PE').toUpperCase();
+  try {
+    const result = await searchCatalog(user, q, lang, country);
+    return c.json({ ok: true, ...result });
+  } catch (e: any) {
+    return c.json({ ok: false, error: String(e?.message || 'Catalog error'), games: [], sources: { steam: { ok: false, count: 0 }, igdb: { linked: false, configured: false, ok: false, count: 0 } } }, 502);
+  }
 });
 
 // ---------- friends' reviews (1-10 with decimals + text) ----------

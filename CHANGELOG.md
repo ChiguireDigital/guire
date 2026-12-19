@@ -2,6 +2,28 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.14.0] - 2026-12-19
+
+Big collection update: **Mis juegos** becomes a personal cross-platform repertoire and **Juegos externos** adds a global IGDB + Steam catalog with notes, reviews and tracking.
+
+### Added/Changed
+
+- **Collection tabs:** `/juegos` now has **Mis juegos** (Steam library + added external games) and **Juegos externos** (global catalog search), backed by `GET /api/collection`, `PUT/DELETE /api/collection/:source/:sourceId`, `POST /api/collection` and `GET /api/catalog/search`.
+- **Personal collection (`collection_entries`):** local SQLite table storing status (`played`, `playing`, `completed`, `backlog`, `wishlist`, `dropped`), 1–10 rating, platform, hours, review, private notes, source (`steam` / `igdb`), art/metadata and timestamps. Owned Steam games (`external = 0`) attach notes to the library game; other games (`external = 1`) form the external repertoire. IGDB results with a `steamAppid` owned on Steam merge into the Steam entry. Inputs are validated/sanitized (rating/hours/status, allowed image/source hosts, length caps).
+- **Steam games get personal notes:** notebook button on every card in **Mis juegos** and a **Nota personal** panel on the game detail page (`/api/games/:appid` returns `collectionEntry`; `/api/games` returns `entry` per game).
+- **Global catalog UI:** debounced search with popular results on empty query (IGDB popular + Steam top sellers), source badges (IGDB / Steam), owned/in-collection states, "Agregar a Mis juegos" / "Añadir nota" / "Editar en Mis juegos", responsive 5→4→3→2→1 column grid, IGDB attribution (`Datos de juegos: IGDB.com · Steam`) and clear notices when IGDB is not configured/linked or one source fails. Catalog results are deduplicated by Steam appid (IGDB result wins).
+- **Entry editor modal:** cover + metadata, status select, rating, platform suggestions, hours, review, private notes, save/delete, validation, Escape/overlay close, mobile layout. New i18n keys in es/en/pt/fr/de (one extra key `collection.openSource`).
+- **Güire Cloud 1.4.0:** `GET /igdb/status`, `POST /igdb/search` (Bearer token, 90 req/min per IP, 4 req/s IGDB throttle, Twitch OAuth token cache in `meta`, D1 `igdb_cache` with 12 h search / 6 h popular TTL), `GET/POST /admin/api/igdb` (Twitch credential validation, secret kept in D1, optional `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` Worker secrets). Creator panel adds **Catálogo IGDB** section and nav item with connection status/help/steps. `igdb_cache` table added to `schema.sql` and created in production D1.
+- **CSP:** local API allows IGDB images (`https://images.igdb.com`).
+- **Backloggd:** research only; no scraper bundled (Terms of Service "access through the interface we provide" and robots.txt disallow user game/log/API paths). Documented in `docs/BACKLOGGD.md`.
+- **Docs:** release notes, README, GUIA, MVP, THIRD_PARTY_NOTICES, cloudflare README and `.dev.vars.example` updated. 808 locale keys per language (+76 keys per locale over 0.13.3).
+- **Smoke test:** expects 0.14.0 and adds a 75th assertion: **Collection: External games tab opens the global catalog search**.
+
+### Tests
+
+- `smoke-09.mjs` 75/75; web `tsc --noEmit` clean; collection API 21/21; collection UI 21/21; linked IGDB path 10/10; responsive 20/20; Worker IGDB harness 16/16; admin IGDB UI 7/7; `shots.mjs` 19 with 0 console errors.
+- Installed update 0.13.3 → 0.14.0 and final relaunch recorded in `docs/MVP.md`.
+
 ## [0.13.3] - 2026-12-19
 
 - **Home focus card squared:** `.home-recent .last-played-card` now uses `border-radius: 0` (the Jugando ahora / Último jugado card has sharp corners instead of rounded borders). Size, alignment and live playing/closed switching are unchanged.
@@ -722,6 +744,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.14.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.0
 [0.13.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.3
 [0.13.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.2
 [0.13.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.1

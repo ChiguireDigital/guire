@@ -74,4 +74,4 @@ SOFTWARE.
 
 ## Data and trademarks
 
-Güire is not affiliated with Valve or Steam. Steam is a trademark of Valve Corporation. Game data and images are obtained from the Steam Web API and the Steam store and are not redistributed with the app.
+Güire is not affiliated with Valve, Steam, Twitch, IGDB or Backloggd. Steam is a trademark of Valve Corporation; Twitch and IGDB are trademarks of their respective owners. Game data and images are obtained at runtime from the Steam Web API, the Steam store and (when configured by the creator) the IGDB.com API under the Twitch Developer Services Agreement; they are not redistributed with the app. The global game catalog uses data from **IGDB.com** with attribution in the app's catalog screen. Personal collection data (notes, reviews, ratings, platform and hours added by the user) is stored only in the local SQLite database on the user's device.

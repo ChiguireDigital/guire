@@ -1,0 +1,224 @@
+import { useEffect, useId, useState } from 'react';
+import type { FormEvent } from 'react';
+import { AlertCircle, Check, ExternalLink, Loader2, Lock, Trash2, X } from 'lucide-react';
+import { api } from '../api';
+import { openExternal } from '../external';
+import { useI18n } from '../i18n';
+import { useApp } from '../store';
+import { Cover } from './Bits';
+
+export const COLLECTION_STATUSES = ['played', 'playing', 'completed', 'backlog', 'wishlist', 'dropped'] as const;
+
+export type EntryInitial = {
+  source: 'steam' | 'igdb';
+  sourceId: string;
+  steamAppid?: number | null;
+  igdbId?: number | null;
+  name: string;
+  coverImage?: string | null;
+  headerImage?: string | null;
+  iconUrl?: string | null;
+  releaseYear?: number | null;
+  genres?: string[];
+  platforms?: string[];
+  summary?: string;
+  sourceUrl?: string | null;
+  owned?: boolean;
+};
+
+const PLATFORM_SUGGESTIONS = [
+  'PC', 'Steam Deck', 'Windows', 'macOS', 'Linux', 'PlayStation 5', 'PlayStation 4', 'PlayStation 3',
+  'Xbox Series X|S', 'Xbox One', 'Xbox 360', 'Nintendo Switch', 'Nintendo Switch 2', 'Nintendo 3DS',
+  'Mobile', 'Retro', 'Other',
+];
+
+export default function EntryEditor({ initial, entry, onClose, onSaved, onDeleted }: {
+  initial: EntryInitial;
+  entry?: any | null;
+  onClose: () => void;
+  onSaved: (entry: any, entries?: any[]) => void;
+  onDeleted?: (entries?: any[]) => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useApp();
+  const fid = useId();
+  const [status, setStatus] = useState<string>(entry?.status || 'played');
+  const [rating, setRating] = useState<string>(entry?.rating != null ? String(entry.rating) : '');
+  const [platform, setPlatform] = useState<string>(entry?.platform || '');
+  const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
+  const [review, setReview] = useState<string>(entry?.review || '');
+  const [notes, setNotes] = useState<string>(entry?.notes || '');
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const busy = saving || deleting;
+  const isOwned = !!(entry ? !entry.external : initial.owned);
+  const source = entry ? entry.source : initial.source;
+  const sourceId = entry ? entry.sourceId : initial.sourceId;
+  const coverAppid = initial.steamAppid || (initial.source === 'steam' ? initial.sourceId : 0);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !busy) onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, busy]);
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setError(null);
+    const r = rating.trim().replace(',', '.');
+    if (r !== '') {
+      const n = Number(r);
+      if (!Number.isFinite(n) || n < 1 || n > 10) { setError(t('collection.errorRating')); return; }
+    }
+    const h = hours.trim().replace(',', '.');
+    if (h !== '') {
+      const n = Number(h);
+      if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
+    }
+    setSaving(true);
+    try {
+      const body: any = {
+        status,
+        rating: r === '' ? null : Number(r),
+        platform: platform.trim(),
+        hours: h === '' ? null : Number(h),
+        review: review.trim(),
+        notes: notes.trim(),
+      };
+      if (initial.name) body.name = initial.name;
+      if (initial.steamAppid != null) body.steamAppid = initial.steamAppid;
+      if (initial.igdbId != null) body.igdbId = initial.igdbId;
+      if (initial.coverImage !== undefined) body.coverImage = initial.coverImage;
+      if (initial.headerImage !== undefined) body.headerImage = initial.headerImage;
+      if (initial.iconUrl !== undefined) body.iconUrl = initial.iconUrl;
+      if (initial.releaseYear !== undefined) body.releaseYear = initial.releaseYear;
+      if (initial.genres !== undefined) body.genres = initial.genres;
+      if (initial.platforms !== undefined) body.platforms = initial.platforms;
+      if (initial.summary !== undefined) body.summary = initial.summary;
+      if (initial.sourceUrl !== undefined) body.sourceUrl = initial.sourceUrl;
+      const res = await api(`/api/collection/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, { method: 'PUT', body });
+      toast(t('collection.savedToast'), 'ok');
+      onSaved(res.entry, res.entries || [res.entry]);
+    } catch (err: any) {
+      setError(err?.message || t('collection.errorSave'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function remove() {
+    setError(null);
+    setDeleting(true);
+    try {
+      const res = await api(`/api/collection/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
+      toast(t(entry?.external ? 'collection.deletedToast' : 'collection.deletedNoteToast'), 'ok');
+      onDeleted?.(res.entries || []);
+    } catch (err: any) {
+      setError(err?.message || t('collection.errorDelete'));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const metaBits = [
+    initial.releaseYear ? String(initial.releaseYear) : '',
+    (initial.genres || []).slice(0, 3).join(', '),
+    (initial.platforms || []).slice(0, 3).join(', '),
+  ].filter(Boolean);
+
+  return (
+    <div className="overlay entry-overlay" onClick={() => { if (!busy) onClose(); }}>
+      <div className="modal entry-modal" role="dialog" aria-modal="true" aria-labelledby="entry-modal-title" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="icon-btn modal-close" onClick={onClose} disabled={busy} aria-label={t('common.close')}><X size={17} /></button>
+
+        <div className="entry-head">
+          <div className="entry-cover-wrap">
+            <Cover appid={coverAppid} name={initial.name} iconUrl={initial.iconUrl} coverUrl={initial.coverImage} headerImage={initial.headerImage} className="entry-cover" eager />
+          </div>
+          <div className="entry-info">
+            <div className="kicker gold">{entry ? t('collection.modalKickerEdit') : t('collection.modalKickerAdd')}</div>
+            <h2 id="entry-modal-title" className="modal-title">{entry ? t('collection.modalTitleEdit') : t('collection.modalTitleAdd')}</h2>
+            <div className="entry-game-name">{initial.name}</div>
+            {metaBits.length > 0 && <div className="entry-game-meta">{metaBits.join(' · ')}</div>}
+            <div className="entry-tags">
+              {isOwned
+                ? <span className="tag gold"><Check size={10} /> {t('catalog.inLibrary')}</span>
+                : <span className="tag">{t(source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}</span>}
+              {initial.sourceUrl && (
+                <button type="button" className="entry-source-link" onClick={(e) => openExternal(initial.sourceUrl!, e)}>
+                  <ExternalLink size={12} /> {t('collection.openSource', { source: source === 'igdb' ? t('games.externalPillIgdb') : t('games.externalPillSteam') })}
+                </button>
+              )}
+            </div>
+            {initial.summary && <p className="entry-summary">{initial.summary}</p>}
+          </div>
+        </div>
+
+        <p className="entry-lead">{t('collection.modalLead')} <span className="entry-private"><Lock size={11} /> {t('collection.privateHint')}</span></p>
+
+        <form className="entry-form" onSubmit={save}>
+          <div className="entry-grid entry-grid-3">
+            <label className="entry-field" htmlFor={`${fid}-status`}>
+              <span>{t('collection.statusLabel')}</span>
+              <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={busy}>
+                {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
+              </select>
+            </label>
+            <label className="entry-field" htmlFor={`${fid}-rating`}>
+              <span>{t('collection.ratingLabel')}</span>
+              <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
+            </label>
+            <label className="entry-field" htmlFor={`${fid}-platform`}>
+              <span>{t('collection.platformLabel')}</span>
+              <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
+              <datalist id={`${fid}-platforms`}>
+                {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
+              </datalist>
+            </label>
+          </div>
+
+          <div className="entry-grid entry-grid-2">
+            <label className="entry-field" htmlFor={`${fid}-hours`}>
+              <span>{t('collection.hoursLabel')}</span>
+              <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+            </label>
+          </div>
+
+          <label className="entry-field" htmlFor={`${fid}-review`}>
+            <span>{t('collection.reviewLabel')}</span>
+            <textarea id={`${fid}-review`} className="entry-textarea" rows={3} maxLength={4000} placeholder={t('collection.reviewPlaceholder')} value={review} onChange={(e) => setReview(e.target.value)} disabled={busy} />
+          </label>
+
+          <label className="entry-field" htmlFor={`${fid}-notes`}>
+            <span>{t('collection.notesLabel')}</span>
+            <textarea id={`${fid}-notes`} className="entry-textarea" rows={2} maxLength={2000} placeholder={t('collection.notesPlaceholder')} value={notes} onChange={(e) => setNotes(e.target.value)} disabled={busy} />
+          </label>
+
+          {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}
+
+          <div className="entry-actions">
+            {entry && (
+              <button type="button" className="btn btn-danger entry-delete" onClick={remove} disabled={busy}>
+                <Trash2 size={13} /> {entry.external ? t('collection.delete') : t('collection.deleteNote')}
+              </button>
+            )}
+            <div className="entry-actions-right">
+              <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
+              <button type="submit" className="btn btn-accent entry-save" disabled={busy}>
+                {saving ? <Loader2 size={13} className="spin" /> : <Check size={13} />}
+                {saving ? t('collection.saving') : t('collection.save')}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

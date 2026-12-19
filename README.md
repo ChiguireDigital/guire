@@ -22,7 +22,7 @@ A desktop app for Windows that brings together your Steam playtime, achievements
 
 ## Description
 
-Güire connects to your Steam account through **Steam OpenID** and shows your activity in one place: playtime by day, week, month, and year, achievements and platinums by year, your full library, per-game details, and library comparison with friends.
+Güire connects to your Steam account through **Steam OpenID** and shows your activity in one place: playtime by day, week, month, and year, achievements and platinums by year, your full library, per-game details, and library comparison with friends. Beyond Steam, **Mis juegos** is your personal cross-platform repertoire: search the global catalog (IGDB + Steam store) in **Juegos externos**, add any game, and keep your own status, rating, hours, review and private notes.
 
 It also includes a **demo account** with sample data so you can try the app without connecting Steam. The interface is available in **Spanish, English, Portuguese (Brazil), French, and German**; new installations open in English, and any language already saved on the computer (including Spanish) is kept. The app uses its own borderless window with a base size of 1200 × 740.
 
@@ -56,12 +56,21 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 
 - **Home:** summary with total hours, most-played game, playtime by day/week/month/year with Top 5, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
-- **My games:** library in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, and achievement progress.
-- **Detail:** game sheet with art, achievement plan, and achievement list with real icons.
+- **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges.
+- **External games:** global catalog search (IGDB, the same metadata source Backloggd uses, plus the Steam store) to add any game from any platform to **Mis juegos** with status, 1–10 rating, platform, hours, review and private notes. Falls back to Steam store search when IGDB is not configured yet.
+- **Detail:** game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel for the game in your collection.
 - **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.14.0
+
+- **Personal collection beyond Steam:** **Colección** now has **Mis juegos** and **Juegos externos**. Search the global catalog (IGDB + Steam store), add any game (including unreleased or console-only titles such as *GTA VI*) to **Mis juegos**, and give it a status (Played, Playing, Completed, Pending, Wishlist, Dropped), 1–10 rating, platform, hours, review and private notes.
+- **Notes for every game:** Steam library games can also have personal notes from the notebook button on each card or the **Personal note** panel on the game detail page. External games are merged into the same repertoire view with search, filters, sorting, edit and remove; an IGDB game you already own on Steam merges into your Steam entry instead of duplicating it.
+- **Güire Cloud 1.4.0 (IGDB proxy):** the creator panel has a **Catálogo IGDB** section to connect Twitch credentials (validated live, secret stored only in D1 and never sent to the app), with OAuth token cache, 4 req/s throttle and D1 result cache. Without credentials, the app still searches and adds Steam store games and explains that the global catalog is not connected yet.
+- **Backloggd import research:** no Backloggd scraper is bundled; Backloggd's Terms of Service and `robots.txt` restrict automated access to its pages and internal API. The research and recommended compliant migration paths (CSV/JSON import, partnership) are documented in [`docs/BACKLOGGD.md`](docs/BACKLOGGD.md).
+- **Design refinements** across the collection tabs, catalog cards, entry editor modal and game detail personal-note panel, with responsive layouts.
 
 ## What's new in 0.13.3
 

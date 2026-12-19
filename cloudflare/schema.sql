@@ -139,3 +139,10 @@ CREATE TABLE IF NOT EXISTS social_sessions (
   PRIMARY KEY (steamid, appid, started_at)
 );
 CREATE INDEX IF NOT EXISTS idx_social_sessions_ended ON social_sessions(ended_at);
+
+-- Global catalog cache 1.4.0: IGDB search/popular results (TTL) so repeated queries do not spend Twitch rate limits
+CREATE TABLE IF NOT EXISTS igdb_cache (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);

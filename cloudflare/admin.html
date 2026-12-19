@@ -380,6 +380,17 @@
   .pass-form .pass-actions { grid-column:1 / -1; display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:2px; }
   .pass-form .err, .pass-form .ok-msg { grid-column:1 / -1; margin-top:0; }
 
+  /* ---------- IGDB catalog ---------- */
+  .igdb-grid { display:grid; grid-template-columns:minmax(0,.85fr) minmax(0,1.15fr); gap:30px; align-items:start; }
+  .igdb-form { display:grid; grid-template-columns:1fr 1fr; gap:12px; align-items:end; }
+  .igdb-form .field { min-width:0; }
+  .igdb-form .pass-actions { grid-column:1 / -1; display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:2px; }
+  .igdb-form .err, .igdb-form .ok-msg { grid-column:1 / -1; margin-top:0; }
+  .igdb-status { display:inline-flex; align-items:center; gap:7px; height:28px; padding:0 10px; border:1px solid var(--line); border-radius:999px; font-family:var(--font-mono); font-size:9.5px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); background:rgba(243,234,226,.03); white-space:nowrap; }
+  .igdb-status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; opacity:.9; }
+  .igdb-status.ok { color:var(--green); border-color:rgba(123,201,160,.36); background:rgba(123,201,160,.07); }
+  .igdb-status.off { color:var(--gold-2); border-color:rgba(217,179,108,.42); background:rgba(217,179,108,.07); }
+
   .page-foot { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; padding-top:6px; color:var(--faint); font-family:var(--font-mono); font-size:9.5px; letter-spacing:.04em; }
 
   /* ---------- Lightbox, toast, responsive ---------- */
@@ -397,7 +408,7 @@
     .usage-ring-wrap { flex-direction:row; align-items:center; gap:20px; }
     .usage-ring-meta { margin-top:0; border-top:0; padding-top:0; grid-template-columns:1fr; gap:9px; flex:1; }
     .usage-ring-meta > div { text-align:left; }
-    .security-grid { grid-template-columns:1fr; gap:18px; }
+    .security-grid, .igdb-grid { grid-template-columns:1fr; gap:18px; }
   }
   @media (max-width:980px) {
     .sidebar { position:fixed; left:0; top:0; transform:translateX(-102%); transition:transform .24s var(--ease); box-shadow:24px 0 70px rgba(0,0,0,.55); }
@@ -427,7 +438,7 @@
     .usage-ring-meta > div { text-align:center; }
     .emg-row { grid-template-columns:1fr; gap:3px; }
     .emg-quick .btn { width:100%; }
-    .pass-form { grid-template-columns:1fr; }
+    .pass-form, .igdb-form { grid-template-columns:1fr; }
     .tb-right .btn span { display:none; }
     .tb-right .btn { padding:0 9px; }
     .crumbs { max-width:150px; }
@@ -532,6 +543,11 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12H7l-3 3V5Z"/><path d="M8 9h8M8 13h5"/></svg>
           <span>Reportes</span>
           <span class="nav-count" id="navReportsCount" hidden>0</span>
+        </a>
+        <a class="nav-item" href="#igdb" data-nav="igdb" data-label="CATÁLOGO IGDB">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.5 4 5.5 4 9s-1.4 6.5-4 9c-2.6-2.5-4-5.5-4-9s1.4-6.5 4-9Z"/></svg>
+          <span>Catálogo IGDB</span>
+          <span class="nav-dot" id="navIgdbDot" hidden></span>
         </a>
         <div class="nav-label">CUENTA</div>
         <a class="nav-item" href="#security" data-nav="security" data-label="SEGURIDAD">
@@ -730,6 +746,41 @@
           </div>
         </section>
 
+        <!-- ============ IGDB CATALOG ============ -->
+        <section class="panel igdb-panel" id="igdb" aria-labelledby="igdbTitle">
+          <div class="panel-head">
+            <div>
+              <div class="kicker gold">CATÁLOGO GLOBAL · IGDB</div>
+              <h2 class="panel-title" id="igdbTitle">Juegos externos y catálogo global</h2>
+              <p class="panel-sub">IGDB es la base de datos que usa Backloggd (API oficial de Twitch). Güire la usa para buscar juegos de cualquier plataforma y añadirlos a «Mis juegos». Sin credenciales, la app solo busca en la tienda de Steam.</p>
+            </div>
+            <span class="igdb-status off" id="igdbStatus">Sin configurar</span>
+          </div>
+          <div class="igdb-grid">
+            <div class="emg-box">
+              <h3>Cómo obtener las credenciales (gratis)</h3>
+              <ol class="emg-steps">
+                <li>Entra a <a href="https://dev.twitch.tv/console/apps" target="_blank" rel="noopener noreferrer">dev.twitch.tv/console/apps</a> con tu cuenta de Twitch (con 2FA).</li>
+                <li>Pulsa <b>Register Your Application</b>. Nombre: <span class="mono">Güire</span>; URL de redirección: <span class="mono">http://localhost</span>; categoría: <b>Application Integration</b>; tipo de cliente: <b>Confidential</b>.</li>
+                <li>Copia el <b>Client ID</b> y genera un <b>Client Secret</b> (New Secret).</li>
+                <li>Pégalos aquí y pulsa <b>Guardar y probar</b>. Güire pide un token OAuth y valida las credenciales al instante.</li>
+              </ol>
+              <p class="emg-foot">El secreto se guarda en D1 (<span class="mono">meta</span>) y nunca se envía a la app. La API de IGDB es gratuita para uso no comercial bajo el acuerdo de desarrolladores de Twitch; acredita a IGDB.com en tu proyecto.</p>
+            </div>
+            <form id="igdbForm" class="igdb-form" autocomplete="off">
+              <div class="field"><label for="igdbClientId">Client ID de Twitch</label><input id="igdbClientId" type="text" required autocomplete="off" spellcheck="false" placeholder="Ej. abc123def456..."></div>
+              <div class="field"><label for="igdbClientSecret">Client Secret</label><input id="igdbClientSecret" type="password" autocomplete="new-password" placeholder="Déjalo vacío para conservar el actual"></div>
+              <div class="pass-actions">
+                <button id="igdbSave" class="btn accent sm" type="submit">Guardar y probar</button>
+                <button id="igdbClear" class="btn sm danger" type="button">Desconectar IGDB</button>
+                <span class="mono-dim" id="igdbSource">Sin credenciales</span>
+              </div>
+              <div id="igdbMsg" class="ok-msg" hidden></div>
+              <div id="igdbErr" class="err" hidden></div>
+            </form>
+          </div>
+        </section>
+
         <!-- ============ REPORTS ============ -->
         <section class="panel reports-panel" id="reports" aria-labelledby="reportsTitle">
           <div class="panel-head">
@@ -880,7 +931,7 @@
     var spy = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) { if (en.isIntersecting) setActiveNav(en.target.id); });
     }, { rootMargin: '-30% 0px -60% 0px', threshold: 0 });
-    ['overview', 'usage', 'emergency', 'reports', 'security'].forEach(function (id) {
+    ['overview', 'usage', 'emergency', 'reports', 'igdb', 'security'].forEach(function (id) {
       var el = document.getElementById(id); if (el) spy.observe(el);
     });
   }
@@ -1148,6 +1199,32 @@
     });
   }
 
+  function renderIgdb(d) {
+    var on = !!(d && d.configured);
+    var st = $('igdbStatus');
+    st.textContent = on ? 'Conectado' : 'Sin configurar';
+    st.className = 'igdb-status ' + (on ? 'ok' : 'off');
+    $('igdbClientId').value = (d && d.clientId) || '';
+    $('igdbClientSecret').value = '';
+    var keepSecret = !!(on && d && d.source === 'db');
+    $('igdbClientSecret').required = !keepSecret;
+    $('igdbClientSecret').placeholder = keepSecret ? 'Déjalo vacío para conservar el actual' : 'Client Secret de Twitch';
+    $('igdbSource').textContent = d && d.source === 'db' ? 'Guardado en D1 · meta' : (d && d.source === 'env' ? 'Variables del Worker' : 'Sin credenciales');
+    $('igdbClear').disabled = !(d && d.source === 'db');
+    var dot = $('navIgdbDot');
+    if (dot) dot.hidden = on;
+    if (d && d.source === 'db') $('igdbClientId').readOnly = false;
+  }
+
+  async function loadIgdb() {
+    try { var d = await api('/admin/api/igdb'); renderIgdb(d); }
+    catch (e) {
+      if (e.status === 401) return;
+      $('igdbStatus').textContent = 'No disponible';
+      $('igdbStatus').className = 'igdb-status off';
+    }
+  }
+
   async function load(silent) {
     if (!silent) { $('refreshBtn').disabled = true; }
     try {
@@ -1157,6 +1234,7 @@
       renderStats(data);
       renderUsage(data);
       renderFeedback();
+      loadIgdb();
     } catch (e) {
       if (e.status === 401) { showLogin(''); return; }
       if (!silent) toast(e.message || 'No se pudo cargar el panel.');
@@ -1193,6 +1271,37 @@
     state.filter = b.getAttribute('data-filter') || 'all';
     Array.prototype.forEach.call(document.querySelectorAll('.filter'), function (x) { x.classList.toggle('on', x === b); });
     renderFeedback();
+  });
+
+  $('igdbForm').addEventListener('submit', async function (ev) {
+    ev.preventDefault();
+    var msg = $('igdbMsg'); var err = $('igdbErr'); var btn = $('igdbSave');
+    msg.hidden = true; err.hidden = true;
+    var body = { clientId: $('igdbClientId').value.trim() };
+    var secret = $('igdbClientSecret').value.trim();
+    if (secret) body.clientSecret = secret;
+    btn.disabled = true;
+    try {
+      var d = await api('/admin/api/igdb', { method: 'POST', body: body });
+      renderIgdb(d);
+      msg.textContent = 'IGDB conectado. El catálogo global ya está disponible en la app.'; msg.hidden = false;
+      toast('IGDB conectado.');
+    } catch (e) {
+      err.textContent = e.message || 'No se pudo conectar IGDB.'; err.hidden = false;
+    } finally { btn.disabled = false; }
+  });
+
+  $('igdbClear').addEventListener('click', async function () {
+    if (!window.confirm('¿Desconectar IGDB? La app dejará de mostrar el catálogo global hasta que vuelvas a conectar credenciales.')) return;
+    var msg = $('igdbMsg'); var err = $('igdbErr'); var btn = $('igdbClear');
+    msg.hidden = true; err.hidden = true; btn.disabled = true;
+    try {
+      var d = await api('/admin/api/igdb', { method: 'POST', body: { clear: true } });
+      renderIgdb(d);
+      toast('IGDB desconectado.');
+    } catch (e) {
+      err.textContent = e.message || 'No se pudo desconectar IGDB.'; err.hidden = false; btn.disabled = false;
+    }
   });
 
   $('passForm').addEventListener('submit', async function (ev) {

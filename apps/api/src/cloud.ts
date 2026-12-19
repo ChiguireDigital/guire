@@ -232,6 +232,23 @@ export function deleteCloudChallenge(userId: number, challengeId: number): Promi
   return socialRequest(userId, `/social/challenges/${Number(challengeId)}`, { method: 'DELETE' });
 }
 
+// ---------- Global catalog (IGDB via Worker proxy; credentials stay in the Worker) ----------
+export function searchCloudIgdb(userId: number, q: string, limit = 24): Promise<CloudResult> {
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body: { q, limit }, timeoutMs: 12000 });
+}
+
+export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {
+  if (!CLOUD_URL) return { ok: false, configured: false };
+  try {
+    const res = await fetch(CLOUD_URL + '/igdb/status', { signal: AbortSignal.timeout(5000) });
+    let data: any = null;
+    try { data = await res.json(); } catch { /* noop */ }
+    return { ok: res.ok, configured: !!data?.configured };
+  } catch {
+    return { ok: false, configured: false };
+  }
+}
+
 export async function fetchCloudChallengeScreenshot(userId: number, challengeId: number, replyId: number): Promise<{ contentType: string; bytes: Buffer } | null> {
   const sync = getCloudSync(userId);
   if (!CLOUD_URL || !sync) return null;

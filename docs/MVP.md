@@ -1,6 +1,6 @@
-# Güire 0.13.3 - Scope, architecture, and status
+# Güire 0.14.0 - Scope, architecture, and status
 
-Güire is a free, open-source desktop app for Windows that brings together the playtime, achievements, and library of a Steam account (hours by day/week/month/year, achievements, platinums, library, and comparison with friends). **0.8.0 "Self-contained"** was the first public release, **0.8.1** enabled the updater in the installed app, **0.8.2** fixed the `node.exe` lock on update, and **0.9.0** renews the interface and adds support features: borderless window at 1200 × 740, new logo, more legible typography, Now Playing, daily usage meter, problem reports with screenshots, and configurable support (Yape, Plin, PayPal, Ko-fi).
+Güire is a free, open-source desktop app for Windows that brings together the playtime, achievements, and library of a Steam account (hours by day/week/month/year, achievements, platinums, library, and comparison with friends). **0.8.0 "Self-contained"** was the first public release, **0.8.1** enabled the updater in the installed app, **0.8.2** fixed the `node.exe` lock on update, and **0.9.0** renews the interface and adds support features: borderless window at 1200 × 740, new logo, more legible typography, Now Playing, daily usage meter, problem reports with screenshots, and configurable support (Yape, Plin, PayPal, Ko-fi). **0.14.0 "Personal repertoire"** turns the collection into a cross-platform personal repertoire: **Mis juegos** + **Juegos externos** (IGDB official catalog + Steam store), private status/rating/platform/hours/review/notes for any game, and Worker 1.4.0 IGDB proxy with credentials managed from the creator panel.
 
 ## 1. Release goals
 
@@ -9,6 +9,7 @@ Güire is a free, open-source desktop app for Windows that brings together the p
 - **Multi-device:** hours by day/game sync between PC and laptop through Güire Cloud without duplicating deltas.
 - **Convenient updates:** an **Update** button in the app that validates an Ed25519 signature and updates from GitHub Releases.
 - **Privacy:** the Steam key lives only on the server; SQLite, session, and logs stay local; the cloud stores only aggregated hours.
+- **Personal repertoire:** any game (Steam or other platforms) can be added from the global catalog with private notes, review, rating, status and platform; no Backloggd scraping (research in `docs/BACKLOGGD.md`).
 
 ## 2. Architecture
 
@@ -116,6 +117,13 @@ On each `POST /sync/playtime` (Bearer token):
 
 Full and light sync both call this step. If the Worker responds 401 (revoked token), the client deletes its local link and Settings invites the user to sign in with Steam again.
 
+### Global catalog (Worker 1.4.0)
+
+- `GET /igdb/status` returns `{ ok, configured, provider: 'IGDB', source }` without exposing credentials. `POST /igdb/search` requires a Bearer sync token, accepts `{ q, limit? }`, throttles IGDB to one request every 270 ms, validates Twitch OAuth tokens stored in D1 `meta` (`igdb_access_token`, `igdb_token_expires`, `igdb_token_client`) and caches normalized results in D1 `igdb_cache` (12 h search, 6 h popular). `normalizeIgdbGame` extracts name, summary, release year, cover/header images (`images.igdb.com`), genres, platforms, community rating, IGDB URL and Steam appid from `external_games` (`category`/`external_game_source` = 1).
+- Credentials: `meta.igdb_client_id` + `meta.igdb_client_secret` configured from the creator panel **Catálogo IGDB** (`GET/POST /admin/api/igdb`, POST validates against `https://id.twitch.tv/oauth2/token` before saving and never returns the secret; `{ clear: true }` disconnects), or optional Worker secrets `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET` when D1 has none. The creator panel shows status (Conectado / Sin configurar), source (D1 / variables del Worker), a setup guide, and a nav indicator until configured. `igdb_cache` is in `schema.sql` and was created in production D1 (existing `meta`, `tokens`, `challenges` preserved).
+- Local API (`apps/api/src/collection.ts`): `GET /api/collection`, `PUT /api/collection/:source/:sourceId`, `POST /api/collection`, `DELETE /api/collection/:source/:sourceId`, `GET /api/catalog/search?q=&lang=` (Steam storesearch/top-sellers cached 5/30 min + IGDB via `searchCloudIgdb`; IGDB results dedupe Steam duplicates by appid; results annotate `owned`, `entry` and source status `{ steam, igdb: { linked, configured, ok, count, error? } }`). `hasCloudSync` users call IGDB with their sync token; unlinked/demo users get Steam results plus the IGDB notice. `upsertCollectionEntry` resolves identity: owned Steam appid → `source='steam', external=0`; other games → `external=1`; an IGDB game whose `steamAppid` is owned merges into the owned Steam entry. Art/source URLs are restricted to IGDB/Steam hosts; text, rating (1–10 or null), hours (0–1e6 or null), status (`played`, `playing`, `completed`, `backlog`, `wishlist`, `dropped`) and list fields are validated/capped. `/api/games` attaches `entry` to owned Steam games; `/api/games/:appid` returns `collectionEntry`; `img-src` CSP adds `https://images.igdb.com`.
+- Web (`Games.tsx`, `CatalogPanel.tsx`, `EntryEditor.tsx`, `GameDetail.tsx`): `/juegos` keeps the original 6-column Steam ledger under **Mis juegos** and adds **Juegos externos** (`?tab=externos`). External cards open the entry editor; Steam cards keep normal navigation plus a notebook button; the editor has cover/metadata, status, rating, platform suggestions, hours, review, notes, save/delete (private/local hint). The game detail page adds a **Nota personal** panel. New translation keys exist in es/en/pt/fr/de; status labels avoid the word "backlog" in the UI.
+
 ### Support services (Worker 1.2.3)
 
 - **Updater mirror 1.2.3:** `GET /updates/latest.json` fetches `https://github.com/ChiguireDigital/guire/releases/latest/download/latest.json`, validates `version`/`platforms.windows-x86_64.signature`, rewrites the platform URL to `/updates/download/<version>`, and stores the upstream manifest in `config['updater_manifest']`. If GitHub fails, it serves the last valid cached manifest with header `x-guire-update-source: cache`. `GET /updates/download/<version>` (strict `\d+\.\d+\.\d+` check) proxies `Guire_<version>_x64-setup.exe` from GitHub Releases with `content-length`, `content-disposition`, and immutable caching. Installation still requires Tauri's Ed25519 signature verification on the client.
@@ -143,6 +151,7 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 - `games` (`cover_image`, `card_image`, `hero_image`, `header_image`, `art_version`), `user_games`, `achievements_catalog`, `user_achievements`, `game_sync_state`: library, art, prices, and achievements. Index `idx_user_games_user_hours (user_id, playtime_forever DESC)`.
 - `play_events`: minutes per user/game/day; source of truth for hours by interval and synced with the cloud.
 - `snapshots`, `friends`, `badges`, `app_cache`, `supports`, `cloud_sync`, `devices`, `desktop_sessions`.
+- `collection_entries` (0.14.0): `(user_id, source, source_id)` primary key with `steam_appid`, `igdb_id`, name, `cover_url`, `header_url`, `icon_url`, `release_year`, `genres`, `platforms`, `summary`, `source_url`, `external`, `status`, `rating`, `review`, `notes`, `platform`, `hours`, `created_at`, `updated_at`; index on `(user_id, external)`. Owned Steam notes use `source='steam'`, `external=0`; external repertoire games use `external=1` (`source='steam'` for Steam store games, `source='igdb'` for IGDB games). Local-only, preserved across updates.
 - The demo account (synthetic SteamID `76561198990000001`) is regenerated daily and is not synced with the cloud.
 
 ## 7. Security and privacy
@@ -152,6 +161,7 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 - The proxy restricts Steam prefixes and methods (`GET`).
 - The app verifies the Ed25519 signature of the update installer before running it.
 - The full library, achievements, friends, and profile are not sent to the cloud: only SteamID, tokens, and playtime events. Problem reports only include the text, optional screenshot, version, screen, and SteamID if signed in.
+- Personal collection entries (external games, notes, reviews, ratings, platforms, hours) stay in local SQLite and are never uploaded to Güire Cloud. IGDB Client Secret lives only in D1/Worker secrets; the app only calls the authenticated `/igdb/search` proxy with its sync token and receives normalized results. Catalog search sends only the search text. No Backloggd endpoint is called and no Backloggd scraper is bundled (see `docs/BACKLOGGD.md`).
 - The usage meter stores only the UTC day and the number of requests; it does not record IPs or identities.
 - The creator panel requires a session for all `/admin/api/*` routes except login; the password is stored as a SHA-256 hash and never in plaintext. Reports with screenshots are only shown inside the authenticated panel.
 

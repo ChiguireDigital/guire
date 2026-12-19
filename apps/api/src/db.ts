@@ -210,6 +210,33 @@ CREATE TABLE IF NOT EXISTS cloud_sync (
   token TEXT,
   linked_at INTEGER
 );
+CREATE TABLE IF NOT EXISTS collection_entries (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  steam_appid INTEGER,
+  igdb_id INTEGER,
+  name TEXT NOT NULL,
+  cover_url TEXT,
+  header_url TEXT,
+  icon_url TEXT,
+  release_year INTEGER,
+  genres TEXT,
+  platforms TEXT,
+  summary TEXT,
+  source_url TEXT,
+  external INTEGER NOT NULL DEFAULT 1,
+  status TEXT NOT NULL DEFAULT 'played',
+  rating REAL,
+  review TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  platform TEXT,
+  hours REAL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, source, source_id)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(user_id, external);
 `);
 
 // Lightweight migrations for databases created by earlier versions

@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Search, X } from 'lucide-react';
+import { Globe2, Library, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
-import { fmtPlaytime, fmtInt, getFormatLocale, pctLabel } from '../format';
+import { fmtPlaytime, fmtInt, fmtRating, getFormatLocale, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
+import CatalogPanel from '../components/CatalogPanel';
+import EntryEditor from '../components/EntryEditor';
+import type { EntryInitial } from '../components/EntryEditor';
 
-const GAMES_UI_KEY = 'guire_games_ui_v1';
+const GAMES_UI_KEY = 'guire_games_ui_v2';
 function loadGamesUi(): any {
   try { return JSON.parse(sessionStorage.getItem(GAMES_UI_KEY) || '{}') || {}; } catch { return {}; }
 }
@@ -19,20 +22,34 @@ const FILTERS = [
   { id: 'free', key: 'games.filterFree' },
 ];
 
+function isPlayedGame(g: any): boolean {
+  if (g.isExternal) return ['played', 'completed', 'playing', 'dropped'].includes(g.entry?.status || 'played') || Number(g.playtimeHours || 0) > 0;
+  return Number(g.playtimeHours || 0) > 0;
+}
+function isUnplayedGame(g: any): boolean {
+  if (g.isExternal) return ['backlog', 'wishlist'].includes(g.entry?.status || '') && !(Number(g.playtimeHours || 0) > 0);
+  return Number(g.playtimeHours || 0) <= 0;
+}
+
 export default function GamesPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
+  const tab: 'mine' | 'externos' = params.get('tab') === 'externos' ? 'externos' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
+  const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [err, setErr] = useState<string | null>(null);
   const initialUi = useRef(loadGamesUi());
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
   const [sort, setSort] = useState(initialUi.current.sort || 'hours');
+  const [editor, setEditor] = useState<{ initial: EntryInitial; entry: any | null } | null>(null);
   const restoredScroll = useRef(false);
   const scrollRef = useRef(Number(initialUi.current.scrollY || 0));
 
   useEffect(() => {
     api('/api/games').then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
+    api('/api/collection').then((res) => setCol(res)).catch(() => { setCol((c: any) => c || { entries: [], externalCount: 0 }); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -63,6 +80,7 @@ export default function GamesPage() {
   useEffect(() => {
     if (!data || restoredScroll.current) return;
     restoredScroll.current = true;
+    if (tab !== 'mine') return;
     const y = Number(initialUi.current.scrollY || 0);
     if (y <= 0) return;
     let cancelled = false;
@@ -97,26 +115,64 @@ export default function GamesPage() {
       window.removeEventListener('pointerdown', cancel);
       window.removeEventListener('keydown', onKey);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data]);
 
-  const games: any[] = data?.games || [];
+  const entries: any[] = col?.entries || [];
+  const steamEntryByAppid = useMemo(() => {
+    const m = new Map<number, any>();
+    for (const e of entries) {
+      if (e.source === 'steam' && !e.external) m.set(Number(e.sourceId), e);
+    }
+    return m;
+  }, [entries]);
+
+  const steamGames = useMemo(() => (data?.games || []).map((g: any) => ({
+    ...g,
+    isExternal: false,
+    entry: steamEntryByAppid.get(Number(g.appid)) || g.entry || null,
+  })), [data, steamEntryByAppid]);
+
+  const externalEntries = useMemo(() => entries.filter((e) => e.external).map((e) => ({
+    ...e,
+    appid: 0,
+    steamGameAppid: e.steamAppid || null,
+    isExternal: true,
+    isFree: false,
+    isFamily: false,
+    genres: e.genres || [],
+    platforms: e.platforms || [],
+    playtimeHours: e.hours != null ? Number(e.hours) : 0,
+    completion: null,
+    lastPlayed: null,
+    entry: e,
+  })), [entries]);
+
+  const allGames = useMemo(() => [...steamGames, ...externalEntries], [steamGames, externalEntries]);
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
-    const list = games.filter((g) => {
+    const list = allGames.filter((g: any) => {
       if (needle && !String(g.name).toLowerCase().includes(needle)) return false;
-      if (filter === 'played' && g.playtimeHours <= 0) return false;
-      if (filter === 'unplayed' && g.playtimeHours > 0) return false;
-      if (filter === 'achievements' && !g.completion) return false;
-      if (filter === 'free' && !g.isFree) return false;
+      if (filter === 'played' && !isPlayedGame(g)) return false;
+      if (filter === 'unplayed' && !isUnplayedGame(g)) return false;
+      if (filter === 'achievements' && (g.isExternal || !g.completion)) return false;
+      if (filter === 'free' && (g.isExternal || !g.isFree)) return false;
       return true;
     });
     const cp = [...list];
-    if (sort === 'hours') cp.sort((a, b) => b.playtimeHours - a.playtimeHours);
+    if (sort === 'hours') cp.sort((a, b) => Number(b.playtimeHours || 0) - Number(a.playtimeHours || 0));
     else if (sort === 'name') cp.sort((a, b) => String(a.name).localeCompare(String(b.name), getFormatLocale()));
     else if (sort === 'completion') cp.sort((a, b) => (b.completion?.pct || 0) - (a.completion?.pct || 0));
-    else if (sort === 'recent') cp.sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0));
+    else if (sort === 'recent') {
+      cp.sort((a, b) => {
+        const ta = a.isExternal ? Number(a.updatedAt || 0) : Number(a.lastPlayed || 0);
+        const tb = b.isExternal ? Number(b.updatedAt || 0) : Number(b.lastPlayed || 0);
+        return tb - ta;
+      });
+    }
     return cp;
-  }, [games, q, filter, sort]);
+  }, [allGames, q, filter, sort]);
 
   function updateQuery(value: string) {
     setQ(value);
@@ -125,98 +181,218 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  if (err) return <div className="panel"><Empty title={t('games.error')} text={err} /></div>;
+  function setTab(next: 'mine' | 'externos') {
+    if (next === tab) return;
+    persistUi(window.scrollY);
+    const p = new URLSearchParams(params);
+    if (next === 'externos') p.set('tab', 'externos'); else p.delete('tab');
+    setParams(p, { replace: true });
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
+  function applyEntries(nextEntries: any[]) {
+    setCol({ entries: nextEntries, externalCount: nextEntries.filter((e: any) => e.external).length });
+  }
+
+  function openSteamEditor(g: any) {
+    const entry = g.entry || null;
+    setEditor({
+      initial: {
+        source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid), igdbId: entry?.igdbId || null,
+        name: g.name, coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
+        releaseYear: entry?.releaseYear ?? null, genres: g.genres || [], platforms: entry?.platforms || [],
+        summary: entry?.summary || '', sourceUrl: entry?.sourceUrl || `https://store.steampowered.com/app/${g.appid}/`, owned: true,
+      },
+      entry,
+    });
+  }
+
+  function openExternalEditor(g: any) {
+    const entry = g.entry || null;
+    setEditor({
+      initial: {
+        source: g.source === 'igdb' ? 'igdb' : 'steam', sourceId: String(g.sourceId),
+        steamAppid: g.steamAppid || null, igdbId: g.igdbId || null,
+        name: g.name, coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
+        releaseYear: g.releaseYear ?? null, genres: g.genres || [], platforms: g.platforms || [],
+        summary: g.summary || '', sourceUrl: g.sourceUrl || null, owned: false,
+      },
+      entry,
+    });
+  }
+
+  if (err && !data) return <div className="panel"><Empty title={t('games.error')} text={err} /></div>;
   if (!data) return <div className="page-loader"><Loader text={t('games.loading')} /></div>;
 
-  const playedCount = games.filter((g) => g.playtimeHours > 0).length;
-  const meta = data.meta || { total: games.length, ownedCount: games.length, freeCount: 0, familyCount: 0 };
+  const playedCount = allGames.filter(isPlayedGame).length;
+  const unplayedCount = allGames.filter(isUnplayedGame).length;
+  const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
+  const totalAll = allGames.length;
 
   return (
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{t('games.kicker')}</div>
-          <h1 className="mast-title">{t('games.title')}</h1>
-          <p className="mast-sub">{t('games.sub')}</p>
+          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : t('games.kicker')}</div>
+          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : t('games.title')}</h1>
+          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : t('games.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{t('games.tag', { n: fmtInt(games.length) })}</span>
+          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : t('games.tag', { n: fmtInt(totalAll) })}</span>
         </div>
       </header>
 
-      <div className="library-bar">
-        <div className="lib-search">
-          <Search size={14} />
-          <input
-            value={q}
-            onChange={(e) => updateQuery(e.target.value)}
-            placeholder={t('games.searchPlaceholder')}
-            aria-label={t('games.searchAria')}
-          />
-          {q && <button type="button" className="icon-clear" onClick={() => updateQuery('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
-        </div>
-        <div className="filter-tabs" role="tablist" aria-label={t('games.filterAria')}>
-          {FILTERS.map((f) => (
-            <button type="button" key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
-              {t(f.key)}
-            </button>
-          ))}
-        </div>
-        <label className="sort-box">
-          <span className="k">{t('games.sortLabel')}</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
-            <option value="hours">{t('games.sortHours')}</option>
-            <option value="name">{t('games.sortName')}</option>
-            <option value="completion">{t('games.sortCompletion')}</option>
-            <option value="recent">{t('games.sortRecent')}</option>
-          </select>
-        </label>
+      <div className="collection-tabs" role="tablist" aria-label={t('games.tabsAria')}>
+        <button type="button" role="tab" aria-selected={tab === 'mine'} className={`col-tab ${tab === 'mine' ? 'on' : ''}`} onClick={() => setTab('mine')}>
+          <Library size={14} /> <span>{t('games.tabMine')}</span>
+          <span className="col-tab-count">{fmtInt(totalAll)}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={tab === 'externos'} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
+          <Globe2 size={14} /> <span>{t('games.tabExternal')}</span>
+        </button>
       </div>
 
-      <div className="lib-summary">
-        <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(games.length) })}</span>
-        <span>
-          {t('games.summaryOwned', { owned: fmtInt(meta.ownedCount) })}
-          {meta.familyCount > 0 ? t('games.summaryFamily', { n: fmtInt(meta.familyCount) }) : ''}
-          {meta.freeCount > 0 ? t('games.summaryFree', { n: fmtInt(meta.freeCount) }) : ''}
-        </span>
-        <span>{t('games.summaryPlayed', { n: fmtInt(playedCount) })}</span>
-        <span>{t('games.summaryUnplayed', { n: fmtInt(games.length - playedCount) })}</span>
-      </div>
-
-      {filtered.length === 0 ? (
-        <div className="panel game-empty">
-          <Empty
-            icon={<Search size={20} />}
-            title={t('games.emptyTitle')}
-            text={t('games.emptyText')}
-            action={<button className="btn btn-ghost btn-sm" onClick={() => { updateQuery(''); setFilter('all'); }}>{t('common.clearFilters')}</button>}
-          />
-        </div>
+      {tab === 'externos' ? (
+        <CatalogPanel entries={entries} lang={lang} onEdit={(initial, entry) => setEditor({ initial, entry })} />
       ) : (
-        <div className="game-grid">
-          {filtered.map((g, i) => (
-            <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`} onClick={() => persistUi(window.scrollY)}>
-              <div className="gcover-wrap">
-                <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
-                {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
-              </div>
-              <div className="gc-title">{g.name}</div>
-              <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
-              <div className="gc-meta">
-                <b>{fmtPlaytime(g.playtimeHours)}</b>
-                {g.completion ? (
-                  <>
-                    <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>
-                    <span className="pct">{pctLabel(g.completion.pct)}</span>
-                  </>
-                ) : (
-                  <span className="pct">{t('common.sinLogros')}</span>
-                )}
-              </div>
-            </Link>
-          ))}
-        </div>
+        <>
+          {externalEntries.length === 0 && (
+            <div className="collection-hint">
+              <Globe2 size={15} />
+              <span>{t('games.repertoireHint')}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setTab('externos')}>{t('games.repertoireCta')}</button>
+            </div>
+          )}
+
+          <div className="library-bar">
+            <div className="lib-search">
+              <Search size={14} />
+              <input
+                value={q}
+                onChange={(e) => updateQuery(e.target.value)}
+                placeholder={t('games.searchPlaceholder')}
+                aria-label={t('games.searchAria')}
+              />
+              {q && <button type="button" className="icon-clear" onClick={() => updateQuery('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
+            </div>
+            <div className="filter-tabs" role="tablist" aria-label={t('games.filterAria')}>
+              {FILTERS.map((f) => (
+                <button type="button" key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
+                  {t(f.key)}
+                </button>
+              ))}
+            </div>
+            <label className="sort-box">
+              <span className="k">{t('games.sortLabel')}</span>
+              <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
+                <option value="hours">{t('games.sortHours')}</option>
+                <option value="name">{t('games.sortName')}</option>
+                <option value="completion">{t('games.sortCompletion')}</option>
+                <option value="recent">{t('games.sortRecent')}</option>
+              </select>
+            </label>
+          </div>
+
+          <div className="lib-summary">
+            <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(totalAll) })}</span>
+            <span>
+              {t('games.summaryOwned', { owned: fmtInt(meta.ownedCount) })}
+              {meta.familyCount > 0 ? t('games.summaryFamily', { n: fmtInt(meta.familyCount) }) : ''}
+              {meta.freeCount > 0 ? t('games.summaryFree', { n: fmtInt(meta.freeCount) }) : ''}
+            </span>
+            <span>{t('games.summaryExternal', { n: fmtInt(externalEntries.length) })}</span>
+            <span>{t('games.summaryPlayed', { n: fmtInt(playedCount) })}</span>
+            <span>{t('games.summaryUnplayed', { n: fmtInt(unplayedCount) })}</span>
+          </div>
+
+          {filtered.length === 0 ? (
+            <div className="panel game-empty">
+              <Empty
+                icon={<Search size={20} />}
+                title={t('games.emptyTitle')}
+                text={t('games.emptyText')}
+                action={<button className="btn btn-ghost btn-sm" onClick={() => { updateQuery(''); setFilter('all'); }}>{t('common.clearFilters')}</button>}
+              />
+            </div>
+          ) : (
+            <div className="game-grid">
+              {filtered.map((g: any, i: number) => g.isExternal ? (
+                <div key={`e-${g.source}-${g.sourceId}`} className={`gcell gcell-ext ${i === 0 ? 'active' : ''}`}>
+                  <button type="button" className="gcell-link gcell-ext-btn" onClick={() => openExternalEditor(g)} aria-label={`${t('collection.modalTitleEdit')}: ${g.name}`}>
+                    <div className="gcover-wrap">
+                      <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+                      <span className={`ext-pill src-${g.source}`}>{t(g.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}</span>
+                      {g.entry?.rating != null && <span className="ext-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
+                    </div>
+                    <div className="gc-title">{g.name}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-meta">
+                      <b>{t(`collection.status.${g.entry?.status || 'played'}`)}</b>
+                      <span className="pct">{g.platform || (g.hours != null && g.hours > 0 ? fmtPlaytime(g.hours) : '—')}</span>
+                    </div>
+                    {(g.entry?.review || g.entry?.notes) && <div className="gc-personal"><span className="gp-note">{g.entry.review || g.entry.notes}</span></div>}
+                  </button>
+                  <span className="gcell-note-btn has-entry gcell-note-deco" aria-hidden="true"><NotebookPen size={13} /></span>
+                </div>
+              ) : (
+                <div key={`s-${g.appid}`} className={`gcell ${i === 0 ? 'active' : ''}`}>
+                  <Link to={`/juegos/${g.appid}`} className="gcell-link" onClick={() => persistUi(window.scrollY)}>
+                    <div className="gcover-wrap">
+                      <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
+                      {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
+                    </div>
+                    <div className="gc-title">{g.name}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-meta">
+                      <b>{fmtPlaytime(g.playtimeHours)}</b>
+                      {g.completion ? (
+                        <>
+                          <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>
+                          <span className="pct">{pctLabel(g.completion.pct)}</span>
+                        </>
+                      ) : (
+                        <span className="pct">{t('common.sinLogros')}</span>
+                      )}
+                    </div>
+                    {g.entry && (
+                      <div className="gc-personal">
+                        <span className="gp-status">{t(`collection.status.${g.entry.status}`)}</span>
+                        {g.entry.rating != null && <span className="gp-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
+                      </div>
+                    )}
+                  </Link>
+                  <button
+                    type="button"
+                    className={`gcell-note-btn ${g.entry ? 'has-entry' : ''}`}
+                    onClick={(e) => { e.preventDefault(); e.stopPropagation(); openSteamEditor(g); }}
+                    title={t('games.noteBtn')}
+                    aria-label={t('games.noteBtnAria', { name: g.name })}
+                  >
+                    <NotebookPen size={13} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+
+      {editor && (
+        <EntryEditor
+          key={`${editor.entry?.source || editor.initial.source}-${editor.entry?.sourceId || editor.initial.sourceId}`}
+          initial={editor.initial}
+          entry={editor.entry}
+          onClose={() => setEditor(null)}
+          onSaved={(entry, nextEntries) => {
+            if (Array.isArray(nextEntries)) applyEntries(nextEntries);
+            else if (entry) applyEntries([entry, ...entries.filter((e: any) => !(e.source === entry.source && e.sourceId === entry.sourceId))]);
+            setEditor(null);
+          }}
+          onDeleted={(nextEntries) => {
+            if (Array.isArray(nextEntries)) applyEntries(nextEntries);
+            setEditor(null);
+          }}
+        />
       )}
     </>
   );
