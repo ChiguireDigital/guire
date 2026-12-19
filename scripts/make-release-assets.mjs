@@ -1,6 +1,8 @@
 // Prepares Güire release artifacts from the Tauri build:
 //   .release/Guire_<version>_x64-setup.exe   (installer with an ASCII name for the URL)
 //   .release/Guire_<version>_x64-setup.exe.sig
+//   .release/Guire_x64-setup.exe             (stable-name copy for the direct latest download link)
+//   .release/Guire_x64-setup.exe.sig
 //   .release/latest.json                     (official Tauri updater manifest)
 // Usage: node scripts/make-release-assets.mjs [--version 0.8.0] [--notes docs/releases/v0.8.0.md]
 import fs from 'node:fs';
@@ -35,6 +37,10 @@ fs.mkdirSync(outDir, { recursive: true });
 const assetName = `Guire_${version}_x64-setup.exe`;
 fs.copyFileSync(installerSrc, path.join(outDir, assetName));
 fs.copyFileSync(sigSrc, path.join(outDir, `${assetName}.sig`));
+// Stable-name alias uploaded with every release: .../releases/latest/download/Guire_x64-setup.exe always gets the newest installer.
+const stableName = 'Guire_x64-setup.exe';
+fs.copyFileSync(installerSrc, path.join(outDir, stableName));
+fs.copyFileSync(sigSrc, path.join(outDir, `${stableName}.sig`));
 const signature = fs.readFileSync(sigSrc, 'utf8').trim();
 
 const manifest = {
@@ -55,3 +61,5 @@ console.log(`[release] v${version} · ${assetName} (${sizeMb} MiB)`);
 console.log(`[release] signature: ${signature.slice(0, 24)}… (${signature.length} characters)`);
 console.log(`[release] manifest: .release/latest.json`);
 console.log(`[release] download URL: ${manifest.platforms['windows-x86_64'].url}`);
+console.log(`[release] stable alias: .release/Guire_x64-setup.exe (+ .sig) — upload it with the release`);
+console.log(`[release] direct latest download: https://github.com/${REPO}/releases/latest/download/${stableName}`);

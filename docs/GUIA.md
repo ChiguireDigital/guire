@@ -2,7 +2,7 @@
 
 Güire is a free, open-source desktop app for Windows that brings together your Steam playtime, achievements, and library in a clean, orderly interface.
 
-- **Download:** [latest version on GitHub Releases](https://github.com/ChiguireDigital/guire/releases/latest)
+- **Download:** [latest version for Windows (direct .exe download)](https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe)
 - **Source code:** [github.com/ChiguireDigital/guire](https://github.com/ChiguireDigital/guire)
 - **License:** GNU GPL v3.0-only
 
@@ -10,7 +10,7 @@ Güire is a free, open-source desktop app for Windows that brings together your 
 
 ## 1. Installation
 
-1. Download `Guire_<version>_x64-setup.exe` from [Releases](https://github.com/ChiguireDigital/guire/releases/latest).
+1. Click [Download the latest version for Windows](https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe). The installer downloads directly as `Guire_x64-setup.exe` without navigating GitHub Releases. (You can also browse every version on [Releases](https://github.com/ChiguireDigital/guire/releases/latest).)
 2. Run the installer. It installs only for your user in `%LOCALAPPDATA%\Güire` and does not ask for administrator permissions.
 3. Open Güire from the Start menu or the desktop shortcut.
 

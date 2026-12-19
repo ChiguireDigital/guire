@@ -10,7 +10,13 @@ A desktop app for Windows that brings together your Steam playtime, achievements
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-6E1428?style=flat-square)](LICENSE)
 [![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-130A0D?style=flat-square)](#download-and-installation)
 
-[**Download for Windows**](https://github.com/ChiguireDigital/guire/releases/latest) · [User guide](docs/GUIA.md) · [Report an issue](https://github.com/ChiguireDigital/guire/issues) · [License](LICENSE)
+<p align="center">
+  <a href="https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe">
+    <img src="https://img.shields.io/badge/Download_G%C3%BCire_for_Windows-latest_version-6E1428?style=for-the-badge&labelColor=090405" alt="Download Güire for Windows — latest version">
+  </a>
+</p>
+
+[**⬇ Download the latest version for Windows (.exe)**](https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe) · [User guide](docs/GUIA.md) · [Report an issue](https://github.com/ChiguireDigital/guire/issues) · [License](LICENSE)
 
 ---
 
@@ -34,7 +40,7 @@ More screenshots in [`docs/screenshots/`](docs/screenshots): sign-in, playtime b
 
 ## Download and installation
 
-1. Go to [**GitHub Releases**](https://github.com/ChiguireDigital/guire/releases/latest) and download `Guire_<version>_x64-setup.exe`.
+1. Click [**Download the latest version for Windows**](https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe). The installer downloads directly as `Guire_x64-setup.exe` — you don't need to look for files on GitHub. (To browse all versions, open [GitHub Releases](https://github.com/ChiguireDigital/guire/releases/latest).)
 2. Run the installer. It installs only for your user in `%LOCALAPPDATA%\Güire` and does not require administrator permissions.
 3. Open Güire and choose **Sign in with Steam** or **Enter with demo account**.
 
