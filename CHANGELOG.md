@@ -2,6 +2,16 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.16.4] - 2026-12-19
+
+Sharper friends share card: 2× resolution and a crisp logo.
+
+### Fixed
+
+- **Share card resolution (`Friends.tsx`):** the canvas is now rendered at 2× (`SCALE = 2`, 2400×1520 px) with the same 1200×760 logical layout via `ctx.setTransform(2, 0, 0, 2, 0, 0)`, so text, numbers, avatars and artwork stay sharp on high-DPI displays, full-screen or zoomed.
+- **Blurry logo:** the top-left logo is drawn with `imageSmoothingQuality = 'high'` and without the drop shadow (which softened its gold lines); the "Güire" and title text shadows were reduced.
+- **Download:** `guire-comparison-<appid>.png` is now 2400×1520 (~3.4 MB).
+
 ## [0.16.3] - 2026-12-19
 
 Friends share card redesign.
@@ -873,6 +883,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.16.4]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.4
 [0.16.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.3
 [0.16.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.2
 [0.16.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.1

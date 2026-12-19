@@ -278,10 +278,14 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
     async function draw() {
       const canvas = canvasRef.current;
       if (!canvas) return;
-      const W = 1200, H = 760;
-      canvas.width = W; canvas.height = H;
+      // Logical 1200x760 layout rendered at 2x (2400x1520) so the logo, text and artwork stay crisp.
+      const W = 1200, H = 760, SCALE = 2;
+      canvas.width = W * SCALE; canvas.height = H * SCALE;
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
+      ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       const coverUrl = game.coverImage || steamCoverUrl(game.appid) || '';
       // Background uses the game's wide artwork (hero/header), never the cover.
       const loadFirst = async (urls: string[]) => {
@@ -329,10 +333,14 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
       ctx.strokeStyle = 'rgba(243,234,226,.10)'; ctx.lineWidth = 1.5;
       ctx.strokeRect(36, 36, W - 72, H - 72);
 
-      // Header: brand only at the top-left.
+      // Header: brand only at the top-left. The logo is drawn crisp without shadow.
+      if (logo) {
+        ctx.save();
+        ctx.drawImage(logo, 62, 52, 52, 52);
+        ctx.restore();
+      }
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 14; ctx.shadowOffsetY = 2;
-      if (logo) ctx.drawImage(logo, 62, 52, 52, 52);
+      ctx.shadowColor = 'rgba(0,0,0,.50)'; ctx.shadowBlur = 10; ctx.shadowOffsetY = 2;
       ctx.fillStyle = '#F3EAE2'; ctx.font = '700 30px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
       ctx.fillText('Güire', 126, 79);
       ctx.restore();
@@ -388,7 +396,7 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
         titleLines.push(rest);
       }
       ctx.save();
-      ctx.shadowColor = 'rgba(0,0,0,.55)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 2;
+      ctx.shadowColor = 'rgba(0,0,0,.50)'; ctx.shadowBlur = 12; ctx.shadowOffsetY = 2;
       ctx.fillStyle = '#FBF4EE';
       titleLines.forEach((ln, i) => ctx.fillText(ln, 374, 194 + i * 44));
       ctx.restore();
