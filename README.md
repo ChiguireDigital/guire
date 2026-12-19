@@ -63,6 +63,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.12.0
+
+- **Big feedback update:** expandable achievement years, fairer average completion (games played 30+ min), minutes below one hour everywhere, Last played + Recent sessions on Home, Refresh for the Steam friend list, downloadable comparison share cards, Invite friends in the sidebar, localized trophy names, Steam rating and Trading Cards link on game detail, scroll-preserving back navigation, and a low-resolution widget reposition fix.
+
 ## What's new in 0.11.14
 
 - **Ghost game widget fixed:** the running game is now detected through Steam's `RunningAppID` value instead of per-app `Running` flags that could stay stuck after a Steam crash. The widget stays hidden outside a game and shows the correct game name (with a registry-name fallback).

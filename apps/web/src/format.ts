@@ -30,6 +30,14 @@ export function fmtHours(h: number | null | undefined): string {
   return nf1.format(v).replace(/[.,]0$/, '');
 }
 
+/** Playtime label: minutes below one hour ("42 min"), hours otherwise ("1.5 h"). */
+export function fmtPlaytime(h: number | null | undefined): string {
+  const v = Number(h || 0);
+  if (!Number.isFinite(v) || v <= 0) return '0 min';
+  if (v < 1) return `${Math.max(1, Math.round(v * 60))} min`;
+  return `${fmtHours(v)} h`;
+}
+
 const CURRENCY_SYMBOLS: Record<string, string> = {
   PEN: 'S/', USD: '$', EUR: '€', GBP: '£', BRL: 'R$', MXN: 'MX$', ARS: 'AR$', CLP: 'CLP$', COP: 'COL$',
   CAD: 'CA$', AUD: 'A$', NZD: 'NZ$', SGD: 'S$', HKD: 'HK$', TWD: 'NT$', JPY: '¥', CNY: '¥', KRW: '₩',

@@ -1096,6 +1096,13 @@ pub fn run() {
                         }
                     }
                     apply_widget_visibility(&tray_app, &runtime_thread);
+                    // Games can change the desktop resolution (especially low-res fullscreen modes),
+                    // which moves the taskbar/work area: re-dock the visible widget every tick.
+                    if let Some(w) = tray_app.get_webview_window("widget") {
+                        if w.is_visible().unwrap_or(false) {
+                            position_widget(&w);
+                        }
+                    }
                     std::thread::sleep(Duration::from_secs(5));
                 }
             });

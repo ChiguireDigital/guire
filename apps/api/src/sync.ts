@@ -222,6 +222,54 @@ async function syncPlaytimeToCloud(userId: number, steamid: string, opts: { skip
   }
 }
 
+const ACH_STEAM_LANG: Record<string, string> = { en: 'english', es: 'spanish', pt: 'portuguese', fr: 'french', de: 'german' };
+const achLocaleInFlight = new Map<string, Promise<void>>();
+
+function achIconAbs(appid: number, v: any): string | null {
+  if (!v) return null;
+  const s = String(v).trim();
+  if (!s) return null;
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith('//')) return `https:${s}`;
+  return `https://media.steampowered.com/steamcommunity/public/images/apps/${appid}/${s}`;
+}
+
+/** Ensures the achievement names/descriptions for a language exist (fetched on demand and cached). */
+export async function ensureAchLocale(appid: number, lang: string): Promise<void> {
+  const code = ACH_STEAM_LANG[lang] ? lang : 'en';
+  const key = `${appid}:${code}`;
+  const pending = achLocaleInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      const has: any = get('SELECT COUNT(*) AS c FROM achievements_i18n WHERE appid = ? AND lang = ?', appid, code);
+      if (Number(has?.c || 0) > 0) return;
+      const marker = `achloc:${appid}:${code}`;
+      const cached = cacheGet(marker, 30 * 86400);
+      if (cached) return;
+      const schema = await getSchemaForGame(appid, ACH_STEAM_LANG[code] || 'english');
+      if (schema.length) {
+        tx(() => {
+          for (const a of schema) {
+            if (!a?.name) continue;
+            run(
+              `INSERT INTO achievements_i18n (appid, apiname, lang, display_name, description)
+               VALUES (?, ?, ?, ?, ?)
+               ON CONFLICT(appid, apiname, lang) DO UPDATE SET display_name = excluded.display_name, description = excluded.description`,
+              appid, a.name, code, a.displayName || a.name, a.description || ''
+            );
+          }
+        });
+      }
+      cacheSet(marker, { fetchedAt: nowSec(), count: schema.length });
+    } catch (e) {
+      console.warn('[sync] ach locale', appid, code, e);
+    }
+  })();
+  achLocaleInFlight.set(key, task);
+  try { await task; } finally { achLocaleInFlight.delete(key); }
+}
+
 async function ensureAchCatalog(appid: number) {
   const marker = `achcat:${appid}`;
   const cached = cacheGet(marker, 30 * 86400);
@@ -231,21 +279,13 @@ async function ensureAchCatalog(appid: number) {
     if (Number(existing?.c || 0) > 0) return;
     // The cache said there were achievements but they are missing from the table: download again
   }
-  const [schema, globals] = await Promise.all([getSchemaForGame(appid), getGlobalAchievementPercentages(appid)]);
+  const [schema, globals] = await Promise.all([getSchemaForGame(appid, 'english'), getGlobalAchievementPercentages(appid)]);
   if (schema.length) {
     tx(() => {
       for (const a of schema) {
         // GetSchemaForGame may return absolute URLs or just the hash; normalize both cases
-        const iconAbs = (v: any): string | null => {
-          if (!v) return null;
-          const s = String(v).trim();
-          if (!s) return null;
-          if (/^https?:\/\//i.test(s)) return s;
-          if (s.startsWith('//')) return `https:${s}`;
-          return `https://media.steampowered.com/steamcommunity/public/images/apps/${appid}/${s}`;
-        };
-        const icon = iconAbs(a.icon);
-        const icongray = iconAbs(a.icongray);
+        const icon = achIconAbs(appid, a.icon);
+        const icongray = achIconAbs(appid, a.icongray);
         run(
           `INSERT INTO achievements_catalog (appid, apiname, display_name, description, hidden, icon_url, icongray_url, global_percent)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -254,8 +294,47 @@ async function ensureAchCatalog(appid: number) {
         );
       }
     });
+    tx(() => {
+      for (const a of schema) {
+        if (!a?.name) continue;
+        run(
+          `INSERT INTO achievements_i18n (appid, apiname, lang, display_name, description)
+           VALUES (?, ?, 'en', ?, ?)
+           ON CONFLICT(appid, apiname, lang) DO UPDATE SET display_name = excluded.display_name, description = excluded.description`,
+          appid, a.name, a.displayName || a.name, a.description || ''
+        );
+      }
+    });
   }
   cacheSet(marker, { fetchedAt: nowSec(), count: schema.length });
+}
+
+/** Reloads the Steam friend list for a user. Returns false when Steam still reports it as private/unavailable. */
+export async function refreshFriends(user: any): Promise<boolean> {
+  try {
+    const steamid = String(user.steamid64);
+    const fl = await getFriendList(steamid);
+    if (!fl) return false;
+    const ids = fl.slice(0, 150).map((f: any) => String(f.steamid));
+    const sinceBy = new Map<string, number>();
+    for (const f of fl) sinceBy.set(String(f.steamid), Number(f.friend_since || 0));
+    const summaries = ids.length ? await getPlayerSummaries(ids) : [];
+    const byId = new Map<string, any>();
+    for (const s of summaries) byId.set(String(s.steamid), s);
+    tx(() => {
+      run('DELETE FROM friends WHERE user_id = ?', Number(user.id));
+      for (const id of ids) {
+        const s = byId.get(id);
+        run('INSERT OR REPLACE INTO friends (user_id, friend_steamid, persona_name, avatar_url, friend_since) VALUES (?, ?, ?, ?, ?)',
+          Number(user.id), id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null);
+      }
+    });
+    cacheSet(`friendsSync:${user.id}`, { syncedAt: nowSec(), count: ids.length });
+    return true;
+  } catch (e) {
+    console.warn('[friends] refresh failed (private?)', e);
+    return false;
+  }
 }
 
 async function runSync(userId: number) {
@@ -380,25 +459,7 @@ async function runSync(userId: number) {
   } catch (e) { console.warn('[sync] badges', e); }
 
   // 5. Friends
-  try {
-    const fl = await getFriendList(steamid);
-    if (fl) {
-      const ids = fl.slice(0, 150).map((f: any) => String(f.steamid));
-      const sinceBy = new Map<string, number>();
-      for (const f of fl) sinceBy.set(String(f.steamid), Number(f.friend_since || 0));
-      const summaries = ids.length ? await getPlayerSummaries(ids) : [];
-      const byId = new Map<string, any>();
-      for (const s of summaries) byId.set(String(s.steamid), s);
-      tx(() => {
-        run('DELETE FROM friends WHERE user_id = ?', userId);
-        for (const id of ids) {
-          const s = byId.get(id);
-          run('INSERT OR REPLACE INTO friends (user_id, friend_steamid, persona_name, avatar_url, friend_since) VALUES (?, ?, ?, ?, ?)',
-            userId, id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null);
-        }
-      });
-    }
-  } catch (e) { console.warn('[sync] friends (private?)', e); }
+  await refreshFriends(user);
 
   // 6. Achievements
   const statGames = owned

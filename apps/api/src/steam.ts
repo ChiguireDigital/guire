@@ -89,14 +89,14 @@ export async function getPlayerBans(steamid: string): Promise<any | null> {
 
 export async function getPlayerAchievements(steamid: string, appid: number): Promise<any[] | null> {
   const j = await fetchJson(apiUrl('/ISteamUserStats/GetPlayerAchievements/v0001/', {
-    steamid, appid, l: 'spanish', format: 'json',
+    steamid, appid, l: 'english', format: 'json',
   }));
   if (!j || !j.playerstats || !j.playerstats.success) return null;
   return Array.isArray(j.playerstats.achievements) ? j.playerstats.achievements : null;
 }
 
-export async function getSchemaForGame(appid: number): Promise<any[]> {
-  const j = await fetchJson(apiUrl('/ISteamUserStats/GetSchemaForGame/v2/', { appid, l: 'spanish' }));
+export async function getSchemaForGame(appid: number, lang = 'english'): Promise<any[]> {
+  const j = await fetchJson(apiUrl('/ISteamUserStats/GetSchemaForGame/v2/', { appid, l: lang }));
   const ach = j?.game?.availableGameStats?.achievements;
   return Array.isArray(ach) ? ach : [];
 }
@@ -171,6 +171,7 @@ export type StoreItemsOpts = {
   assets?: boolean;
   basic?: boolean;
   strict?: boolean;
+  reviews?: boolean;
 };
 
 /**
@@ -183,7 +184,8 @@ export async function getStoreItems(appids: number[], opts: StoreItemsOpts = {})
   if (!ids.length) return out;
   const country = /^[A-Za-z]{2}$/.test(String(opts.country || '')) ? String(opts.country).toUpperCase() : 'PE';
   const language = opts.language || 'spanish';
-  const dataRequest = { include_assets: opts.assets !== false, include_basic_info: opts.basic !== false };
+  const dataRequest: Record<string, any> = { include_assets: opts.assets !== false, include_basic_info: opts.basic !== false };
+  if (opts.reviews) dataRequest.include_reviews = true;
   let anyOk = false;
   let allOk = true;
   for (let i = 0; i < ids.length; i += 50) {
@@ -204,6 +206,26 @@ export async function getStoreItems(appids: number[], opts: StoreItemsOpts = {})
   if (!anyOk) return null;
   if (opts.strict && !allOk) return null;
   return out;
+}
+
+/** Steam store review summary (official StoreBrowse data): score 1–9, label, positive %, total reviews. */
+export async function getAppReviewSummary(appid: number): Promise<{ score: number; label: string; pct: number; total: number } | null> {
+  try {
+    const map = await getStoreItems([appid], { assets: false, basic: false, reviews: true, country: 'US', language: 'english' });
+    const item: any = map?.get(Number(appid));
+    const r = item?.reviews?.summary_filtered || item?.reviews?.summary_language_specific;
+    if (!r) return null;
+    const total = Number(r.review_count || 0);
+    if (!total) return null;
+    return {
+      score: Number(r.review_score || 0),
+      label: String(r.review_score_label || ''),
+      pct: Number(r.percent_positive || 0),
+      total,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {

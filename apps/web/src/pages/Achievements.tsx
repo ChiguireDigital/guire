@@ -1,20 +1,39 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Sparkles } from 'lucide-react';
+import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtInt, pctLabel } from '../format';
+import { fmtDate, fmtInt, fmtPlaytime, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 
 export default function AchievementsPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [d, setD] = useState<any>(() => peekCache('/api/achievements'));
   const [err, setErr] = useState<string | null>(null);
+  const [openYear, setOpenYear] = useState<number | null>(null);
+  const [yearDetails, setYearDetails] = useState<Record<number, any>>({});
+  const [yearLoading, setYearLoading] = useState<number | null>(null);
 
   useEffect(() => {
     api('/api/achievements').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
   }, []);
+
+  async function toggleYear(year: number) {
+    if (openYear === year) { setOpenYear(null); return; }
+    setOpenYear(year);
+    const cached = yearDetails[year];
+    if (cached && cached.language === lang) return;
+    setYearLoading(year);
+    try {
+      const res = await api(`/api/achievements/year/${year}?lang=${lang}`);
+      setYearDetails((prev) => ({ ...prev, [year]: res }));
+    } catch {
+      setYearDetails((prev) => ({ ...prev, [year]: { year, games: [], totalUnlocked: 0, gameCount: 0, language: lang, error: true } }));
+    } finally {
+      setYearLoading(null);
+    }
+  }
 
   if (err && !d) return <div className="panel"><Empty title={t('ach.error')} text={err} /></div>;
   if (!d) return <div className="page-loader"><Loader text={t('ach.loading')} /></div>;
@@ -153,6 +172,66 @@ export default function AchievementsPage() {
             </div>
             <p className="note">{t('ach.yearsNote')}</p>
           </aside>
+        </div>
+
+        <div className="year-expander">
+          <div className="year-expander-head">
+            <span className="kicker">{t('ach.yearDetailKicker')}</span>
+            <span className="mono-dim">{t('ach.yearDetailHint')}</span>
+          </div>
+          {byYear.slice().reverse().map((y: any) => {
+            const isOpen = openYear === y.year;
+            const yd = yearDetails[y.year];
+            return (
+              <div className={`year-item ${isOpen ? 'open' : ''}`} key={y.year}>
+                <button type="button" className="year-toggle" onClick={() => toggleYear(y.year)} aria-expanded={isOpen}>
+                  <span className="year-num">{y.year}</span>
+                  <span className="year-sum">{t('ach.yearSummary', { n: fmtInt(y.count), plats: fmtInt(y.platinums || 0) })}</span>
+                  <ChevronDown size={15} className={`year-chev ${isOpen ? 'rot' : ''}`} />
+                </button>
+                {isOpen && (
+                  <div className="year-detail">
+                    {yearLoading === y.year && !yd ? (
+                      <div className="inline-empty">{t('common.loading')}</div>
+                    ) : !yd || yd.error ? (
+                      <div className="inline-empty">{t('ach.yearEmpty')}</div>
+                    ) : yd.games.length === 0 ? (
+                      <div className="inline-empty">{t('ach.yearEmpty')}</div>
+                    ) : (
+                      <div className="year-games">
+                        {yd.games.map((g: any) => (
+                          <div className="year-game" key={g.appid}>
+                            <div className="year-game-head">
+                              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-sm" />
+                              <div className="year-game-info">
+                                <Link to={`/juegos/${g.appid}`} className="year-game-name">{g.name}</Link>
+                                <div className="year-game-meta">
+                                  {t('ach.yearGameMeta', { n: fmtInt(g.unlocked || 0) })}
+                                  {g.minutes > 0 ? ` · ${fmtPlaytime(Number(g.minutes) / 60)}` : ''}
+                                </div>
+                              </div>
+                              <Link to={`/juegos/${g.appid}`} className="row-arrow" aria-label={t('friends.viewGame', { name: g.name })}><ArrowRight size={14} /></Link>
+                            </div>
+                            {g.achievements?.length > 0 && (
+                              <div className="year-ach-list">
+                                {g.achievements.map((a: any) => (
+                                  <span className="year-ach" key={a.apiname} title={a.description || a.name}>
+                                    {a.iconUrl ? <img src={a.iconUrl} alt="" loading="lazy" /> : <span className="year-ach-dot">★</span>}
+                                    <span className="year-ach-name">{a.name}</span>
+                                    {a.unlockTime ? <span className="year-ach-date">{fmtDate(a.unlockTime, { day: 'numeric', month: 'short' })}</span> : null}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </div>
       </section>
 

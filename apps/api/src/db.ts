@@ -125,6 +125,14 @@ CREATE TABLE IF NOT EXISTS achievements_catalog (
   global_percent REAL,
   PRIMARY KEY (appid, apiname)
 );
+CREATE TABLE IF NOT EXISTS achievements_i18n (
+  appid INTEGER NOT NULL,
+  apiname TEXT NOT NULL,
+  lang TEXT NOT NULL,
+  display_name TEXT,
+  description TEXT,
+  PRIMARY KEY (appid, apiname, lang)
+);
 CREATE TABLE IF NOT EXISTS user_achievements (
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   appid INTEGER NOT NULL,

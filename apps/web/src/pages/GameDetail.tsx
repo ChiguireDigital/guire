@@ -4,7 +4,7 @@ import { ArrowLeft, ArrowRight, Check, ExternalLink } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtHours, fmtMoney, pctLabel, timeAgo, steamHeroUrl } from '../format';
+import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
 import { AchMedal, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 
@@ -12,20 +12,21 @@ export default function GameDetail() {
   const { appid } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { t } = useI18n();
-  const [d, setD] = useState<any>(() => peekCache(`/api/games/${appid}`));
+  const { t, lang } = useI18n();
+  const apiPath = `/api/games/${appid}?lang=${lang}`;
+  const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const planRef = useRef<HTMLDivElement>(null);
   const wantPlan = params.get('plan') === '1';
 
   function load() {
-    api(`/api/games/${appid}`).then((res) => {
+    api(apiPath).then((res) => {
       setD(res);
       setErr(null);
     }).catch((e) => setErr(e.message || t('common.error')));
   }
-  useEffect(() => { setD(peekCache(`/api/games/${appid}`)); setErr(null); setExpanded(false); load(); /* eslint-disable-next-line */ }, [appid]);
+  useEffect(() => { setD(peekCache(apiPath)); setErr(null); setExpanded(false); load(); /* eslint-disable-next-line */ }, [appid, lang]);
 
   useEffect(() => {
     if (d && wantPlan && planRef.current) {
@@ -67,13 +68,23 @@ export default function GameDetail() {
           <div className="dossier-main">
             <div className="dossier-tags">
               {ug.isFamily && <span className="tag family" title={t('detail.familyHint')}>{t('common.family')}</span>}
+              {d.reviewSummary?.score > 0 && (
+                <span className="tag rating-tag" title={t('detail.steamRatingTitle', { pct: d.reviewSummary.pct, n: fmtInt(d.reviewSummary.total) })}>
+                  ★ {t(`rating.${d.reviewSummary.score}`)} · {d.reviewSummary.pct}%
+                </span>
+              )}
               {(g.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
               {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
+              {g.hasTradingCards && (
+                <a className="tag gold trading-tag" href={`https://steamcommunity.com/app/${g.appid}/tradingcards/`} target="_blank" rel="noreferrer" onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/tradingcards/`, e)}>
+                  {t('detail.tradingCards')} <ExternalLink size={10} />
+                </a>
+              )}
             </div>
             <h1 className="dossier-title">{g.name}</h1>
             {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
             <div className="dossier-meta">
-              <span><b>{ug.playtimeHours > 0 ? `${fmtHours(ug.playtimeHours)} h` : '0 h'}</b> {t('detail.hoursPlayedSuffix')}</span>
+              <span><b>{fmtPlaytime(ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
               <i />
               <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
               {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}

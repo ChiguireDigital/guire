@@ -2,6 +2,38 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.12.0] - 2026-12-19
+
+Big feedback batch: expandable achievement years, fairer completion, minutes formatting, sessions, share cards, invite dialog, friend refresh, localized trophies, ratings and more.
+
+### Added
+
+- **Achievements by year detail:** `GET /api/achievements/year/:year` returns games (unlocked achievements + tracked minutes) and every achievement with icon/date; the Achievements timeline now has expandable year rows.
+- **Home – last played and recent sessions:** dashboard returns `lastPlayed` and `recentSessions`; `sessions.ts` tracks local desktop sessions from `now-playing.json` into `desktop_sessions`; Home shows a Last played card and a Recent sessions panel (demo gets sample sessions).
+- **Share comparison card:** Friends comparison has a game picker and a canvas-rendered PNG card with hours, trophies and completion bars, downloadable as `guire-comparison-<appid>.png`.
+- **Invite friends:** sidebar entry and `InviteModal` with copy/download-link and WhatsApp/Telegram/X share actions.
+- **Steam rating & trading cards:** game detail shows Steam review summary via StoreBrowse `include_reviews` (`getAppReviewSummary`, cached 7 days) and a Steam Trading Cards link when the game has that category.
+- **Localized achievements:** `achievements_i18n` table + `ensureAchLocale(appid, lang)` fetch schema names/descriptions per UI language on demand; `/api/games/:appid?lang=xx` and year detail use them.
+- **Friends refresh:** `refreshFriends()` reloads Steam friends; `/api/friends` auto-refreshes when the list is empty or older than 15 minutes, plus `?fresh=1` and a Refresh button.
+
+### Changed/Fixed
+
+- **Average completion:** only games with `playtime_forever >= 30` minutes count toward the KPI average (added `averageGames`); yearly average remains based on years with unlocks.
+- **Minutes below 1 h:** new `fmtPlaytime()` shows `42 min` instead of `0.7 h` across Home, library, detail, friends and share cards.
+- **Back navigation:** library UI state (search/filter/sort/scroll) persists in `sessionStorage` and is restored when returning from a game.
+- **Widget low resolution:** tray loop re-docks the visible widget every 5 s into the current work area.
+- **Fullscreen:** `.page` max-width 1600 px; responsive Home grids at wide sizes.
+- **Invite locale keys + new detail/home/friends/rating keys** added to all 5 locales (582 keys per locale).
+
+### Tests
+
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden 20/20; zero baseline 10/10.
+- UI checks: Home 1200×740 and 1920×1080 no overflow; year expansion 57 demo games / 264 achievements; share card canvas ready; invite dialog; back scroll 500 → 500; Steam rating Hades `9 / 97% / 289240`; real update **0.11.14 → 0.12.0** kept Spanish/data.
+
+### Not included
+
+- Achievement partial progress (not exposed by Steam Web API), cloud reviews, challenges/notifications/screenshot replies, friends' sessions. Death counter and points excluded by request.
+
 ## [0.11.14] - 2026-12-18
 
 Fix: widget could stay visible outside a game with a wrong app name because of a stale Steam registry flag.
@@ -614,6 +646,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.12.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.12.0
 [0.11.14]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.14
 [0.11.13]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.13
 [0.11.12]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.12

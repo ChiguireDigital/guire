@@ -1,10 +1,15 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Search, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
-import { fmtHours, fmtInt, getFormatLocale, pctLabel } from '../format';
+import { fmtPlaytime, fmtInt, getFormatLocale, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
+
+const GAMES_UI_KEY = 'guire_games_ui_v1';
+function loadGamesUi(): any {
+  try { return JSON.parse(sessionStorage.getItem(GAMES_UI_KEY) || '{}') || {}; } catch { return {}; }
+}
 
 const FILTERS = [
   { id: 'all', key: 'games.filterAll' },
@@ -19,17 +24,48 @@ export default function GamesPage() {
   const [params, setParams] = useSearchParams();
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [err, setErr] = useState<string | null>(null);
-  const [q, setQ] = useState(params.get('q') || '');
-  const [filter, setFilter] = useState('all');
-  const [sort, setSort] = useState('hours');
+  const initialUi = useRef(loadGamesUi());
+  const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
+  const [filter, setFilter] = useState(initialUi.current.filter || 'all');
+  const [sort, setSort] = useState(initialUi.current.sort || 'hours');
+  const restoredScroll = useRef(false);
+  const scrollRef = useRef(Number(initialUi.current.scrollY || 0));
 
   useEffect(() => {
     api('/api/games').then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
   }, []);
 
   useEffect(() => {
-    setQ(params.get('q') || '');
+    if (params.get('q') != null) setQ(params.get('q') || '');
   }, [params]);
+
+  function persistUi(scrollY?: number) {
+    try {
+      if (scrollY !== undefined) scrollRef.current = scrollY;
+      sessionStorage.setItem(GAMES_UI_KEY, JSON.stringify({
+        q, filter, sort,
+        scrollY: scrollRef.current,
+      }));
+    } catch { /* noop */ }
+  }
+
+  useEffect(() => {
+    persistUi(scrollRef.current);
+    const onScroll = () => persistUi(window.scrollY);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll);
+      persistUi(scrollRef.current);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [q, filter, sort]);
+
+  useEffect(() => {
+    if (!data || restoredScroll.current) return;
+    restoredScroll.current = true;
+    const y = Number(initialUi.current.scrollY || 0);
+    if (y > 0) window.setTimeout(() => window.scrollTo(0, y), 120);
+  }, [data]);
 
   const games: any[] = data?.games || [];
   const filtered = useMemo(() => {
@@ -128,7 +164,7 @@ export default function GamesPage() {
       ) : (
         <div className="game-grid">
           {filtered.map((g, i) => (
-            <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`}>
+            <Link to={`/juegos/${g.appid}`} key={g.appid} className={`gcell ${i === 0 ? 'active' : ''}`} onClick={() => persistUi(window.scrollY)}>
               <div className="gcover-wrap">
                 <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
                 {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
@@ -136,7 +172,7 @@ export default function GamesPage() {
               <div className="gc-title">{g.name}</div>
               <div className="gc-sub">{(g.genres || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
               <div className="gc-meta">
-                <b>{g.playtimeHours > 0 ? `${fmtHours(g.playtimeHours)} h` : '0 h'}</b>
+                <b>{fmtPlaytime(g.playtimeHours)}</b>
                 {g.completion ? (
                   <>
                     <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>

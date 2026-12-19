@@ -5,7 +5,7 @@ import { api, peekCache } from '../api';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import {
-  fmtDate, fmtHours, fmtInt, fmtMoney, pctLabel, timeAgo,
+  fmtDate, fmtHours, fmtInt, fmtMoney, fmtPlaytime, pctLabel, timeAgo,
   steamCoverUrl, steamHeroUrl,
 } from '../format';
 import { getLadder } from '../ladder';
@@ -155,7 +155,7 @@ export default function HomePage() {
   }
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
-  const { kpis, achievementsByYear, topGames, nearComplete, ranges = {} } = data;
+  const { kpis, achievementsByYear, topGames, nearComplete, lastPlayed, recentSessions = [], ranges = {} } = data;
   const isDemoAccount = user.isDemo;
   const firstYear = achievementsByYear.length ? achievementsByYear[0].year : null;
   const bestYear = achievementsByYear.length ? achievementsByYear.reduce((a: any, b: any) => (b.count > a.count ? b : a)) : null;
@@ -177,6 +177,7 @@ export default function HomePage() {
   const starGame = topGames?.[0] || null;
   const starArt = starGame ? [starGame.cardImage, starGame.heroImage, steamHeroUrl(starGame.appid), starGame.coverImage, starGame.headerImage] : [];
   const stackCovers = topGames ? topGames.slice(0, 3).slice().reverse() : [];
+  const lastArt = lastPlayed ? [lastPlayed.cardImage, lastPlayed.heroImage, steamHeroUrl(lastPlayed.appid), lastPlayed.coverImage, lastPlayed.headerImage].filter(Boolean) : [];
 
   // Almost 100%
   const nearList: any[] = nearComplete || [];
@@ -270,7 +271,7 @@ export default function HomePage() {
               <div className="kicker gold">{t('home.mostPlayed')}</div>
               <div className="hero-game-name">{starGame.name}</div>
               <div className="hero-game-meta">
-                <span><b>{fmtHours(starGame.playtimeHours)} h</b> {t('home.hoursPlayedSuffix')}</span>
+                <span><b>{fmtPlaytime(starGame.playtimeHours)}</b> {t('home.hoursPlayedSuffix')}</span>
                 <i />
                 <span><b>{starGame.sharePct}%</b> {t('home.shareOfTimeSuffix')}</span>
                 {starGame.completion && (
@@ -289,6 +290,55 @@ export default function HomePage() {
           </Link>
         )}
       </section>
+
+      {/* Last played + recent play sessions */}
+      {(lastPlayed || recentSessions.length > 0) && (
+        <section className="home-recent">
+          {lastPlayed && (
+            <Link to={`/juegos/${lastPlayed.appid}`} className="last-played-card">
+              <BackdropArt className="hero-game-art" sources={lastArt} eager />
+              <div className="hero-game-shade" />
+              <div className="last-played-copy">
+                <div className="kicker gold">{t('home.lastPlayed')}</div>
+                <div className="hero-game-name">{lastPlayed.name}</div>
+                <div className="hero-game-meta">
+                  <span><b>{fmtPlaytime(lastPlayed.playtimeHours)}</b> {t('home.hoursPlayedSuffix')}</span>
+                  <i />
+                  <span>{lastPlayed.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(lastPlayed.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
+                </div>
+              </div>
+            </Link>
+          )}
+          <div className="panel recent-panel">
+            <div className="panel-head">
+              <div>
+                <div className="kicker">{t('home.recentKicker')}</div>
+                <h2 className="panel-title">{t('home.recentTitle')}</h2>
+              </div>
+            </div>
+            {recentSessions.length === 0 ? (
+              <div className="inline-empty">{t('home.recentEmpty')}</div>
+            ) : (
+              <div className="recent-list">
+                {recentSessions.slice(0, 5).map((s: any) => (
+                  <Link to={`/juegos/${s.appid}`} key={s.id} className="recent-row">
+                    <Cover appid={s.appid} name={s.name} iconUrl={s.iconUrl} coverUrl={s.coverImage} headerImage={s.headerImage} className="c-sm" />
+                    <span className="recent-main">
+                      <span className="recent-name">{s.name}</span>
+                      <span className="recent-meta">
+                        {s.endedAt ? fmtDate(s.endedAt, { day: 'numeric', month: 'short' }) : t('home.recentNow')}
+                      </span>
+                    </span>
+                    <span className={`recent-dur ${s.active ? 'is-live' : ''}`}>
+                      {s.active ? t('home.recentNow') : fmtPlaytime(Number(s.minutes || 0) / 60)}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+      )}
 
       {/* Split spread: Playtime | Achievements by year */}
       <section className="spread split-time">
@@ -311,7 +361,11 @@ export default function HomePage() {
             <div className="time-body">
               <div className="time-main">
                 <div className="time-period">{rangeCurrentLabel(range, cur, locale, t)}</div>
-                <div className="time-big">{fmtHours(cur.hours)}<small>h</small></div>
+                <div className="time-big">
+                  {cur.hours > 0 && cur.hours < 1
+                    ? <>{Math.max(1, Math.round(Number(cur.hours) * 60))}<small>min</small></>
+                    : <>{fmtHours(cur.hours)}<small>h</small></>}
+                </div>
                 <div className="time-cap">{t('home.timeCaption')} <span>{t(rangeMeta.unitKey)}</span></div>
                 {cur.daysTotal > 1 && (
                   <div className="time-progress">
@@ -332,13 +386,13 @@ export default function HomePage() {
                 {rtop.length > 0 ? (
                   <div className="rank-list">
                     {rtop.slice(0, 5).map((g: any, i: number) => (
-                      <Link to={`/juegos/${g.appid}`} key={`${g.appid}-${i}`} className="rank-row" title={t('home.rankRowTitle', { name: g.name, hours: fmtHours(g.hours) })}>
+                      <Link to={`/juegos/${g.appid}`} key={`${g.appid}-${i}`} className="rank-row" title={t('home.rankRowTitle', { name: g.name, hours: fmtPlaytime(g.hours) })}>
                         <span className="rank-idx">{String(i + 1).padStart(2, '0')}</span>
                         <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-sm" />
                         <span className="rank-main">
                           <span className="rank-line">
                             <span className="rank-name">{g.name}</span>
-                            <span className="rank-hours">{fmtHours(g.hours)} h</span>
+                            <span className="rank-hours">{fmtPlaytime(g.hours)}</span>
                           </span>
                           <span className="rank-bar"><i style={{ width: `${Math.max(6, Math.min(100, g.pct))}%` }} /></span>
                         </span>
@@ -356,11 +410,11 @@ export default function HomePage() {
             <div className="time-stats">
               <div className="ts">
                 <span className="k">{t(rangeMeta.bestKey)}</span>
-                <span className="v">{rangeBestLabel(range, st.best, locale, t)} <em>· {fmtHours(st.best.hours)} h</em></span>
+                <span className="v">{rangeBestLabel(range, st.best, locale, t)} <em>· {fmtPlaytime(st.best.hours)}</em></span>
               </div>
               <div className="ts">
                 <span className="k">{t(rangeMeta.avgKey)}</span>
-                <span className="v"><em>{fmtHours(st.average)} h</em></span>
+                <span className="v"><em>{fmtPlaytime(st.average)}</em></span>
               </div>
             </div>
           )}
@@ -402,7 +456,7 @@ export default function HomePage() {
                 <span className="top-main">
                   <span className="rank-line">
                     <span className="top-name">{g.name}</span>
-                    <span className="top-hours">{fmtHours(g.playtimeHours)}<small> h</small></span>
+                    <span className="top-hours">{fmtPlaytime(g.playtimeHours)}</span>
                   </span>
                   <span className="top-meta">{t('home.shareTotal', { pct: g.sharePct })}</span>
                   <span className="rank-bar"><i style={{ width: `${Math.max(4, Math.min(100, g.sharePct))}%` }} /></span>

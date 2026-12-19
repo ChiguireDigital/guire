@@ -8,7 +8,7 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, PORT, WEB_DIST, TZ } from './env.ts';
 import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 import { seedDemo } from './demo.ts';
-import { startSync, isSyncRunning, lightSync } from './sync.ts';
+import { startSync, isSyncRunning, lightSync, ensureAchLocale, refreshFriends } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
@@ -17,10 +17,11 @@ import {
   linkCloudFromOpenId, saveCloudLink,
 } from './cloud.ts';
 import {
-  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit,
+  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary,
 } from './steam.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
+import { startSessionTracker, setActiveTrackerUser } from './sessions.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -112,6 +113,7 @@ function currentUser(c: any): any | null {
     'SELECT u.* FROM auth_sessions s JOIN users u ON u.id = s.user_id WHERE s.token = ? AND s.expires_at > ?',
     token, nowSec()
   );
+  if (row) setActiveTrackerUser(row.is_demo ? null : Number(row.id));
   return row || null;
 }
 
@@ -338,6 +340,129 @@ function getHourRanges(userId: number, createdTs: number) {
   return { day, week, month, year };
 }
 
+function getLastPlayedGame(userId: number) {
+  const pricing = getUserPricing(userId);
+  const totalMin = getKpis(userId).totalMinutes || 1;
+  const pm = progressMap(userId);
+  const r: any = get(
+    `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, ug.is_family, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres
+     FROM user_games ug JOIN games g ON g.appid = ug.appid
+     WHERE ug.user_id = ? AND ug.rtime_last_played > 0
+     ORDER BY ug.rtime_last_played DESC LIMIT 1`, userId
+  );
+  if (!r) return null;
+  return {
+    appid: Number(r.appid), name: r.name, isFamily: !!r.is_family,
+    iconUrl: r.icon_url, coverImage: r.cover_image || null, cardImage: r.card_image || null,
+    headerImage: r.header_image, heroImage: r.hero_image || null,
+    genres: parseJson<string[]>(r.genres, []),
+    playtimeHours: Math.round((Number(r.playtime_forever) / 60) * 10) / 10,
+    sharePct: Math.round((Number(r.playtime_forever) / totalMin) * 100),
+    lastPlayed: Number(r.rtime_last_played || 0),
+    completion: pm.get(Number(r.appid)) || null,
+    priceCurrency: pricing.currency,
+  };
+}
+
+function getRecentSessions(user: any) {
+  const userId = Number(user.id);
+  const now = nowSec();
+  if (user.is_demo) {
+    // Deterministic demo sessions so the Home screen shows the component without a local tracker.
+    const rows = all(
+      `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image
+       FROM user_games ug JOIN games g ON g.appid = ug.appid
+       WHERE ug.user_id = ? AND ug.rtime_last_played > 0 ORDER BY ug.rtime_last_played DESC LIMIT 6`, userId
+    );
+    const mins = [48, 92, 37, 74, 55, 26];
+    return rows.map((r: any, i: number) => {
+      const duration = mins[i % mins.length];
+      const ended = Number(r.rtime_last_played || now - i * 86400);
+      return {
+        id: `demo-${i}`, appid: Number(r.appid), name: r.name, iconUrl: r.icon_url,
+        coverImage: r.cover_image || null, cardImage: r.card_image || null, headerImage: r.header_image || null, heroImage: r.hero_image || null,
+        startedAt: ended - duration * 60, endedAt: ended, minutes: duration, active: false,
+      };
+    });
+  }
+  const rows = all(
+    `SELECT ds.id, ds.appid, ds.game_name, ds.started_at, ds.ended_at, ds.minutes,
+            g.name AS g_name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image
+     FROM desktop_sessions ds LEFT JOIN games g ON g.appid = ds.appid
+     WHERE ds.user_id = ? ORDER BY ds.started_at DESC LIMIT 8`, userId
+  );
+  return rows.map((r: any) => {
+    const active = r.ended_at == null;
+    const minutes = active ? Math.max(1, Math.round((now - Number(r.started_at || now)) / 60)) : Number(r.minutes || Math.max(1, Math.round((Number(r.ended_at || now) - Number(r.started_at || now)) / 60)));
+    return {
+      id: Number(r.id), appid: Number(r.appid), name: r.g_name || r.game_name || `App ${r.appid}`,
+      iconUrl: r.icon_url || null, coverImage: r.cover_image || null, cardImage: r.card_image || null,
+      headerImage: r.header_image || null, heroImage: r.hero_image || null,
+      startedAt: Number(r.started_at || 0), endedAt: r.ended_at == null ? null : Number(r.ended_at), minutes, active,
+    };
+  });
+}
+
+function hasTradingCards(categories: string[]): boolean {
+  return (categories || []).some((c) => /cromos de steam|steam trading cards|cartes à échanger|sammelkarten|trading cards/i.test(String(c)));
+}
+
+/** Games and achievements for one year: unlocked achievements per game + minutes tracked that year. */
+function getAchYearDetail(userId: number, year: number, lang: string) {
+  const rows = all(
+    `SELECT ua.appid, ua.apiname, ua.unlocktime,
+            g.name AS game_name, g.icon_url AS game_icon, g.cover_image, g.card_image, g.header_image,
+            COALESCE(ai.display_name, ac.display_name, ua.apiname) AS display_name,
+            COALESCE(ai.description, ac.description, '') AS description,
+            ac.icon_url AS ach_icon, ac.icongray_url, ac.global_percent, ac.hidden
+     FROM user_achievements ua
+     JOIN games g ON g.appid = ua.appid
+     LEFT JOIN achievements_catalog ac ON ac.appid = ua.appid AND ac.apiname = ua.apiname
+     LEFT JOIN achievements_i18n ai ON ai.appid = ua.appid AND ai.apiname = ua.apiname AND ai.lang = ?
+     WHERE ua.user_id = ? AND ua.unlocktime > 0 AND CAST(strftime('%Y', ua.unlocktime, 'unixepoch') AS INTEGER) = ?
+     ORDER BY ua.unlocktime DESC`, lang, userId, year
+  );
+  const playedRows = all(
+    `SELECT e.appid, SUM(e.minutes_delta) AS mins, g.name AS game_name, g.icon_url, g.cover_image, g.card_image, g.header_image
+     FROM play_events e LEFT JOIN games g ON g.appid = e.appid
+     WHERE e.user_id = ? AND CAST(substr(e.date, 1, 4) AS INTEGER) = ? AND e.minutes_delta > 0
+     GROUP BY e.appid`, userId, year
+  );
+  const map = new Map<number, any>();
+  for (const r of rows) {
+    const appid = Number(r.appid);
+    let item = map.get(appid);
+    if (!item) {
+      item = {
+        appid, name: r.game_name || `App ${appid}`, iconUrl: r.game_icon || null, coverImage: r.cover_image || null,
+        cardImage: r.card_image || null, headerImage: r.header_image || null,
+        minutes: 0, unlocked: 0, achievements: [],
+      };
+      map.set(appid, item);
+    }
+    item.unlocked++;
+    item.achievements.push({
+      apiname: r.apiname, name: r.display_name, description: r.hidden ? '' : (r.description || ''),
+      iconUrl: r.ach_icon || null, iconGrayUrl: r.icongray_url || null, globalPercent: r.global_percent ?? null,
+      hidden: !!r.hidden, unlockTime: Number(r.unlocktime || 0),
+    });
+  }
+  for (const p of playedRows) {
+    const appid = Number(p.appid);
+    let item = map.get(appid);
+    if (!item) {
+      item = {
+        appid, name: p.game_name || `App ${appid}`, iconUrl: p.icon_url || null, coverImage: p.cover_image || null,
+        cardImage: p.card_image || null, headerImage: p.header_image || null, minutes: 0, unlocked: 0, achievements: [],
+      };
+      map.set(appid, item);
+    }
+    item.minutes = Number(p.mins || 0);
+  }
+  const games = [...map.values()].sort((a, b) => b.unlocked - a.unlocked || b.minutes - a.minutes || a.name.localeCompare(b.name));
+  return { year, totalUnlocked: rows.length, gameCount: games.length, games };
+}
+
 function getAchByYear(userId: number) {
   const rows = all(
     `SELECT CAST(strftime('%Y', unlocktime, 'unixepoch') AS INTEGER) AS year, COUNT(*) AS count
@@ -399,13 +524,16 @@ function baseGame(appid: number) {
 }
 
 function nextUnlockedAchievement(userId: number, appid: number) {
+  const uiLang = initialUiLanguage();
   const rows = all(
-    `SELECT ac.apiname, ac.display_name, ac.description, ac.global_percent, ac.hidden
+    `SELECT ac.apiname, COALESCE(ai.display_name, ac.display_name) AS display_name,
+            COALESCE(ai.description, ac.description) AS description, ac.global_percent, ac.hidden
      FROM achievements_catalog ac
      LEFT JOIN user_achievements ua ON ua.user_id = ? AND ua.appid = ac.appid AND ua.apiname = ac.apiname
+     LEFT JOIN achievements_i18n ai ON ai.appid = ac.appid AND ai.apiname = ac.apiname AND ai.lang = ?
      WHERE ac.appid = ? AND ua.apiname IS NULL
      ORDER BY (ac.global_percent IS NULL), ac.global_percent DESC LIMIT 1`,
-    userId, appid
+    userId, uiLang, appid
   );
   const a = rows[0];
   if (!a) return null;
@@ -762,6 +890,7 @@ app.post('/api/auth/logout', (c) => {
   const token = getCookie(c, COOKIE);
   if (token) run('DELETE FROM auth_sessions WHERE token = ?', token);
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
+  setActiveTrackerUser(null);
   return c.json({ ok: true });
 });
 
@@ -827,6 +956,7 @@ app.get('/api/dashboard', async (c) => {
   return c.json({
     user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
+    lastPlayed: getLastPlayedGame(userId), recentSessions: getRecentSessions(freshUser),
     year: YEAR,
     trackedSince: freshUser.created_at,
     syncing,
@@ -873,6 +1003,9 @@ app.get('/api/games/:appid', async (c) => {
   const userId = Number(user.id);
   const appid = Number(c.req.param('appid'));
   if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Game not found in your library' }, 404);
+  const langParam = String(c.req.query('lang') || '');
+  const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  if (!user.is_demo) await ensureAchLocale(appid, uiLang).catch(() => {});
   const pricing = pricingOfUser(user);
   const row = get(
     `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*,
@@ -886,11 +1019,15 @@ app.get('/api/games/:appid', async (c) => {
   if (!user.is_demo && (!row.cover_image || !row.card_image || !row.hero_image)) queueGameArt([appid]);
   const st = get('SELECT total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
   const achRows = all(
-    `SELECT ac.apiname, ac.display_name, ac.description, ac.hidden, ac.icon_url, ac.icongray_url, ac.global_percent,
+    `SELECT ac.apiname,
+            COALESCE(ai.display_name, ac.display_name) AS display_name,
+            COALESCE(ai.description, ac.description) AS description,
+            ac.hidden, ac.icon_url, ac.icongray_url, ac.global_percent,
             ua.unlocktime
      FROM achievements_catalog ac
      LEFT JOIN user_achievements ua ON ua.user_id = ? AND ua.appid = ac.appid AND ua.apiname = ac.apiname
-     WHERE ac.appid = ?`, userId, appid
+     LEFT JOIN achievements_i18n ai ON ai.appid = ac.appid AND ai.apiname = ac.apiname AND ai.lang = ?
+     WHERE ac.appid = ?`, userId, uiLang, appid
   );
   const achievements = achRows.map((a: any) => ({
     apiname: a.apiname, name: a.display_name, description: a.description, hidden: !!a.hidden,
@@ -902,13 +1039,21 @@ app.get('/api/games/:appid', async (c) => {
   const plan = achievements.filter((a: any) => !a.unlocked).sort((a: any, b: any) => (b.globalPercent ?? 0) - (a.globalPercent ?? 0));
   const total = achievements.length || Number(st?.total || 0);
   const earned = unlocked.length || Number(st?.earned || 0);
+  const categories = parseJson<string[]>(row.categories, []);
+  let reviewSummary: any = cacheGet(`steamreviews:${appid}`, 7 * 86400);
+  if (!reviewSummary && !user.is_demo) {
+    reviewSummary = await getAppReviewSummary(appid).catch(() => null);
+    if (reviewSummary) cacheSet(`steamreviews:${appid}`, reviewSummary);
+  }
   return c.json({
     game: {
       appid, name: row.name, iconUrl: row.icon_url, coverImage: row.cover_image || null, cardImage: row.card_image || null, headerImage: row.header_image, heroImage: row.hero_image || null,
-      genres: parseJson<string[]>(row.genres, []), categories: parseJson<string[]>(row.categories, []),
+      genres: parseJson<string[]>(row.genres, []), categories,
+      hasTradingCards: hasTradingCards(categories),
       priceCents: row.pricing_price_cents, priceCurrency: row.pricing_currency || pricing.currency, priceInitialCents: row.pricing_price_initial_cents,
       discountPercent: row.pricing_discount_percent ?? 0, releaseDate: row.release_date, shortDescription: row.short_description,
     },
+    reviewSummary: reviewSummary || null, language: uiLang,
     userGame: {
       playtimeHours: Math.round((Number(row.playtime_forever) / 60) * 10) / 10,
       playtime2WeeksMinutes: Number(row.playtime_2weeks || 0),
@@ -926,7 +1071,7 @@ app.get('/api/achievements', (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
   const pm = progressMap(userId);
-  const gamesRows = all('SELECT ug.appid, g.name, g.icon_url, g.cover_image, g.header_image, g.genres FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?', userId);
+  const gamesRows = all('SELECT ug.appid, ug.playtime_forever, g.name, g.icon_url, g.cover_image, g.header_image, g.genres FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?', userId);
   const gamesById = new Map<number, any>();
   for (const r of gamesRows) gamesById.set(Number(r.appid), r);
   const lastUnlockRows = all('SELECT appid, MAX(unlocktime) AS last_ts FROM user_achievements WHERE user_id = ? GROUP BY appid', userId);
@@ -937,7 +1082,8 @@ app.get('/api/achievements', (c) => {
   for (const r of gamesRows) {
     const p = pm.get(Number(r.appid));
     if (!p) continue;
-    pctSum += p.pct; pctCount++;
+    // Average completion only counts games actually played (>= 30 minutes); unopened games would drag it to ~0%.
+    if (Number(r.playtime_forever || 0) >= 30) { pctSum += p.pct; pctCount++; }
     if (p.earned === p.total) perfectGames.push({ appid: Number(r.appid), name: r.name, iconUrl: r.icon_url, coverImage: r.cover_image || null, headerImage: r.header_image || null, earned: p.earned, total: p.total, pct: 100, unlockTime: lastUnlock.get(Number(r.appid)) || null });
   }
   const near = nearCompleteList(userId, 10);
@@ -951,6 +1097,7 @@ app.get('/api/achievements', (c) => {
       unlocked: Number(totalUnlocked?.c || 0),
       perfectGames: perfectGames.length,
       gamesWithAchievements: pm.size,
+      averageGames: pctCount,
       averageCompletion: pctCount ? Math.round((pctSum / pctCount) * 10) / 10 : 0,
     },
     nearComplete: near, perfectGames: perfectGames.slice(0, 12), games: gamesWithAch,
@@ -958,10 +1105,36 @@ app.get('/api/achievements', (c) => {
   });
 });
 
-// ---------- friends ----------
-app.get('/api/friends', (c) => {
+app.get('/api/achievements/year/:year', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const userId = Number(user.id);
+  const year = Number(c.req.param('year'));
+  if (!Number.isInteger(year) || year < 1970 || year > 2100) return c.json({ error: 'Invalid year' }, 400);
+  const langParam = String(c.req.query('lang') || '');
+  const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  if (!user.is_demo) {
+    const ids = all(
+      "SELECT DISTINCT appid FROM user_achievements WHERE user_id = ? AND unlocktime > 0 AND CAST(strftime('%Y', unlocktime, 'unixepoch') AS INTEGER) = ? LIMIT 12",
+      userId, year
+    ).map((r: any) => Number(r.appid));
+    await mapLimit(ids, 4, (appid: number) => ensureAchLocale(appid, uiLang)).catch(() => {});
+  }
+  return c.json({ ...getAchYearDetail(userId, year, uiLang), language: uiLang });
+});
+
+// ---------- friends ----------
+app.get('/api/friends', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  if (!user.is_demo) {
+    const force = c.req.query('fresh') === '1';
+    const marker = cacheGet(`friendsSync:${user.id}`, 15 * 60);
+    const countRow: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', user.id);
+    if (force || !marker || !Number(countRow?.c || 0)) {
+      await refreshFriends(user).catch(() => {});
+    }
+  }
   const rows = all('SELECT friend_steamid, persona_name, avatar_url, friend_since FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC', user.id);
   const friends = rows.map((f: any) => ({
     steamid: f.friend_steamid, personaName: f.persona_name, avatarUrl: f.avatar_url,
@@ -1192,6 +1365,7 @@ const serveOpts: any = { fetch: app.fetch, port: PORT, hostname: HOST };
 serve(serveOpts, (info) => {
   console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, cloud ${cloudEnabled() ? 'enabled' : 'disabled'})`);
 });
+startSessionTracker();
 
 // Automatic light sync in the background: checks real users every 30 s.
 // With a game open in Steam it syncs every minute; at rest, every 4 minutes.

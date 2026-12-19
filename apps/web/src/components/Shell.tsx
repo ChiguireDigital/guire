@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Home, Trophy, Users, Library, Settings as SettingsIcon,
-  Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle,
+  Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { Avatar, Cover, Logo } from './Bits';
 import WindowControls from './WindowControls';
+import InviteModal from './InviteModal';
 import { useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, RELEASES_URL } from '../version';
 import { openExternal } from '../external';
@@ -40,6 +41,7 @@ export default function Shell() {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
   const [nowPlaying, setNowPlaying] = useState<NowPlaying>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const user = me.user;
@@ -121,6 +123,10 @@ export default function Shell() {
               <span>{t(item.key)}</span>
             </NavLink>
           ))}
+          <button type="button" className="nav-item side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
+            <UserPlus size={16} />
+            <span>{t('nav.invite')}</span>
+          </button>
           <div className="nav-label">{t('nav.collection')}</div>
           {NAV_COLLECTION.map((item) => (
             <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
@@ -204,6 +210,7 @@ export default function Shell() {
           <Outlet />
         </div>
       </main>
+      {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} />}
     </div>
   );
 }
