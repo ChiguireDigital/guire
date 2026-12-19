@@ -51,7 +51,7 @@ Subsequent syncs are automatic and record new hours for the day. You can also fo
 
 The left sidebar contains:
 
-- **Main:** Home, Achievements, and Friends.
+- **Main:** Home, Achievements, Friends, and Challenges, plus **Invite friends** (copy the download link or share it on WhatsApp, Telegram, or X).
 - **Collection:** My games and Settings.
 - **Showcase:** the covers of your five most-played games.
 - **Updates:** the **Update** button (see section 5).
@@ -62,11 +62,12 @@ The top bar shows the current path, the game search, and, when you have a Steam 
 
 Each page has its own header and composition:
 
-- **Home (Summary):** total hours figure, most-played game, playtime by day/week/month/year with Top 5, achievements by year, game ranking, and Almost 100%.
-- **Achievements:** summary, My platinums, Almost 100%, achievements by year (hover over the ★ medallion to see the year's platinums), and table of games with achievements.
-- **My games:** library in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, and an achievement progress bar in each cell.
-- **Game detail:** cover, art, description, achievement plan, and achievement list with real icons.
-- **Friends:** ruled roster with filter and **Compare libraries** as a floating sheet (shared games, hours and trophies for both).
+- **Home (Summary):** total hours figure, most-played game, **Last played** card, your **Recent sessions** (updates as soon as a game closes, no restart needed), **Friends' sessions** (who is playing now and recent sessions from friends who use Güire), playtime by day/week/month/year with Top 5, achievements by year, game ranking, and Almost 100%.
+- **Achievements:** summary, My platinums, Almost 100%, achievements by year (expand a year to see its games, unlocked achievements, icons, dates, and tracked minutes), and table of games with achievements. The **Average completion** KPI counts only games you actually played (30+ minutes).
+- **My games:** library in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, and an achievement progress bar in each cell. Returning from a game detail restores your scroll position and filters.
+- **Game detail:** cover, art, Steam review rating, description, achievement plan, achievement list with real icons, a **Steam Trading Cards** section with every card in the set (owned cards in color, missing cards in gray, using the Steam player's card page), **Friends' reviews** (1–10 with decimals and optional text, shared only among Güire users who are Steam friends), and **Challenge a friend** (trophy or platinum).
+- **Friends:** ruled roster with search, **Refresh** (also refreshes automatically when empty or older than 15 minutes), **Compare libraries** as a floating sheet (shared games, hours and trophies for both) and a small share button at the end of each game row that opens the redesigned downloadable comparison card.
+- **Challenges:** received and sent challenges, pending/completed counters, notifications (bell + sidebar badge + Home banner + toast), and screenshot replies when a friend completes the challenge.
 - **Settings:** language, account, support, updates, privacy, help, and session.
 
 ### Language
@@ -212,7 +213,8 @@ To make a backup, quit Güire from the tray and copy the `data` folder (with the
 
 - Your SteamID64 and a sync token (only the SHA-256 hash of the token is stored in the cloud).
 - Played-minute events by day and game, and the latest total minutes per game to compute increases.
-- When you delete your account from Settings, the sync data is deleted and tokens are revoked.
+- Social data you choose to share with your Steam friends who use Güire: game reviews (rating and text), challenges and their screenshot replies, and live/recent play sessions (live presence expires within 150 seconds without a heartbeat). The server checks Steam friendship before returning friends' social data.
+- When you delete your account from Settings, the sync data, reviews, challenges, replies, presence, and session history are deleted and tokens are revoked.
 
 The Steam Web API key lives only on the server; it is **never** included in the app or the repository. Güire does not sell data or show advertising.
 

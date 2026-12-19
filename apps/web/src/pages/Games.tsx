@@ -64,7 +64,39 @@ export default function GamesPage() {
     if (!data || restoredScroll.current) return;
     restoredScroll.current = true;
     const y = Number(initialUi.current.scrollY || 0);
-    if (y > 0) window.setTimeout(() => window.scrollTo(0, y), 120);
+    if (y <= 0) return;
+    let cancelled = false;
+    const started = performance.now();
+    let frames = 0;
+    const restore = () => {
+      if (cancelled) return;
+      if (Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+      frames++;
+      // Layout/images can settle after mount; keep the saved position for a short window.
+      if (performance.now() - started > 2200 || frames > 160) return;
+      requestAnimationFrame(restore);
+    };
+    requestAnimationFrame(restore);
+    const timers = [60, 160, 320, 600, 900, 1300, 1800].map((ms) => window.setTimeout(() => {
+      if (!cancelled && Math.abs(window.scrollY - y) > 1) window.scrollTo(0, y);
+    }, ms));
+    const cancel = () => { cancelled = true; };
+    const onKey = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) cancel();
+    };
+    // Stop re-applying the saved position as soon as the user starts navigating the restored list.
+    window.addEventListener('wheel', cancel, { passive: true, once: true });
+    window.addEventListener('touchstart', cancel, { passive: true, once: true });
+    window.addEventListener('pointerdown', cancel, { passive: true, once: true });
+    window.addEventListener('keydown', onKey);
+    return () => {
+      cancelled = true;
+      timers.forEach((t) => window.clearTimeout(t));
+      window.removeEventListener('wheel', cancel);
+      window.removeEventListener('touchstart', cancel);
+      window.removeEventListener('pointerdown', cancel);
+      window.removeEventListener('keydown', onKey);
+    };
   }, [data]);
 
   const games: any[] = data?.games || [];

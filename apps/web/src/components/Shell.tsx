@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Bell,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -17,6 +17,7 @@ const NAV_MAIN = [
   { to: '/', key: 'nav.home', icon: Home, end: true },
   { to: '/logros', key: 'nav.achievements', icon: Trophy },
   { to: '/amigos', key: 'nav.friends', icon: Users },
+  { to: '/retos', key: 'nav.challenges', icon: Swords },
 ];
 const NAV_COLLECTION = [
   { to: '/juegos', key: 'nav.games', icon: Library },
@@ -30,19 +31,24 @@ function crumbKey(pathname: string): string {
   if (pathname === '/juegos') return 'nav.games';
   if (pathname.startsWith('/juegos/')) return 'nav.gamesDetail';
   if (pathname === '/amigos') return 'nav.friends';
+  if (pathname === '/retos') return 'nav.challenges';
   if (pathname === '/ajustes') return 'nav.settings';
   return 'nav.home';
 }
 
 export default function Shell() {
-  const { me } = useApp();
+  const { me, toast } = useApp();
   const { t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const location = useLocation();
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [nowPlaying, setNowPlaying] = useState<NowPlaying>(null);
+  const [unreadChallenges, setUnreadChallenges] = useState(0);
+  const lastUnreadRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
   const user = me.user;
   const crumb = t(crumbKey(location.pathname));
@@ -57,20 +63,63 @@ export default function Shell() {
     return () => { document.body.style.overflow = ''; };
   }, [menuOpen]);
 
+  // Challenge notifications: badge in the sidebar/top bar + toast when new challenges or replies arrive.
+  useEffect(() => {
+    let alive = true;
+    async function poll(notify: boolean) {
+      try {
+        const r = await fetch('/api/challenges/summary', { cache: 'no-store' });
+        if (!r.ok) return;
+        const d = await r.json();
+        if (!alive) return;
+        const total = Number(d?.unread?.total || 0);
+        setUnreadChallenges(total);
+        window.dispatchEvent(new CustomEvent('guire:challenges', { detail: d }));
+        const prev = lastUnreadRef.current;
+        if (notify && total > 0 && (prev == null || total > prev)) {
+          toast(tRef.current('challenges.toastNew'), 'ok');
+        }
+        lastUnreadRef.current = total;
+      } catch { /* offline or signed out */ }
+    }
+    poll(true);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 25000);
+    const onRefresh = () => { void poll(false); };
+    const onWake = () => { if (document.visibilityState === 'visible') void poll(true); };
+    window.addEventListener('guire:challenges-refresh', onRefresh);
+    document.addEventListener('visibilitychange', onWake);
+    window.addEventListener('focus', onWake);
+    return () => {
+      alive = false;
+      window.clearInterval(id);
+      window.removeEventListener('guire:challenges-refresh', onRefresh);
+      document.removeEventListener('visibilitychange', onWake);
+      window.removeEventListener('focus', onWake);
+    };
+  }, [toast]);
+
   // Steam game currently running on this PC (shown in the top bar as «Now playing»).
   useEffect(() => {
     let alive = true;
+    let hadGame = false;
     async function poll() {
       try {
         const r = await fetch('/api/local/now-playing');
         if (!r.ok) return;
         const d = await r.json();
         if (!alive) return;
-        setNowPlaying(d?.game?.name ? { appid: Number(d.game.appid || 0), name: String(d.game.name) } : null);
+        const game = d?.game?.name ? { appid: Number(d.game.appid || 0), name: String(d.game.name) } : null;
+        setNowPlaying(game);
+        const hasGame = !!game;
+        if (hasGame !== hadGame) {
+          hadGame = hasGame;
+          // Let Home refresh its session list right when a game starts or closes.
+          window.dispatchEvent(new CustomEvent('guire:game-state', { detail: { playing: hasGame } }));
+        }
       } catch { /* no game or no local engine */ }
     }
     poll();
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 20000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 8000);
     const onVisible = () => { if (document.visibilityState === 'visible') poll(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -121,6 +170,7 @@ export default function Shell() {
             <NavLink key={item.to} to={item.to} end={item.end as any} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               <item.icon size={16} />
               <span>{t(item.key)}</span>
+              {item.to === '/retos' && unreadChallenges > 0 && <span className="nav-badge" aria-label={t('challenges.unreadAria', { n: unreadChallenges })}>{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
             </NavLink>
           ))}
           <button type="button" className="nav-item side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
@@ -199,6 +249,15 @@ export default function Shell() {
               <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('shell.searchPlaceholder')} aria-label={t('shell.searchAria')} />
               <kbd className="kbd">/</kbd>
             </form>
+            <Link
+              to="/retos"
+              className={`icon-btn tb-notif ${unreadChallenges > 0 ? 'has-unread' : ''}`}
+              aria-label={unreadChallenges > 0 ? t('challenges.notificationsNewAria', { n: unreadChallenges }) : t('challenges.notificationsAria')}
+              title={unreadChallenges > 0 ? t('challenges.notificationsNewAria', { n: unreadChallenges }) : t('challenges.notificationsAria')}
+            >
+              <Bell size={16} />
+              {unreadChallenges > 0 && <span className="tb-notif-badge">{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
+            </Link>
             <Link to="/ajustes" className="tb-user" aria-label={t('shell.settingsAria')}>
               <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
             </Link>

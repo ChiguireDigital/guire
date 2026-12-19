@@ -145,3 +145,100 @@ export async function deleteCloudAccount(userId: number): Promise<void> {
   }
   try { run('DELETE FROM cloud_sync WHERE user_id = ?', userId); } catch { /* noop */ }
 }
+
+// ---------- Social layer (reviews, challenges, presence, friends' sessions) ----------
+export type CloudResult = { ok: boolean; status: number; data?: any; error?: string; unlinked?: boolean };
+
+async function socialRequest(userId: number, path: string, opts: { method?: string; body?: any; timeoutMs?: number } = {}): Promise<CloudResult> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return { ok: false, status: 0, error: 'cloud_unlinked', unlinked: true };
+  try {
+    const method = (opts.method || 'GET').toUpperCase();
+    const headers: Record<string, string> = { authorization: `Bearer ${sync.token}` };
+    let body: string | undefined;
+    if (opts.body !== undefined) {
+      headers['content-type'] = 'application/json';
+      body = JSON.stringify(opts.body);
+    }
+    const res = await fetch(CLOUD_URL + path, {
+      method, headers, body,
+      signal: AbortSignal.timeout(opts.timeoutMs || 8000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      return { ok: false, status: 401, error: 'unauthorized' };
+    }
+    let data: any = null;
+    try { data = await res.json(); } catch { /* noop */ }
+    if (!res.ok) return { ok: false, status: res.status, error: String(data?.error || `HTTP ${res.status}`) };
+    return { ok: true, status: res.status, data };
+  } catch (e: any) {
+    return { ok: false, status: 0, error: e?.message || 'network error' };
+  }
+}
+
+const presenceQueues = new Map<number, Promise<void>>();
+
+/** Lightweight presence/session update used by the local session tracker (serialized per user so end/start cannot race). */
+export function pushCloudPresence(userId: number, payload: Record<string, any>): Promise<void> {
+  const prev = presenceQueues.get(userId) || Promise.resolve();
+  const next = prev.catch(() => {}).then(async () => {
+    await socialRequest(userId, '/social/presence', { method: 'POST', body: payload, timeoutMs: 5000 });
+  }).finally(() => {
+    if (presenceQueues.get(userId) === next) presenceQueues.delete(userId);
+  });
+  presenceQueues.set(userId, next);
+  return next;
+}
+
+export function getCloudFriendsSessions(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/friends-sessions', { timeoutMs: 5000 });
+}
+
+export function getCloudReviews(userId: number, appid: number): Promise<CloudResult> {
+  return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`);
+}
+
+export function saveCloudReview(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews', { method: 'POST', body: payload });
+}
+
+export function deleteCloudReview(userId: number, appid: number): Promise<CloudResult> {
+  return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`, { method: 'DELETE' });
+}
+
+export function getCloudChallenges(userId: number, summaryOnly = false): Promise<CloudResult> {
+  return socialRequest(userId, summaryOnly ? '/social/challenges?summary=1' : '/social/challenges');
+}
+
+export function createCloudChallenge(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/challenges', { method: 'POST', body: payload });
+}
+
+export function replyCloudChallenge(userId: number, challengeId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, `/social/challenges/${Number(challengeId)}/replies`, { method: 'POST', body: payload, timeoutMs: 15000 });
+}
+
+export function markCloudChallengesSeen(userId: number, payload: Record<string, any> = {}): Promise<CloudResult> {
+  return socialRequest(userId, '/social/challenges/seen', { method: 'POST', body: payload });
+}
+
+export function deleteCloudChallenge(userId: number, challengeId: number): Promise<CloudResult> {
+  return socialRequest(userId, `/social/challenges/${Number(challengeId)}`, { method: 'DELETE' });
+}
+
+export async function fetchCloudChallengeScreenshot(userId: number, challengeId: number, replyId: number): Promise<{ contentType: string; bytes: Buffer } | null> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return null;
+  try {
+    const res = await fetch(CLOUD_URL + `/social/challenges/${Number(challengeId)}/replies/${Number(replyId)}/screenshot`, {
+      headers: { authorization: `Bearer ${sync.token}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const bytes = Buffer.from(await res.arrayBuffer());
+    return { contentType: res.headers.get('content-type') || 'image/jpeg', bytes };
+  } catch {
+    return null;
+  }
+}

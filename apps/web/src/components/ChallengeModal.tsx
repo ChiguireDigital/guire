@@ -1,0 +1,182 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Award, Check, Loader2, Search, Send, Swords, Trophy, X } from 'lucide-react';
+import { api } from '../api';
+import { useApp } from '../store';
+import { useI18n } from '../i18n';
+import { AchMedal, Empty, Loader } from './Bits';
+
+export function challengeErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const code = String(e?.code || e?.message || '');
+  if (/already have an open challenge/i.test(code)) return t('challenges.errDuplicate');
+  if (/not your friend/i.test(code)) return t('challenges.errNotFriend');
+  if (/cloud account not linked/i.test(code)) return t('challenges.errCloud');
+  if (/friend not found/i.test(code)) return t('challenges.errNoFriend');
+  if (/screenshot too large/i.test(code)) return t('challenges.errShotLarge');
+  if (/challenge not found/i.test(code)) return t('challenges.errNotFound');
+  return code || t('common.error');
+}
+
+export default function ChallengeModal({ game, achievements, defaultFriend, defaultTarget, onClose }: {
+  game: any;
+  achievements: any[];
+  defaultFriend?: any;
+  defaultTarget?: { targetType: 'platinum' | 'achievement'; targetApiname?: string | null };
+  onClose: () => void;
+}) {
+  const { t } = useI18n();
+  const { toast } = useApp();
+  const [friends, setFriends] = useState<any[]>([]);
+  const [loadingFriends, setLoadingFriends] = useState(true);
+  const [friendsErr, setFriendsErr] = useState<string | null>(null);
+  const [friendId, setFriendId] = useState<string>(defaultFriend?.steamid ? String(defaultFriend.steamid) : '');
+  const [targetType, setTargetType] = useState<'platinum' | 'achievement'>(defaultTarget?.targetType === 'achievement' && achievements.length ? 'achievement' : 'platinum');
+  const [achId, setAchId] = useState<string>(defaultTarget?.targetApiname || '');
+  const [achQ, setAchQ] = useState('');
+  const [message, setMessage] = useState('');
+  const [err, setErr] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    setLoadingFriends(true);
+    api('/api/friends').then((res) => {
+      if (!alive) return;
+      setFriends(Array.isArray(res?.friends) ? res.friends : []);
+      setFriendsErr(null);
+    }).catch((e) => { if (alive) setFriendsErr(e.message || t('common.error')); })
+      .finally(() => { if (alive) setLoadingFriends(false); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const filteredAch = useMemo(() => {
+    const q = achQ.trim().toLowerCase();
+    const list = achievements.filter((a) => !q || String(a.name || '').toLowerCase().includes(q) || String(a.description || '').toLowerCase().includes(q));
+    // Locked achievements first (more interesting to challenge), then by rarity.
+    return [...list].sort((a, b) => Number(a.unlocked) - Number(b.unlocked) || (b.globalPercent ?? 0) - (a.globalPercent ?? 0));
+  }, [achievements, achQ]);
+
+  useEffect(() => {
+    if (!achId && filteredAch.length) setAchId(String(filteredAch[0].apiname));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetType, filteredAch.length]);
+
+  const selectedAch = achievements.find((a) => String(a.apiname) === String(achId)) || null;
+  const noAchievements = achievements.length === 0;
+  const canSubmit = !!friendId && !noAchievements && (targetType === 'platinum' || !!selectedAch) && !sending;
+
+  async function submit() {
+    if (!canSubmit) return;
+    setSending(true);
+    setErr(null);
+    try {
+      const target = targetType === 'platinum'
+        ? { targetType: 'platinum', targetName: t('challenges.platinumName'), targetApiname: null, targetIcon: null }
+        : { targetType: 'achievement', targetName: selectedAch?.name || '', targetApiname: selectedAch?.apiname || null, targetIcon: selectedAch?.iconUrl || null };
+      await api('/api/challenges', {
+        method: 'POST',
+        body: { toSteamid: friendId, appid: game.appid, gameName: game.name, ...target, message: message.trim() },
+      });
+      toast(t('challenges.sentToast'), 'ok');
+      window.dispatchEvent(new CustomEvent('guire:challenges-refresh'));
+      onClose();
+    } catch (e: any) {
+      setErr(challengeErrorText(e, t));
+    } finally { setSending(false); }
+  }
+
+  return (
+    <div className="overlay" onClick={onClose}>
+      <div className="modal challenge-modal" role="dialog" aria-modal="true" aria-labelledby="challenge-title" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
+        <div className="kicker gold"><Swords size={11} /> {t('challenges.modalKicker')}</div>
+        <h2 id="challenge-title" className="modal-title">{t('challenges.modalTitle')}</h2>
+        <p className="modal-lead">{t('challenges.modalLead', { game: game.name })}</p>
+
+        {loadingFriends ? (
+          <div className="ch-loading"><Loader text={t('common.loading')} /></div>
+        ) : friendsErr ? (
+          <div className="alert err" style={{ marginTop: 14 }}>{friendsErr}</div>
+        ) : friends.length === 0 ? (
+          <div style={{ marginTop: 8 }}><Empty icon={<Swords size={20} />} title={t('challenges.noFriendsTitle')} text={t('challenges.noFriendsText')} /></div>
+        ) : noAchievements ? (
+          <div style={{ marginTop: 8 }}><Empty icon={<Trophy size={20} />} title={t('challenges.noAchievementsTitle')} text={t('challenges.noAchievementsText')} /></div>
+        ) : (
+          <div className="ch-form">
+            <label className="ch-label" htmlFor="ch-friend">{t('challenges.friendLabel')}</label>
+            <select id="ch-friend" className="ch-select" value={friendId} onChange={(e) => setFriendId(e.target.value)}>
+              <option value="">{t('challenges.friendPlaceholder')}</option>
+              {friends.map((f: any) => <option key={f.steamid} value={String(f.steamid)}>{f.personaName}</option>)}
+            </select>
+
+            <div className="ch-label">{t('challenges.targetLabel')}</div>
+            <div className="ch-target-tabs" role="tablist" aria-label={t('challenges.targetLabel')}>
+              <button type="button" role="tab" aria-selected={targetType === 'platinum'} className={targetType === 'platinum' ? 'on' : ''} onClick={() => setTargetType('platinum')}>
+                <Trophy size={13} /> {t('challenges.targetPlatinum')}
+              </button>
+              <button type="button" role="tab" aria-selected={targetType === 'achievement'} className={targetType === 'achievement' ? 'on' : ''} onClick={() => setTargetType('achievement')}>
+                <Award size={13} /> {t('challenges.targetAchievement')}
+              </button>
+            </div>
+
+            {targetType === 'platinum' ? (
+              <div className="ch-platinum-box">
+                <span className="ch-plat-icon"><Trophy size={20} /></span>
+                <div>
+                  <b>{t('challenges.platinumName')}</b>
+                  <span>{t('challenges.platinumHint')}</span>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="ch-ach-search">
+                  <Search size={13} />
+                  <input value={achQ} onChange={(e) => setAchQ(e.target.value)} placeholder={t('challenges.searchAchievement')} aria-label={t('challenges.searchAchievement')} />
+                </div>
+                {filteredAch.length === 0 ? (
+                  <div className="inline-empty">{t('challenges.noAchMatch')}</div>
+                ) : (
+                  <div className="ch-ach-list" role="listbox" aria-label={t('challenges.targetLabel')}>
+                    {filteredAch.map((a: any) => (
+                      <button
+                        type="button"
+                        key={a.apiname}
+                        role="option"
+                        aria-selected={String(a.apiname) === String(achId)}
+                        className={`ch-ach-opt ${String(a.apiname) === String(achId) ? 'on' : ''}`}
+                        onClick={() => setAchId(String(a.apiname))}
+                      >
+                        <AchMedal iconUrl={a.unlocked ? (a.iconUrl || null) : (a.hidden ? null : (a.iconGrayUrl || a.iconUrl || null))} percent={a.globalPercent} unlocked={!!a.unlocked} size={30} />
+                        <span className="ch-ach-info">
+                          <b>{a.unlocked ? a.name : (a.hidden ? t('detail.hiddenAchievementName') : a.name)}</b>
+                          <small>{a.description || t('common.noDescription')}</small>
+                        </span>
+                        {a.unlocked && <span className="ch-ach-have"><Check size={11} /> {t('challenges.youHaveIt')}</span>}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            )}
+
+            <label className="ch-label" htmlFor="ch-msg">{t('challenges.messageLabel')}</label>
+            <textarea id="ch-msg" className="ch-textarea" rows={3} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t('challenges.messagePlaceholder')} />
+            {err && <div className="alert err" style={{ marginTop: 10 }}>{err}</div>}
+            <div className="panel-actions ch-modal-actions">
+              <button type="button" className="btn btn-accent" disabled={!canSubmit} onClick={submit}>
+                {sending ? <Loader2 size={14} className="spin" /> : <Send size={13} />} {sending ? t('challenges.sending') : t('challenges.send')}
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={onClose}>{t('common.close')}</button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

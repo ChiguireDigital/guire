@@ -11,6 +11,7 @@ Public Worker that supports the installed app **without the user needing to conf
 - **Public configuration** (`GET /config`): serves support methods from the `config` table (key `donations`) or the Worker's `DONATE_*` variables.
 - **Updater mirror (1.2.3):** `GET /updates/latest.json` proxies the latest GitHub release manifest, rewrites its installer URL to the Worker, and caches the manifest in `config['updater_manifest']` (served if GitHub is unreachable); `GET /updates/download/<version>` streams the signed installer from GitHub Releases. Tauri still verifies the Ed25519 signature locally.
 - **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
+- **Social layer (1.3.0)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
 - **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, and the report inbox with screenshot, statuses (new/resolved), and deletion. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
 
 ## Production
@@ -105,7 +106,18 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.2.3`) |
+| GET | `/health` | Worker status (`version: 1.3.0`) |
+| GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review |
+| POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
+| DELETE | `/social/reviews?appid=` | Bearer token - deletes own review |
+| GET | `/social/challenges` | Bearer token - received/sent challenges, replies and unread counts (`?summary=1` for counts only) |
+| POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, targetType, targetApiname?, targetName, targetIcon?, message? }` |
+| POST | `/social/challenges/seen` | Bearer token - marks incoming challenges and reply notifications as seen |
+| POST | `/social/challenges/:id/replies` | Bearer token (participant) - body `{ message?, screenshot? }` (data URL, JPEG/PNG/WebP) - completes a challenge when the challenged friend replies |
+| DELETE | `/social/challenges/:id` | Bearer token (creator) - cancels a challenge and its replies |
+| GET | `/social/challenges/:id/replies/:replyId/screenshot` | Bearer token (participant) - reply screenshot bytes |
+| POST | `/social/presence` | Bearer token - body `{ active, appid?, gameName?, startedAt?, endedAt?, minutes? }` - live presence + finished session |
+| GET | `/social/friends-sessions` | Bearer token - active + recent sessions of Steam friends who use Güire |
 | GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
 | GET | `/config` | Public configuration: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
 | GET | `/updates/latest.json` | Updater manifest mirror (GitHub first, D1 cache on failure; installer URL points to this Worker) |
@@ -126,7 +138,8 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 ## Limits and privacy
 
-- Only **hours by day and game** are synced; the full library, achievements, friends, and Steam profile are re-read from Steam on each device.
+- Only **hours by day and game** are synced for playtime; the full library, achievements, friends, and Steam profile are re-read from Steam on each device.
+- Social data is only visible to the author and their Steam friends (friendship is verified server-side with `ISteamUser/GetFriendList`). Reviews, challenges, replies and session history are deleted when the account is deleted; live presence expires within 150 seconds without a heartbeat.
 - Passwords and the Steam API key are not stored in the app.
 - `usage_daily` stores only the UTC day and number of requests; it does not record IPs or identities.
 - The creator panel is not linked from the app or the public README; reports and their screenshots are only shown after signing in.

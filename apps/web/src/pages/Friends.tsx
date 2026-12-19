@@ -153,14 +153,13 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
   const { t } = useI18n();
   const D = state.data;
   const friendName = state.friend.personaName;
-  const [shareId, setShareId] = useState<string>('');
+  const [shareGame, setShareGame] = useState<any>(null);
   const [shareOpen, setShareOpen] = useState(false);
   const list = useMemo(() => {
     const games: any[] = D?.games || [];
     const qn = norm(q);
     return qn ? games.filter((g) => norm(g.name).includes(qn)) : games;
   }, [D, q]);
-  const shareGame = (D?.games || []).find((g: any) => String(g.appid) === String(shareId)) || null;
 
   return (
     <div className="overlay" onClick={onClose}>
@@ -197,16 +196,7 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
                 <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('friends.searchCommon')} aria-label={t('friends.searchCommonAria')} autoFocus />
                 {q && <button type="button" className="icon-clear" onClick={() => setQ('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
               </div>
-              <div className="cmp-tools-right">
-                <select className="cmp-share-select" value={shareId} onChange={(e) => setShareId(e.target.value)} aria-label={t('friends.sharePickAria')}>
-                  <option value="">{t('friends.sharePick')}</option>
-                  {(D.games || []).map((g: any) => <option key={g.appid} value={String(g.appid)}>{g.name}</option>)}
-                </select>
-                <button type="button" className="btn btn-accent btn-sm" disabled={!shareGame} onClick={() => setShareOpen(true)}>
-                  <Share2 size={12} /> {t('friends.shareCard')}
-                </button>
-                <span className="cmp-count">{list.length} / {D.commonCount}</span>
-              </div>
+              <span className="cmp-count">{list.length} / {D.commonCount}</span>
             </div>
 
             <div className="cmp-table">
@@ -216,22 +206,32 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
                 <span className="cmp-num">{t('friends.colHoursFriend', { name: D.friendName })}</span>
                 <span className="cmp-tro">{t('friends.colTrophiesYou')}</span>
                 <span className="cmp-tro">{t('friends.colTrophiesFriend', { name: D.friendName })}</span>
+                <span />
               </div>
               <div className="cmp-body">
                 {list.length === 0 ? (
                   <div className="cmp-empty">{D.games?.length ? t('friends.noMatchCommon', { q }) : t('friends.noCommon')}</div>
                 ) : (
                   list.map((g: any) => (
-                    <Link to={`/juegos/${g.appid}`} key={g.appid} className="cmp-row cmp-item" onClick={onClose} title={t('friends.viewGame', { name: g.name })}>
-                      <span className="cmp-game">
+                    <div key={g.appid} className="cmp-row cmp-item">
+                      <Link to={`/juegos/${g.appid}`} className="cmp-game" onClick={onClose} title={t('friends.viewGame', { name: g.name })}>
                         <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-xxs" />
                         <span className="cmp-name">{g.name}</span>
-                      </span>
+                      </Link>
                       <span className="cmp-num" data-label={t('friends.hoursYouLabel')}><b>{fmtPlaytime(g.yourHours)}</b></span>
                       <span className="cmp-num" data-label={t('friends.hoursFriendLabel', { name: D.friendName })}><b>{fmtPlaytime(g.friendHours)}</b></span>
                       <span className="cmp-tro" data-label={t('friends.trophiesYouLabel')}>{g.your ? <TrophyCell t={g.your} /> : <span className="cmp-dash">—</span>}</span>
                       <span className="cmp-tro" data-label={t('friends.trophiesFriendLabel', { name: D.friendName })}>{g.friend ? <TrophyCell t={g.friend} /> : <span className="cmp-dash" title={t('friends.noTrophyData')}>—</span>}</span>
-                    </Link>
+                      <button
+                        type="button"
+                        className="cmp-share-btn"
+                        title={t('friends.shareCard')}
+                        aria-label={t('friends.shareCardAria', { name: g.name })}
+                        onClick={() => { setShareGame(g); setShareOpen(true); }}
+                      >
+                        <Share2 size={13} />
+                      </button>
+                    </div>
                   ))
                 )}
               </div>
@@ -246,6 +246,7 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
         <ShareCardModal
           game={shareGame}
           friendName={friendName}
+          friendAvatar={state.friend.avatarUrl}
           onClose={() => setShareOpen(false)}
         />
       )}
@@ -264,12 +265,13 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
   });
 }
 
-function ShareCardModal({ game, friendName, onClose }: { game: any; friendName: string; onClose: () => void }) {
-  const { t } = useI18n();
+function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any; friendName: string; friendAvatar?: string | null; onClose: () => void }) {
+  const { t, locale } = useI18n();
   const { me } = useApp();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [ready, setReady] = useState(false);
   const yourName = me?.user?.personaName || t('friends.youLabel');
+  const yourAvatar = me?.user?.avatarUrl || null;
 
   useEffect(() => {
     let cancelled = false;
@@ -281,85 +283,190 @@ function ShareCardModal({ game, friendName, onClose }: { game: any; friendName: 
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
       const coverUrl = game.coverImage || steamCoverUrl(game.appid) || '';
-      const [cover, logo] = await Promise.all([
+      const [cover, logo, av1, av2] = await Promise.all([
         loadImage(coverUrl),
         loadImage('/logo-mark.png'),
+        loadImage(yourAvatar || ''),
+        loadImage(friendAvatar || ''),
       ]);
       if (cancelled) return;
-      // Background
+      ctx.textBaseline = 'middle';
+
+      // Rich dark wine background with soft glows and a subtle dotted texture.
       const bg = ctx.createLinearGradient(0, 0, W, H);
-      bg.addColorStop(0, '#1A0A0F'); bg.addColorStop(0.55, '#0E0709'); bg.addColorStop(1, '#2A0E16');
+      bg.addColorStop(0, '#220B12'); bg.addColorStop(0.5, '#0C0608'); bg.addColorStop(1, '#290D17');
       ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
-      ctx.strokeStyle = 'rgba(217,179,108,.45)'; ctx.lineWidth = 3; ctx.strokeRect(26, 26, W - 52, H - 52);
-      // Logo + brand
-      if (logo) ctx.drawImage(logo, 58, 52, 56, 56);
-      ctx.fillStyle = '#F3EAE2'; ctx.font = '700 30px "Segoe UI", sans-serif'; ctx.textBaseline = 'middle';
-      ctx.fillText('Güire', 128, 82);
-      ctx.fillStyle = '#D9B36C'; ctx.font = '600 17px Consolas, monospace';
-      ctx.fillText(t('friends.shareCardKicker').toUpperCase(), 58, 140);
-      // Cover
+      const glow = (x: number, y: number, r: number, color: string) => {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color); g.addColorStop(1, 'rgba(0,0,0,0)');
+        ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      };
+      glow(1040, 30, 420, 'rgba(217,179,108,.20)');
+      glow(140, 740, 480, 'rgba(194,43,76,.22)');
+      ctx.fillStyle = 'rgba(243,234,226,.06)';
+      for (let y = 34; y < H; y += 26) for (let x = 34; x < W; x += 26) ctx.fillRect(x, y, 1.5, 1.5);
+
+      // Double frame.
+      ctx.strokeStyle = 'rgba(217,179,108,.55)'; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.roundRect(24, 24, W - 48, H - 48, 26); ctx.stroke();
+      ctx.strokeStyle = 'rgba(243,234,226,.08)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(36, 36, W - 72, H - 72, 20); ctx.stroke();
+
+      // Header: brand + badge.
+      if (logo) ctx.drawImage(logo, 62, 52, 52, 52);
+      ctx.fillStyle = '#F3EAE2'; ctx.font = '700 30px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
+      ctx.fillText('Güire', 126, 79);
+      ctx.font = '600 13px Consolas, monospace';
+      const kicker = t('friends.shareCardKicker').toUpperCase();
+      const kw = ctx.measureText(kicker).width + 36;
+      ctx.fillStyle = 'rgba(217,179,108,.10)'; ctx.strokeStyle = 'rgba(217,179,108,.45)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(W - 66 - kw, 58, kw, 36, 18); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F0D49A'; ctx.fillText(kicker, W - 66 - kw + 18, 77);
+
+      // Cover with soft shadow.
+      const cx = 62, cy = 164, cw = 272, ch = 408;
+      ctx.save();
+      ctx.shadowColor = 'rgba(0,0,0,.65)'; ctx.shadowBlur = 36; ctx.shadowOffsetY = 16;
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 16);
+      ctx.fillStyle = '#201014'; ctx.fill(); ctx.restore();
+      ctx.save();
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 16); ctx.clip();
       if (cover) {
-        const cw = 300, ch = 450, cx = 58, cy = 180;
-        ctx.save();
-        ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 14); ctx.clip();
-        ctx.drawImage(cover, cx, cy, cw, ch);
-        ctx.restore();
-        ctx.strokeStyle = 'rgba(243,234,226,.18)'; ctx.lineWidth = 2; ctx.strokeRect(cx, cy, cw, ch);
+        const scale = Math.max(cw / cover.width, ch / cover.height);
+        const dw = cover.width * scale, dh = cover.height * scale;
+        ctx.drawImage(cover, cx + (cw - dw) / 2, cy + (ch - dh) / 2, dw, dh);
       } else {
-        ctx.fillStyle = '#251116'; ctx.fillRect(58, 180, 300, 450);
+        const g = ctx.createLinearGradient(cx, cy, cx + cw, cy + ch);
+        g.addColorStop(0, '#6E1428'); g.addColorStop(1, '#1A0D12');
+        ctx.fillStyle = g; ctx.fillRect(cx, cy, cw, ch);
+        ctx.fillStyle = 'rgba(243,234,226,.5)'; ctx.font = '700 44px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+        ctx.fillText(String(game.name || '?').slice(0, 2).toUpperCase(), cx + cw / 2, cy + ch / 2); ctx.textAlign = 'left';
       }
-      // Game name
-      ctx.fillStyle = '#F3EAE2'; ctx.font = '700 46px "Segoe UI", sans-serif';
+      const fade = ctx.createLinearGradient(0, cy + ch - 150, 0, cy + ch);
+      fade.addColorStop(0, 'rgba(9,4,5,0)'); fade.addColorStop(1, 'rgba(9,4,5,.78)');
+      ctx.fillStyle = fade; ctx.fillRect(cx, cy + ch - 150, cw, 150);
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(243,234,226,.18)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.roundRect(cx, cy, cw, ch, 16); ctx.stroke();
+
+      // Game title (max two lines).
+      let titleSize = 42;
+      ctx.font = `700 ${titleSize}px "Bricolage Grotesque Variable", "Segoe UI", sans-serif`;
+      const titleMax = 744;
       const title = String(game.name || '');
-      const maxW = 700;
-      let line = title; let lines: string[] = [];
-      while (ctx.measureText(line).width > maxW && line.length > 4) {
-        let cut = line.length - 1;
-        while (cut > 4 && ctx.measureText(line.slice(0, cut)).width > maxW) cut--;
-        lines.push(line.slice(0, cut).trim()); line = line.slice(cut).trim();
+      if (ctx.measureText(title).width > titleMax) titleSize = 34;
+      ctx.font = `700 ${titleSize}px "Bricolage Grotesque Variable", "Segoe UI", sans-serif`;
+      const cutTitle = (s: string) => {
+        let cut = s.length;
+        while (cut > 4 && ctx.measureText(s.slice(0, cut)).width > titleMax) cut--;
+        return cut;
+      };
+      let titleLines: string[] = [];
+      if (ctx.measureText(title).width <= titleMax) titleLines = [title];
+      else {
+        const firstCut = cutTitle(title);
+        titleLines.push(title.slice(0, firstCut).trim());
+        let rest = title.slice(firstCut).trim();
+        if (ctx.measureText(rest).width > titleMax) {
+          let cut = rest.length; while (cut > 1 && ctx.measureText(rest.slice(0, cut) + '…').width > titleMax) cut--;
+          rest = rest.slice(0, cut).trim() + '…';
+        }
+        titleLines.push(rest);
       }
-      lines.push(line);
-      lines.slice(0, 2).forEach((ln, i) => ctx.fillText(ln, 410, 228 + i * 54));
-      const baseY = lines.length > 1 ? 340 : 310;
-      // Two columns
-      const cols = [
-        { name: yourName, hours: game.yourHours, tro: game.your, x: 410, accent: '#F0D49A' },
-        { name: friendName, hours: game.friendHours, tro: game.friend, x: 800, accent: '#E0526C' },
+      ctx.fillStyle = '#FBF4EE';
+      titleLines.forEach((ln, i) => ctx.fillText(ln, 374, 194 + i * 44));
+      const subY = 194 + (titleLines.length - 1) * 44 + 36;
+
+      ctx.fillStyle = 'rgba(243,234,226,.5)'; ctx.font = '600 13px Consolas, monospace';
+      const dateStr = new Date().toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+      ctx.fillText(`STEAM · ${dateStr}`.toUpperCase(), 374, subY);
+
+      // Player panels.
+      const cardY = 300, cardH = 312, cardW = 360;
+      const panels = [
+        { name: yourName, avatar: av1, hours: game.yourHours, tro: game.your, x: 374, accent: '#E8C17A', soft: 'rgba(232,193,122,.12)', label: '1' },
+        { name: friendName, avatar: av2, hours: game.friendHours, tro: game.friend, x: 782, accent: '#E0526C', soft: 'rgba(224,82,108,.12)', label: '2' },
       ];
-      for (const c of cols) {
-        ctx.fillStyle = 'rgba(243,234,226,.06)'; ctx.fillRect(c.x, baseY, 340, 300);
-        ctx.strokeStyle = 'rgba(243,234,226,.14)'; ctx.lineWidth = 2; ctx.strokeRect(c.x, baseY, 340, 300);
-        ctx.fillStyle = c.accent; ctx.font = '600 14px Consolas, monospace';
-        ctx.fillText(t('friends.shareCardPlayer').toUpperCase(), c.x + 24, baseY + 34);
-        ctx.fillStyle = '#F3EAE2'; ctx.font = '700 28px "Segoe UI", sans-serif';
-        ctx.fillText(String(c.name).slice(0, 18), c.x + 24, baseY + 72);
-        ctx.fillStyle = '#B6A2A6'; ctx.font = '600 14px Consolas, monospace';
-        ctx.fillText(t('friends.shareCardHours'), c.x + 24, baseY + 122);
-        ctx.fillStyle = '#FFFFFF'; ctx.font = '700 36px "Segoe UI", sans-serif';
-        ctx.fillText(fmtPlaytime(c.hours), c.x + 24, baseY + 164);
-        ctx.fillStyle = '#B6A2A6'; ctx.font = '600 14px Consolas, monospace';
-        ctx.fillText(t('friends.shareCardTrophies'), c.x + 24, baseY + 214);
-        if (c.tro) {
-          ctx.fillStyle = '#FFFFFF'; ctx.font = '700 36px "Segoe UI", sans-serif';
-          ctx.fillText(`${c.tro.earned}/${c.tro.total}`, c.x + 24, baseY + 256);
-          ctx.fillStyle = c.accent; ctx.font = '700 20px Consolas, monospace';
-          ctx.fillText(pctLabel(c.tro.pct), c.x + 230, baseY + 256);
-          const bw = 292, bx = c.x + 24, by = baseY + 278;
-          ctx.fillStyle = 'rgba(243,234,226,.12)'; ctx.fillRect(bx, by, bw, 6);
-          ctx.fillStyle = c.accent; ctx.fillRect(bx, by, Math.max(4, Math.min(bw, bw * Number(c.tro.pct || 0) / 100)), 6);
+      for (const p of panels) {
+        const pg = ctx.createLinearGradient(p.x, cardY, p.x + cardW, cardY + cardH);
+        pg.addColorStop(0, 'rgba(243,234,226,.075)'); pg.addColorStop(1, 'rgba(243,234,226,.025)');
+        ctx.fillStyle = pg;
+        ctx.beginPath(); ctx.roundRect(p.x, cardY, cardW, cardH, 18); ctx.fill();
+        ctx.strokeStyle = 'rgba(243,234,226,.13)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.roundRect(p.x, cardY, cardW, cardH, 18); ctx.stroke();
+        // Accent top line
+        ctx.fillStyle = p.accent;
+        ctx.beginPath(); ctx.roundRect(p.x + 22, cardY + 18, 46, 4, 2); ctx.fill();
+
+        // Avatar
+        const avX = p.x + 22, avY = cardY + 42, avS = 48;
+        ctx.save();
+        ctx.beginPath(); ctx.arc(avX + avS / 2, avY + avS / 2, avS / 2, 0, Math.PI * 2); ctx.clip();
+        ctx.fillStyle = p.soft; ctx.fillRect(avX, avY, avS, avS);
+        if (p.avatar) ctx.drawImage(p.avatar, avX, avY, avS, avS);
+        else {
+          ctx.fillStyle = p.accent; ctx.font = '700 19px "Segoe UI", sans-serif'; ctx.textAlign = 'center';
+          ctx.fillText(String(p.name || '?').slice(0, 1).toUpperCase(), avX + avS / 2, avY + avS / 2 + 1);
+          ctx.textAlign = 'left';
+        }
+        ctx.restore();
+        ctx.strokeStyle = 'rgba(243,234,226,.22)'; ctx.lineWidth = 1.5;
+        ctx.beginPath(); ctx.arc(avX + avS / 2, avY + avS / 2, avS / 2, 0, Math.PI * 2); ctx.stroke();
+
+        ctx.fillStyle = p.accent; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillText(`${t('friends.shareCardPlayer').toUpperCase()} ${p.label}`, p.x + 84, cardY + 54);
+        ctx.fillStyle = '#F3EAE2'; ctx.font = '700 25px "Instrument Sans Variable", "Segoe UI", sans-serif';
+        let nm = String(p.name); if (ctx.measureText(nm).width > 250) nm = nm.slice(0, 18) + '…';
+        ctx.fillText(nm, p.x + 84, cardY + 80);
+
+        // Hours
+        ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillText(t('friends.shareCardHours').toUpperCase(), p.x + 22, cardY + 128);
+        ctx.fillStyle = '#FFFFFF'; ctx.font = '700 39px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
+        ctx.fillText(fmtPlaytime(p.hours), p.x + 22, cardY + 168);
+
+        // Divider
+        ctx.fillStyle = 'rgba(243,234,226,.09)'; ctx.fillRect(p.x + 22, cardY + 205, cardW - 44, 1);
+
+        // Trophies
+        ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillText(t('friends.shareCardTrophies').toUpperCase(), p.x + 22, cardY + 226);
+        if (p.tro) {
+          ctx.fillStyle = '#FFFFFF'; ctx.font = '700 33px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
+          ctx.fillText(`${p.tro.earned}/${p.tro.total}`, p.x + 22, cardY + 262);
+          ctx.fillStyle = p.accent; ctx.font = '700 19px Consolas, monospace'; ctx.textAlign = 'right';
+          ctx.fillText(pctLabel(p.tro.pct), p.x + cardW - 22, cardY + 262); ctx.textAlign = 'left';
+          const bx = p.x + 22, by = cardY + 286, bw = cardW - 44;
+          ctx.fillStyle = 'rgba(243,234,226,.10)';
+          ctx.beginPath(); ctx.roundRect(bx, by, bw, 6, 3); ctx.fill();
+          ctx.fillStyle = p.accent;
+          ctx.beginPath(); ctx.roundRect(bx, by, Math.max(4, Math.min(bw, bw * Number(p.tro.pct || 0) / 100)), 6, 3); ctx.fill();
         } else {
-          ctx.fillStyle = '#7D6E65'; ctx.font = '600 22px "Segoe UI", sans-serif';
-          ctx.fillText(t('friends.noTrophyData'), c.x + 24, baseY + 256);
+          ctx.fillStyle = 'rgba(243,234,226,.35)'; ctx.font = '600 18px "Instrument Sans Variable", "Segoe UI", sans-serif';
+          ctx.fillText(t('friends.noTrophyData'), p.x + 22, cardY + 262);
         }
       }
-      // Footer
-      ctx.fillStyle = 'rgba(243,234,226,.45)'; ctx.font = '500 16px Consolas, monospace';
-      ctx.fillText('güire · github.com/ChiguireDigital/guire', 58, H - 52);
+
+      // VS medallion between panels.
+      const vx = 758, vy = cardY + 156;
+      ctx.beginPath(); ctx.arc(vx, vy, 27, 0, Math.PI * 2);
+      ctx.fillStyle = '#0E0709'; ctx.fill();
+      ctx.strokeStyle = 'rgba(217,179,108,.65)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#F0D49A'; ctx.font = '700 14px Consolas, monospace'; ctx.textAlign = 'center';
+      ctx.fillText('VS', vx, vy + 1); ctx.textAlign = 'left';
+
+      // Footer.
+      ctx.fillStyle = 'rgba(243,234,226,.09)'; ctx.fillRect(62, 690, W - 124, 1);
+      if (logo) ctx.drawImage(logo, 62, 704, 28, 28);
+      ctx.fillStyle = 'rgba(243,234,226,.48)'; ctx.font = '500 13px Consolas, monospace';
+      ctx.fillText('güire · github.com/ChiguireDigital/guire', 100, 719);
+      ctx.textAlign = 'right'; ctx.fillStyle = 'rgba(243,234,226,.32)';
+      ctx.fillText(t('friends.shareCardKicker'), W - 62, 719); ctx.textAlign = 'left';
       setReady(true);
     }
     draw();
     return () => { cancelled = true; };
-  }, [game, friendName, yourName, t]);
+  }, [game, friendName, friendAvatar, yourName, yourAvatar, t, locale]);
 
   function download() {
     const canvas = canvasRef.current;

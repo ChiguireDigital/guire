@@ -15,13 +15,23 @@ import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
 import {
   cloudEnabled, deleteCloudAccount, getCloudSteamId, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
+  getCloudReviews, saveCloudReview, deleteCloudReview, getCloudFriendsSessions,
+  getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
+  deleteCloudChallenge, fetchCloudChallengeScreenshot,
 } from './cloud.ts';
 import {
-  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary,
+  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getTradingCards,
 } from './steam.ts';
+import {
+  decorateCloudReviews, getDemoReviews, saveDemoReview, deleteDemoReview,
+  decorateFriendSessions, getDemoFriendSessions,
+  getDemoChallenges, getDemoChallengeSummary, createDemoChallenge, replyDemoChallenge,
+  seenDemoChallenges, deleteDemoChallenge, getDemoChallengeScreenshot,
+  getDemoTradingCards,
+} from './social.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
-import { startSessionTracker, setActiveTrackerUser } from './sessions.ts';
+import { startSessionTracker, setActiveTrackerUser, tickSessionsNow } from './sessions.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -405,6 +415,47 @@ function getRecentSessions(user: any) {
 
 function hasTradingCards(categories: string[]): boolean {
   return (categories || []).some((c) => /cromos de steam|steam trading cards|cartes à échanger|sammelkarten|trading cards/i.test(String(c)));
+}
+
+const STEAM_LANG: Record<string, string> = { es: 'spanish', en: 'english', pt: 'portuguese', fr: 'french', de: 'german' };
+
+/** Steam Trading Cards section for game detail (owned + missing cards with images). */
+async function loadTradingCards(user: any, appid: number, categories: string[], uiLang: string) {
+  if (user.is_demo) {
+    const cards = getDemoTradingCards(appid);
+    return { hasCards: !!cards, cards: cards || null };
+  }
+  if (!hasTradingCards(categories)) return { hasCards: false, cards: null };
+  const steamLang = STEAM_LANG[uiLang] || 'english';
+  const cacheKey = `steamcards:${user.steamid64}:${appid}:${steamLang}`;
+  let cards: any = cacheGet(cacheKey, 6 * 3600);
+  if (!cards) {
+    cards = await getTradingCards(String(user.steamid64), appid, steamLang).catch(() => null);
+    if (cards) cacheSet(cacheKey, cards);
+  }
+  return { hasCards: true, cards: cards || null };
+}
+
+/** Friends' reviews for one game + the current user's own review. */
+async function loadGameReviews(user: any, appid: number) {
+  if (user.is_demo) return { linked: true, demo: true, ...getDemoReviews(user, appid) };
+  if (!hasCloudSync(Number(user.id))) {
+    return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  }
+  const res = await getCloudReviews(Number(user.id), appid);
+  if (!res.ok) {
+    return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  }
+  return { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
+}
+
+/** Friends' active + recent play sessions (cloud presence) for Home. */
+async function loadFriendSessions(user: any) {
+  if (user.is_demo) return { linked: true, demo: true, ...getDemoFriendSessions(Number(user.id)) };
+  if (!hasCloudSync(Number(user.id))) return { linked: false, demo: false, active: [], recent: [] };
+  const res = await getCloudFriendsSessions(Number(user.id));
+  if (!res.ok) return { linked: !res.unlinked, demo: false, active: [], recent: [] };
+  return { linked: true, demo: false, ...decorateFriendSessions(Number(user.id), res.data) };
 }
 
 /** Games and achievements for one year: unlocked achievements per game + minutes tracked that year. */
@@ -947,16 +998,18 @@ app.get('/api/dashboard', async (c) => {
   const syncing = kickLightSync(user, 30);
   if (!user.is_demo) enqueueOwnedArt(userId);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
+  tickSessionsNow();
   const kpis = getKpis(userId);
   const monthly = getMonthlySeries(userId);
   const byYear = getAchByYear(userId);
   const near = nearCompleteList(userId, 5);
   const top = topGames(userId, 5);
   const ranges = getHourRanges(userId, Number(user.created_at));
+  const friendSessions = await loadFriendSessions(freshUser).catch(() => ({ linked: false, demo: false, active: [], recent: [] }));
   return c.json({
     user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
-    lastPlayed: getLastPlayedGame(userId), recentSessions: getRecentSessions(freshUser),
+    lastPlayed: getLastPlayedGame(userId), recentSessions: getRecentSessions(freshUser), friendSessions,
     year: YEAR,
     trackedSince: freshUser.created_at,
     syncing,
@@ -1045,15 +1098,21 @@ app.get('/api/games/:appid', async (c) => {
     reviewSummary = await getAppReviewSummary(appid).catch(() => null);
     if (reviewSummary) cacheSet(`steamreviews:${appid}`, reviewSummary);
   }
+  const [cardsInfo, reviewsInfo] = await Promise.all([
+    loadTradingCards(user, appid, categories, uiLang).catch(() => ({ hasCards: hasTradingCards(categories), cards: null })),
+    loadGameReviews(user, appid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null })),
+  ]);
   return c.json({
     game: {
       appid, name: row.name, iconUrl: row.icon_url, coverImage: row.cover_image || null, cardImage: row.card_image || null, headerImage: row.header_image, heroImage: row.hero_image || null,
       genres: parseJson<string[]>(row.genres, []), categories,
-      hasTradingCards: hasTradingCards(categories),
+      hasTradingCards: cardsInfo.hasCards,
       priceCents: row.pricing_price_cents, priceCurrency: row.pricing_currency || pricing.currency, priceInitialCents: row.pricing_price_initial_cents,
       discountPercent: row.pricing_discount_percent ?? 0, releaseDate: row.release_date, shortDescription: row.short_description,
     },
     reviewSummary: reviewSummary || null, language: uiLang,
+    tradingCards: cardsInfo.hasCards ? cardsInfo.cards : null,
+    reviews: reviewsInfo,
     userGame: {
       playtimeHours: Math.round((Number(row.playtime_forever) / 60) * 10) / 10,
       playtime2WeeksMinutes: Number(row.playtime_2weeks || 0),
@@ -1063,6 +1122,45 @@ app.get('/api/games/:appid', async (c) => {
     completion: total > 0 ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
     achievements, plan, hasCatalog: achRows.length > 0,
   });
+});
+
+// ---------- friends' reviews (1-10 with decimals + text) ----------
+app.post('/api/games/:appid/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const appid = Number(c.req.param('appid'));
+  if (!Number.isInteger(appid) || appid <= 0 || !get('SELECT 1 AS x FROM user_games WHERE user_id = ? AND appid = ?', user.id, appid)) {
+    return c.json({ error: 'Game not found in your library' }, 404);
+  }
+  const body = await c.req.json().catch(() => ({}));
+  const rating = Number(body.rating);
+  if (!Number.isFinite(rating) || rating < 1 || rating > 10) return c.json({ error: 'Rating must be between 1 and 10' }, 400);
+  const rounded = Math.round(rating * 10) / 10;
+  const text = String(body.text || '').trim().slice(0, 1200);
+  if (user.is_demo) {
+    const reviews = { linked: true, demo: true, ...saveDemoReview(user, appid, rounded, text) };
+    return c.json({ ok: true, reviews });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await saveCloudReview(Number(user.id), {
+    appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
+  });
+  if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
+});
+
+app.delete('/api/games/:appid/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const appid = Number(c.req.param('appid'));
+  if (!Number.isInteger(appid) || appid <= 0) return c.json({ error: 'Game not found in your library' }, 404);
+  if (user.is_demo) {
+    return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoReview(user, appid) } });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await deleteCloudReview(Number(user.id), appid);
+  if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
 });
 
 // ---------- achievements / platinums ----------
@@ -1254,6 +1352,127 @@ app.post('/api/friends/:steamid/compare', async (c) => {
     console.error('[compare]', e);
     return c.json({ error: 'Could not compare libraries (private profile?).' }, 422);
   }
+});
+
+// ---------- challenges between friends (trophy/platinum + screenshot replies) ----------
+app.get('/api/challenges', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  if (user.is_demo) return c.json({ linked: true, demo: true, ...getDemoChallenges(user) });
+  if (!hasCloudSync(Number(user.id))) {
+    return c.json({ linked: false, demo: false, incoming: [], outgoing: [], unread: { incoming: 0, replies: 0, total: 0 } });
+  }
+  const res = await getCloudChallenges(Number(user.id));
+  if (!res.ok) {
+    return c.json({ linked: !res.unlinked, demo: false, incoming: [], outgoing: [], unread: { incoming: 0, replies: 0, total: 0 }, error: res.error || 'cloud_error' });
+  }
+  return c.json({ linked: true, demo: false, ...res.data });
+});
+
+app.get('/api/challenges/summary', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  if (user.is_demo) return c.json({ linked: true, demo: true, ...getDemoChallengeSummary(user) });
+  if (!hasCloudSync(Number(user.id))) return c.json({ linked: false, unread: { incoming: 0, replies: 0, total: 0 } });
+  const res = await getCloudChallenges(Number(user.id), true);
+  if (!res.ok) return c.json({ linked: !res.unlinked, unread: { incoming: 0, replies: 0, total: 0 } });
+  return c.json({ linked: true, unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 } });
+});
+
+app.post('/api/challenges', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  const toSteamid = String(body.toSteamid || '');
+  const appid = Math.trunc(Number(body.appid || 0));
+  const targetType = body.targetType === 'platinum' ? 'platinum' : (body.targetType === 'achievement' ? 'achievement' : '');
+  if (!toSteamid || !appid || !targetType) return c.json({ error: 'Missing challenge data' }, 400);
+  if (user.is_demo) {
+    const result = createDemoChallenge(user, { ...body, toSteamid, appid, targetType });
+    if (!result.ok) return c.json({ error: result.error || 'Could not create challenge' }, result.error === 'You already have an open challenge for this' ? 409 : 400);
+    return c.json({ ok: true, id: result.id });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const friend = get('SELECT * FROM friends WHERE user_id = ? AND friend_steamid = ?', user.id, toSteamid);
+  if (!friend) return c.json({ error: 'Friend not found' }, 404);
+  const game = get('SELECT name FROM games WHERE appid = ?', appid);
+  const res = await createCloudChallenge(Number(user.id), {
+    toSteamid, appid,
+    gameName: game?.name || String(body.gameName || `App ${appid}`),
+    targetType,
+    targetApiname: targetType === 'achievement' ? String(body.targetApiname || '') || null : null,
+    targetName: String(body.targetName || (targetType === 'platinum' ? 'Platinum' : '')),
+    targetIcon: body.targetIcon || null,
+    message: String(body.message || ''),
+    fromName: user.persona_name || null, fromAvatar: user.avatar_url || null,
+    toName: friend.persona_name || null, toAvatar: friend.avatar_url || null,
+  });
+  if (!res.ok) return c.json({ error: res.error || 'Could not create challenge' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, id: res.data?.id || null });
+});
+
+app.post('/api/challenges/seen', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  if (user.is_demo) { seenDemoChallenges(user, body || {}); return c.json({ ok: true }); }
+  if (!hasCloudSync(Number(user.id))) return c.json({ ok: true, linked: false });
+  const res = await markCloudChallengesSeen(Number(user.id), body || {});
+  if (!res.ok) return c.json({ error: res.error || 'Could not update challenges' }, res.status >= 400 && res.status < 600 ? res.status : 502);
+  return c.json({ ok: true });
+});
+
+app.post('/api/challenges/:id/replies', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const challengeId = Number(c.req.param('id'));
+  if (!Number.isInteger(challengeId) || challengeId <= 0) return c.json({ error: 'Challenge not found' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  const message = String(body.message || '').trim().slice(0, 1000);
+  const screenshot = typeof body.screenshot === 'string' && body.screenshot ? body.screenshot : undefined;
+  if (!message && !screenshot) return c.json({ error: 'Write a message or attach a screenshot' }, 400);
+  if (user.is_demo) {
+    const result = replyDemoChallenge(user, challengeId, { message, screenshot });
+    if (!result.ok) return c.json({ error: result.error || 'Could not reply' }, result.error === 'Challenge not found' ? 404 : 400);
+    return c.json({ ok: true, id: result.id });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await replyCloudChallenge(Number(user.id), challengeId, {
+    message, screenshot, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
+  });
+  if (!res.ok) return c.json({ error: res.error || 'Could not reply' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
+  return c.json({ ok: true, id: res.data?.id || null });
+});
+
+app.delete('/api/challenges/:id', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const challengeId = Number(c.req.param('id'));
+  if (!Number.isInteger(challengeId) || challengeId <= 0) return c.json({ error: 'Challenge not found' }, 404);
+  if (user.is_demo) {
+    const result = deleteDemoChallenge(user, challengeId);
+    if (!result.ok) return c.json({ error: result.error || 'Challenge not found' }, 404);
+    return c.json({ ok: true });
+  }
+  if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
+  const res = await deleteCloudChallenge(Number(user.id), challengeId);
+  if (!res.ok) return c.json({ error: res.error || 'Could not delete challenge' }, res.status >= 400 && res.status < 600 ? res.status : 502);
+  return c.json({ ok: true });
+});
+
+app.get('/api/challenges/:id/replies/:replyId/screenshot', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const challengeId = Number(c.req.param('id'));
+  const replyId = Number(c.req.param('replyId'));
+  if (!Number.isInteger(challengeId) || !Number.isInteger(replyId)) return c.json({ error: 'Not found' }, 404);
+  const shot = user.is_demo
+    ? getDemoChallengeScreenshot(user, challengeId, replyId)
+    : await fetchCloudChallengeScreenshot(Number(user.id), challengeId, replyId);
+  if (!shot) return c.json({ error: 'Screenshot not found' }, 404);
+  c.header('Content-Type', shot.contentType);
+  c.header('Cache-Control', 'private, max-age=3600');
+  return c.body(shot.bytes as any);
 });
 
 // ---------- creator support (donations) ----------

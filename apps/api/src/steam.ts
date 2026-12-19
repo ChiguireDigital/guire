@@ -228,6 +228,67 @@ export async function getAppReviewSummary(appid: number): Promise<{ score: numbe
   }
 }
 
+// ---------- Trading cards (public Steam Community badge page for the signed-in user) ----------
+export type TradingCard = { name: string; image: string | null; owned: boolean; position: string };
+export type TradingCardSet = { owned: number; total: number; cards: TradingCard[] };
+
+function decodeHtmlEntities(value: string): string {
+  return String(value || '')
+    .replace(/&#x([0-9a-f]+);/gi, (_, h) => { try { return String.fromCodePoint(parseInt(h, 16)); } catch { return ''; } })
+    .replace(/&#(\d+);/g, (_, d) => { try { return String.fromCodePoint(Number(d)); } catch { return ''; } })
+    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&');
+}
+function stripHtmlTags(value: string): string {
+  return String(value || '').replace(/<[^>]*>/g, ' ');
+}
+
+/**
+ * Reads the card set (owned + missing cards with names and images) from the user's public
+ * Steam badge page. The page marks each card with class `owned` or `unowned`.
+ */
+export async function getTradingCards(steamid: string, appid: number, lang = 'english'): Promise<TradingCardSet | null> {
+  if (!/^\d{17}$/.test(String(steamid || ''))) return null;
+  const url = `https://steamcommunity.com/profiles/${steamid}/gamecards/${appid}/?l=${encodeURIComponent(lang)}`;
+  try {
+    const res = await fetch(url, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/0.13', accept: 'text/html' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const start = html.indexOf('badge_card_set_cards');
+    if (start < 0) return null;
+    const parts = html.slice(start).split('class="badge_card_set_card').slice(1);
+    const cards: TradingCard[] = [];
+    for (const raw of parts) {
+      const cls = raw.match(/^\s*(owned|unowned)\b/);
+      if (!cls) continue;
+      const img = raw.match(/<img[^>]*class="gamecard"[^>]*src="([^"]+)"/) || raw.match(/<img[^>]*src="([^"]+)"[^>]*class="gamecard"/);
+      // Owned cards include a quantity badge: <div class="badge_card_set_text_qty">(1)</div> Name
+      const title = raw.match(/badge_card_set_title[^>]*>([\s\S]*?)<div\s+style="clear/i) || raw.match(/badge_card_set_title[^>]*>\s*([^<]+)/);
+      if (!title) continue;
+      const titleHtml = String(title[1]).replace(/<div[^>]*class="badge_card_set_text_qty"[^>]*>[\s\S]*?<\/div>/i, ' ');
+      const name = decodeHtmlEntities(stripHtmlTags(titleHtml)).replace(/\s+/g, ' ').trim();
+      const pos = raw.match(/<div class="badge_card_set_text ellipsis">\s*([\s\S]*?)<\/div>/);
+      const position = pos ? decodeHtmlEntities(stripHtmlTags(pos[1])).replace(/\s+/g, ' ').trim() : '';
+      const image = img ? decodeHtmlEntities(img[1]).trim() : null;
+      cards.push({
+        name: name || position || 'Card',
+        image: image && /^https:\/\//i.test(image) ? image : null,
+        owned: cls[1] === 'owned',
+        position,
+      });
+      if (cards.length >= 40) break;
+    }
+    if (!cards.length) return null;
+    return { owned: cards.filter((c) => c.owned).length, total: cards.length, cards };
+  } catch (e: any) {
+    console.warn('[steam] trading cards failed:', e?.message || e);
+    return null;
+  }
+}
+
 export async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T, i: number) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
   let idx = 0;

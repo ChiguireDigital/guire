@@ -62,3 +62,75 @@ CREATE TABLE IF NOT EXISTS feedback (
   resolved_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
+
+-- Social layer 1.3.0: friend reviews, challenges with screenshot replies, presence & friends' sessions
+CREATE TABLE IF NOT EXISTS reviews (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  rating REAL NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  author_name TEXT,
+  author_avatar TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_appid ON reviews(appid, updated_at);
+
+CREATE TABLE IF NOT EXISTS challenges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  from_steamid TEXT NOT NULL,
+  to_steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  game_name TEXT NOT NULL,
+  target_type TEXT NOT NULL,
+  target_apiname TEXT,
+  target_name TEXT,
+  target_icon TEXT,
+  message TEXT NOT NULL DEFAULT '',
+  from_name TEXT,
+  from_avatar TEXT,
+  to_name TEXT,
+  to_avatar TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  target_seen INTEGER NOT NULL DEFAULT 0,
+  creator_seen_reply INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_challenges_to ON challenges(to_steamid, created_at);
+CREATE INDEX IF NOT EXISTS idx_challenges_from ON challenges(from_steamid, created_at);
+
+CREATE TABLE IF NOT EXISTS challenge_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  challenge_id INTEGER NOT NULL,
+  from_steamid TEXT NOT NULL,
+  from_name TEXT,
+  from_avatar TEXT,
+  message TEXT NOT NULL DEFAULT '',
+  screenshot_mime TEXT,
+  screenshot_b64 TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_challenge_replies_challenge ON challenge_replies(challenge_id, created_at);
+
+CREATE TABLE IF NOT EXISTS presence (
+  steamid TEXT PRIMARY KEY,
+  active INTEGER NOT NULL DEFAULT 0,
+  appid INTEGER,
+  game_name TEXT,
+  started_at INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_sessions (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  game_name TEXT,
+  ended_at INTEGER NOT NULL,
+  minutes INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid, started_at)
+);
+CREATE INDEX IF NOT EXISTS idx_social_sessions_ended ON social_sessions(ended_at);

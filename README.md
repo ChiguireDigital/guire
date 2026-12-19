@@ -63,6 +63,15 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.13.0
+
+- **Social layer on Güire Cloud 1.3.0:** **Friends' reviews** on every game detail (1–10 with decimals + optional text, only among Steam friends who use Güire), **Challenges** (challenge a friend to a trophy or platinum, notifications in the sidebar/top bar/Home/toast, reply with a screenshot), and **Friends' sessions** on Home (who is playing now + recent sessions of friends who use Güire).
+- **Trading Cards on game detail:** a dedicated section below the achievement plan and achievement list with all cards in the set, real card images, owned cards in color, missing cards in gray, progress bar, and a Steam link.
+- **Per-game compare/share button:** the comparison sheet no longer uses a game-picker menu; each game row ends with a small button that opens the comparison card. The card was redesigned and can be downloaded as PNG.
+- **Recent sessions refresh instantly:** when a running Steam game closes, the top bar and Home sessions update within seconds, without restarting the app.
+- **Back from detail:** returning from a game restores your previous library scroll position, search, filter, and sort.
+- **Design refinements** across the comparison sheet, share card, game detail, Home, and Challenges.
+
 ## What's new in 0.12.0
 
 - **Big feedback update:** expandable achievement years, fairer average completion (games played 30+ min), minutes below one hour everywhere, Last played + Recent sessions on Home, Refresh for the Steam friend list, downloadable comparison share cards, Invite friends in the sidebar, localized trophy names, Steam rating and Trading Cards link on game detail, scroll-preserving back navigation, and a low-resolution widget reposition fix.

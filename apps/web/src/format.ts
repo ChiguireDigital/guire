@@ -30,6 +30,13 @@ export function fmtHours(h: number | null | undefined): string {
   return nf1.format(v).replace(/[.,]0$/, '');
 }
 
+/** Friend review rating 1-10 with one decimal, using the current UI locale ("8.5" / "8,5"). */
+export function fmtRating(v: number | null | undefined): string {
+  const n = Math.max(1, Math.min(10, Number(v || 0)));
+  try { return new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n); }
+  catch { return n.toFixed(1); }
+}
+
 /** Playtime label: minutes below one hour ("42 min"), hours otherwise ("1.5 h"). */
 export function fmtPlaytime(h: number | null | undefined): string {
   const v = Number(h || 0);

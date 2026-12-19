@@ -569,12 +569,21 @@ async function handleSyncDelete(request, env) {
   if (request.method !== 'POST') return err('Method not allowed', 405);
   const steamid = await authUser(request, env);
   if (!steamid) return err('Unauthorized', 401);
-  await env.DB.batch([
+  const ownChallenges = await env.DB.prepare('SELECT id FROM challenges WHERE from_steamid = ? OR to_steamid = ?').bind(steamid, steamid).all();
+  const delStmts = [
     env.DB.prepare('DELETE FROM play_events WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM playtime_state WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM reviews WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM presence WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM social_sessions WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM tokens WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM users WHERE steamid = ?').bind(steamid),
-  ]);
+  ];
+  for (const c of ownChallenges.results || []) {
+    delStmts.push(env.DB.prepare('DELETE FROM challenge_replies WHERE challenge_id = ?').bind(Number(c.id)));
+    delStmts.push(env.DB.prepare('DELETE FROM challenges WHERE id = ?').bind(Number(c.id)));
+  }
+  await env.DB.batch(delStmts);
   return json({ ok: true });
 }
 
@@ -818,6 +827,487 @@ async function handleAdminApi(request, env, path) {
   return err('Not found', 404);
 }
 
+// ---------- Social layer 1.3.0: friend reviews, challenges, presence & friend sessions ----------
+const FRIEND_CACHE = new Map();
+const PROFILE_CACHE = new Map();
+const SOCIAL_MAX_SHOT_CHARS = 1350000;
+
+async function steamApiGet(env, path, params = {}, timeoutMs = 8000) {
+  const key = await getSteamKey(env);
+  if (!key) return null;
+  const u = new URL('https://api.steampowered.com' + path);
+  u.searchParams.set('key', key);
+  for (const [k, v] of Object.entries(params || {})) {
+    if (v !== undefined && v !== null) u.searchParams.set(k, String(v));
+  }
+  try {
+    const res = await fetch(u.toString(), { signal: AbortSignal.timeout(timeoutMs) });
+    if (!res.ok) return null;
+    return await res.json();
+  } catch (e) {
+    console.warn('[social] steam api failed', path, e?.message || e);
+    return null;
+  }
+}
+
+async function getSteamFriendIds(env, steamid) {
+  if (!validSteamId(steamid)) return [];
+  const hit = FRIEND_CACHE.get(steamid);
+  if (hit && Date.now() - hit.at < (hit.ok ? 5 * 60 * 1000 : 30 * 1000)) return hit.ids;
+  const j = await steamApiGet(env, '/ISteamUser/GetFriendList/v0001/', { steamid, relationship: 'friend', format: 'json' });
+  const ids = Array.isArray(j?.friendslist?.friends)
+    ? j.friendslist.friends.map((f) => String(f?.steamid || '')).filter(validSteamId)
+    : [];
+  FRIEND_CACHE.set(steamid, { at: Date.now(), ids, ok: !!j });
+  if (FRIEND_CACHE.size > 1000) {
+    for (const [k, v] of FRIEND_CACHE) if (Date.now() - v.at > 10 * 60 * 1000) FRIEND_CACHE.delete(k);
+  }
+  return ids;
+}
+
+async function getSteamProfiles(env, ids) {
+  const out = new Map();
+  const unique = [...new Set((ids || []).filter(validSteamId))];
+  const need = [];
+  const now = Date.now();
+  for (const id of unique) {
+    const hit = PROFILE_CACHE.get(id);
+    if (hit && now - hit.at < 15 * 60 * 1000) out.set(id, hit.profile);
+    else need.push(id);
+  }
+  for (let i = 0; i < need.length; i += 100) {
+    const chunk = need.slice(i, i + 100);
+    const j = await steamApiGet(env, '/ISteamUser/GetPlayerSummaries/v0002/', { steamids: chunk.join(',') });
+    for (const p of j?.response?.players || []) {
+      const id = String(p?.steamid || '');
+      if (!validSteamId(id)) continue;
+      const profile = {
+        personaName: String(p.personaname || 'Steam user').slice(0, 80),
+        avatarUrl: /^https:\/\/[^\s"'<>]+$/i.test(String(p.avatarfull || p.avatarmedium || '')) ? String(p.avatarfull || p.avatarmedium) : null,
+      };
+      PROFILE_CACHE.set(id, { at: now, profile });
+      out.set(id, profile);
+    }
+  }
+  if (PROFILE_CACHE.size > 2000) {
+    for (const [k, v] of PROFILE_CACHE) if (now - v.at > 30 * 60 * 1000) PROFILE_CACHE.delete(k);
+  }
+  return out;
+}
+
+async function queryBySteamIds(env, steamids, sqlBefore, sqlAfter, boundBefore, boundAfter, chunkSize = 80) {
+  const out = [];
+  for (let i = 0; i < steamids.length; i += chunkSize) {
+    const chunk = steamids.slice(i, i + chunkSize);
+    const ph = chunk.map(() => '?').join(',');
+    const res = await env.DB.prepare(sqlBefore + ph + sqlAfter).bind(...(boundBefore || []), ...chunk, ...(boundAfter || [])).all();
+    out.push(...(res.results || []));
+  }
+  return out;
+}
+
+function sanitizeHttpUrl(value, max = 320) {
+  const s = String(value || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= max ? s : null;
+}
+
+function sniffImageMime(b64, fallback) {
+  try {
+    const head = atob(b64.slice(0, 32));
+    if (head.startsWith('\x89PNG\r\n\x1a\n')) return 'image/png';
+    if (head.startsWith('\xff\xd8\xff')) return 'image/jpeg';
+    if (head.slice(0, 4) === 'RIFF' && head.slice(8, 12) === 'WEBP') return 'image/webp';
+  } catch { /* keep declared mime */ }
+  return fallback;
+}
+
+function parseScreenshotDataUrl(value) {
+  if (value == null || value === '') return { empty: true, image: null };
+  const m = /^data:(image\/(?:jpeg|jpg|png|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(value));
+  if (!m) return { empty: false, image: null, invalid: true };
+  const declared = m[1] === 'image/jpg' ? 'image/jpeg' : m[1];
+  const b64 = m[2].replace(/\s+/g, '');
+  if (!b64 || b64.length > SOCIAL_MAX_SHOT_CHARS) return { empty: false, image: null, tooLarge: true };
+  return { empty: false, image: { mime: sniffImageMime(b64, declared), b64 } };
+}
+
+// ---- Reviews (1-10 with decimals + text, visible among Steam friends who use Güire) ----
+async function handleSocialReviews(request, env, url) {
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (request.method === 'GET') {
+    const appid = cleanInt(url.searchParams.get('appid'), 1, 900000000);
+    if (!appid) return err('Invalid appid', 400);
+    const friends = await getSteamFriendIds(env, me);
+    const allowed = [...new Set([me, ...friends])];
+    const rows = await queryBySteamIds(
+      env, allowed,
+      'SELECT steamid, appid, rating, text, author_name, author_avatar, created_at, updated_at FROM reviews WHERE appid = ? AND steamid IN (',
+      ')',
+      [appid], []
+    );
+    rows.sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
+    const profiles = await getSteamProfiles(env, rows.map((r) => r.steamid));
+    const reviews = rows.map((r) => {
+      const p = profiles.get(r.steamid);
+      return {
+        steamid: r.steamid,
+        appid: Number(r.appid),
+        rating: Math.round(Number(r.rating || 0) * 10) / 10,
+        text: String(r.text || ''),
+        authorName: p?.personaName || r.author_name || 'Steam user',
+        avatarUrl: p?.avatarUrl || r.author_avatar || null,
+        createdAt: Number(r.created_at || 0),
+        updatedAt: Number(r.updated_at || 0),
+      };
+    });
+    const sum = reviews.reduce((a, r) => a + Number(r.rating || 0), 0);
+    return json({
+      ok: true,
+      reviews,
+      summary: { count: reviews.length, average: reviews.length ? Math.round((sum / reviews.length) * 10) / 10 : 0 },
+    });
+  }
+  if (request.method === 'POST') {
+    if (rateLimited(request, 'review', 120, 60 * 1000)) return err('Too many requests', 429);
+    const parsed = await readJsonLimited(request, 32768);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data || {};
+    const appid = cleanInt(body.appid, 1, 900000000);
+    if (!appid) return err('Invalid appid', 400);
+    const rating = Number(body.rating);
+    if (!Number.isFinite(rating) || rating < 1 || rating > 10) return err('Rating must be between 1 and 10', 400);
+    const rounded = Math.round(rating * 10) / 10;
+    const text = String(body.text || '').trim().slice(0, 1200);
+    const authorName = String(body.authorName || '').trim().slice(0, 80) || null;
+    const authorAvatar = sanitizeHttpUrl(body.avatarUrl);
+    const now = Math.floor(Date.now() / 1000);
+    await env.DB.prepare(
+      `INSERT INTO reviews (steamid, appid, rating, text, author_name, author_avatar, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(steamid, appid) DO UPDATE SET
+         rating = excluded.rating, text = excluded.text, author_name = excluded.author_name,
+         author_avatar = excluded.author_avatar, updated_at = excluded.updated_at`
+    ).bind(me, appid, rounded, text, authorName, authorAvatar, now, now).run();
+    return json({ ok: true, review: { steamid: me, appid, rating: rounded, text, authorName, avatarUrl: authorAvatar, updatedAt: now } });
+  }
+  if (request.method === 'DELETE') {
+    const appid = cleanInt(url.searchParams.get('appid'), 1, 900000000);
+    if (!appid) return err('Invalid appid', 400);
+    await env.DB.prepare('DELETE FROM reviews WHERE steamid = ? AND appid = ?').bind(me, appid).run();
+    return json({ ok: true });
+  }
+  return err('Method not allowed', 405);
+}
+
+// ---- Challenges (trophy / platinum + counter-replies with screenshot) ----
+function serializeChallengeRow(r, dir, replies) {
+  return {
+    id: Number(r.id),
+    direction: dir,
+    fromSteamid: r.from_steamid,
+    toSteamid: r.to_steamid,
+    appid: Number(r.appid),
+    gameName: r.game_name || `App ${r.appid}`,
+    targetType: r.target_type,
+    targetApiname: r.target_apiname || null,
+    targetName: r.target_name || '',
+    targetIcon: r.target_icon || null,
+    message: r.message || '',
+    fromName: r.from_name || 'Steam user',
+    fromAvatar: r.from_avatar || null,
+    toName: r.to_name || 'Steam friend',
+    toAvatar: r.to_avatar || null,
+    status: r.status || 'open',
+    createdAt: Number(r.created_at || 0),
+    completedAt: r.completed_at ? Number(r.completed_at) : null,
+    seen: dir === 'incoming' ? !!r.target_seen : !!r.creator_seen_reply,
+    replies: replies || [],
+  };
+}
+
+async function loadRepliesByChallenge(env, ids) {
+  const out = new Map();
+  for (let i = 0; i < ids.length; i += 80) {
+    const chunk = ids.slice(i, i + 80);
+    const ph = chunk.map(() => '?').join(',');
+    const res = await env.DB.prepare(
+      `SELECT id, challenge_id, from_steamid, from_name, from_avatar, message, screenshot_mime,
+              (screenshot_b64 IS NOT NULL AND screenshot_b64 != '') AS has_screenshot, created_at
+       FROM challenge_replies WHERE challenge_id IN (${ph}) ORDER BY created_at ASC, id ASC`
+    ).bind(...chunk).all();
+    for (const r of res.results || []) {
+      const cid = Number(r.challenge_id);
+      if (!out.has(cid)) out.set(cid, []);
+      out.get(cid).push({
+        id: Number(r.id),
+        fromSteamid: r.from_steamid,
+        fromName: r.from_name || 'Steam user',
+        fromAvatar: r.from_avatar || null,
+        message: r.message || '',
+        hasScreenshot: !!r.has_screenshot,
+        createdAt: Number(r.created_at || 0),
+      });
+    }
+  }
+  return out;
+}
+
+async function handleSocialChallenges(request, env, url) {
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (request.method === 'GET') {
+    if (url.searchParams.get('summary') === '1') {
+      const [a, b] = await Promise.all([
+        env.DB.prepare('SELECT COUNT(*) AS c FROM challenges WHERE to_steamid = ? AND target_seen = 0').bind(me).first(),
+        env.DB.prepare('SELECT COUNT(*) AS c FROM challenges WHERE from_steamid = ? AND creator_seen_reply = 0').bind(me).first(),
+      ]);
+      const incoming = Number(a?.c || 0);
+      const replies = Number(b?.c || 0);
+      return json({ ok: true, unread: { incoming, replies, total: incoming + replies } });
+    }
+    const [incRes, outRes] = await Promise.all([
+      env.DB.prepare('SELECT * FROM challenges WHERE to_steamid = ? ORDER BY created_at DESC, id DESC LIMIT 80').bind(me).all(),
+      env.DB.prepare('SELECT * FROM challenges WHERE from_steamid = ? ORDER BY created_at DESC, id DESC LIMIT 80').bind(me).all(),
+    ]);
+    const ids = [...new Set([...(incRes.results || []), ...(outRes.results || [])].map((r) => Number(r.id)))];
+    const repliesBy = await loadRepliesByChallenge(env, ids);
+    const incoming = (incRes.results || []).map((r) => serializeChallengeRow(r, 'incoming', repliesBy.get(Number(r.id)) || []));
+    const outgoing = (outRes.results || []).map((r) => serializeChallengeRow(r, 'outgoing', repliesBy.get(Number(r.id)) || []));
+    const unreadIncoming = incoming.filter((c) => !c.seen).length;
+    const unreadReplies = outgoing.filter((c) => !c.seen).length;
+    return json({ ok: true, incoming, outgoing, unread: { incoming: unreadIncoming, replies: unreadReplies, total: unreadIncoming + unreadReplies } });
+  }
+  if (request.method === 'POST') {
+    if (rateLimited(request, 'challenge-create', 60, 60 * 60 * 1000)) return err('Too many requests', 429);
+    const parsed = await readJsonLimited(request, 32768);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data || {};
+    const toSteamid = String(body.toSteamid || '');
+    if (!validSteamId(toSteamid) || toSteamid === me) return err('Invalid friend', 400);
+    const friends = await getSteamFriendIds(env, me);
+    if (!friends.includes(toSteamid)) return err('Not your friend', 403);
+    const appid = cleanInt(body.appid, 1, 900000000);
+    if (!appid) return err('Invalid appid', 400);
+    const gameName = String(body.gameName || `App ${appid}`).trim().slice(0, 200) || `App ${appid}`;
+    const targetType = body.targetType === 'platinum' ? 'platinum' : (body.targetType === 'achievement' ? 'achievement' : '');
+    if (!targetType) return err('Invalid target', 400);
+    const targetName = String(body.targetName || (targetType === 'platinum' ? 'Platinum' : '')).trim().slice(0, 220);
+    if (!targetName) return err('Target name required', 400);
+    const targetApiname = targetType === 'achievement' ? String(body.targetApiname || '').trim().slice(0, 160) || null : null;
+    const targetIcon = sanitizeHttpUrl(body.targetIcon);
+    const message = String(body.message || '').trim().slice(0, 500);
+    const fromName = String(body.fromName || '').trim().slice(0, 80) || null;
+    const toName = String(body.toName || '').trim().slice(0, 80) || null;
+    const fromAvatar = sanitizeHttpUrl(body.fromAvatar);
+    const toAvatar = sanitizeHttpUrl(body.toAvatar);
+    const now = Math.floor(Date.now() / 1000);
+    // Avoid duplicate open challenges for the same friend + game + target.
+    const dup = await env.DB.prepare(
+      `SELECT id FROM challenges WHERE from_steamid = ? AND to_steamid = ? AND appid = ? AND target_type = ? AND COALESCE(target_apiname, '') = ? AND status = 'open' LIMIT 1`
+    ).bind(me, toSteamid, appid, targetType, targetApiname || '').first();
+    if (dup) return err('You already have an open challenge for this', 409);
+    const res = await env.DB.prepare(
+      `INSERT INTO challenges (from_steamid, to_steamid, appid, game_name, target_type, target_apiname, target_name, target_icon, message,
+        from_name, from_avatar, to_name, to_avatar, status, created_at, target_seen, creator_seen_reply)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, 0, 1)`
+    ).bind(me, toSteamid, appid, gameName, targetType, targetApiname, targetName, targetIcon, message, fromName, fromAvatar, toName, toAvatar, now).run();
+    return json({ ok: true, id: Number(res.meta?.last_row_id || 0) });
+  }
+  return err('Method not allowed', 405);
+}
+
+async function handleSocialChallengeSeen(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const parsed = await readJsonLimited(request, 4096);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const markIncoming = body.incoming !== false;
+  const markOutgoing = body.outgoing !== false;
+  const stmts = [];
+  if (markIncoming) stmts.push(env.DB.prepare('UPDATE challenges SET target_seen = 1 WHERE to_steamid = ? AND target_seen = 0').bind(me));
+  if (markOutgoing) stmts.push(env.DB.prepare('UPDATE challenges SET creator_seen_reply = 1 WHERE from_steamid = ? AND creator_seen_reply = 0').bind(me));
+  if (stmts.length) await env.DB.batch(stmts);
+  return json({ ok: true });
+}
+
+async function handleSocialChallengeReply(request, env, challengeId) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (!Number.isInteger(challengeId) || challengeId <= 0) return err('Invalid challenge', 400);
+  if (rateLimited(request, 'challenge-reply', 120, 60 * 1000)) return err('Too many requests', 429);
+  const ch = await env.DB.prepare('SELECT * FROM challenges WHERE id = ?').bind(challengeId).first();
+  if (!ch) return err('Challenge not found', 404);
+  if (ch.from_steamid !== me && ch.to_steamid !== me) return err('Forbidden', 403);
+  const parsed = await readJsonLimited(request, 1600000);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const message = String(body.message || '').trim().slice(0, 1000);
+  const image = parseScreenshotDataUrl(body.screenshot);
+  if (image.invalid) return err('Invalid screenshot', 400);
+  if (image.tooLarge) return err('Screenshot too large', 413);
+  if (!message && !image.image) return err('Write a message or attach a screenshot', 400);
+  const authorName = String(body.authorName || '').trim().slice(0, 80) || null;
+  const authorAvatar = sanitizeHttpUrl(body.avatarUrl);
+  const now = Math.floor(Date.now() / 1000);
+  const res = await env.DB.prepare(
+    `INSERT INTO challenge_replies (challenge_id, from_steamid, from_name, from_avatar, message, screenshot_mime, screenshot_b64, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  ).bind(challengeId, me, authorName, authorAvatar, message, image.image?.mime || null, image.image?.b64 || null, now).run();
+  if (me === ch.to_steamid) {
+    await env.DB.prepare(
+      `UPDATE challenges SET status = 'completed', completed_at = COALESCE(completed_at, ?), creator_seen_reply = 0 WHERE id = ?`
+    ).bind(now, challengeId).run();
+  } else {
+    await env.DB.prepare('UPDATE challenges SET target_seen = 0 WHERE id = ?').bind(challengeId).run();
+  }
+  return json({ ok: true, id: Number(res.meta?.last_row_id || 0) });
+}
+
+async function handleSocialChallengeItem(request, env, challengeId) {
+  if (request.method !== 'DELETE') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const ch = await env.DB.prepare('SELECT id, from_steamid FROM challenges WHERE id = ?').bind(challengeId).first();
+  if (!ch) return err('Challenge not found', 404);
+  if (ch.from_steamid !== me) return err('Forbidden', 403);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM challenge_replies WHERE challenge_id = ?').bind(challengeId),
+    env.DB.prepare('DELETE FROM challenges WHERE id = ?').bind(challengeId),
+  ]);
+  return json({ ok: true });
+}
+
+async function handleSocialChallengeScreenshot(request, env, challengeId, replyId) {
+  if (request.method !== 'GET') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const ch = await env.DB.prepare('SELECT id, from_steamid, to_steamid FROM challenges WHERE id = ?').bind(challengeId).first();
+  if (!ch) return err('Challenge not found', 404);
+  if (ch.from_steamid !== me && ch.to_steamid !== me) return err('Forbidden', 403);
+  const row = await env.DB.prepare(
+    'SELECT screenshot_mime, screenshot_b64 FROM challenge_replies WHERE id = ? AND challenge_id = ?'
+  ).bind(replyId, challengeId).first();
+  if (!row?.screenshot_b64) return err('Screenshot not found', 404);
+  const mime = ['image/jpeg', 'image/png', 'image/webp'].includes(row.screenshot_mime) ? row.screenshot_mime : 'image/jpeg';
+  const bin = atob(row.screenshot_b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Response(bytes, {
+    status: 200,
+    headers: {
+      'content-type': mime,
+      'cache-control': 'private, max-age=3600',
+      'x-content-type-options': 'nosniff',
+    },
+  });
+}
+
+// ---- Presence & friends' recent sessions ----
+async function handleSocialPresence(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (rateLimited(request, 'presence', 240, 60 * 1000)) return err('Too many requests', 429);
+  const parsed = await readJsonLimited(request, 8192);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const now = Math.floor(Date.now() / 1000);
+  if (body.active === true) {
+    const appid = cleanInt(body.appid, 1, 900000000);
+    if (!appid) return err('Invalid appid', 400);
+    const gameName = String(body.gameName || `App ${appid}`).trim().slice(0, 200) || `App ${appid}`;
+    const reportedStart = cleanInt(body.startedAt, 1, now + 300);
+    const prev = await env.DB.prepare('SELECT started_at, appid FROM presence WHERE steamid = ?').bind(me).first();
+    const startedAt = reportedStart && Math.abs(reportedStart - now) < 6 * 3600
+      ? reportedStart
+      : (prev && Number(prev.appid) === appid && prev.started_at ? Number(prev.started_at) : now);
+    await env.DB.prepare(
+      `INSERT INTO presence (steamid, active, appid, game_name, started_at, updated_at) VALUES (?, 1, ?, ?, ?, ?)
+       ON CONFLICT(steamid) DO UPDATE SET active = 1, appid = excluded.appid, game_name = excluded.game_name,
+         started_at = excluded.started_at, updated_at = excluded.updated_at`
+    ).bind(me, appid, gameName, startedAt, now).run();
+    return json({ ok: true });
+  }
+  // Session ended (or client explicitly idle): close the stored presence and save the session.
+  const prev = await env.DB.prepare('SELECT * FROM presence WHERE steamid = ?').bind(me).first();
+  const appid = cleanInt(body.appid, 1, 900000000) || Number(prev?.appid || 0);
+  const startedAt = cleanInt(body.startedAt, 1, now + 300) || Number(prev?.started_at || 0);
+  const endedAt = cleanInt(body.endedAt, 1, now + 300) || now;
+  if (appid && startedAt) {
+    const start = Math.min(startedAt, endedAt);
+    const mins = cleanInt(body.minutes, 1, 1440) || Math.max(1, Math.round((endedAt - start) / 60));
+    const gameName = String(body.gameName || prev?.game_name || `App ${appid}`).trim().slice(0, 200) || `App ${appid}`;
+    await env.DB.batch([
+      env.DB.prepare(
+        `INSERT INTO social_sessions (steamid, appid, started_at, game_name, ended_at, minutes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(steamid, appid, started_at) DO UPDATE SET game_name = excluded.game_name, ended_at = excluded.ended_at,
+           minutes = excluded.minutes, updated_at = excluded.updated_at`
+      ).bind(me, appid, start, gameName, endedAt, mins, now),
+      env.DB.prepare(
+        `INSERT INTO presence (steamid, active, appid, game_name, started_at, updated_at) VALUES (?, 0, ?, ?, ?, ?)
+         ON CONFLICT(steamid) DO UPDATE SET active = 0, updated_at = excluded.updated_at`
+      ).bind(me, appid, gameName, start, now),
+    ]);
+    return json({ ok: true });
+  }
+  await env.DB.prepare(
+    `INSERT INTO presence (steamid, active, updated_at) VALUES (?, 0, ?)
+     ON CONFLICT(steamid) DO UPDATE SET active = 0, updated_at = excluded.updated_at`
+  ).bind(me, now).run();
+  return json({ ok: true });
+}
+
+async function handleSocialFriendsSessions(request, env) {
+  if (request.method !== 'GET') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const friends = await getSteamFriendIds(env, me);
+  if (!friends.length) return json({ ok: true, active: [], recent: [] });
+  const now = Math.floor(Date.now() / 1000);
+  const [activeRows, recentRows] = await Promise.all([
+    queryBySteamIds(env, friends,
+      'SELECT p.steamid, p.appid, p.game_name, p.started_at, p.updated_at FROM presence p WHERE p.active = 1 AND p.updated_at >= ? AND p.steamid IN (',
+      ') ORDER BY p.updated_at DESC LIMIT 60', [now - 150], [], 80),
+    queryBySteamIds(env, friends,
+      'SELECT s.steamid, s.appid, s.game_name, s.started_at, s.ended_at, s.minutes FROM social_sessions s WHERE s.ended_at >= ? AND s.steamid IN (',
+      ') ORDER BY s.ended_at DESC LIMIT 80', [now - 7 * 86400], [], 80),
+  ]);
+  activeRows.sort((a, b) => Number(b.updated_at || 0) - Number(a.updated_at || 0));
+  recentRows.sort((a, b) => Number(b.ended_at || 0) - Number(a.ended_at || 0));
+  // Avoid showing a just-ended session twice if presence is still considered active or duplicated.
+  const activeKeys = new Set(activeRows.slice(0, 40).map((r) => `${r.steamid}|${r.appid}`));
+  const recentFiltered = recentRows.filter((r) => !activeKeys.has(`${r.steamid}|${r.appid}`)).slice(0, 40);
+  const ids = [...new Set([...activeRows, ...recentFiltered].map((r) => r.steamid))];
+  const profiles = await getSteamProfiles(env, ids);
+  const decorate = (r) => {
+    const p = profiles.get(r.steamid);
+    return {
+      steamid: r.steamid,
+      personaName: p?.personaName || 'Steam friend',
+      avatarUrl: p?.avatarUrl || null,
+      appid: Number(r.appid),
+      gameName: r.game_name || `App ${r.appid}`,
+    };
+  };
+  const active = activeRows.slice(0, 40).map((r) => ({
+    ...decorate(r),
+    startedAt: Number(r.started_at || 0),
+    minutes: Math.max(1, Math.round((now - Number(r.started_at || now)) / 60)),
+    updatedAt: Number(r.updated_at || 0),
+  }));
+  const recent = recentFiltered.map((r) => ({
+    ...decorate(r),
+    startedAt: Number(r.started_at || 0),
+    endedAt: Number(r.ended_at || 0),
+    minutes: Math.max(1, Number(r.minutes || 1)),
+  }));
+  return json({ ok: true, active, recent });
+}
+
 export default {
   async fetch(request, env) {
     try {
@@ -825,7 +1315,7 @@ export default {
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
       await bumpUsage(env);
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.2.3' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.3.0' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);
@@ -847,6 +1337,17 @@ export default {
       if (path === '/auth/link') return handleAuthLink(request, env);
       if (path === '/sync/playtime') return handleSyncPlaytime(request, env);
       if (path === '/sync/delete') return handleSyncDelete(request, env);
+      if (path === '/social/reviews') return handleSocialReviews(request, env, url);
+      if (path === '/social/presence') return handleSocialPresence(request, env);
+      if (path === '/social/friends-sessions') return handleSocialFriendsSessions(request, env);
+      if (path === '/social/challenges') return handleSocialChallenges(request, env, url);
+      if (path === '/social/challenges/seen') return handleSocialChallengeSeen(request, env);
+      const mSocialReply = path.match(/^\/social\/challenges\/(\d+)\/replies$/);
+      if (mSocialReply) return handleSocialChallengeReply(request, env, Number(mSocialReply[1]));
+      const mSocialShot = path.match(/^\/social\/challenges\/(\d+)\/replies\/(\d+)\/screenshot$/);
+      if (mSocialShot) return handleSocialChallengeScreenshot(request, env, Number(mSocialShot[1]), Number(mSocialShot[2]));
+      const mSocialItem = path.match(/^\/social\/challenges\/(\d+)$/);
+      if (mSocialItem) return handleSocialChallengeItem(request, env, Number(mSocialItem[1]));
       if (path === '/admin/set-key') return handleAdminSetKey(request, env);
       if (path === '/admin/set-password') return handleAdminSetPassword(request, env);
       return err('Not found', 404);

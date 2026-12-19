@@ -1,26 +1,51 @@
 import { all, get, run, nowSec } from './db.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
+import { getCloudSync, pushCloudPresence } from './cloud.ts';
 
 /**
  * Local play-session tracker. The desktop tray writes now-playing.json every 5 s; this poller
  * closes the open session when the game stops and starts a new one when another game opens.
+ * It also mirrors the active session / finished session to Güire Cloud so friends can see
+ * "playing now" and recent sessions on their Home screen.
  */
 let activeUserId: number | null = null;
 let started = false;
+let cloudBeat: { userId: number; appid: number; startedAt: number; at: number } | null = null;
 
 export function setActiveTrackerUser(userId: number | null): void {
   activeUserId = userId;
 }
 
-function closeOpenSessions(userId: number, now: number) {
+function reportActive(userId: number, appid: number, gameName: string, startedAt: number) {
+  const now = nowSec();
+  if (cloudBeat && cloudBeat.userId === userId && cloudBeat.appid === appid && cloudBeat.startedAt === startedAt && now - cloudBeat.at < 25) return;
+  if (!getCloudSync(userId)) return;
+  cloudBeat = { userId, appid, startedAt, at: now };
+  void pushCloudPresence(userId, { active: true, appid, gameName, startedAt });
+}
+
+function reportEnded(userId: number, appid: number, gameName: string, startedAt: number, endedAt: number, minutes: number) {
+  cloudBeat = null;
+  if (!getCloudSync(userId)) return;
+  void pushCloudPresence(userId, { active: false, appid, gameName, startedAt, endedAt, minutes });
+}
+
+function closeOpenSessions(userId: number, now: number): any[] {
   const open = all(
-    'SELECT id, started_at FROM desktop_sessions WHERE user_id = ? AND ended_at IS NULL',
+    'SELECT id, appid, game_name, started_at FROM desktop_sessions WHERE user_id = ? AND ended_at IS NULL',
     userId
   );
+  const closed: any[] = [];
   for (const s of open) {
     const mins = Math.max(1, Math.round((now - Number(s.started_at || now)) / 60));
     run('UPDATE desktop_sessions SET ended_at = ?, minutes = ? WHERE id = ?', now, mins, Number(s.id));
+    closed.push({ ...s, minutes: mins, ended_at: now });
   }
+  return closed;
+}
+
+export function tickSessionsNow(): void {
+  tick();
 }
 
 function tick() {
@@ -34,7 +59,12 @@ function tick() {
       userId
     );
     if (!game) {
-      if (open) closeOpenSessions(userId, now);
+      if (open) {
+        const closed = closeOpenSessions(userId, now);
+        for (const s of closed) {
+          reportEnded(userId, Number(s.appid), s.game_name || `App ${s.appid}`, Number(s.started_at), Number(s.ended_at), Number(s.minutes));
+        }
+      }
       return;
     }
     const appid = Number(game.appid);
@@ -43,14 +73,16 @@ function tick() {
       : Number(open?.started_at || now);
     if (open && Number(open.appid) === appid) {
       if (open.game_name !== game.name) run('UPDATE desktop_sessions SET game_name = ? WHERE id = ?', game.name, Number(open.id));
+      reportActive(userId, appid, game.name, Number(open.started_at || startedAt));
       return;
     }
     if (open) {
       const mins = Math.max(1, Math.round((now - Number(open.started_at || now)) / 60));
       run('UPDATE desktop_sessions SET ended_at = ?, minutes = ? WHERE id = ?', now, mins, Number(open.id));
+      reportEnded(userId, Number(open.appid), open.game_name || `App ${open.appid}`, Number(open.started_at || now), now, mins);
     }
     const existing = get(
-      'SELECT id FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ?',
+      'SELECT id, started_at FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ?',
       userId, appid, startedAt
     );
     if (!existing) {
@@ -59,6 +91,7 @@ function tick() {
         userId, appid, game.name, startedAt, 'desktop'
       );
     }
+    reportActive(userId, appid, game.name, startedAt);
   } catch (e) {
     console.warn('[sessions] tick failed', e);
   }
@@ -71,5 +104,5 @@ export function startSessionTracker(): void {
   try {
     run('UPDATE desktop_sessions SET ended_at = started_at + 60, minutes = 1 WHERE ended_at IS NULL');
   } catch { /* noop */ }
-  setInterval(tick, 10000);
+  setInterval(tick, 2500);
 }

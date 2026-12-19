@@ -1,32 +1,135 @@
 import { useEffect, useRef, useState } from 'react';
+import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, ArrowRight, Check, ExternalLink } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, Send, Star, Swords, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { openExternal } from '../external';
+import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, pctLabel, timeAgo, steamHeroUrl } from '../format';
+import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
-import { AchMedal, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import ChallengeModal from '../components/ChallengeModal';
+
+function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
+  const code = String(e?.code || e?.message || '');
+  if (/cloud account not linked/i.test(code)) return t('reviews.errCloud');
+  if (/rating must be between/i.test(code)) return t('reviews.errRating');
+  if (/game not found/i.test(code)) return t('reviews.errNotFound');
+  return code || t('reviews.errSave');
+}
+
+function TradingCardTile({ card, t }: { card: any; t: (key: string, vars?: Record<string, string | number>) => string }) {
+  const [failed, setFailed] = useState(false);
+  const showImg = !!card.image && !failed;
+  return (
+    <article className={`tcard ${card.owned ? 'owned' : 'missing'}`} title={card.owned ? t('cards.ownedTitle', { name: card.name }) : t('cards.missingTitle', { name: card.name })}>
+      <div className={`tcard-art ${showImg ? 'has-img' : 'no-img'}`}>
+        {showImg ? (
+          <img src={card.image} alt={card.name} loading="lazy" draggable={false} onError={() => setFailed(true)} />
+        ) : (
+          <span className="tcard-fallback" aria-hidden="true"><Star size={24} /><b>{initials(card.name || '?')}</b></span>
+        )}
+        <span className={`tcard-state ${card.owned ? 'is-owned' : 'is-missing'}`}>
+          {card.owned ? <><Check size={11} /> {t('cards.owned')}</> : <><Lock size={10} /> {t('cards.missing')}</>}
+        </span>
+      </div>
+      <div className="tcard-info">
+        <div className="tcard-name">{card.name}</div>
+        {card.position && <div className="tcard-pos">{card.position}</div>}
+      </div>
+    </article>
+  );
+}
 
 export default function GameDetail() {
   const { appid } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
   const { t, lang } = useI18n();
+  const { toast } = useApp();
   const apiPath = `/api/games/${appid}?lang=${lang}`;
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
   const planRef = useRef<HTMLDivElement>(null);
   const wantPlan = params.get('plan') === '1';
+  const [reviews, setReviews] = useState<any>(() => peekCache(apiPath)?.reviews || null);
+  const [reviewRating, setReviewRating] = useState<string>('8.5');
+  const [reviewText, setReviewText] = useState('');
+  const [reviewSaving, setReviewSaving] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const reviewDirty = useRef(false);
+  const [challengeOpen, setChallengeOpen] = useState(false);
+
+  function applyReviews(rev: any) {
+    setReviews(rev || null);
+    if (rev?.myReview) {
+      setReviewRating(String(rev.myReview.rating));
+      setReviewText(rev.myReview.text || '');
+      reviewDirty.current = false;
+    }
+  }
 
   function load() {
     api(apiPath).then((res) => {
       setD(res);
       setErr(null);
+      if (res.reviews) {
+        if (reviewDirty.current) setReviews(res.reviews);
+        else applyReviews(res.reviews);
+      }
     }).catch((e) => setErr(e.message || t('common.error')));
   }
-  useEffect(() => { setD(peekCache(apiPath)); setErr(null); setExpanded(false); load(); /* eslint-disable-next-line */ }, [appid, lang]);
+  useEffect(() => {
+    const cached = peekCache(apiPath);
+    setD(cached);
+    setErr(null);
+    setExpanded(false);
+    setChallengeOpen(false);
+    setReviewError(null);
+    setReviews(cached?.reviews || null);
+    if (appid && cached?.game?.appid !== Number(appid)) {
+      setReviewRating('8.5');
+      setReviewText('');
+      reviewDirty.current = false;
+    }
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [appid, lang]);
+
+  async function saveReview(e: FormEvent) {
+    e.preventDefault();
+    const r = Number(reviewRating);
+    if (!Number.isFinite(r) || r < 1 || r > 10) { setReviewError(t('reviews.errRating')); return; }
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      const res = await api(`/api/games/${appid}/reviews`, {
+        method: 'POST',
+        body: { rating: Math.round(r * 10) / 10, text: reviewText.trim() },
+      });
+      applyReviews(res.reviews);
+      toast(t('reviews.savedToast'), 'ok');
+    } catch (e: any) {
+      setReviewError(reviewErrorText(e, t));
+    } finally { setReviewSaving(false); }
+  }
+
+  async function removeReview() {
+    setReviewSaving(true);
+    setReviewError(null);
+    try {
+      const res = await api(`/api/games/${appid}/reviews`, { method: 'DELETE' });
+      applyReviews(res.reviews);
+      setReviewRating('8.5');
+      setReviewText('');
+      reviewDirty.current = false;
+      toast(t('reviews.deletedToast'), 'ok');
+    } catch (e: any) {
+      setReviewError(reviewErrorText(e, t));
+    } finally { setReviewSaving(false); }
+  }
 
   useEffect(() => {
     if (d && wantPlan && planRef.current) {
@@ -51,6 +154,11 @@ export default function GameDetail() {
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
   const heroSources = [g.heroImage, steamHeroUrl(g.appid), g.coverImage, g.headerImage];
   const pending = Math.max(0, ach.length - (comp?.earned ?? 0));
+  const tcards = d.tradingCards;
+  const cardsPct = tcards && tcards.total ? Math.round((tcards.owned / tcards.total) * 100) : 0;
+  const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  const myReview = rev.myReview || null;
+  const cardsUrl = `https://steamcommunity.com/app/${g.appid}/tradingcards/`;
 
   return (
     <>
@@ -88,6 +196,11 @@ export default function GameDetail() {
               <i />
               <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
               {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}
+            </div>
+            <div className="dossier-actions">
+              <button type="button" className="btn btn-accent btn-sm dossier-challenge-btn" onClick={() => setChallengeOpen(true)}>
+                <Swords size={13} /> {t('challenges.challengeFriend')}
+              </button>
             </div>
           </div>
           <div className="dossier-comp">
@@ -188,6 +301,137 @@ export default function GameDetail() {
           )}
         </section>
       </div>
+
+      {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
+      {g.hasTradingCards && (
+        <section className="panel cards-panel">
+          <div className="panel-head cards-head">
+            <div>
+              <div className="kicker">{t('cards.kicker')}</div>
+              <h2 className="panel-title">{t('cards.title')}</h2>
+              <p className="panel-sub">
+                {tcards ? t('cards.sub', { owned: tcards.owned, total: tcards.total }) : t('cards.unavailableSub')}
+              </p>
+            </div>
+            <div className="cards-head-side">
+              {tcards && (
+                <span className={`tag ${tcards.owned >= tcards.total && tcards.total > 0 ? 'gold' : ''}`}>
+                  {t('cards.progress', { owned: tcards.owned, total: tcards.total })}
+                </span>
+              )}
+              <a className="btn btn-ghost btn-sm" href={cardsUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(cardsUrl, e)}>
+                {t('cards.openSteam')} <ExternalLink size={12} />
+              </a>
+            </div>
+          </div>
+          {tcards ? (
+            <>
+              <div className="cards-progress" aria-hidden="true"><i style={{ width: `${cardsPct}%` }} /></div>
+              <div className="cards-grid">
+                {tcards.cards.map((c: any, i: number) => <TradingCardTile key={`${c.name}-${i}`} card={c} t={t} />)}
+              </div>
+            </>
+          ) : (
+            <div className="cards-unavailable">
+              <Empty
+                icon={<Star size={20} />}
+                title={t('cards.unavailableTitle')}
+                text={t('cards.unavailableText')}
+                action={<a className="btn btn-ghost btn-sm" href={cardsUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(cardsUrl, e)}>{t('cards.openSteam')} <ExternalLink size={12} /></a>}
+              />
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* Friends' reviews that use Güire */}
+      <section className="panel reviews-panel">
+        <div className="panel-head">
+          <div>
+            <div className="kicker">{t('reviews.kicker')}</div>
+            <h2 className="panel-title">{t('reviews.title')}</h2>
+            <p className="panel-sub">{t('reviews.sub')}</p>
+          </div>
+          {rev.summary?.count > 0 && (
+            <span className="tag gold"><Star size={10} fill="currentColor" /> {t('reviews.summaryTag', { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
+          )}
+        </div>
+        <div className="reviews-layout">
+          <form className="review-form" onSubmit={saveReview}>
+            <div className="review-form-head">
+              <span className="kicker">{myReview ? t('reviews.yourKickerEdit') : t('reviews.yourKicker')}</span>
+              <b>{t('reviews.formTitle')}</b>
+            </div>
+            {rev.linked === false ? (
+              <div className="reviews-note"><Lock size={15} /><span>{t('reviews.unlinked')}</span></div>
+            ) : (
+              <>
+                <div className="rating-row">
+                  <div className="rating-big"><b>{fmtRating(Number(reviewRating))}</b><span>/ 10</span></div>
+                  <div className="rating-control">
+                    <input
+                      type="range" min={1} max={10} step={0.1} value={Number(reviewRating)}
+                      onChange={(e) => { reviewDirty.current = true; setReviewRating(e.target.value); }}
+                      aria-label={t('reviews.ratingAria')}
+                      style={{ ['--pct' as any]: `${((Number(reviewRating) - 1) / 9) * 100}%` }}
+                    />
+                    <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
+                  </div>
+                </div>
+                <textarea
+                  className="review-textarea" rows={4} maxLength={1200} value={reviewText}
+                  onChange={(e) => { reviewDirty.current = true; setReviewText(e.target.value); }}
+                  placeholder={t('reviews.textPlaceholder')} aria-label={t('reviews.textAria')}
+                />
+                <div className="review-form-foot">
+                  <span className="review-hint">{t('reviews.decimalHint')}</span>
+                  <div className="review-actions">
+                    {myReview && (
+                      <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={removeReview} disabled={reviewSaving}>
+                        <Trash2 size={12} /> {t('reviews.delete')}
+                      </button>
+                    )}
+                    <button type="submit" className="btn btn-accent btn-sm" disabled={reviewSaving}>
+                      {reviewSaving ? <Loader2 size={13} className="spin" /> : <Send size={12} />} {myReview ? t('reviews.update') : t('reviews.publish')}
+                    </button>
+                  </div>
+                </div>
+                {reviewError && <div className="alert err" style={{ marginTop: 8 }}>{reviewError}</div>}
+              </>
+            )}
+          </form>
+
+          <div className="reviews-list-wrap">
+            <div className="reviews-list-head">
+              <span className="kicker">{t('reviews.friendsKicker')}</span>
+              <span className="mono-dim">
+                {rev.summary?.count > 0 ? t('reviews.summary', { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
+              </span>
+            </div>
+            {rev.items?.length ? (
+              <div className="reviews-list">
+                {rev.items.map((r: any) => (
+                  <article className={`review-card ${r.isMe ? 'is-me' : ''}`} key={r.steamid}>
+                    <div className="review-card-head">
+                      <Avatar name={r.name} url={r.avatarUrl} size={32} />
+                      <div className="review-who">
+                        <b>{r.name}{r.isMe && <span className="tag gold review-you">{t('reviews.you')}</span>}</b>
+                        <span>{r.updatedAt ? timeAgo(r.updatedAt, t) : ''}</span>
+                      </div>
+                      <span className="review-score"><Star size={11} fill="currentColor" /> {fmtRating(r.rating)}<small>/10</small></span>
+                    </div>
+                    {r.text && <p className="review-body">{r.text}</p>}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <div className="inline-empty">{rev.linked === false ? t('reviews.unlinked') : t('reviews.empty')}</div>
+            )}
+          </div>
+        </div>
+      </section>
+
+      {challengeOpen && <ChallengeModal game={g} achievements={ach} onClose={() => setChallengeOpen(false)} />}
     </>
   );
 }

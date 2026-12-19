@@ -13,6 +13,7 @@ const AchievementsPage = lazy(() => import('./pages/Achievements'));
 const GamesPage = lazy(() => import('./pages/Games'));
 const GameDetail = lazy(() => import('./pages/GameDetail'));
 const FriendsPage = lazy(() => import('./pages/Friends'));
+const ChallengesPage = lazy(() => import('./pages/Challenges'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
 const GameWidget = lazy(() => import('./pages/Widget'));
 
@@ -42,6 +43,7 @@ export default function App() {
           <Route path="/juegos" element={<GamesPage />} />
           <Route path="/juegos/:appid" element={<GameDetail />} />
           <Route path="/amigos" element={<FriendsPage />} />
+          <Route path="/retos" element={<ChallengesPage />} />
           <Route path="/ajustes" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

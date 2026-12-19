@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ArrowRight, ChevronLeft, ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
+import { ArrowRight, ChevronLeft, ChevronRight, Lock, RefreshCw, Swords, Trophy } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -9,7 +9,7 @@ import {
   steamCoverUrl, steamHeroUrl,
 } from '../format';
 import { getLadder } from '../ladder';
-import { BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 
 type RangeKey = 'day' | 'week' | 'month' | 'year';
@@ -83,11 +83,42 @@ function NearBgLayer({ game }: { game: any }) {
   );
 }
 
+function FriendSessionRow({ s }: { s: any }) {
+  const { t } = useI18n();
+  const inner = (
+    <>
+      <Avatar name={s.personaName || '?'} url={s.avatarUrl} size={28} />
+      <Cover appid={s.appid} name={s.name || s.gameName} iconUrl={s.iconUrl} coverUrl={s.coverImage} headerImage={s.headerImage} className="c-sm" />
+      <span className="fs-main">
+        <span className="fs-name">{s.personaName || 'Steam friend'}</span>
+        <span className="fs-game">{s.name || s.gameName}</span>
+      </span>
+      <span className="fs-side">
+        {s.active ? (
+          <>
+            <span className="fs-now"><i className="fs-live-dot" /> {t('home.friendPlayingNow')}</span>
+            <span className="fs-meta">{t('home.friendStarted', { ago: timeAgo(s.startedAt, t) })}</span>
+          </>
+        ) : (
+          <>
+            <span className="fs-dur">{fmtPlaytime(Number(s.minutes || 0) / 60)}</span>
+            <span className="fs-meta">{s.endedAt ? timeAgo(s.endedAt, t) : ''}</span>
+          </>
+        )}
+      </span>
+    </>
+  );
+  return s.inLibrary
+    ? <Link to={`/juegos/${s.appid}`} className="fs-row">{inner}</Link>
+    : <div className="fs-row">{inner}</div>;
+}
+
 export default function HomePage() {
   const { me, refreshMe, toast } = useApp();
   const { t, locale } = useI18n();
   const navigate = useNavigate();
   const [data, setData] = useState<any>(() => peekCache('/api/dashboard'));
+  const [chSummary, setChSummary] = useState<any>(null);
   const [err, setErr] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [range, setRange] = useState<RangeKey>('month');
@@ -122,17 +153,37 @@ export default function HomePage() {
     const onWake = () => {
       if (document.visibilityState === 'visible') { load(true); void refreshMe(); }
     };
+    let gameRefresh: number | null = null;
+    const onGameState = () => {
+      if (gameRefresh) window.clearTimeout(gameRefresh);
+      gameRefresh = window.setTimeout(() => {
+        load(true);
+        gameRefresh = window.setTimeout(() => { load(true); void refreshMe(); }, 2500);
+      }, 400);
+    };
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
+    window.addEventListener('guire:game-state', onGameState as EventListener);
     return () => {
       window.clearInterval(liveTimer);
       window.clearInterval(fullTimer);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);
+      window.removeEventListener('guire:game-state', onGameState as EventListener);
+      if (gameRefresh) window.clearTimeout(gameRefresh);
       if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.supporter, user.syncStatus]);
+
+  useEffect(() => {
+    let alive = true;
+    const apply = (d: any) => { if (alive && d) setChSummary(d); };
+    fetch('/api/challenges/summary', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then(apply).catch(() => {});
+    const onCh = (e: Event) => apply((e as CustomEvent).detail);
+    window.addEventListener('guire:challenges', onCh);
+    return () => { alive = false; window.removeEventListener('guire:challenges', onCh); };
+  }, []);
 
   async function retrySync() {
     setSyncing(true);
@@ -155,7 +206,10 @@ export default function HomePage() {
   }
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
-  const { kpis, achievementsByYear, topGames, nearComplete, lastPlayed, recentSessions = [], ranges = {} } = data;
+  const { kpis, achievementsByYear, topGames, nearComplete, lastPlayed, recentSessions = [], friendSessions = { active: [], recent: [] }, ranges = {} } = data;
+  const fsActive: any[] = friendSessions.active || [];
+  const fsRecent: any[] = friendSessions.recent || [];
+  const challengeUnread = Number(chSummary?.unread?.total || 0);
   const isDemoAccount = user.isDemo;
   const firstYear = achievementsByYear.length ? achievementsByYear[0].year : null;
   const bestYear = achievementsByYear.length ? achievementsByYear.reduce((a: any, b: any) => (b.count > a.count ? b : a)) : null;
@@ -214,6 +268,15 @@ export default function HomePage() {
           <span className="mini-spinner" /> {t('home.syncing', { pct: user.syncProgress })}
           <Link to="/onboarding" className="alert-link">{t('home.syncingLink')}</Link>
         </div>
+      )}
+      {challengeUnread > 0 && (
+        <Link to="/retos" className="alert info challenge-alert">
+          <Swords size={15} />
+          <div>
+            <b>{t('challenges.bannerTitle')}</b> {t('challenges.bannerText', { n: challengeUnread })}
+          </div>
+          <span className="alert-link">{t('challenges.open')}</span>
+        </Link>
       )}
 
       {/* Masthead */}
@@ -339,6 +402,43 @@ export default function HomePage() {
           </div>
         </section>
       )}
+
+      {/* Friends' sessions (cloud presence): who is playing now + recent sessions */}
+      <section className="panel friends-sessions-panel">
+        <div className="panel-head">
+          <div>
+            <div className="kicker">{t('home.friendsSessionsKicker')}</div>
+            <h2 className="panel-title">{t('home.friendsSessionsTitle')}</h2>
+          </div>
+          <Link to="/amigos" className="text-link">{t('home.friendsSessionsLink')} <ArrowRight size={12} /></Link>
+        </div>
+        {friendSessions.linked === false ? (
+          <div className="inline-empty">{t('home.friendsSessionsUnlinked')}</div>
+        ) : fsActive.length + fsRecent.length === 0 ? (
+          <div className="inline-empty">{t('home.friendsSessionsEmpty')}</div>
+        ) : (
+          <div className="fs-grid">
+            <div className="fs-block">
+              <div className="fs-head">
+                <span className="fs-head-label"><i className="fs-live-dot" /> {t('home.friendsNow')}</span>
+                <span className="mono-dim">{fsActive.length}</span>
+              </div>
+              {fsActive.length > 0
+                ? fsActive.slice(0, 4).map((s: any) => <FriendSessionRow key={`a-${s.steamid}-${s.appid}-${s.startedAt}`} s={{ ...s, active: true }} />)
+                : <div className="inline-empty small">{t('home.friendsNowEmpty')}</div>}
+            </div>
+            <div className="fs-block">
+              <div className="fs-head">
+                <span className="fs-head-label">{t('home.friendsRecent')}</span>
+                <span className="mono-dim">{fsRecent.length}</span>
+              </div>
+              {fsRecent.length > 0
+                ? fsRecent.slice(0, 5).map((s: any) => <FriendSessionRow key={`r-${s.steamid}-${s.appid}-${s.startedAt}`} s={{ ...s, active: false }} />)
+                : <div className="inline-empty small">{t('home.friendsRecentEmpty')}</div>}
+            </div>
+          </div>
+        )}
+      </section>
 
       {/* Split spread: Playtime | Achievements by year */}
       <section className="spread split-time">

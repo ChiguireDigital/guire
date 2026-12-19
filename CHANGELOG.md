@@ -2,6 +2,33 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.13.0] - 2026-12-19
+
+Social layer, Steam Trading Cards section, redesigned comparison card and fixes for sessions and back navigation.
+
+### Added
+
+- **Friends' reviews (cloud):** `reviews` table + Worker `/social/reviews` (`GET` friends + self, `POST` upsert, `DELETE` own); local `GET /api/games/:appid?lang=` includes a `reviews` payload and `POST`/`DELETE /api/games/:appid/reviews`; GameDetail shows friends' reviews with avatar, 1–10 rating with one decimal and text, a 1–10 slider (step 0.1), save/update/delete, average summary, and demo sample reviews.
+- **Challenges (cloud):** `challenges` and `challenge_replies` tables + Worker `/social/challenges*` endpoints; local `/api/challenges*` endpoints; new `/retos` (Challenges) page, `ChallengeModal` on GameDetail (trophy or platinum, friend picker, optional message), notifications (sidebar + top bar bell badges, Home banner, toast), reply modal with client-side compressed screenshot (JPEG max ~1 MB) and screenshot serving endpoint; demo fallback dataset with sample challenge and reply.
+- **Friends' sessions (cloud presence):** `presence` and `social_sessions` tables + Worker `/social/presence` and `/social/friends-sessions`; local session tracker mirrors active/ended sessions to the Worker (serialized per user, 25 s heartbeat, 150 s staleness window); Home shows friends playing now and recent sessions via `dashboard.friendSessions`, with demo samples.
+- **Steam Trading Cards section:** `getTradingCards()` parses the signed-in user's Steam badge page (owned/unowned class, card name, image, position) with 6 h cache per user/app/language; GameDetail shows cards below plan/achievements with progress bar, owned/missing styling, real images and fallback tiles; demo gets synthetic card sets.
+- **Worker version 1.3.0:** social endpoints with Bearer token auth, server-side Steam friendship verification, account-deletion cleanup, screenshot MIME sniffing; D1 tables added to `cloudflare/schema.sql` and production D1.
+
+### Changed/Fixed
+
+- **Friends comparison:** removed the share-card game selector; each game row has a small share/compare icon button that opens the card; comparison sheet header/columns refined (no overlapping labels on any language/length); share card canvas redesigned (cover, avatars, player panels, VS medallion, double frame, glows, branded footer) and uses loaded app fonts.
+- **Recent sessions refresh:** session ticker runs every 2.5 s and is also triggered by `/api/dashboard`; Shell polls now-playing every 8 s and dispatches `guire:game-state` on change; Home reloads sessions immediately on that event (plus a 2.5 s follow-up).
+- **Back from detail:** Games library persists scroll in `scrollRef` + sessionStorage on card click and restores it for up to 2.2 s while layout settles, cancelling on user interaction; fixed 0.12.0 regression where the old 120 ms restore could land at the top.
+- **Design refinements** and 720 locale keys per language (138 new keys × 5 languages: cards, reviews, challenges, friend sessions, cancel).
+
+### Tests
+
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; web typecheck clean; Worker `node --check` + live `/health` 1.3.0.
+- UI social flow (demo): Home friends sessions 2 active / 4 recent + challenge banner/badges/toast; detail cards 8 (3 owned / 5 missing); review save 8.7 + update; challenge modal platinum/trophy; challenges page reply with generated screenshot → completed + screenshot; compare 0 selects / 22 per-row buttons; share card canvas 1200×760 and PNG download.
+- Real cloud (production D1/Worker): review save/detail/delete; outgoing challenge create/list/delete; incoming challenge (D1 test row) seen + screenshot reply + completed + screenshot proxy; friends' sessions active/recent with Nilbanas test rows; local session tracker pushed presence active → ended social session (test rows cleaned afterward).
+- Responsive: 390×844 and 1920×1080 no horizontal overflow on Home, detail, Challenges; 1920 fullscreen cards/reviews visual review.
+- Real installed app update 0.12.0 → 0.13.0 and data preserved (see `docs/MVP.md` verification row).
+
 ## [0.12.0] - 2026-12-19
 
 Big feedback batch: expandable achievement years, fairer completion, minutes formatting, sessions, share cards, invite dialog, friend refresh, localized trophies, ratings and more.
@@ -646,6 +673,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.13.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.0
 [0.12.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.12.0
 [0.11.14]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.14
 [0.11.13]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.13
