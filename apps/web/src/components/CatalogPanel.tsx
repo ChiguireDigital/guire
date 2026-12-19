@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Info, Library, Pencil, Plus, Search, X } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { AlertCircle, ArrowUpRight, Check, Info, Library, Pencil, Plus, Search, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { fmtInt } from '../format';
@@ -144,6 +145,9 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
           {results.map((r, i) => {
             const entry = findEntry(r, entries);
             const sourceLabel = t(r.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
+            const detailHref = (r.owned && r.steamAppid)
+              ? `/juegos/${r.steamAppid}`
+              : `/juegos/ext/${encodeURIComponent(r.source)}/${encodeURIComponent(r.sourceId)}`;
             const metaBits = [
               r.releaseYear ? String(r.releaseYear) : '',
               ...((r.genres || []).slice(0, 2) as string[]),
@@ -152,7 +156,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
             ].filter(Boolean);
             return (
               <article key={`${r.source}-${r.sourceId}`} className={`cat-card ${entry ? 'is-added' : ''} ${r.owned ? 'is-owned' : ''}`}>
-                <div className="cat-cover-wrap">
+                <Link to={detailHref} className="cat-cover-wrap cat-cover-link" aria-label={`${t('catalog.viewDetail')}: ${r.name}`}>
                   <Cover
                     appid={r.steamAppid || 0}
                     name={r.name}
@@ -168,9 +172,11 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
                     : r.owned
                       ? <span className="cat-state owned"><Library size={10} /> {t('catalog.inLibrary')}</span>
                       : null}
-                </div>
+                </Link>
                 <div className="cat-body">
-                  <div className="cat-title" title={r.name}>{r.name}</div>
+                  <Link to={detailHref} className="cat-title-link">
+                    <div className="cat-title" title={r.name}>{r.name}</div>
+                  </Link>
                   <div className="cat-meta" title={metaBits.join(' · ')}>{metaBits.length ? metaBits.join(' · ') : '\u00A0'}</div>
                   <div className="cat-actions">
                     {entry ? (
@@ -186,6 +192,9 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
                         <Plus size={13} /> {t('catalog.add')}
                       </button>
                     )}
+                    <Link to={detailHref} className="cat-detail-link">
+                      {t('catalog.viewDetail')} <ArrowUpRight size={11} />
+                    </Link>
                   </div>
                 </div>
               </article>

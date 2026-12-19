@@ -35,7 +35,7 @@ import { getNowPlayingInfo } from './widgetinfo.ts';
 import { startSessionTracker, setActiveTrackerUser, tickSessionsNow } from './sessions.ts';
 import {
   CollectionError, listCollection, getCollectionEntry, mapCollectionRow,
-  upsertCollectionEntry, deleteCollectionEntry, searchCatalog,
+  upsertCollectionEntry, deleteCollectionEntry, searchCatalog, resolveExternalGame,
 } from './collection.ts';
 
 const app = new Hono();
@@ -1261,50 +1261,75 @@ app.delete('/api/collection/:source/:sourceId', (c) => {
   }
 });
 
-// ---------- external game detail + social reviews (0.14.1) ----------
+// ---------- external game detail + social reviews (0.14.1; open to games outside the collection in 0.14.2) ----------
+async function resolveDetailContext(c: any, user: any) {
+  const source = c.req.param('source');
+  const sourceId = c.req.param('sourceId');
+  const langParam = String(c.req.query('lang') || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const pricing = pricingOfUser(user);
+  const country = String(pricing?.country || user.pricing_country || 'PE').toUpperCase();
+  return { source, sourceId, lang, country, resolved: await resolveExternalGame(user, source, sourceId, lang, country) };
+}
+
+function detailReviewsReload(user: any, resolved: any) {
+  if (resolved.steamAppid) {
+    return loadGameReviews(user, resolved.steamAppid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  }
+  const gameKey = resolved.gameKey || catalogKeyForEntry(resolved.entry || resolved.game);
+  return loadCatalogReviews(user, gameKey).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+}
+
 app.get('/api/collection/detail/:source/:sourceId', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
-  if (!entry) return c.json({ error: 'Game not found in your collection' }, 404);
-  if (!entry.external) return c.json({ ok: true, entry, owned: true, reviews: null, reviewMode: 'appid', reviewAppid: entry.steamAppid || null, gameKey: null });
-  if (entry.steamAppid) {
-    const reviews = await loadGameReviews(user, entry.steamAppid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
-    return c.json({ ok: true, entry, owned: false, reviewMode: 'appid', reviewAppid: entry.steamAppid, gameKey: null, reviews });
+  const { resolved } = await resolveDetailContext(c, user);
+  if (resolved.owned) {
+    return c.json({
+      ok: true, owned: true, redirectAppid: resolved.redirectAppid || Number(c.req.param('sourceId')),
+      inCollection: resolved.inCollection, entry: resolved.entry, game: resolved.game, reviews: null,
+    });
   }
-  const gameKey = catalogKeyForEntry(entry);
-  const reviews = await loadCatalogReviews(user, gameKey).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
-  return c.json({ ok: true, entry, owned: false, reviewMode: 'gameKey', reviewAppid: null, gameKey, reviews });
+  if (!resolved.game) return c.json({ error: 'Game not found in the catalog' }, 404);
+  const reviews = await detailReviewsReload(user, resolved);
+  return c.json({
+    ok: true, owned: false, inCollection: resolved.inCollection,
+    entry: resolved.entry, game: resolved.game,
+    reviewMode: resolved.reviewMode, reviewAppid: resolved.steamAppid, gameKey: resolved.gameKey,
+    reviews,
+  });
 });
 
 app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
-  if (!entry || !entry.external) return c.json({ error: 'Game not found in your collection' }, 404);
+  const { resolved } = await resolveDetailContext(c, user);
+  if (resolved.owned || !resolved.game) return c.json({ error: 'Game not found in your collection' }, 404);
   const body = await c.req.json().catch(() => ({}));
   const rating = Number(body.rating);
   if (!Number.isFinite(rating) || rating < 1 || rating > 10) return c.json({ error: 'Rating must be between 1 and 10' }, 400);
   const rounded = Math.round(rating * 10) / 10;
   const text = String(body.text || '').trim().slice(0, 1200);
-  if (entry.steamAppid) {
+  if (resolved.steamAppid) {
+    const appid = resolved.steamAppid;
     if (user.is_demo) {
-      return c.json({ ok: true, reviews: { linked: true, demo: true, ...saveDemoReview(user, entry.steamAppid, rounded, text) } });
+      return c.json({ ok: true, reviews: { linked: true, demo: true, ...saveDemoReview(user, appid, rounded, text) } });
     }
     if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
     const res = await saveCloudReview(Number(user.id), {
-      appid: entry.steamAppid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
+      appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
     });
     if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, entry.steamAppid) });
+    return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
   }
-  const gameKey = catalogKeyForEntry(entry);
+  const game = resolved.entry || resolved.game;
+  const gameKey = resolved.gameKey || catalogKeyForEntry(game);
   if (user.is_demo) {
     return c.json({ ok: true, reviews: { linked: true, demo: true, ...saveDemoCatalogReview(user, gameKey, rounded, text) } });
   }
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await saveCloudCatalogReview(Number(user.id), {
-    gameKey, rating: rounded, text, gameName: entry.name, gameCover: entry.coverImage || null, gameHeader: entry.headerImage || null,
+    gameKey, rating: rounded, text, gameName: game.name, gameCover: game.coverImage || null, gameHeader: game.headerImage || null,
     authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
@@ -1314,18 +1339,20 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
 app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  const entry = getCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
-  if (!entry || !entry.external) return c.json({ error: 'Game not found in your collection' }, 404);
-  if (entry.steamAppid) {
+  const { resolved } = await resolveDetailContext(c, user);
+  if (resolved.owned || !resolved.game) return c.json({ error: 'Game not found in your collection' }, 404);
+  if (resolved.steamAppid) {
+    const appid = resolved.steamAppid;
     if (user.is_demo) {
-      return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoReview(user, entry.steamAppid) } });
+      return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoReview(user, appid) } });
     }
     if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
-    const res = await deleteCloudReview(Number(user.id), entry.steamAppid);
+    const res = await deleteCloudReview(Number(user.id), appid);
     if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, entry.steamAppid) });
+    return c.json({ ok: true, reviews: await loadGameReviews(user, appid) });
   }
-  const gameKey = catalogKeyForEntry(entry);
+  const game = resolved.entry || resolved.game;
+  const gameKey = resolved.gameKey || catalogKeyForEntry(game);
   if (user.is_demo) {
     return c.json({ ok: true, reviews: { linked: true, demo: true, ...deleteDemoCatalogReview(user, gameKey) } });
   }

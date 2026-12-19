@@ -573,6 +573,9 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
 .cat-card:hover { border-color: var(--line-2); background: var(--surface-2); }
 .cat-card.is-added { border-color: rgba(217, 179, 108, .26); }
 .cat-cover-wrap { position: relative; }
+.cat-cover-link { display: block; color: inherit; text-decoration: none; }
+.cat-title-link { color: inherit; text-decoration: none; }
+.cat-title-link:hover .cat-title { color: var(--gold-2); }
 .cat-cover { display: block; width: 100%; height: auto; aspect-ratio: 2 / 3; border: 1px solid var(--line-2); border-radius: 3px; background: var(--bg-2); overflow: hidden; }
 .cat-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cat-cover .cover-plate { background: linear-gradient(145deg, #4F6B58, #15211C); }
@@ -598,8 +601,10 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
   color: var(--text); min-height: 2.4em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
 }
 .cat-meta { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .03em; color: var(--faint); text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cat-actions { margin-top: auto; padding-top: 8px; }
+.cat-actions { margin-top: auto; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
 .cat-actions .btn { width: 100%; justify-content: center; padding: 0 8px; font-size: 11.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cat-detail-link { display: inline-flex; align-items: center; justify-content: center; gap: 4px; font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--gold); text-decoration: none; }
+.cat-detail-link:hover { color: var(--gold-2); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Personal collection panel on game detail */
 .personal-panel .panel-head { align-items: flex-start; margin-bottom: 0; }

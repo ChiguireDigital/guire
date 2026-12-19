@@ -57,12 +57,19 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Home:** summary with total hours, most-played game, playtime by day/week/month/year with Top 5, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
 - **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges. External cards show hours played (no percentage bar), status, platform and review snippet; click to open their detail page or use the notebook button to edit notes.
-- **External games:** global catalog search (IGDB, the same metadata source Backloggd uses, plus the Steam store) to add any game from any platform to **Mis juegos** with status, 1–10 rating, platform, hours, review and private notes. Falls back to Steam store search when IGDB is not configured yet.
-- **Detail:** Steam game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel; external games get the same dossier template (hero, tags, rating ring, personal note, actions) without Steam-only blocks, plus **Friends' reviews** shared through Güire Cloud (by Steam appid when available, or by `igdb:<id>` for games without a Steam appid such as *GTA VI*).
+- **External games:** global catalog search (IGDB, the same metadata source Backloggd uses, plus the Steam store) to add any game from any platform to **Mis juegos** with status, 1–10 rating, platform, hours, review and private notes. Falls back to Steam store search when IGDB is not configured yet. Every catalog card links to its detail page (**Ver detalle y reseñas**) even before adding the game.
+- **Detail:** Steam game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel; external games get the same dossier template (hero, tags, rating ring, personal note, actions) without Steam-only blocks, plus **Friends' reviews** shared through Güire Cloud (by Steam appid when available, or by `igdb:<id>` for games without a Steam appid such as *GTA VI*). External details and their reviews can be opened without adding the game to Mis juegos; **Agregar a Mis juegos** from the detail page updates it in place.
 - **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.14.2
+
+- **See external game details without adding them:** in **Juegos externos**, click a card's cover/title or **Ver detalle y reseñas** to open a game's dossier and its **Reseñas de amigos** even if the game is not in your **Mis juegos**. A friend without *GTA VI* in their collection can open its page and read their Steam friends' reviews, and can even publish/update/delete their own social review without auto-adding the game.
+- **Add from the detail page:** when the game isn't in your collection, the hero shows **Agregar a Mis juegos** and the personal panel offers **Añadir a mi colección**; saving the editor updates the page in place with your status, rating ring, hours and personal note.
+- **Güire Cloud 1.4.2 & local cache:** catalog searches cache metadata locally, and `POST /igdb/search` accepts `{ id }` for single-game IGDB lookups (`game:<id>` D1 cache) so direct detail links resolve even for games never added to your collection; Steam store games fall back to Steam appdetails.
+- **Design refinements** across catalog cards, the non-collection external hero/personal panel and review states, with mobile support.
 
 ## What's new in 0.14.1
 

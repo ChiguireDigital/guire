@@ -250,6 +250,10 @@ export function searchCloudIgdb(userId: number, q: string, limit = 24): Promise<
   return socialRequest(userId, '/igdb/search', { method: 'POST', body: { q, limit }, timeoutMs: 12000 });
 }
 
+export function getCloudIgdbGame(userId: number, id: number): Promise<CloudResult> {
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body: { id: Number(id) }, timeoutMs: 12000 });
+}
+
 export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {
   if (!CLOUD_URL) return { ok: false, configured: false };
   try {

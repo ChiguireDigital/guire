@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Loader2, Lock, NotebookPen, Send, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -119,7 +119,10 @@ export default function ExternalDetail() {
     );
   }
   if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
-  const entry = d.entry;
+  // Owned Steam games use the full Steam detail page (achievements, trading cards, etc.).
+  if (d.owned) return <Navigate to={`/juegos/${d.redirectAppid || sourceId}`} replace />;
+  const entry = d.entry || d.game;
+  const inCollection = !!d.entry;
   if (!entry) {
     return (
       <div className="panel">
@@ -127,13 +130,14 @@ export default function ExternalDetail() {
       </div>
     );
   }
-  // Owned Steam games use the full Steam detail page (achievements, trading cards, etc.).
-  if (!entry.external && entry.source === 'steam') return <Navigate to={`/juegos/${entry.sourceId}`} replace />;
+  if (inCollection && !entry.external && entry.source === 'steam') return <Navigate to={`/juegos/${entry.sourceId}`} replace />;
 
   const sourceLabel = t(entry.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
-  const ratingPct = entry.rating != null ? Math.max(0, Math.min(100, Math.round(Number(entry.rating) * 10))) : 0;
+  const ratingPct = inCollection && entry.rating != null ? Math.max(0, Math.min(100, Math.round(Number(entry.rating) * 10))) : 0;
+  const hasPlatforms = !inCollection && Array.isArray(entry.platforms) && entry.platforms.length > 0;
+  const hasHours = inCollection;
 
   return (
     <>
@@ -159,22 +163,36 @@ export default function ExternalDetail() {
           <div className="dossier-main">
             <div className="dossier-tags">
               <span className="tag">{sourceLabel}</span>
-              <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>
-              {entry.rating != null && (
+              {inCollection && <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>}
+              {inCollection && entry.rating != null && (
                 <span className="tag rating-tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>
+              )}
+              {!inCollection && entry.communityRating != null && (
+                <span className="tag">IGDB {entry.communityRating}</span>
               )}
               {(entry.genres || []).map((x: string) => <span key={x} className="tag">{x}</span>)}
             </div>
             <h1 className="dossier-title">{entry.name}</h1>
             {entry.summary && <p className="dossier-desc">{entry.summary}</p>}
             <div className="dossier-meta">
-              <span><b>{entry.hours != null ? fmtPlaytime(entry.hours) : '—'}</b> {t('detail.hoursPlayedSuffix')}</span>
-              {entry.platform && (<><i /><span>{entry.platform}</span></>)}
-              {entry.releaseYear && (<><i /><span>{t('detail.release', { date: String(entry.releaseYear) })}</span></>)}
+              {hasHours && (
+                <span><b>{entry.hours != null ? fmtPlaytime(entry.hours) : '—'}</b> {t('detail.hoursPlayedSuffix')}</span>
+              )}
+              {!inCollection && hasPlatforms && (
+                <span>{(entry.platforms || []).slice(0, 2).join(' · ')}</span>
+              )}
+              {inCollection && entry.platform && (<><i /><span>{entry.platform}</span></>)}
+              {entry.releaseYear && (
+                <>
+                  {(hasHours || inCollection || hasPlatforms) && <i />}
+                  <span>{t('detail.release', { date: String(entry.releaseYear) })}</span>
+                </>
+              )}
             </div>
             <div className="dossier-actions">
               <button type="button" className="btn btn-accent btn-sm" onClick={() => setCollectionOpen(true)}>
-                <NotebookPen size={13} /> {t('detail.personalEdit')}
+                {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
+                {inCollection ? t('detail.personalEdit') : t('catalog.add')}
               </button>
               {entry.sourceUrl && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(entry.sourceUrl, e)}>
@@ -184,7 +202,7 @@ export default function ExternalDetail() {
             </div>
           </div>
           <div className="dossier-comp" title={t('collection.ratingLabel')}>
-            {entry.rating != null ? (
+            {inCollection && entry.rating != null ? (
               <Ring pct={ratingPct} size={104} stroke={7}>
                 <b>{fmtRating(entry.rating)}</b>
                 <span>/ 10</span>
@@ -201,31 +219,35 @@ export default function ExternalDetail() {
           <div>
             <div className="kicker">{t('detail.personalKicker')}</div>
             <h2 className="panel-title">{t('detail.personalTitle')}</h2>
+            {!inCollection && <p className="panel-sub">{t('detail.personalEmpty')}</p>}
           </div>
           <button type="button" className="btn btn-accent btn-sm personal-edit-btn" onClick={() => setCollectionOpen(true)}>
-            <NotebookPen size={13} /> {t('detail.personalEdit')}
+            {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
+            {inCollection ? t('detail.personalEdit') : t('detail.personalAdd')}
           </button>
         </div>
-        <div className="personal-body">
-          <div className="personal-tags">
-            <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>
-            {entry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>}
-            {entry.platform && <span className="tag">{entry.platform}</span>}
-            {entry.hours != null && <span className="tag">{fmtPlaytime(entry.hours)}</span>}
+        {inCollection && (
+          <div className="personal-body">
+            <div className="personal-tags">
+              <span className="tag gold">{t(`collection.status.${entry.status}`)}</span>
+              {entry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>}
+              {entry.platform && <span className="tag">{entry.platform}</span>}
+              {entry.hours != null && <span className="tag">{fmtPlaytime(entry.hours)}</span>}
+            </div>
+            {entry.review && (
+              <div className="personal-block">
+                <span className="personal-k">{t('collection.reviewLabel')}</span>
+                <p>{entry.review}</p>
+              </div>
+            )}
+            {entry.notes && (
+              <div className="personal-block">
+                <span className="personal-k">{t('collection.notesLabel')}</span>
+                <p>{entry.notes}</p>
+              </div>
+            )}
           </div>
-          {entry.review && (
-            <div className="personal-block">
-              <span className="personal-k">{t('collection.reviewLabel')}</span>
-              <p>{entry.review}</p>
-            </div>
-          )}
-          {entry.notes && (
-            <div className="personal-block">
-              <span className="personal-k">{t('collection.notesLabel')}</span>
-              <p>{entry.notes}</p>
-            </div>
-          )}
-        </div>
+        )}
       </section>
 
       {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}
@@ -324,14 +346,20 @@ export default function ExternalDetail() {
             releaseYear: entry.releaseYear ?? null, genres: entry.genres || [], platforms: entry.platforms || [],
             summary: entry.summary || '', sourceUrl: entry.sourceUrl || null, owned: false,
           }}
-          entry={entry}
+          entry={inCollection ? entry : null}
           onClose={() => setCollectionOpen(false)}
           onSaved={(nextEntry) => {
             if (nextEntry && !nextEntry.external && nextEntry.source === 'steam') {
               navigate(`/juegos/${nextEntry.sourceId}`);
               return;
             }
-            setD((prev: any) => (prev ? { ...prev, entry: nextEntry } : prev));
+            const nextAppid = nextEntry?.steamAppid || null;
+            const nextKey = nextAppid ? null : (nextEntry?.source === 'igdb' ? `igdb:${nextEntry.sourceId}` : `steam:${nextEntry.sourceId}`);
+            setD((prev: any) => (prev ? {
+              ...prev,
+              entry: nextEntry, game: nextEntry, inCollection: true,
+              reviewMode: nextAppid ? 'appid' : 'gameKey', reviewAppid: nextAppid, gameKey: nextKey,
+            } : prev));
             setCollectionOpen(false);
           }}
           onDeleted={() => { setCollectionOpen(false); navigate('/juegos'); }}

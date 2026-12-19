@@ -2,6 +2,23 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.14.2] - 2026-12-19
+
+External game details can now be opened and reviewed without adding the game to Mis juegos.
+
+### Added/Changed
+
+- **Catalog links + "Ver detalle y reseñas":** catalog cards in **Juegos externos** now link their cover and title to the detail page (owned Steam games link to `/juegos/<appid>`) and add a secondary `Ver detalle y reseñas` link below the add/edit button, so any game's detail can be opened before adding it.
+- **External detail without collection entry (`ExternalDetail.tsx`):** when `inCollection` is false the page renders the dossier hero from catalog metadata (source + genres tags, IGDB score tag when available, title, summary, platforms/release year meta, source link), shows **Agregar a Mis juegos** / **Añadir a mi colección** actions and an empty no-comp rating placeholder, hides status/personal rating ring/hours, keeps the **Notas personal** add prompt and **Reseñas de amigos** fully visible and publishable. Saving the editor from the page updates the hero/ring/personal panel in place (`inCollection: true`); deleted entries return to Mis juegos. Owned Steam details redirect via `owned: true` / `redirectAppid`.
+- **Local API resolution (`collection.ts`):** `resolveExternalGame` checks the local collection entry, redirects owned Steam appids, then resolves metadata from `appcache cataloggame:v1:<source>:<id>` (written by every `/api/catalog/search` run), IGDB by id via `getCloudIgdbGame` (linked users) or Steam `appdetails` (cached 24 h). `GET /api/collection/detail/:source/:sourceId` returns `{ entry, game, inCollection, owned, redirectAppid, reviewMode, reviewAppid, gameKey, reviews }`; `POST/DELETE .../reviews` resolve the game the same way and work without a collection entry (social review only; doesn't auto-add). Steam-appid external games share the `reviews` appid thread; others use `game_reviews` with `igdb:<id>`.
+- **Güire Cloud 1.4.2:** `POST /igdb/search` accepts `{ id }` (`fields ...; where id = <id>; limit 1;`) with D1 cache key `game:<id>` (7 days); health 1.4.2; admin footer auto-updated. No D1 schema changes.
+- **i18n/CSS:** new key `catalog.viewDetail` in 5 locales (locale keys now 810 each; `reviews.errNotFoundCollection` added in 0.14.1); catalog link/title/detail-link styles; no-comp placeholder reused for non-collection external detail.
+
+### Tests
+
+- `smoke-09.mjs` 75/75; web `tsc --noEmit` clean; shots 19 no console errors; regressions prefs 11/11, family 15/15, currency 9/9, hidden 20/20, zero 10/10; collection API 21/21; collection UI 21/21; external detail API 15/15; external detail UI 14/14; non-collection API 10/10; non-collection linked IGDB path 12/12; non-collection UI 12/12; responsive 20/20; Worker IGDB harness 17/17; Worker reviews harness 13/13.
+- Real update 0.14.1 → 0.14.2 and installed verification recorded in `docs/MVP.md`.
+
 ## [0.14.1] - 2026-12-19
 
 External games get the full game-detail template and social reviews shared with Steam friends.
@@ -762,6 +779,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.14.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.2
 [0.14.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.1
 [0.14.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.0
 [0.13.3]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.3

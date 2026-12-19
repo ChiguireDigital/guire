@@ -828,5 +828,6 @@ const es: Record<string, string> = {
   'detail.personalEdit': 'Editar nota',
   'collection.openSource': 'Ver en {source}',
   'reviews.errNotFoundCollection': 'Este juego ya no está en tu colección.',
+  'catalog.viewDetail': 'Ver detalle y reseñas',
 };
 export default es;

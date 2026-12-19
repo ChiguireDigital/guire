@@ -1,5 +1,5 @@
 import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
-import { hasCloudSync, searchCloudIgdb, getCloudIgdbStatus } from './cloud.ts';
+import { hasCloudSync, searchCloudIgdb, getCloudIgdbStatus, getCloudIgdbGame } from './cloud.ts';
 
 /**
  * Personal collection (0.14.0): the user's lifelong game repertoire, beyond the Steam library.
@@ -402,6 +402,14 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
     : { linked: hasCloudSync(userId), configured: false, ok: false, games: [] as any[], error: String((igdbRes.reason as any)?.message || 'IGDB error') };
   const igdbGames: any[] = igdbData.games || [];
 
+  // Cache raw catalog entries so external detail pages (even for games not in the user's collection) can resolve metadata locally.
+  for (const g of igdbGames) {
+    if (g && g.sourceId) cacheSet(`cataloggame:v1:igdb:${g.sourceId}`, g);
+  }
+  for (const g of steamGames) {
+    if (g && g.steamAppid) cacheSet(`cataloggame:v1:steam:${g.steamAppid}`, g);
+  }
+
   const results: any[] = [];
   const seenSteam = new Set<number>();
   for (const g of igdbGames) {
@@ -439,6 +447,134 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
         ...(igdbData.error ? { error: igdbData.error } : {}),
       },
     },
+  };
+}
+
+async function steamAppDetails(id: number, country: string, lang: string): Promise<any | null> {
+  const key = `steamapp:v1:${country}:${lang}:${id}`;
+  const cached = cacheGet(key, 24 * 3600);
+  if (cached) return cached;
+  const u = new URL('https://store.steampowered.com/api/appdetails');
+  u.searchParams.set('appids', String(id));
+  u.searchParams.set('cc', country);
+  u.searchParams.set('l', steamStoreLang(lang));
+  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.14)' }, signal: AbortSignal.timeout(8000) });
+  if (!res.ok) throw new Error(`Steam appdetails HTTP ${res.status}`);
+  const data: any = await res.json();
+  const row = data?.[String(id)];
+  if (!row?.success || !row.data) return null;
+  const d = row.data;
+  const yearMatch = String(d.release_date?.date || '').match(/\b(19|20)\d{2}\b/);
+  const game = {
+    source: 'steam', sourceId: String(id), steamAppid: id, igdbId: null,
+    name: String(d.name || `App ${id}`),
+    coverImage: null,
+    headerImage: steamHeader(id),
+    iconUrl: safeAssetUrl(d.header_image) || null,
+    releaseYear: yearMatch ? normalizeYear(yearMatch[0]) : null,
+    genres: (Array.isArray(d.genres) ? d.genres : []).map((g: any) => String(g?.description || '')).filter(Boolean).slice(0, 8),
+    platforms: ['PC'],
+    summary: safeText(d.short_description, 2000),
+    communityRating: null,
+    sourceUrl: `https://store.steampowered.com/app/${id}/`,
+  };
+  cacheSet(key, game);
+  return game;
+}
+
+export type ResolvedExternalGame = {
+  entry: CollectionEntry | null;
+  game: any | null;
+  inCollection: boolean;
+  owned: boolean;
+  redirectAppid: number | null;
+  steamAppid: number | null;
+  gameKey: string | null;
+  reviewMode: 'appid' | 'gameKey';
+  error?: string;
+};
+
+/**
+ * Resolves an external game detail regardless of whether it is in the user's local collection:
+ *  - collection entry → use it;
+ *  - owned Steam appid → caller redirects to the Steam detail page;
+ *  - otherwise look up the catalog cache (populated by catalog searches), IGDB by id (via Worker) or Steam appdetails.
+ */
+export async function resolveExternalGame(user: any, rawSource: string, rawSourceId: string, lang: string, country: string): Promise<ResolvedExternalGame> {
+  const source = String(rawSource || '').trim().toLowerCase();
+  const sourceId = String(rawSourceId ?? '').trim();
+  const userId = Number(user.id);
+  const empty: ResolvedExternalGame = {
+    entry: null, game: null, inCollection: false, owned: false, redirectAppid: null,
+    steamAppid: null, gameKey: null, reviewMode: 'gameKey',
+  };
+  if ((source !== 'steam' && source !== 'igdb') || !/^\d+$/.test(sourceId) || !validPositiveId(sourceId)) {
+    return { ...empty, error: 'Invalid game' };
+  }
+  const id = Number(sourceId);
+  const entry = getCollectionEntry(userId, source, sourceId);
+  if (entry) {
+    const owned = !entry.external && entry.source === 'steam';
+    const steamAppid = owned ? Number(entry.sourceId) : (entry.steamAppid ?? null);
+    const gameKey = steamAppid ? null : (entry.source === 'igdb' ? `igdb:${entry.sourceId}` : `steam:${entry.sourceId}`);
+    return {
+      entry, game: entry, inCollection: true, owned,
+      redirectAppid: owned ? Number(entry.sourceId) : null,
+      steamAppid, gameKey, reviewMode: steamAppid ? 'appid' : 'gameKey',
+    };
+  }
+  if (source === 'steam' && isSteamOwned(userId, id)) {
+    return { ...empty, owned: true, redirectAppid: id, steamAppid: id, reviewMode: 'appid' };
+  }
+
+  const cacheKey = `cataloggame:v1:${source}:${sourceId}`;
+  let game: any = null;
+  const cached = cacheGet(cacheKey, 7 * 86400);
+  if (cached && cached.name) game = cached;
+  if (!game && source === 'igdb') {
+    if (hasCloudSync(userId)) {
+      try {
+        const res = await getCloudIgdbGame(userId, id);
+        if (res.ok) {
+          const g = Array.isArray(res.data?.games) ? res.data.games[0] : null;
+          if (g && g.name) { game = g; cacheSet(cacheKey, game); }
+        }
+      } catch { /* fall through to not found */ }
+    }
+  } else if (!game && source === 'steam') {
+    try {
+      game = await steamAppDetails(id, country, lang);
+      if (game) cacheSet(cacheKey, game);
+    } catch { /* fall through to not found */ }
+  }
+  if (!game) return { ...empty, error: source === 'igdb' ? 'IGDB game not available' : 'Steam game not available' };
+
+  const steamAppid = validPositiveId(game.steamAppid) || (source === 'steam' ? id : null);
+  if (steamAppid && isSteamOwned(userId, steamAppid)) {
+    return { ...empty, owned: true, redirectAppid: steamAppid, steamAppid, gameKey: null, reviewMode: 'appid' };
+  }
+  const gameKey = steamAppid ? null : (source === 'igdb' ? `igdb:${id}` : `steam:${id}`);
+  const normalized = {
+    ...game,
+    source, sourceId,
+    steamAppid: steamAppid || null,
+    igdbId: source === 'igdb' ? id : (validPositiveId(game.igdbId) || null),
+    name: String(game.name || `App ${id}`),
+    coverImage: safeAssetUrl(game.coverImage) || null,
+    headerImage: safeAssetUrl(game.headerImage) || (source === 'steam' ? steamHeader(id) : null),
+    iconUrl: safeAssetUrl(game.iconUrl) || null,
+    releaseYear: normalizeYear(game.releaseYear),
+    genres: cleanList(game.genres, 8),
+    platforms: cleanList(game.platforms, 12),
+    summary: safeText(game.summary, 2000),
+    communityRating: game.communityRating != null && Number.isFinite(Number(game.communityRating)) ? Math.round(Number(game.communityRating)) : null,
+    sourceUrl: safeSourceUrl(game.sourceUrl) || (source === 'steam' ? `https://store.steampowered.com/app/${id}/` : `https://www.igdb.com/games/${id}`),
+    external: true,
+    inCollection: false,
+  };
+  return {
+    entry: null, game: normalized, inCollection: false, owned: false, redirectAppid: null,
+    steamAppid, gameKey, reviewMode: steamAppid ? 'appid' : 'gameKey',
   };
 }
 
