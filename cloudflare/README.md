@@ -13,6 +13,7 @@ Public Worker that supports the installed app **without the user needing to conf
 - **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
 - **Social layer (1.3.0)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
 - **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, and the report inbox with screenshot, statuses (new/resolved), and deletion. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
+- **Creator panel redesign + daily-quota emergency plan (1.3.1):** the panel now follows the Güire visual language (Oxblood tokens, Bricolage Grotesque / Instrument Sans / JetBrains Mono, app logo, sidebar, ledger KPIs, usage ring, bar chart, report cards, screenshot lightbox, mobile drawer). It is in Spanish and includes a fixed **Plan de emergencia** section with live thresholds (normal <70%, watch 70–84%, prepare payment 85–94%, emergency ≥95% or ≤5,000 left, exhausted 100%), what happens on Workers Free when the 100,000/day limit is exceeded (Error 1027 until 00:00 UTC = 19:00 Peru), exact costs (Workers Paid $5 USD/month minimum, 10M requests + 30M CPU-ms included, +$0.30/M requests, +$0.02/M CPU-ms; D1 Paid included; optional spending limit) and step-by-step upgrade instructions. A banner appears above the panel at ≥70% and a dot marks the emergency nav item. Fonts and logo are committed in `cloudflare/admin-assets/` and inlined by `build.mjs` (no external requests; CSP adds `font-src data:`).
 
 ## Production
 
@@ -23,7 +24,7 @@ Public Worker that supports the installed app **without the user needing to conf
 
 ## Edit the panel and deploy
 
-The Worker is deployed as a single file. `admin.html` is the panel source and `build.mjs` inserts it into `worker.js`:
+The Worker is deployed as a single file. `admin.html` is the panel source; `build.mjs` inlines the fonts/logo from `admin-assets/` as data URLs (`__FONT_*__`, `__LOGO_MARK__`), injects the Worker version (`__WORKER_VERSION__`, read from the `/health` route in `worker.js`), and inserts the resulting HTML into `worker.js`:
 
 ```powershell
 node cloudflare/build.mjs
@@ -106,7 +107,7 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.3.0`) |
+| GET | `/health` | Worker status (`version: 1.3.1`) |
 | GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review |
 | POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
 | DELETE | `/social/reviews?appid=` | Bearer token - deletes own review |
