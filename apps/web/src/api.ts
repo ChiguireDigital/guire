@@ -1,7 +1,7 @@
 type ApiOpts = { method?: string; body?: any; fresh?: boolean };
 
 const cache = new Map<string, { at: number; data: any }>();
-const NO_CACHE = [/^\/api\/me\b/, /^\/api\/sync\/status\b/, /^\/api\/health\b/, /^\/api\/local\//];
+const NO_CACHE = [/^\/api\/me\b/, /^\/api\/sync\/status\b/, /^\/api\/health\b/, /^\/api\/local\//, /^\/api\/live\b/];
 
 /** Last in-memory data to paint a screen instantly while revalidating. */
 export function peekCache<T = any>(path: string): T | null {

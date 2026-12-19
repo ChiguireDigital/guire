@@ -738,5 +738,16 @@ const pt: Record<string, string> = {
   'challenges.notificationsAria': 'Desafios',
   'challenges.notificationsNewAria': 'Desafios: {n} não lidos',
   'challenges.unreadAria': '{n} desafios não lidos',
+  'challenges.viewTrophy': 'Ver detalhes da conquista',
+  'challenges.viewTrophyAria': 'Ver detalhes da conquista: {name}',
+  'challenges.trophyPopKicker': 'CONQUISTA DO DESAFIO',
+  'challenges.trophyPopKickerPlat': 'PLATINA DO DESAFIO',
+  'challenges.trophyNoDescription': 'Não há descrição disponível para esta conquista.',
+  'challenges.trophyFallback': 'Conquista',
+  'challenges.trophyRarity': 'Raridade global',
+  'challenges.trophyRarityUnknown': 'Sem dados de raridade',
+  'challenges.trophyType': 'Tipo',
+  'challenges.guideSteam': 'Buscar guia na Steam',
+  'challenges.popClose': 'Fechar',
 };
 export default pt;

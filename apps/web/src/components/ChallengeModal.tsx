@@ -77,11 +77,19 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
     setErr(null);
     try {
       const target = targetType === 'platinum'
-        ? { targetType: 'platinum', targetName: t('challenges.platinumName'), targetApiname: null, targetIcon: null }
-        : { targetType: 'achievement', targetName: selectedAch?.name || '', targetApiname: selectedAch?.apiname || null, targetIcon: selectedAch?.iconUrl || null };
+        ? { targetType: 'platinum', targetName: t('challenges.platinumName'), targetApiname: null, targetIcon: null, targetDescription: '', targetGlobalPercent: null }
+        : {
+            targetType: 'achievement', targetName: selectedAch?.name || '', targetApiname: selectedAch?.apiname || null,
+            targetIcon: selectedAch?.iconUrl || null, targetDescription: selectedAch?.description || '',
+            targetGlobalPercent: selectedAch?.globalPercent ?? null,
+          };
       await api('/api/challenges', {
         method: 'POST',
-        body: { toSteamid: friendId, appid: game.appid, gameName: game.name, ...target, message: message.trim() },
+        body: {
+          toSteamid: friendId, appid: game.appid, gameName: game.name,
+          gameCover: game.coverImage || null, gameHeader: game.headerImage || null, gameIcon: game.iconUrl || null,
+          ...target, message: message.trim(),
+        },
       });
       toast(t('challenges.sentToast'), 'ok');
       window.dispatchEvent(new CustomEvent('guire:challenges-refresh'));

@@ -738,5 +738,16 @@ const en: Record<string, string> = {
   'challenges.notificationsAria': 'Challenges',
   'challenges.notificationsNewAria': 'Challenges: {n} unread',
   'challenges.unreadAria': '{n} unread challenges',
+  'challenges.viewTrophy': 'View trophy details',
+  'challenges.viewTrophyAria': 'View trophy details: {name}',
+  'challenges.trophyPopKicker': 'CHALLENGE TROPHY',
+  'challenges.trophyPopKickerPlat': 'CHALLENGE PLATINUM',
+  'challenges.trophyNoDescription': 'No description available for this trophy.',
+  'challenges.trophyFallback': 'Trophy',
+  'challenges.trophyRarity': 'Global rarity',
+  'challenges.trophyRarityUnknown': 'No rarity data',
+  'challenges.trophyType': 'Type',
+  'challenges.guideSteam': 'Find a guide on Steam',
+  'challenges.popClose': 'Close',
 };
 export default en;

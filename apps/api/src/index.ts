@@ -15,7 +15,7 @@ import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
 import {
   cloudEnabled, deleteCloudAccount, getCloudSteamId, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
-  getCloudReviews, saveCloudReview, deleteCloudReview, getCloudFriendsSessions,
+  getCloudReviews, saveCloudReview, deleteCloudReview, getCloudFriendsSessions, getCloudLive,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
 } from './cloud.ts';
@@ -24,7 +24,7 @@ import {
 } from './steam.ts';
 import {
   decorateCloudReviews, getDemoReviews, saveDemoReview, deleteDemoReview,
-  decorateFriendSessions, getDemoFriendSessions,
+  enrichFriendSessions, enrichChallenges, getDemoFriendSessions,
   getDemoChallenges, getDemoChallengeSummary, createDemoChallenge, replyDemoChallenge,
   seenDemoChallenges, deleteDemoChallenge, getDemoChallengeScreenshot,
   getDemoTradingCards,
@@ -450,13 +450,17 @@ async function loadGameReviews(user: any, appid: number) {
 }
 
 /** Friends' active + recent play sessions (cloud presence) for Home. */
-async function loadFriendSessions(user: any) {
+async function loadFriendSessions(user: any, lang = 'es') {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoFriendSessions(Number(user.id)) };
   if (!hasCloudSync(Number(user.id))) return { linked: false, demo: false, active: [], recent: [] };
   const res = await getCloudFriendsSessions(Number(user.id));
   if (!res.ok) return { linked: !res.unlinked, demo: false, active: [], recent: [] };
-  return { linked: true, demo: false, ...decorateFriendSessions(Number(user.id), res.data) };
+  const data = await enrichFriendSessions(Number(user.id), res.data, lang).catch(() => ({ active: [], recent: [] }));
+  return { linked: true, demo: false, ...data };
 }
+
+// Short in-memory cache so simultaneous Home tabs/renders don't multiply Worker live calls.
+const liveCache = new Map<number, { at: number; data: any }>();
 
 /** Games and achievements for one year: unlocked achievements per game + minutes tracked that year. */
 function getAchYearDetail(userId: number, year: number, lang: string) {
@@ -1005,7 +1009,7 @@ app.get('/api/dashboard', async (c) => {
   const near = nearCompleteList(userId, 5);
   const top = topGames(userId, 5);
   const ranges = getHourRanges(userId, Number(user.created_at));
-  const friendSessions = await loadFriendSessions(freshUser).catch(() => ({ linked: false, demo: false, active: [], recent: [] }));
+  const friendSessions = await loadFriendSessions(freshUser, initialUiLanguage()).catch(() => ({ linked: false, demo: false, active: [], recent: [] }));
   return c.json({
     user: serializeUser(freshUser), steamAgeYears: ageYears(freshUser.account_created),
     kpis, monthly, ranges, achievementsByYear: byYear, topGames: top, nearComplete: near,
@@ -1014,6 +1018,53 @@ app.get('/api/dashboard', async (c) => {
     trackedSince: freshUser.created_at,
     syncing,
   });
+});
+
+// ---------- live snapshot (Home sessions + challenge notifications, polled in real time) ----------
+app.get('/api/live', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const userId = Number(user.id);
+  const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
+  tickSessionsNow();
+  const recentSessions = getRecentSessions(freshUser);
+  if (user.is_demo) {
+    return c.json({
+      recentSessions,
+      friendSessions: { linked: true, demo: true, ...getDemoFriendSessions(userId) },
+      challengeSummary: { linked: true, demo: true, ...getDemoChallengeSummary(user) },
+      now: nowSec(),
+    });
+  }
+  let friendSessions: any = { linked: false, demo: false, active: [], recent: [] };
+  let challengeSummary: any = { linked: false, unread: { incoming: 0, replies: 0, total: 0 } };
+  if (hasCloudSync(userId)) {
+    const cached = liveCache.get(userId);
+    let payload: any = null;
+    if (cached && Date.now() - cached.at < 2500) {
+      payload = cached.data;
+    } else {
+      const res = await getCloudLive(userId).catch(() => null);
+      if (res && res.ok) {
+        const fsData = await enrichFriendSessions(userId, res.data?.friendsSessions || {}, initialUiLanguage()).catch(() => ({ active: [], recent: [] }));
+        payload = {
+          friendSessions: { linked: true, demo: false, ...fsData },
+          unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 },
+        };
+        liveCache.set(userId, { at: Date.now(), data: payload });
+      } else if (cached) {
+        payload = cached.data;
+      } else {
+        payload = {
+          friendSessions: { linked: !(res && res.unlinked), demo: false, active: [], recent: [] },
+          unread: { incoming: 0, replies: 0, total: 0 },
+        };
+      }
+    }
+    friendSessions = payload.friendSessions;
+    challengeSummary = { linked: true, unread: payload.unread };
+  }
+  return c.json({ recentSessions, friendSessions, challengeSummary, now: nowSec() });
 });
 
 // ---------- games ----------
@@ -1358,15 +1409,22 @@ app.post('/api/friends/:steamid/compare', async (c) => {
 app.get('/api/challenges', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  if (user.is_demo) return c.json({ linked: true, demo: true, ...getDemoChallenges(user) });
-  if (!hasCloudSync(Number(user.id))) {
+  const langParam = String(c.req.query('lang') || '');
+  const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  let base: any;
+  if (user.is_demo) {
+    base = getDemoChallenges(user);
+  } else if (!hasCloudSync(Number(user.id))) {
     return c.json({ linked: false, demo: false, incoming: [], outgoing: [], unread: { incoming: 0, replies: 0, total: 0 } });
+  } else {
+    const res = await getCloudChallenges(Number(user.id));
+    if (!res.ok) {
+      return c.json({ linked: !res.unlinked, demo: false, incoming: [], outgoing: [], unread: { incoming: 0, replies: 0, total: 0 }, error: res.error || 'cloud_error' });
+    }
+    base = res.data;
   }
-  const res = await getCloudChallenges(Number(user.id));
-  if (!res.ok) {
-    return c.json({ linked: !res.unlinked, demo: false, incoming: [], outgoing: [], unread: { incoming: 0, replies: 0, total: 0 }, error: res.error || 'cloud_error' });
-  }
-  return c.json({ linked: true, demo: false, ...res.data });
+  const enriched = await enrichChallenges(user, base, uiLang).catch(() => base);
+  return c.json({ linked: true, demo: !!user.is_demo, ...enriched });
 });
 
 app.get('/api/challenges/summary', async (c) => {
@@ -1387,22 +1445,42 @@ app.post('/api/challenges', async (c) => {
   const appid = Math.trunc(Number(body.appid || 0));
   const targetType = body.targetType === 'platinum' ? 'platinum' : (body.targetType === 'achievement' ? 'achievement' : '');
   if (!toSteamid || !appid || !targetType) return c.json({ error: 'Missing challenge data' }, 400);
+  const targetApiname = targetType === 'achievement' ? String(body.targetApiname || '').trim() || null : null;
+  let targetDescription = String(body.targetDescription || '').trim().slice(0, 600);
+  let targetGlobalPercent: number | null = null;
+  if (body.targetGlobalPercent != null && Number.isFinite(Number(body.targetGlobalPercent))) {
+    const gp = Number(body.targetGlobalPercent);
+    if (gp >= 0 && gp <= 100) targetGlobalPercent = Math.round(gp * 10) / 10;
+  }
+  if (targetType === 'achievement' && targetApiname) {
+    const ac: any = get('SELECT description, global_percent FROM achievements_catalog WHERE appid = ? AND apiname = ?', appid, targetApiname);
+    if (!targetDescription && ac?.description) targetDescription = String(ac.description).slice(0, 600);
+    if (targetGlobalPercent == null && ac?.global_percent != null) targetGlobalPercent = Math.round(Number(ac.global_percent) * 10) / 10;
+  }
+  const game: any = get('SELECT name, icon_url, cover_image, card_image, header_image, hero_image FROM games WHERE appid = ?', appid);
+  const challengePayload = {
+    ...body, toSteamid, appid, targetType, targetApiname,
+    gameName: game?.name || String(body.gameName || `App ${appid}`),
+    gameCover: game?.cover_image || null, gameHeader: game?.header_image || null, gameIcon: game?.icon_url || null,
+    targetDescription, targetGlobalPercent,
+  };
   if (user.is_demo) {
-    const result = createDemoChallenge(user, { ...body, toSteamid, appid, targetType });
+    const result = createDemoChallenge(user, challengePayload);
     if (!result.ok) return c.json({ error: result.error || 'Could not create challenge' }, result.error === 'You already have an open challenge for this' ? 409 : 400);
     return c.json({ ok: true, id: result.id });
   }
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const friend = get('SELECT * FROM friends WHERE user_id = ? AND friend_steamid = ?', user.id, toSteamid);
   if (!friend) return c.json({ error: 'Friend not found' }, 404);
-  const game = get('SELECT name FROM games WHERE appid = ?', appid);
   const res = await createCloudChallenge(Number(user.id), {
     toSteamid, appid,
-    gameName: game?.name || String(body.gameName || `App ${appid}`),
+    gameName: challengePayload.gameName,
+    gameCover: challengePayload.gameCover, gameHeader: challengePayload.gameHeader, gameIcon: challengePayload.gameIcon,
     targetType,
-    targetApiname: targetType === 'achievement' ? String(body.targetApiname || '') || null : null,
+    targetApiname,
     targetName: String(body.targetName || (targetType === 'platinum' ? 'Platinum' : '')),
     targetIcon: body.targetIcon || null,
+    targetDescription, targetGlobalPercent,
     message: String(body.message || ''),
     fromName: user.persona_name || null, fromAvatar: user.avatar_url || null,
     toName: friend.persona_name || null, toAvatar: friend.avatar_url || null,

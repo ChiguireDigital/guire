@@ -182,7 +182,38 @@ export default function HomePage() {
     fetch('/api/challenges/summary', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then(apply).catch(() => {});
     const onCh = (e: Event) => apply((e as CustomEvent).detail);
     window.addEventListener('guire:challenges', onCh);
-    return () => { alive = false; window.removeEventListener('guire:challenges', onCh); };
+
+    // Live snapshot every 4 s: recent sessions, friends' sessions and challenge notifications update without reloading.
+    async function pollLive() {
+      try {
+        const r = await fetch('/api/live', { cache: 'no-store', credentials: 'include' });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (!alive) return;
+        setData((prev: any) => (prev ? {
+          ...prev,
+          recentSessions: Array.isArray(j.recentSessions) ? j.recentSessions : prev.recentSessions,
+          friendSessions: j.friendSessions || prev.friendSessions,
+        } : prev));
+        if (j.challengeSummary) {
+          setChSummary(j.challengeSummary);
+          // Let the sidebar/top bar badges and toast react immediately without another network call.
+          window.dispatchEvent(new CustomEvent('guire:challenges-data', { detail: { unread: j.challengeSummary.unread } }));
+        }
+      } catch { /* keep the last snapshot */ }
+    }
+    pollLive();
+    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, 4000);
+    const onLiveWake = () => { if (document.visibilityState === 'visible') pollLive(); };
+    document.addEventListener('visibilitychange', onLiveWake);
+    window.addEventListener('focus', onLiveWake);
+    return () => {
+      alive = false;
+      window.clearInterval(liveId);
+      document.removeEventListener('visibilitychange', onLiveWake);
+      window.removeEventListener('focus', onLiveWake);
+      window.removeEventListener('guire:challenges', onCh);
+    };
   }, []);
 
   async function retrySync() {

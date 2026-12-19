@@ -12,6 +12,7 @@ export default function AchievementsPage() {
   const [d, setD] = useState<any>(() => peekCache('/api/achievements'));
   const [err, setErr] = useState<string | null>(null);
   const [openYear, setOpenYear] = useState<number | null>(null);
+  const [openGames, setOpenGames] = useState<Record<string, boolean>>({});
   const [yearDetails, setYearDetails] = useState<Record<number, any>>({});
   const [yearLoading, setYearLoading] = useState<number | null>(null);
 
@@ -19,9 +20,15 @@ export default function AchievementsPage() {
     api('/api/achievements').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
   }, []);
 
+  function toggleGame(year: number, appid: number) {
+    const key = `${year}:${appid}`;
+    setOpenGames((prev) => ({ ...prev, [key]: !prev[key] }));
+  }
+
   async function toggleYear(year: number) {
     if (openYear === year) { setOpenYear(null); return; }
     setOpenYear(year);
+    setOpenGames({}); // every game starts collapsed when a year is opened
     const cached = yearDetails[year];
     if (cached && cached.language === lang) return;
     setYearLoading(year);
@@ -199,32 +206,48 @@ export default function AchievementsPage() {
                       <div className="inline-empty">{t('ach.yearEmpty')}</div>
                     ) : (
                       <div className="year-games">
-                        {yd.games.map((g: any) => (
-                          <div className="year-game" key={g.appid}>
-                            <div className="year-game-head">
-                              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-sm" />
-                              <div className="year-game-info">
-                                <Link to={`/juegos/${g.appid}`} className="year-game-name">{g.name}</Link>
-                                <div className="year-game-meta">
-                                  {t('ach.yearGameMeta', { n: fmtInt(g.unlocked || 0) })}
-                                  {g.minutes > 0 ? ` · ${fmtPlaytime(Number(g.minutes) / 60)}` : ''}
-                                </div>
-                              </div>
-                              <Link to={`/juegos/${g.appid}`} className="row-arrow" aria-label={t('friends.viewGame', { name: g.name })}><ArrowRight size={14} /></Link>
-                            </div>
-                            {g.achievements?.length > 0 && (
-                              <div className="year-ach-list">
-                                {g.achievements.map((a: any) => (
-                                  <span className="year-ach" key={a.apiname} title={a.description || a.name}>
-                                    {a.iconUrl ? <img src={a.iconUrl} alt="" loading="lazy" /> : <span className="year-ach-dot">★</span>}
-                                    <span className="year-ach-name">{a.name}</span>
-                                    {a.unlockTime ? <span className="year-ach-date">{fmtDate(a.unlockTime, { day: 'numeric', month: 'short' })}</span> : null}
+                        {yd.games.map((g: any) => {
+                          const gameKey = `${y.year}:${g.appid}`;
+                          const gameOpen = !!openGames[gameKey];
+                          const hasAch = (g.achievements?.length || 0) > 0;
+                          const listId = `year-game-${y.year}-${g.appid}`;
+                          return (
+                            <div className={`year-game ${gameOpen ? 'open' : ''}`} key={g.appid}>
+                              <div className="year-game-head">
+                                <button
+                                  type="button"
+                                  className="year-game-toggle"
+                                  onClick={() => toggleGame(y.year, Number(g.appid))}
+                                  aria-expanded={hasAch ? gameOpen : undefined}
+                                  aria-controls={hasAch ? listId : undefined}
+                                  disabled={!hasAch}
+                                >
+                                  <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-sm" />
+                                  <span className="year-game-info">
+                                    <span className="year-game-name">{g.name}</span>
+                                    <span className="year-game-meta">
+                                      {t('ach.yearGameMeta', { n: fmtInt(g.unlocked || 0) })}
+                                      {g.minutes > 0 ? ` · ${fmtPlaytime(Number(g.minutes) / 60)}` : ''}
+                                    </span>
                                   </span>
-                                ))}
+                                  {hasAch && <ChevronDown size={15} className={`year-game-chev ${gameOpen ? 'rot' : ''}`} />}
+                                </button>
+                                <Link to={`/juegos/${g.appid}`} className="row-arrow year-game-link" aria-label={t('friends.viewGame', { name: g.name })} title={t('friends.viewGame', { name: g.name })}><ArrowRight size={14} /></Link>
                               </div>
-                            )}
-                          </div>
-                        ))}
+                              {gameOpen && hasAch && (
+                                <div className="year-ach-list" id={listId}>
+                                  {g.achievements.map((a: any) => (
+                                    <span className="year-ach" key={a.apiname} title={a.description || a.name}>
+                                      {a.iconUrl ? <img src={a.iconUrl} alt="" loading="lazy" /> : <span className="year-ach-dot">★</span>}
+                                      <span className="year-ach-name">{a.name}</span>
+                                      {a.unlockTime ? <span className="year-ach-date">{fmtDate(a.unlockTime, { day: 'numeric', month: 'short' })}</span> : null}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>

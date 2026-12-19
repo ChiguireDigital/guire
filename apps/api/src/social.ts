@@ -1,4 +1,5 @@
 import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
+import { getStoreItems, storeAssetUrl, getSchemaForGame, getGlobalAchievementPercentages } from './steam.ts';
 
 /**
  * Local helpers for the social layer: decorating cloud data (reviews, challenges, friends'
@@ -7,6 +8,7 @@ import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
  */
 
 const LONG_CACHE = 10 * 365 * 86400;
+const STEAM_LANG: Record<string, string> = { es: 'spanish', en: 'english', pt: 'portuguese', fr: 'french', de: 'german' };
 
 function friendRows(userId: number): any[] {
   return all('SELECT friend_steamid, persona_name, avatar_url, friend_since FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC', userId);
@@ -22,12 +24,44 @@ function selfRow(user: any): any {
 }
 
 function gameArt(appid: number): any | null {
-  const g = get('SELECT appid, name, icon_url, cover_image, card_image, header_image FROM games WHERE appid = ?', appid);
+  const g = get('SELECT appid, name, icon_url, cover_image, card_image, header_image, hero_image FROM games WHERE appid = ?', appid);
   return g || null;
 }
 
-function enrichSession(userId: number, row: any) {
-  const art = gameArt(Number(row.appid));
+/**
+ * Resolves official game art even for games outside the viewer's library (challenges received
+ * from friends, friends' sessions): first the local games table, then StoreBrowse hashed assets
+ * (needed by new titles whose classic Steam CDN URLs return 404), cached for 7 days.
+ */
+export async function resolveGameArt(appid: number, lang = 'es'): Promise<any | null> {
+  const id = Number(appid);
+  if (!Number.isFinite(id) || id <= 0 || id >= 900000000) return null;
+  const local = gameArt(id);
+  if (local && (local.cover_image || local.header_image || local.hero_image || local.card_image)) return local;
+  const cacheKey = `gameart:${id}`;
+  const cached = cacheGet(cacheKey, 7 * 86400);
+  if (cached) return { ...(local || {}), ...cached };
+  try {
+    const map = await getStoreItems([id], { assets: true, basic: true, country: 'pe', language: STEAM_LANG[lang] || 'spanish' });
+    const item = map?.get(id);
+    if (!item) return local || null;
+    const art = {
+      appid: id,
+      name: item.name || local?.name || `App ${id}`,
+      icon_url: local?.icon_url || null,
+      cover_image: local?.cover_image || storeAssetUrl(item, 'library_capsule') || storeAssetUrl(item, 'library_capsule_2x') || null,
+      card_image: local?.card_image || storeAssetUrl(item, 'header_2x') || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'library_hero') || null,
+      header_image: local?.header_image || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'header_2x') || null,
+      hero_image: local?.hero_image || storeAssetUrl(item, 'library_hero') || storeAssetUrl(item, 'library_hero_2x') || null,
+    };
+    if (art.cover_image || art.header_image || art.hero_image || art.card_image) cacheSet(cacheKey, art);
+    return art;
+  } catch {
+    return local || null;
+  }
+}
+
+function enrichSession(userId: number, row: any, art: any | null) {
   const inLib = !!get('SELECT 1 AS x FROM user_games WHERE user_id = ? AND appid = ?', userId, Number(row.appid));
   return {
     ...row,
@@ -35,13 +69,20 @@ function enrichSession(userId: number, row: any) {
     name: row.gameName || art?.name || `App ${row.appid}`,
     iconUrl: art?.icon_url || null,
     coverImage: art?.cover_image || null,
+    cardImage: art?.card_image || null,
     headerImage: art?.header_image || null,
+    heroImage: art?.hero_image || null,
     inLibrary: inLib,
   };
 }
 
-/** Adds local friend names/avatars and game art to the Worker's friends-sessions payload. */
-export function decorateFriendSessions(userId: number, data: any): { active: any[]; recent: any[] } {
+/** Adds friend names/avatars and official game art (local + StoreBrowse) to a friends-sessions payload. */
+export async function enrichFriendSessions(userId: number, data: any, lang = 'es'): Promise<{ active: any[]; recent: any[] }> {
+  const activeRows = Array.isArray(data?.active) ? data.active : [];
+  const recentRows = Array.isArray(data?.recent) ? data.recent : [];
+  const appids = [...new Set([...activeRows, ...recentRows].map((r) => Number(r.appid)).filter((id) => Number.isFinite(id) && id > 0))];
+  const artMap = new Map<number, any>();
+  await Promise.all(appids.map(async (id) => { artMap.set(id, await resolveGameArt(id, lang).catch(() => null)); }));
   const fmap = new Map<string, any>();
   for (const f of friendRows(userId)) fmap.set(String(f.friend_steamid), f);
   const dec = (r: any) => {
@@ -50,12 +91,9 @@ export function decorateFriendSessions(userId: number, data: any): { active: any
       ...r,
       personaName: f?.persona_name || r.personaName || 'Steam friend',
       avatarUrl: f?.avatar_url || r.avatarUrl || null,
-    });
+    }, artMap.get(Number(r.appid)) || null);
   };
-  return {
-    active: (Array.isArray(data?.active) ? data.active : []).map(dec),
-    recent: (Array.isArray(data?.recent) ? data.recent : []).map(dec),
-  };
+  return { active: activeRows.map(dec), recent: recentRows.map(dec) };
 }
 
 function demoGameRow(appid: number, fallbackName: string) {
@@ -218,6 +256,120 @@ export function deleteDemoReview(user: any, appid: number) {
   return buildDemoReviews(user, appid);
 }
 
+// ---------- Challenge enrichment (art, trophy description, rarity) ----------
+async function challengeTargetInfo(appid: number, apiname: string, lang: string) {
+  let localInfo: any = null;
+  try {
+    const row: any = get(
+      `SELECT ac.display_name, ac.description, ac.global_percent, ac.icon_url, ac.hidden,
+              COALESCE(ai.display_name, ac.display_name) AS loc_name,
+              COALESCE(ai.description, ac.description) AS loc_desc
+       FROM achievements_catalog ac
+       LEFT JOIN achievements_i18n ai ON ai.appid = ac.appid AND ai.apiname = ac.apiname AND ai.lang = ?
+       WHERE ac.appid = ? AND ac.apiname = ?`, lang, appid, apiname
+    );
+    if (row) {
+      localInfo = {
+        name: row.loc_name || row.display_name || null,
+        description: row.loc_desc || '',
+        globalPercent: row.global_percent != null ? Number(row.global_percent) : null,
+        icon: row.icon_url || null,
+        hidden: !!row.hidden,
+      };
+    }
+  } catch { /* noop */ }
+  if (localInfo && localInfo.description && localInfo.globalPercent != null) return localInfo;
+  const cacheKey = `chaltarget:${appid}:${apiname}:${lang}`;
+  const cached = cacheGet(cacheKey, 7 * 86400);
+  if (cached) {
+    return {
+      name: cached.name || localInfo?.name || null,
+      description: cached.description || localInfo?.description || '',
+      globalPercent: cached.globalPercent != null ? cached.globalPercent : (localInfo?.globalPercent ?? null),
+      icon: cached.icon || localInfo?.icon || null,
+      hidden: cached.hidden ?? localInfo?.hidden ?? false,
+    };
+  }
+  try {
+    let pctMap: any = cacheGet(`challengepct:${appid}`, 7 * 86400);
+    if (!pctMap) {
+      pctMap = await getGlobalAchievementPercentages(appid).catch(() => ({}));
+      if (pctMap && Object.keys(pctMap).length) cacheSet(`challengepct:${appid}`, pctMap);
+    }
+    const schema = await getSchemaForGame(appid, STEAM_LANG[lang] || 'english').catch(() => []);
+    const a: any = Array.isArray(schema) ? schema.find((x: any) => String(x.name) === apiname) : null;
+    const info = {
+      name: a?.displayName || null,
+      description: String(a?.description || '').slice(0, 600),
+      globalPercent: pctMap && pctMap[apiname] != null ? Number(pctMap[apiname]) : null,
+      icon: a?.icon || null,
+      hidden: !!(a && Number(a.hidden) === 1),
+    };
+    if (info.description || info.globalPercent != null || info.name) cacheSet(cacheKey, info);
+    return {
+      name: info.name || localInfo?.name || null,
+      description: info.description || localInfo?.description || '',
+      globalPercent: info.globalPercent != null ? info.globalPercent : (localInfo?.globalPercent ?? null),
+      icon: info.icon || localInfo?.icon || null,
+      hidden: info.hidden || localInfo?.hidden || false,
+    };
+  } catch {
+    return localInfo;
+  }
+}
+
+/** Adds official game art + trophy description/rarity to received/sent challenges. */
+export async function enrichChallenges(user: any, data: any, lang = 'es') {
+  const uid = Number(user.id);
+  const incoming = Array.isArray(data?.incoming) ? data.incoming : [];
+  const outgoing = Array.isArray(data?.outgoing) ? data.outgoing : [];
+  const all = [...incoming, ...outgoing];
+  const appids = [...new Set(all.map((c: any) => Number(c.appid)).filter((id: number) => Number.isFinite(id) && id > 0))];
+  const artMap = new Map<number, any>();
+  await Promise.all(appids.map(async (id: number) => { artMap.set(id, await resolveGameArt(id, lang).catch(() => null)); }));
+  const infoMap = new Map<string, any>();
+  const keys = [...new Set(all.filter((c: any) => c.targetType === 'achievement' && c.targetApiname).map((c: any) => `${Number(c.appid)}|${String(c.targetApiname)}`))] as string[];
+  await Promise.all(keys.map(async (key) => {
+    const [a, ap] = key.split('|');
+    infoMap.set(key, await challengeTargetInfo(Number(a), ap, lang).catch(() => null));
+  }));
+  const dec = (c: any) => {
+    const appid = Number(c.appid);
+    const art = artMap.get(appid) || null;
+    let targetDescription = String(c.targetDescription || '');
+    let targetGlobalPercent = c.targetGlobalPercent != null ? Number(c.targetGlobalPercent) : null;
+    let targetIcon = c.targetIcon || null;
+    let viewerUnlocked = false;
+    if (c.targetType === 'achievement' && c.targetApiname) {
+      const info = infoMap.get(`${appid}|${String(c.targetApiname)}`) || null;
+      if (info) {
+        if (!targetDescription && info.description) targetDescription = String(info.description);
+        if (targetGlobalPercent == null && info.globalPercent != null) targetGlobalPercent = Number(info.globalPercent);
+        if (!targetIcon && info.icon) targetIcon = String(info.icon);
+      }
+      viewerUnlocked = !!get('SELECT 1 AS x FROM user_achievements WHERE user_id = ? AND appid = ? AND apiname = ?', uid, appid, String(c.targetApiname));
+    } else if (c.targetType === 'platinum') {
+      const st: any = get('SELECT total, earned FROM game_sync_state WHERE user_id = ? AND appid = ?', uid, appid);
+      viewerUnlocked = !!(st && Number(st.total) > 0 && Number(st.earned) >= Number(st.total));
+    }
+    return {
+      ...c,
+      appid,
+      gameName: c.gameName || art?.name || `App ${appid}`,
+      coverImage: c.gameCover || art?.cover_image || null,
+      headerImage: c.gameHeader || art?.header_image || null,
+      cardImage: c.gameCard || art?.card_image || null,
+      heroImage: c.gameHero || art?.hero_image || null,
+      iconUrl: c.gameIcon || art?.icon_url || null,
+      targetIcon,
+      targetDescription,
+      targetGlobalPercent,
+      viewerUnlocked,
+    };
+  };
+  return { ...data, incoming: incoming.map(dec), outgoing: outgoing.map(dec) };
+}
+
 // ---------- Challenges (demo dataset with the same shape as the Worker payload) ----------
 function demoTinyScreenshot(label: string): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
@@ -267,6 +419,7 @@ function demoChallengesState(user: any): { nextId: number; items: any[] } {
       {
         id: 2, direction: 'outgoing', fromSteamid: me.friend_steamid, toSteamid: b.friend_steamid,
         appid: elden.appid, gameName: elden.name, targetType: 'achievement', targetApiname: 'ach_radahn', targetName: 'Derrota a Radahn', targetIcon: null,
+        targetDescription: 'Derrota a Radahn, el Azote de las Estrellas, en Caelid.', targetGlobalPercent: 43.2,
         message: 'A ver si puedes con él sin invocar.',
         fromName: me.persona_name, fromAvatar: me.avatar_url, toName: b.persona_name, toAvatar: b.avatar_url,
         status: 'completed', createdAt: now - 2 * 86400, completedAt: now - 20 * 3600, seen: false,
@@ -279,6 +432,7 @@ function demoChallengesState(user: any): { nextId: number; items: any[] } {
       {
         id: 3, direction: 'outgoing', fromSteamid: me.friend_steamid, toSteamid: c.friend_steamid,
         appid: hollow.appid, gameName: hollow.name, targetType: 'achievement', targetApiname: 'ach_pantheon', targetName: 'Final verdadero', targetIcon: null,
+        targetDescription: 'Completa el Panteón de Hallownest y derrota a Absolute Radiance.', targetGlobalPercent: 11.8,
         message: 'Sin charm de invasión, va.',
         fromName: me.persona_name, fromAvatar: me.avatar_url, toName: c.persona_name, toAvatar: c.avatar_url,
         status: 'open', createdAt: now - 9 * 3600, completedAt: null, seen: true, replies: [],
@@ -333,11 +487,16 @@ export function createDemoChallenge(user: any, payload: any): { ok: boolean; id?
   const dup = state.items.find((c: any) => c.direction === 'outgoing' && c.toSteamid === target.friend_steamid && c.appid === appid && c.targetType === targetType && (c.targetApiname || '') === (targetApiname || '') && c.status === 'open');
   if (dup) return { ok: false, error: 'You already have an open challenge for this' };
   const art = gameArt(appid);
+  const gp = Number(payload.targetGlobalPercent);
+  const targetGlobalPercent = Number.isFinite(gp) && gp >= 0 && gp <= 100 ? Math.round(gp * 10) / 10 : null;
   const id = state.nextId++;
   state.items.push({
     id, direction: 'outgoing', fromSteamid: me.friend_steamid, toSteamid: String(target.friend_steamid),
     appid, gameName: art?.name || String(payload.gameName || `App ${appid}`).slice(0, 200),
-    targetType, targetApiname, targetName, targetIcon: null, message: String(payload.message || '').slice(0, 500),
+    gameCover: art?.cover_image || null, gameHeader: art?.header_image || null, gameIcon: art?.icon_url || null,
+    targetType, targetApiname, targetName, targetIcon: payload.targetIcon || null,
+    targetDescription: String(payload.targetDescription || '').slice(0, 600), targetGlobalPercent,
+    message: String(payload.message || '').slice(0, 500),
     fromName: me.persona_name, fromAvatar: me.avatar_url, toName: target.persona_name || 'Steam friend', toAvatar: target.avatar_url || null,
     status: 'open', createdAt: nowSec(), completedAt: null, seen: true, replies: [],
   });

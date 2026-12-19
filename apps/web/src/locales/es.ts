@@ -738,5 +738,16 @@ const es: Record<string, string> = {
   'challenges.notificationsAria': 'Retos',
   'challenges.notificationsNewAria': 'Retos: {n} sin leer',
   'challenges.unreadAria': '{n} retos sin leer',
+  'challenges.viewTrophy': 'Ver detalles del trofeo',
+  'challenges.viewTrophyAria': 'Ver detalles del trofeo: {name}',
+  'challenges.trophyPopKicker': 'TROFEO DEL RETO',
+  'challenges.trophyPopKickerPlat': 'PLATINO DEL RETO',
+  'challenges.trophyNoDescription': 'No hay descripción disponible para este trofeo.',
+  'challenges.trophyFallback': 'Trofeo',
+  'challenges.trophyRarity': 'Rareza global',
+  'challenges.trophyRarityUnknown': 'Sin datos de rareza',
+  'challenges.trophyType': 'Tipo',
+  'challenges.guideSteam': 'Buscar guía en Steam',
+  'challenges.popClose': 'Cerrar',
 };
 export default es;

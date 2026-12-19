@@ -738,5 +738,16 @@ const de: Record<string, string> = {
   'challenges.notificationsAria': 'Herausforderungen',
   'challenges.notificationsNewAria': 'Herausforderungen: {n} ungelesen',
   'challenges.unreadAria': '{n} ungelesene Herausforderungen',
+  'challenges.viewTrophy': 'Trophäendetails ansehen',
+  'challenges.viewTrophyAria': 'Trophäendetails ansehen: {name}',
+  'challenges.trophyPopKicker': 'TROPHÄE DER HERAUSFORDERUNG',
+  'challenges.trophyPopKickerPlat': 'PLATIN DER HERAUSFORDERUNG',
+  'challenges.trophyNoDescription': 'Für diese Trophäe ist keine Beschreibung verfügbar.',
+  'challenges.trophyFallback': 'Trophäe',
+  'challenges.trophyRarity': 'Globale Seltenheit',
+  'challenges.trophyRarityUnknown': 'Keine Seltenheitsdaten',
+  'challenges.trophyType': 'Typ',
+  'challenges.guideSteam': 'Guide auf Steam suchen',
+  'challenges.popClose': 'Schließen',
 };
 export default de;

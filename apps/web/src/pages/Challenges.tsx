@@ -1,20 +1,23 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
-import { Camera, Check, CloudOff, Image as ImageIcon, Loader2, RefreshCw, Send, Swords, Trash2, Trophy, Upload, X } from 'lucide-react';
+import { Camera, Check, ChevronRight, CloudOff, ExternalLink, Image as ImageIcon, Loader2, RefreshCw, Send, Swords, Trash2, Trophy, Upload, X } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtPlaytime, timeAgo } from '../format';
-import { Avatar, Cover, Empty, Loader } from '../components/Bits';
+import { fmtDate, fmtPlaytime, pctLabel, timeAgo } from '../format';
+import { getLadder } from '../ladder';
+import { AchMedal, Avatar, Cover, Empty, Loader } from '../components/Bits';
 import { challengeErrorText } from '../components/ChallengeModal';
 
 export default function ChallengesPage() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useApp();
   const [data, setData] = useState<any>(() => peekCache('/api/challenges'));
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [replyTarget, setReplyTarget] = useState<any>(null);
+  const [trophyTarget, setTrophyTarget] = useState<any>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const markingRef = useRef(false);
 
@@ -35,30 +38,36 @@ export default function ChallengesPage() {
       .finally(() => { markingRef.current = false; });
   }, []);
 
-  const load = useCallback((fresh = false) => {
-    if (fresh) setRefreshing(true);
-    api('/api/challenges', fresh ? { fresh: true } : {}).then((res) => {
+  const load = useCallback((opts: { fresh?: boolean; spinner?: boolean } = {}) => {
+    const { fresh = false, spinner = false } = opts;
+    if (spinner) setRefreshing(true);
+    api(`/api/challenges?lang=${lang}`, fresh ? { fresh: true } : {}).then((res) => {
       setData(res); setErr(null); markSeen(res);
     }).catch((e) => setErr(e.message || t('common.error')))
-      .finally(() => setRefreshing(false));
+      .finally(() => { if (spinner) setRefreshing(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [markSeen]);
+  }, [markSeen, lang]);
 
   useEffect(() => {
-    load();
-    const onRefresh = () => load(true);
+    load({ fresh: true });
+    const onRefresh = () => load({ fresh: true });
     window.addEventListener('guire:challenges-refresh', onRefresh);
-    const onVisible = () => { if (document.visibilityState === 'visible') load(true); };
+    const onVisible = () => { if (document.visibilityState === 'visible') load({ fresh: true }); };
     document.addEventListener('visibilitychange', onVisible);
+    // Live view: new challenges, replies and screenshots appear within a few seconds without reloading.
+    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') load({ fresh: true }); }, 4000);
     return () => {
+      window.clearInterval(liveId);
       window.removeEventListener('guire:challenges-refresh', onRefresh);
       document.removeEventListener('visibilitychange', onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [load]);
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') setLightbox(null); }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') { setLightbox(null); setTrophyTarget(null); }
+    }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
@@ -67,13 +76,13 @@ export default function ChallengesPage() {
     try {
       await api(`/api/challenges/${c.id}`, { method: 'DELETE' });
       toast(t('challenges.canceledToast'), 'ok');
-      load(true);
+      load({ fresh: true });
     } catch (e: any) {
       toast(challengeErrorText(e, t), 'err');
     }
   }
 
-  if (err && !data) return <div className="panel"><Empty icon={<Swords size={20} />} title={t('challenges.errorTitle')} text={err} action={<button className="btn btn-ghost btn-sm" onClick={() => load(true)}>{t('common.retry')}</button>} /></div>;
+  if (err && !data) return <div className="panel"><Empty icon={<Swords size={20} />} title={t('challenges.errorTitle')} text={err} action={<button className="btn btn-ghost btn-sm" onClick={() => load({ fresh: true, spinner: true })}>{t('common.retry')}</button>} /></div>;
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
   const incoming: any[] = data.incoming || [];
@@ -131,7 +140,7 @@ export default function ChallengesPage() {
                   <div className="kicker">{t('challenges.incomingKicker')}</div>
                   <h2 className="panel-title">{t('challenges.incomingTitle')}</h2>
                 </div>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(true)} disabled={refreshing}>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => load({ fresh: true, spinner: true })} disabled={refreshing}>
                   <RefreshCw size={12} className={refreshing ? 'spin' : ''} /> {t('challenges.refresh')}
                 </button>
               </div>
@@ -140,7 +149,7 @@ export default function ChallengesPage() {
               ) : (
                 <div className="ch-list">
                   {incoming.map((c) => (
-                    <ChallengeCard key={c.id} c={c} onReply={() => setReplyTarget(c)} onShot={setLightbox} />
+                    <ChallengeCard key={c.id} c={c} onReply={() => setReplyTarget(c)} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} />
                   ))}
                 </div>
               )}
@@ -159,7 +168,7 @@ export default function ChallengesPage() {
               ) : (
                 <div className="ch-list">
                   {outgoing.map((c) => (
-                    <ChallengeCard key={c.id} c={c} onShot={setLightbox} onCancel={c.status !== 'completed' ? () => cancelChallenge(c) : undefined} />
+                    <ChallengeCard key={c.id} c={c} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} onCancel={c.status !== 'completed' ? () => cancelChallenge(c) : undefined} />
                   ))}
                 </div>
               )}
@@ -172,9 +181,11 @@ export default function ChallengesPage() {
         <ReplyModal
           challenge={replyTarget}
           onClose={() => setReplyTarget(null)}
-          onDone={() => { setReplyTarget(null); load(true); }}
+          onDone={() => { setReplyTarget(null); load({ fresh: true }); }}
         />
       )}
+
+      {trophyTarget && <TrophyModal challenge={trophyTarget} onClose={() => setTrophyTarget(null)} />}
 
       {lightbox && (
         <div className="shot-lightbox" onClick={() => setLightbox(null)} role="dialog" aria-modal="true" aria-label={lightbox.alt}>
@@ -186,10 +197,11 @@ export default function ChallengesPage() {
   );
 }
 
-function ChallengeCard({ c, onReply, onCancel, onShot }: {
+function ChallengeCard({ c, onReply, onCancel, onTrophy, onShot }: {
   c: any;
   onReply?: () => void;
   onCancel?: () => void;
+  onTrophy: () => void;
   onShot: (v: { src: string; alt: string }) => void;
 }) {
   const { t } = useI18n();
@@ -212,13 +224,20 @@ function ChallengeCard({ c, onReply, onCancel, onShot }: {
       </div>
 
       <div className="ch-game">
-        <Cover appid={c.appid} name={c.gameName} coverUrl={null} headerImage={null} className="c-sm" />
+        <Cover appid={c.appid} name={c.gameName} iconUrl={c.iconUrl} coverUrl={c.coverImage} headerImage={c.headerImage} className="c-sm" />
         <div className="ch-game-info">
           <div className="ch-game-name">{c.gameName}</div>
-          <div className="ch-target">
-            <Trophy size={12} />
-            {isPlatinum ? <b>{t('challenges.platinumName')}</b> : <><span>{t('challenges.targetAchievement')}</span><b>{c.targetName}</b></>}
-          </div>
+          <button
+            type="button"
+            className="ch-target ch-target-btn"
+            onClick={onTrophy}
+            title={t('challenges.viewTrophy')}
+            aria-label={t('challenges.viewTrophyAria', { name: isPlatinum ? t('challenges.platinumName') : (c.targetName || t('challenges.trophyFallback')) })}
+          >
+            {c.targetIcon ? <img className="ch-target-ic" src={c.targetIcon} alt="" loading="lazy" /> : <Trophy size={12} />}
+            {isPlatinum ? <b>{t('challenges.platinumName')}</b> : <><span>{t('challenges.targetAchievement')}</span><b>{c.targetName || t('challenges.trophyFallback')}</b></>}
+            <ChevronRight size={12} className="ch-target-chev" />
+          </button>
         </div>
       </div>
 
@@ -268,6 +287,73 @@ function ChallengeCard({ c, onReply, onCancel, onShot }: {
         </div>
       )}
     </article>
+  );
+}
+
+function TrophyModal({ challenge: c, onClose }: { challenge: any; onClose: () => void }) {
+  const { t } = useI18n();
+  const isPlatinum = c.targetType === 'platinum';
+  const title = isPlatinum ? t('challenges.platinumName') : (c.targetName || t('challenges.trophyFallback'));
+  const description = isPlatinum ? t('challenges.platinumHint') : (c.targetDescription || t('challenges.trophyNoDescription'));
+  const gp = c.targetGlobalPercent != null && Number.isFinite(Number(c.targetGlobalPercent)) ? Number(c.targetGlobalPercent) : null;
+  const lad = gp != null ? getLadder(gp) : null;
+  const guideUrl = !isPlatinum && c.targetApiname
+    ? `https://steamcommunity.com/app/${c.appid}/guides/?searchText=${encodeURIComponent(c.targetName || '')}`
+    : `https://steamcommunity.com/app/${c.appid}/guides/`;
+
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="overlay trophy-overlay" onClick={onClose}>
+      <div className="modal trophy-modal" role="dialog" aria-modal="true" aria-labelledby="trophy-pop-title" onClick={(e) => e.stopPropagation()}>
+        <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
+        <div className="kicker gold trophy-pop-kicker"><Trophy size={11} /> {isPlatinum ? t('challenges.trophyPopKickerPlat') : t('challenges.trophyPopKicker')}</div>
+        <div className="trophy-pop-head">
+          <div className="trophy-pop-icon">
+            {isPlatinum
+              ? <span className="trophy-plat"><Trophy size={30} /></span>
+              : c.targetIcon
+                ? <img src={c.targetIcon} alt="" />
+                : <AchMedal percent={gp} unlocked size={62} />}
+          </div>
+          <div className="trophy-pop-heading">
+            <h2 id="trophy-pop-title" className="modal-title">{title}</h2>
+            <div className="trophy-pop-game">
+              <Cover appid={c.appid} name={c.gameName} iconUrl={c.iconUrl} coverUrl={c.coverImage} headerImage={c.headerImage} className="c-xxs" />
+              <span>{c.gameName}</span>
+            </div>
+          </div>
+        </div>
+        <p className="trophy-pop-desc">{description}</p>
+        <div className={`trophy-pop-meta ${gp == null || !lad ? 'single' : ''}`}>
+          {gp != null && lad && (
+            <div>
+              <span className="k">{t('challenges.trophyRarity')}</span>
+              <b style={{ color: lad.color }}>{pctLabel(gp)} · {t(lad.labelKey).toLowerCase()}</b>
+            </div>
+          )}
+          <div>
+            <span className="k">{t('challenges.trophyType')}</span>
+            <b>{isPlatinum ? t('challenges.targetPlatinum') : t('challenges.targetAchievement')}</b>
+          </div>
+          {c.viewerUnlocked && (
+            <div className="trophy-pop-unlocked">
+              <span className="tag green"><Check size={11} /> {t('challenges.youHaveIt')}</span>
+            </div>
+          )}
+        </div>
+        <div className="panel-actions trophy-pop-actions">
+          <a className="btn btn-ghost btn-sm" href={guideUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(guideUrl, e)}>
+            {t('challenges.guideSteam')} <ExternalLink size={12} />
+          </a>
+          <button type="button" className="btn btn-accent btn-sm" onClick={onClose}>{t('challenges.popClose')}</button>
+        </div>
+      </div>
+    </div>
   );
 }
 

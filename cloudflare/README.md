@@ -13,6 +13,7 @@ Public Worker that supports the installed app **without the user needing to conf
 - **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
 - **Social layer (1.3.0)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
 - **Creator panel** (`GET /admin`): private web page with the Worker's daily usage, 14-day history, usage metrics, and the report inbox with screenshot, statuses (new/resolved), and deletion. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
+- **Challenge art/trophy metadata + live snapshot (1.3.2):** challenges store `game_cover`, `game_header`, `game_icon`, `target_description`, and `target_global_percent` (added to D1 and `schema.sql`), so a challenged friend sees the game cover and can tap the trophy to see its name, description and global rarity even without owning the game. `GET /social/live` combines friends' active/recent sessions with challenge unread counts in one call for the app's 4-second live Home polling. The local backend also resolves missing art from StoreBrowse (`gameart:<appid>` cache) and missing trophy details from Steam's schema/global percentages (`chaltarget:*` cache). Health reports `1.3.2`.
 - **Creator panel redesign + daily-quota emergency plan (1.3.1):** the panel now follows the Güire visual language (Oxblood tokens, Bricolage Grotesque / Instrument Sans / JetBrains Mono, app logo, sidebar, ledger KPIs, usage ring, bar chart, report cards, screenshot lightbox, mobile drawer). It is in Spanish and includes a fixed **Plan de emergencia** section with live thresholds (normal <70%, watch 70–84%, prepare payment 85–94%, emergency ≥95% or ≤5,000 left, exhausted 100%), what happens on Workers Free when the 100,000/day limit is exceeded (Error 1027 until 00:00 UTC = 19:00 Peru), exact costs (Workers Paid $5 USD/month minimum, 10M requests + 30M CPU-ms included, +$0.30/M requests, +$0.02/M CPU-ms; D1 Paid included; optional spending limit) and step-by-step upgrade instructions. A banner appears above the panel at ≥70% and a dot marks the emergency nav item. Fonts and logo are committed in `cloudflare/admin-assets/` and inlined by `build.mjs` (no external requests; CSP adds `font-src data:`).
 
 ## Production
@@ -107,18 +108,19 @@ npx wrangler secret put STEAM_API_KEY --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.3.1`) |
+| GET | `/health` | Worker status (`version: 1.3.2`) |
 | GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review |
 | POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
 | DELETE | `/social/reviews?appid=` | Bearer token - deletes own review |
 | GET | `/social/challenges` | Bearer token - received/sent challenges, replies and unread counts (`?summary=1` for counts only) |
-| POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, targetType, targetApiname?, targetName, targetIcon?, message? }` |
+| POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, gameCover?, gameHeader?, gameIcon?, targetType, targetApiname?, targetName, targetIcon?, targetDescription?, targetGlobalPercent?, message? }` |
 | POST | `/social/challenges/seen` | Bearer token - marks incoming challenges and reply notifications as seen |
 | POST | `/social/challenges/:id/replies` | Bearer token (participant) - body `{ message?, screenshot? }` (data URL, JPEG/PNG/WebP) - completes a challenge when the challenged friend replies |
 | DELETE | `/social/challenges/:id` | Bearer token (creator) - cancels a challenge and its replies |
 | GET | `/social/challenges/:id/replies/:replyId/screenshot` | Bearer token (participant) - reply screenshot bytes |
 | POST | `/social/presence` | Bearer token - body `{ active, appid?, gameName?, startedAt?, endedAt?, minutes? }` - live presence + finished session |
 | GET | `/social/friends-sessions` | Bearer token - active + recent sessions of Steam friends who use Güire |
+| GET | `/social/live` | Bearer token - `{ friendsSessions: { active, recent }, unread: { incoming, replies, total } }` in one request (live Home polling) |
 | GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
 | GET | `/config` | Public configuration: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
 | GET | `/updates/latest.json` | Updater manifest mirror (GitHub first, D1 cache on failure; installer URL points to this Worker) |

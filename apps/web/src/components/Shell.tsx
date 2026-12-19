@@ -66,32 +66,38 @@ export default function Shell() {
   // Challenge notifications: badge in the sidebar/top bar + toast when new challenges or replies arrive.
   useEffect(() => {
     let alive = true;
+    function applyUnread(d: any, notify: boolean, broadcast: boolean) {
+      if (!alive || !d) return;
+      const total = Number(d?.unread?.total || 0);
+      setUnreadChallenges(total);
+      if (broadcast) window.dispatchEvent(new CustomEvent('guire:challenges', { detail: d }));
+      const prev = lastUnreadRef.current;
+      if (notify && total > 0 && (prev == null || total > prev)) {
+        toast(tRef.current('challenges.toastNew'), 'ok');
+      }
+      lastUnreadRef.current = total;
+    }
     async function poll(notify: boolean) {
       try {
         const r = await fetch('/api/challenges/summary', { cache: 'no-store' });
         if (!r.ok) return;
-        const d = await r.json();
-        if (!alive) return;
-        const total = Number(d?.unread?.total || 0);
-        setUnreadChallenges(total);
-        window.dispatchEvent(new CustomEvent('guire:challenges', { detail: d }));
-        const prev = lastUnreadRef.current;
-        if (notify && total > 0 && (prev == null || total > prev)) {
-          toast(tRef.current('challenges.toastNew'), 'ok');
-        }
-        lastUnreadRef.current = total;
+        applyUnread(await r.json(), notify, true);
       } catch { /* offline or signed out */ }
     }
+    // Home's live snapshot already carries the unread counts; reuse it for instant badges/toast.
+    const onLiveData = (e: Event) => applyUnread((e as CustomEvent).detail, true, false);
     poll(true);
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 25000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 10000);
     const onRefresh = () => { void poll(false); };
     const onWake = () => { if (document.visibilityState === 'visible') void poll(true); };
+    window.addEventListener('guire:challenges-data', onLiveData);
     window.addEventListener('guire:challenges-refresh', onRefresh);
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
     return () => {
       alive = false;
       window.clearInterval(id);
+      window.removeEventListener('guire:challenges-data', onLiveData);
       window.removeEventListener('guire:challenges-refresh', onRefresh);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);

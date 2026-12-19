@@ -738,5 +738,16 @@ const fr: Record<string, string> = {
   'challenges.notificationsAria': 'Défis',
   'challenges.notificationsNewAria': 'Défis : {n} non lus',
   'challenges.unreadAria': '{n} défis non lus',
+  'challenges.viewTrophy': 'Voir les détails du succès',
+  'challenges.viewTrophyAria': 'Voir les détails du succès : {name}',
+  'challenges.trophyPopKicker': 'SUCCÈS DU DÉFI',
+  'challenges.trophyPopKickerPlat': 'PLATINE DU DÉFI',
+  'challenges.trophyNoDescription': 'Aucune description disponible pour ce succès.',
+  'challenges.trophyFallback': 'Succès',
+  'challenges.trophyRarity': 'Rareté mondiale',
+  'challenges.trophyRarityUnknown': 'Aucune donnée de rareté',
+  'challenges.trophyType': 'Type',
+  'challenges.guideSteam': 'Chercher un guide sur Steam',
+  'challenges.popClose': 'Fermer',
 };
 export default fr;

@@ -391,3 +391,54 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
   .share-card-modal { padding: 16px 14px 14px; }
   .dossier-actions .dossier-challenge-btn { width: 100%; justify-content: center; }
 }
+
+/* ============================ 0.13.1: clickable trophy + popup, collapsed year games ============================ */
+.ch-target-btn { width: 100%; border: 0; background: transparent; padding: 3px 5px; margin: 1px -5px 0; border-radius: 5px; cursor: pointer; text-align: left; position: relative; transition: background .15s ease, color .15s ease; }
+.ch-target-btn:hover { background: rgba(217, 179, 108, .09); }
+.ch-target-btn:hover .ch-target-chev { color: var(--gold-2, #F0D49A); transform: translateX(1px); }
+.ch-target-btn:focus-visible { outline: 0; box-shadow: 0 0 0 2px rgba(217, 179, 108, .28); }
+.ch-target-btn .ch-target-chev { margin-left: auto; color: var(--faint); flex-shrink: 0; transition: color .15s ease, transform .15s ease; }
+.ch-target-ic { width: 18px; height: 18px; border-radius: 3px; object-fit: cover; border: 1px solid var(--line); flex-shrink: 0; background: #0E0709; }
+.ch-target-btn span { color: var(--muted); }
+.ch-target-btn b { color: var(--gold-2, #F0D49A); }
+.trophy-overlay { z-index: 185; }
+.trophy-modal { max-width: 440px; padding: 22px 22px 18px; border-color: var(--line-gold, rgba(217, 179, 108, .3)); background: linear-gradient(160deg, rgba(28, 14, 19, .98), rgba(13, 7, 9, .99)); }
+.trophy-pop-kicker { display: flex; align-items: center; gap: 5px; }
+.trophy-pop-head { display: flex; align-items: center; gap: 14px; margin-top: 12px; }
+.trophy-pop-icon { width: 72px; height: 72px; flex-shrink: 0; display: grid; place-items: center; border-radius: 12px; border: 1px solid var(--line-gold, rgba(217, 179, 108, .38)); background: radial-gradient(circle at 35% 25%, rgba(217, 179, 108, .18), rgba(14, 7, 9, .9) 72%); overflow: hidden; }
+.trophy-pop-icon img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.trophy-plat { width: 100%; height: 100%; display: grid; place-items: center; color: var(--gold-2, #F0D49A); }
+.trophy-pop-heading { flex: 1; min-width: 0; }
+.trophy-pop-heading .modal-title { margin-top: 0; font-size: 24px; line-height: 1.08; overflow-wrap: anywhere; }
+.trophy-pop-game { display: flex; align-items: center; gap: 7px; margin-top: 7px; color: var(--muted); font-size: 11.5px; min-width: 0; }
+.trophy-pop-game .cover { width: 20px !important; height: 27px !important; flex: 0 0 20px; border-radius: 2px; }
+.trophy-pop-game span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trophy-pop-desc { margin: 14px 0 0; padding: 11px 12px; border-left: 2px solid rgba(217, 179, 108, .5); background: rgba(217, 179, 108, .045); color: var(--text-2, #CCBAB1); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 0 6px 6px 0; }
+.trophy-pop-meta { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+.trophy-pop-meta.single { grid-template-columns: 1fr; }
+.trophy-pop-meta > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.trophy-pop-meta .k { font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); }
+.trophy-pop-meta b { font-size: 12.5px; font-weight: 600; color: var(--text); }
+.trophy-pop-unlocked { grid-column: 1 / -1; flex-direction: row !important; align-items: center; }
+.trophy-pop-actions { justify-content: space-between; margin-top: 16px; }
+.trophy-pop-actions .btn { text-decoration: none; }
+@media (max-width: 600px) {
+  .trophy-modal { padding: 20px 16px 16px; }
+  .trophy-pop-head { align-items: flex-start; }
+  .trophy-pop-icon { width: 62px; height: 62px; }
+  .trophy-pop-heading .modal-title { font-size: 21px; }
+}
+
+.year-game { padding: 8px 10px; transition: border-color .15s ease, background .15s ease; }
+.year-game.open { border-color: var(--line-gold, rgba(217, 179, 108, .32)); }
+.year-game-head { gap: 6px; }
+.year-game-toggle { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 3px 4px; margin: -3px -4px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; border-radius: 6px; transition: background .15s ease; }
+.year-game-toggle:hover:not(:disabled) { background: rgba(243, 234, 226, .03); }
+.year-game-toggle:hover:not(:disabled) .year-game-name { color: var(--gold-2, #F0D49A); }
+.year-game-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 2px rgba(217, 179, 108, .25); }
+.year-game-toggle:disabled { cursor: default; }
+.year-game-info { display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.year-game-chev { color: var(--muted); flex-shrink: 0; transition: transform .18s ease, color .18s ease; }
+.year-game-chev.rot { transform: rotate(180deg); color: var(--gold-2, #F0D49A); }
+.year-game-link { flex-shrink: 0; }
+.year-game .year-ach-list { margin-top: 10px; }

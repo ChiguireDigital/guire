@@ -39,7 +39,8 @@ export function Cover({ appid, name, iconUrl, coverUrl, headerImage, className =
   ];
   const [idx, setIdx] = useState(0);
   useEffect(() => { setIdx(0); }, [appid, coverUrl, headerImage, iconUrl]);
-  const cur = sources[Math.min(idx, sources.length - 1)];
+  // Once every candidate image fails, fall back to the initials plate instead of repeating the last broken <img>.
+  const cur = sources[idx];
   return (
     <span className={`cover ${cur && cur.kind !== 'portrait' ? `is-${cur.kind}` : ''} ${className}`} style={style} aria-hidden="true">
       {cur ? (

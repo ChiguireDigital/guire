@@ -63,6 +63,13 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.13.1
+
+- **Live updates:** Home refreshes recents sessions, friends' sessions and challenge notifications every 4 seconds; the Challenges page refreshes live every 4 seconds (new challenges, replies, completed status and screenshots appear without reloading); notification badges also refresh automatically.
+- **Challenges fixed and improved:** official game covers load for all challenges (including games outside your library such as *Resident Evil Requiem* and *CONTROL Resonant*), and tapping the trophy row opens a popup with the trophy's icon, name, description, global rarity and a Steam guide link.
+- **Friends' sessions covers fixed:** friend sessions from games outside your library now load their cover via StoreBrowse instead of a broken image.
+- **Achievements by year:** expanding a year shows its games collapsed; tap a game to expand only that one.
+
 ## What's new in 0.13.0
 
 - **Social layer on Güire Cloud 1.3.0:** **Friends' reviews** on every game detail (1–10 with decimals + optional text, only among Steam friends who use Güire), **Challenges** (challenge a friend to a trophy or platinum, notifications in the sidebar/top bar/Home/toast, reply with a screenshot), and **Friends' sessions** on Home (who is playing now + recent sessions of friends who use Güire).

@@ -2,6 +2,30 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.13.1] - 2026-12-19
+
+Live updates, challenge covers + trophy popup, friend-session covers, and collapsed games by year. Güire Cloud 1.3.2.
+
+### Added
+
+- **Live snapshot + polling:** Worker `GET /social/live` returns friends' sessions + challenge unread counts in one request; local `GET /api/live` enriches and caches it for 2.5 s; Home polls `/api/live` every 4 s while visible and dispatches `guire:challenges-data` so Shell badges/toast update; Challenges polls `GET /api/challenges?lang=` every 4 s while visible and still marks incoming items seen; Shell summary poll reduced to 10 s. `Cover` now shows its initials plate when every image candidate fails instead of repeating the last broken `<img>`.
+- **Challenge covers + trophy metadata:** D1 `challenges` adds `game_cover`, `game_header`, `game_icon`, `target_description`, `target_global_percent`; Worker stores/returns them; `ChallengeModal` sends selected achievement description/global percent and game art; local `enrichChallenges()` resolves local/StoreBrowse art (`resolveGameArt`, 7-day `gameart:<appid>` cache) and catalog/Steam schema + global percentages (`chaltarget:*` cache) for older challenges and games not in the library; `/api/challenges?lang=` returns cover/header/icon, target description/global percent and `viewerUnlocked`.
+- **Trophy popup:** challenge target row is a button (target icon thumbnail + name + chevron); `TrophyModal` shows icon/platinum medal, name, game with cover, description, global rarity (hidden when unavailable), type, "You already have it" tag when unlocked, and a Steam guide link. 11 new locale keys × 5 languages (731 per locale).
+- **Friend session art:** `enrichFriendSessions()` resolves StoreBrowse covers for friend sessions outside the library (e.g. Scritchy Scratchy); Home passes art props to `Cover`.
+
+### Changed/Fixed
+
+- **Achievements by year:** games inside an expanded year start collapsed (`openGames` state keyed by year:appid); clicking a game header/chevron toggles only that game; switching years resets collapsed; separate arrow link still opens game detail.
+- **Demo data:** sample outgoing challenges include target descriptions/global percentages; demo create stores art/target metadata.
+- **Docs:** release notes, README, GUIA, MVP, cloudflare README/schema updated for Cloud 1.3.2.
+
+### Tests
+
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden 20/20; zero baseline 10/10; web `tsc --noEmit` clean; Worker `node --check` + `/health` 1.3.2.
+- UI: Achievements 2026 collapsed (57 games, 0 open), one game open (1 list, 36 ach), two open, close first leaves 1, switching year resets 0; demo challenge covers 300×450 loaded for 3 cards; trophy popups for platinum and achievement; live reply appeared without reload in ~4.6 s; Home 6 friend covers loaded and `/api/live` polled.
+- Real cloud: *Resident Evil Requiem* incoming challenge enriched with StoreBrowse cover, description “Lanza un arma que se le haya caído a un enemigo.” and rarity 86.9%; *CONTROL Resonant* outgoing cover + rarity 79.5%; live `/api/live` with real friends' active sessions and covers.
+- Real update 0.13.0 → 0.13.1 on the installed app and installed live verification: see `docs/MVP.md`.
+
 ## [0.13.0] - 2026-12-19
 
 Social layer, Steam Trading Cards section, redesigned comparison card and fixes for sessions and back navigation.
@@ -673,6 +697,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.13.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.1
 [0.13.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.0
 [0.12.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.12.0
 [0.11.14]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.14

@@ -195,6 +195,11 @@ export function getCloudFriendsSessions(userId: number): Promise<CloudResult> {
   return socialRequest(userId, '/social/friends-sessions', { timeoutMs: 5000 });
 }
 
+/** Combined live payload for Home: friends' sessions + challenge unread counts. */
+export function getCloudLive(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/live', { timeoutMs: 6000 });
+}
+
 export function getCloudReviews(userId: number, appid: number): Promise<CloudResult> {
   return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`);
 }
