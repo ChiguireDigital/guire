@@ -204,20 +204,33 @@ fn running_game() -> Option<(u32, String)> {
     #[cfg(windows)]
     {
         let hkcu = RegKey::predef(HKEY_CURRENT_USER);
-        let apps = hkcu.open_subkey("Software\\Valve\\Steam\\Apps").ok()?;
-        let mut found_appid: Option<u32> = None;
-        for sub in apps.enum_keys().flatten() {
-            if let Ok(k) = apps.open_subkey(&sub) {
-                let running: Option<u32> = k.get_value("Running").ok();
-                if running == Some(1) {
+        let steam = hkcu.open_subkey("Software\\Valve\\Steam").ok()?;
+        // Steam's own RunningAppID is the authoritative "game running right now" value and is
+        // reset to 0 when the game exits. Per-app Apps\<id>\Running flags can stay at 1 after a
+        // crash, which kept the widget stuck on a ghost game (for example "App 1973170").
+        let appid = match steam.get_value::<u32, _>("RunningAppID") {
+            Ok(0) => return None,
+            Ok(id) if id > 0 => id,
+            _ => {
+                // Fallback for unusual Steam setups without RunningAppID: accept an Apps\<id>\Running
+                // flag only when that app is actually installed locally (has an appmanifest).
+                let apps = steam.open_subkey("Apps").ok()?;
+                let mut found: Option<u32> = None;
+                for sub in apps.enum_keys().flatten() {
                     if let Ok(id) = sub.parse::<u32>() {
-                        found_appid = Some(id);
-                        break;
+                        if id > 0 && game_name(id).is_some() {
+                            if let Ok(k) = apps.open_subkey(&sub) {
+                                if k.get_value::<u32, _>("Running").ok() == Some(1) {
+                                    found = Some(id);
+                                    break;
+                                }
+                            }
+                        }
                     }
                 }
+                found?
             }
-        }
-        let appid = found_appid?;
+        };
         let name = game_name(appid).unwrap_or_else(|| format!("App {}", appid));
         return Some((appid, name));
     }
@@ -248,6 +261,19 @@ fn game_name(appid: u32) -> Option<String> {
         if let Ok(txt) = fs::read_to_string(&m) {
             if let Some(c) = re.captures(&txt) {
                 return Some(c[1].to_string());
+            }
+        }
+    }
+    // Fallback: Steam also stores the app name in the registry for known apps.
+    #[cfg(windows)]
+    {
+        let hkcu = RegKey::predef(HKEY_CURRENT_USER);
+        if let Ok(k) = hkcu.open_subkey(format!("Software\\Valve\\Steam\\Apps\\{}", appid)) {
+            if let Ok(name) = k.get_value::<String, _>("Name") {
+                let name = name.trim().to_string();
+                if !name.is_empty() {
+                    return Some(name);
+                }
             }
         }
     }

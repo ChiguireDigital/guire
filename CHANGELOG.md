@@ -2,6 +2,20 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.11.14] - 2026-12-18
+
+Fix: widget could stay visible outside a game with a wrong app name because of a stale Steam registry flag.
+
+### Fixed
+
+- **Running-game detection:** `running_game()` in `lib.rs` and `getRunningGame()` in `localsteam.ts` now read `HKCU\Software\Valve\Steam\RunningAppID` first; `0` means no game. Scanning `Apps\<id>\Running` only happens as a fallback when `RunningAppID` is missing, and accepts an app only when a manifest or registry name exists, ignoring stale flags such as `1973170`.
+- **Name resolution:** both `game_name()` and `getGameName()` fall back to the Steam registry `Apps\<id>\Name` value before using the generic `App <id>` label.
+
+### Tests
+
+- Registry simulation (stale `Apps\1973170\Running=1`, `RunningAppID=0`): `getRunningGame()` → `null`; `RunningAppID=1145360` → `{ appid: 1145360, name: "Hades" }`; registry restored after the test.
+- Installed 0.11.14 same simulation: widget hidden/`now-playing.json` game `null` with stale flag; visible with Hades when `RunningAppID=1145360`; hidden again at `0`. `smoke-09.mjs` 74/74; `shots.mjs` 19; `npm audit` 0; real update **0.11.13 → 0.11.14** kept Spanish/data.
+
 ## [0.11.13] - 2026-12-18
 
 Updated logo artwork and circular Windows icon.
@@ -600,6 +614,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.11.14]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.14
 [0.11.13]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.13
 [0.11.12]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.12
 [0.11.11]: https://github.com/ChiguireDigital/guire/releases/tag/v0.11.11

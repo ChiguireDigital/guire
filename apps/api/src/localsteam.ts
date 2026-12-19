@@ -260,6 +260,16 @@ export function getRunningGame(): { appid: number; name: string } | null {
     }
   } catch { /* no engine file: use the registry */ }
   try {
+    // Steam resets RunningAppID to 0 when the game exits; Apps\<id>\Running can stay stale after a crash.
+    const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'RunningAppID'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
+    const m = out.match(/RunningAppID\s+REG_\w+\s+(0x[0-9a-fA-F]+|\d+)/);
+    if (m) {
+      const appid = Number(m[1]);
+      if (!Number.isFinite(appid) || appid <= 0) return null;
+      return { appid, name: getGameName(appid) || `App ${appid}` };
+    }
+  } catch { /* fall back to Apps\<id>\Running scan */ }
+  try {
     const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam\\Apps', '/s', '/v', 'Running'], { encoding: 'utf8', windowsHide: true, timeout: 4000 });
     const lines = out.split(/\r?\n/);
     let currentKey = '';
@@ -271,7 +281,8 @@ export function getRunningGame(): { appid: number; name: string } | null {
         const am = currentKey.match(/Apps\\([^\\]+)$/);
         if (am) {
           const appid = Number(am[1]);
-          if (appid > 0) return { appid, name: getGameName(appid) || `App ${appid}` };
+          const name = appid > 0 ? getGameName(appid) : null;
+          if (appid > 0 && name) return { appid, name };
         }
       }
     }
@@ -301,5 +312,10 @@ function getGameName(appid: number): string | null {
       } catch { /* noop */ }
     }
   }
+  try {
+    const out = execFileSync('reg', ['query', `HKCU\\Software\\Valve\\Steam\\Apps\\${appid}`, '/v', 'Name'], { encoding: 'utf8', windowsHide: true, timeout: 3000 });
+    const m = out.match(/Name\s+REG_\w+\s+(.+)/);
+    if (m && m[1].trim()) return m[1].trim();
+  } catch { /* noop */ }
   return null;
 }
