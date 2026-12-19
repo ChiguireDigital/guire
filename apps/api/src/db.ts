@@ -7,6 +7,9 @@ fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 export const db = new DatabaseSync(DB_PATH);
 db.exec('PRAGMA journal_mode = WAL;');
+db.exec('PRAGMA synchronous = NORMAL;');
+db.exec('PRAGMA cache_size = -8000;');
+db.exec('PRAGMA temp_store = MEMORY;');
 db.exec('PRAGMA foreign_keys = ON;');
 
 db.exec(`
@@ -232,11 +235,25 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   notes TEXT NOT NULL DEFAULT '',
   platform TEXT,
   hours REAL,
+  completed_date TEXT,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, source, source_id)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(user_id, external);
+CREATE TABLE IF NOT EXISTS goals (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  start_date TEXT NOT NULL,
+  end_date TEXT NOT NULL,
+  target_count INTEGER NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id);
+CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user ON desktop_sessions(user_id, started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, appid);
 `);
 
 // Lightweight migrations for databases created by earlier versions
@@ -257,6 +274,9 @@ CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(us
   if (!gameCols.includes('hero_image')) db.exec('ALTER TABLE games ADD COLUMN hero_image TEXT');
   if (!gameCols.includes('art_fetched_at')) db.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
   if (!gameCols.includes('art_version')) db.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
+  const colCols = (db.prepare('PRAGMA table_info(collection_entries)').all() as any[]).map((r) => r.name);
+  if (!colCols.includes('completed_date')) db.exec('ALTER TABLE collection_entries ADD COLUMN completed_date TEXT');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
 
   // Per-country/store prices in their own table. Old prices (always cc=pe) are preserved for PE/PEN.
   db.exec(`

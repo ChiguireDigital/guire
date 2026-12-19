@@ -6,7 +6,7 @@ import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtPlaytime, fmtRating, timeAgo } from '../format';
+import { fmtCompletedDate, fmtPlaytime, fmtRating, timeAgo } from '../format';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 
@@ -233,6 +233,7 @@ export default function ExternalDetail() {
               {entry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>}
               {entry.platform && <span className="tag">{entry.platform}</span>}
               {entry.hours != null && <span className="tag">{fmtPlaytime(entry.hours)}</span>}
+              {entry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(entry.completedDate) })}</span>}
             </div>
             {entry.review && (
               <div className="personal-block">

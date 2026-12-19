@@ -37,6 +37,7 @@ import {
   CollectionError, listCollection, getCollectionEntry, mapCollectionRow,
   upsertCollectionEntry, deleteCollectionEntry, searchCatalog, resolveExternalGame,
 } from './collection.ts';
+import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -735,16 +736,20 @@ function kickLightSync(user: any, maxAgeSec = 30): boolean {
   return true;
 }
 
-/** Queues missing library art without delaying the response. */
+const lastArtCheck = new Map<number, number>();
+/** Queues missing/outdated library art in small batches, at most once every 5 minutes per user. */
 function enqueueOwnedArt(userId: number): void {
   try {
-    const missing = get(
+    const now = Date.now();
+    if (now - (lastArtCheck.get(userId) || 0) < 5 * 60 * 1000) return;
+    lastArtCheck.set(userId, now);
+    const cutoff = nowSec() - 14 * 86400;
+    const rows = all(
       `SELECT ug.appid FROM user_games ug JOIN games g ON g.appid = ug.appid
-       WHERE ug.user_id = ? AND (g.cover_image IS NULL OR g.card_image IS NULL OR g.hero_image IS NULL) LIMIT 1`, userId
+       WHERE ug.user_id = ? AND (g.art_version < 3 OR g.art_fetched_at IS NULL OR g.art_fetched_at < ?) LIMIT 48`,
+      userId, cutoff
     );
-    if (!missing) return;
-    const ids = all('SELECT appid FROM user_games WHERE user_id = ?', userId).map((r: any) => Number(r.appid));
-    queueGameArt(ids);
+    if (rows.length) queueGameArt(rows.map((r: any) => Number(r.appid)));
   } catch { /* noop */ }
 }
 
@@ -1209,6 +1214,51 @@ app.get('/api/games/:appid', async (c) => {
     achievements, plan, hasCatalog: achRows.length > 0,
     collectionEntry: getCollectionEntry(userId, 'steam', String(appid)),
   });
+});
+
+// ---------- goals / metas (0.15.0) ----------
+app.get('/api/goals', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  return c.json({ ok: true, goals: listGoals(Number(user.id)) });
+});
+
+app.post('/api/goals', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const goal = createGoal(Number(user.id), body);
+    return c.json({ ok: true, goal, goals: listGoals(Number(user.id)) });
+  } catch (e: any) {
+    if (e instanceof GoalError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.put('/api/goals/:id', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Goal not found' }, 404);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    const goal = updateGoal(Number(user.id), id, body);
+    return c.json({ ok: true, goal, goals: listGoals(Number(user.id)) });
+  } catch (e: any) {
+    if (e instanceof GoalError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.delete('/api/goals/:id', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Goal not found' }, 404);
+  const deleted = deleteGoal(Number(user.id), id);
+  if (!deleted) return c.json({ error: 'Goal not found' }, 404);
+  return c.json({ ok: true, deleted: true, goals: listGoals(Number(user.id)) });
 });
 
 // ---------- personal collection + global catalog (0.14.0) ----------

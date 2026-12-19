@@ -679,3 +679,84 @@ select.entry-input { padding-right: 6px; }
 @media (max-width: 420px) {
   .catalog-grid { grid-template-columns: 1fr; }
 }
+
+/* ============================ 0.15.0 GOALS (METAS) + NOTES RUSH ============================ */
+.goals-mast-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.goals-empty { padding: 30px 16px; }
+.goals-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.goal-card { border: 1px solid var(--line); border-left: 2px solid var(--gold); background: var(--surface); padding: 16px 18px 14px; min-width: 0; }
+.goal-card.status-done { border-left-color: var(--green); }
+.goal-card.status-missed { border-left-color: var(--red); }
+.goal-card.status-upcoming { border-left-color: var(--line-2); }
+.goal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.goal-heading { min-width: 0; flex: 1 1 220px; }
+.goal-status { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border: 1px solid var(--line); border-radius: 3px; font-family: var(--font-mono); font-size: 9px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.goal-status.active { color: var(--gold-2); border-color: var(--line-gold); background: rgba(217, 179, 108, .06); }
+.goal-status.upcoming { color: var(--text-2); }
+.goal-status.done { color: var(--green); border-color: rgba(123, 201, 160, .4); background: rgba(123, 201, 160, .07); }
+.goal-status.missed { color: var(--red); border-color: rgba(224, 108, 117, .4); background: rgba(224, 108, 117, .07); }
+.goal-title { font-family: var(--font-display); font-size: 21px; font-weight: 650; letter-spacing: -.4px; line-height: 1.15; color: var(--text); margin-top: 7px; overflow-wrap: anywhere; }
+.goal-period { margin-top: 4px; font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.goal-actions { display: flex; gap: 6px; flex-shrink: 0; }
+.goal-actions .btn { padding: 0 8px; font-size: 11px; }
+.goal-progress { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: 15px; }
+.goal-numbers { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.goal-numbers b { font-family: var(--font-display); font-size: 30px; font-weight: 650; letter-spacing: -.8px; line-height: 1; color: var(--text); }
+.goal-numbers b span { font-size: 18px; color: var(--muted); font-weight: 500; }
+.goal-progress-label { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--faint); }
+.goal-pct { font-family: var(--font-mono); font-size: 11px; color: var(--gold-2); }
+.goal-bar { height: 5px; margin-top: 8px; background: rgba(243, 234, 226, .08); overflow: hidden; }
+.goal-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--wine), var(--gold)); transition: width .25s ease; }
+.goal-card.status-done .goal-bar i { background: var(--green); }
+.goal-foot { margin-top: 6px; font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.goal-games { margin-top: 14px; padding-top: 11px; border-top: 1px solid var(--line); }
+.goal-games-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 7px; }
+.goal-games-list { display: flex; flex-direction: column; gap: 4px; }
+.goal-game { display: flex; align-items: center; gap: 9px; padding: 5px 4px; color: inherit; text-decoration: none; border-bottom: 1px solid var(--rule-soft); min-width: 0; }
+.goal-game:last-child { border-bottom: 0; }
+.goal-game:hover { background: rgba(239, 230, 218, .025); }
+.goal-game-cover { flex: 0 0 28px; width: 28px !important; height: 38px !important; border: 1px solid var(--line-2); border-radius: 2px; overflow: hidden; background: var(--bg-2); display: block; }
+.goal-game-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.goal-game-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.goal-game-info b { font-size: 12px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-game-info span { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .04em; color: var(--faint); text-transform: uppercase; }
+.goal-game-rating { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 10px; color: var(--gold); flex-shrink: 0; }
+.goal-games-empty { margin: 0; font-size: 11.5px; line-height: 1.5; color: var(--faint); }
+.goal-modal { max-width: 560px; }
+.goal-form { display: flex; flex-direction: column; gap: 12px; margin-top: 14px; }
+.goal-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+
+/* Notes Rush */
+.rush-panel { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.rush-top { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; }
+.rush-progress-text { font-family: var(--font-mono); font-size: 10.5px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.rush-left { font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; text-transform: uppercase; color: var(--faint); }
+.rush-bar { flex: 1 1 160px; height: 4px; background: rgba(243, 234, 226, .08); overflow: hidden; }
+.rush-bar i { display: block; height: 100%; background: linear-gradient(90deg, var(--wine), var(--gold)); transition: width .2s ease; }
+.rush-card { border: 1px solid var(--line); background: var(--surface); padding: 18px 20px 16px; display: grid; grid-template-columns: 168px minmax(0, 1fr); gap: 20px; align-items: start; }
+.rush-side { min-width: 0; }
+.rush-cover { width: 100%; aspect-ratio: 2 / 3; border: 1px solid var(--line-2); border-radius: 3px; background: var(--bg-2); overflow: hidden; display: block; }
+.rush-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.rush-side-meta { margin-top: 9px; display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
+.rush-side-meta b { color: var(--text); font-family: var(--font-display); font-size: 14px; letter-spacing: -.2px; line-height: 1.25; text-transform: none; }
+.rush-main { min-width: 0; }
+.rush-source-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.rush-game-title { font-family: var(--font-display); font-size: 23px; font-weight: 650; letter-spacing: -.5px; line-height: 1.12; color: var(--text); overflow-wrap: anywhere; }
+.rush-game-sub { margin-top: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; color: var(--faint); text-transform: uppercase; }
+.rush-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.rush-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.rush-actions-right { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+.rush-hint { font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); letter-spacing: .03em; }
+.rush-done { padding: 34px 20px 28px; }
+.rush-done .empty-ic { color: var(--gold-2); }
+
+@media (max-width: 1100px) {
+  .goals-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 760px) {
+  .rush-card { grid-template-columns: 1fr; gap: 14px; }
+  .rush-side { display: flex; gap: 12px; align-items: flex-start; }
+  .rush-cover { width: 92px; flex: 0 0 92px; }
+  .rush-side-meta { margin-top: 0; }
+  .goal-grid-2 { grid-template-columns: 1fr; }
+}

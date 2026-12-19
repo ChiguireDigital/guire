@@ -62,6 +62,24 @@ export function fmtMoney(cents: number | null | undefined, currency = 'PEN'): st
   return `${sym} ${whole ? nf0.format(Math.round(v)) : nf2.format(v)}`;
 }
 
+/** Completion date stored as YYYY-MM-DD: shows month/year when only the month is known (day = 1), otherwise day + month + year. */
+export function fmtCompletedDate(dateStr: string | null | undefined): string {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return '';
+  const y = Number(dateStr.slice(0, 4));
+  const m = Number(dateStr.slice(5, 7));
+  const d = Number(dateStr.slice(8, 10));
+  try {
+    const dt = new Date(Date.UTC(y, m - 1, d, 12));
+    if (Number.isNaN(dt.getTime())) return dateStr;
+    const opts: Intl.DateTimeFormatOptions = d > 1
+      ? { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }
+      : { month: 'short', year: 'numeric', timeZone: 'UTC' };
+    return new Intl.DateTimeFormat(currentLocale, opts).format(dt);
+  } catch {
+    return dateStr;
+  }
+}
+
 export function fmtDate(ts: number | null | undefined, opts: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', year: 'numeric' }): string {
   if (!ts) return '—';
   const key = `${JSON.stringify(opts)}`;

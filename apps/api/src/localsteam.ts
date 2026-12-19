@@ -171,6 +171,8 @@ export type LocalSteamContext = {
  * Reads the account's localconfig.vdf once: local hours per appid and Steam family group
  * members (Steam Families stores the group and its accountids here).
  */
+let localCtxCache: { file: string; mtimeMs: number; size: number; at: number; ctx: LocalSteamContext } | null = null;
+
 export function getLocalSteamContext(steamid64: string): LocalSteamContext {
   const empty: LocalSteamContext = { playtime: null, family: null, configOk: false };
   try {
@@ -180,6 +182,12 @@ export function getLocalSteamContext(steamid64: string): LocalSteamContext {
     const accountId = (BigInt(steamid64) - 76561197960265728n).toString();
     const file = path.join(steamPath, 'userdata', accountId, 'config', 'localconfig.vdf');
     if (!fs.existsSync(file)) return empty;
+    let stat: fs.Stats | null = null;
+    try { stat = fs.statSync(file); } catch { /* noop */ }
+    if (stat && localCtxCache && localCtxCache.file === file && localCtxCache.mtimeMs === Math.floor(stat.mtimeMs)
+      && localCtxCache.size === stat.size && Date.now() - localCtxCache.at < 120000) {
+      return localCtxCache.ctx;
+    }
     const root = parseVdf(fs.readFileSync(file, 'utf8'));
     if (!root) return empty;
     const steam = findSteamNode(root);
@@ -223,7 +231,9 @@ export function getLocalSteamContext(steamid64: string): LocalSteamContext {
         };
       }
     }
-    return { playtime, family, configOk: true };
+    const ctx: LocalSteamContext = { playtime, family, configOk: true };
+    if (stat) localCtxCache = { file, mtimeMs: Math.floor(stat.mtimeMs), size: stat.size, at: Date.now(), ctx };
+    return ctx;
   } catch (e) {
     console.warn('[localsteam] could not read the local Steam configuration', e);
     return empty;

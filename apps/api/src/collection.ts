@@ -28,6 +28,7 @@ export type CollectionEntry = {
   notes: string;
   platform: string;
   hours: number | null;
+  completedDate: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -116,6 +117,18 @@ function normalizeYear(value: any): number | null {
   return n;
 }
 
+function normalizeDateOnly(value: any): string | null {
+  if (value === null || value === undefined || value === '') return null;
+  const s = String(value).trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) throw new CollectionError('Invalid completion date', 400);
+  const y = Number(s.slice(0, 4));
+  const d = new Date(s + 'T12:00:00Z');
+  if (!Number.isFinite(y) || y < 1950 || y > 2100 || Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== s) {
+    throw new CollectionError('Invalid completion date', 400);
+  }
+  return s;
+}
+
 function validPositiveId(value: any): number | null {
   const n = Number(value);
   return Number.isInteger(n) && n > 0 && n < 900000000 ? n : null;
@@ -151,6 +164,7 @@ export function mapCollectionRow(row: any): CollectionEntry {
     notes: row.notes || '',
     platform: row.platform || '',
     hours: row.hours != null ? Number(row.hours) : null,
+    completedDate: row.completed_date || null,
     createdAt: Number(row.created_at || 0),
     updatedAt: Number(row.updated_at || 0),
   };
@@ -234,24 +248,26 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
   const notes = payload?.notes !== undefined ? safeText(payload.notes, 2000) : (existing?.notes || '');
   const platform = payload?.platform !== undefined ? safeText(payload.platform, 60) : (existing?.platform || '');
   const hours = payload?.hours !== undefined ? normalizeHours(payload.hours) : (existing?.hours ?? null);
+  const completedDate = payload?.completedDate !== undefined ? normalizeDateOnly(payload.completedDate) : (existing?.completedDate ?? null);
 
   const now = nowSec();
   run(
     `INSERT INTO collection_entries (
        user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
        release_year, genres, platforms, summary, source_url, external, status, rating, review, notes,
-       platform, hours, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       platform, hours, completed_date, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, source, source_id) DO UPDATE SET
        steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
        cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
        release_year = excluded.release_year, genres = excluded.genres, platforms = excluded.platforms,
        summary = excluded.summary, source_url = excluded.source_url, external = excluded.external,
        status = excluded.status, rating = excluded.rating, review = excluded.review, notes = excluded.notes,
-       platform = excluded.platform, hours = excluded.hours, updated_at = excluded.updated_at`,
+       platform = excluded.platform, hours = excluded.hours, completed_date = excluded.completed_date,
+       updated_at = excluded.updated_at`,
     userId, source, sourceId, steamAppid, igdbId, name, coverImage, headerImage, iconUrl,
     releaseYear, JSON.stringify(genres), JSON.stringify(platforms), summary, sourceUrl, external,
-    status, rating, review, notes, platform, hours, now, now
+    status, rating, review, notes, platform, hours, completedDate, now, now
   );
   return getCollectionEntry(userId, source, sourceId)!;
 }

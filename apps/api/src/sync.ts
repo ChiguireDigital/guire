@@ -11,9 +11,20 @@ import {
 } from './steam.ts';
 
 const running = new Set<number>();
+const lastLightPrices = new Map<number, number>();
 
 function setSync(userId: number, status: string, progress: number, message: string, error: string | null = null) {
   run('UPDATE users SET sync_status = ?, sync_progress = ?, sync_message = ?, sync_error = ? WHERE id = ?', status, progress, message, error, userId);
+}
+
+/** Attribute a playtime delta to the day the game was last played (Lima), not the day the sync happened. */
+function eventDateFor(g: any, today: string, now: number): string {
+  const lp = Math.max(0, Math.trunc(Number(g?.rtime_last_played || 0)));
+  if (lp >= 946684800 && lp <= now + 300) {
+    const d = todayLima(new Date(lp * 1000));
+    if (d <= today) return d;
+  }
+  return today;
 }
 
 export function isSyncRunning(userId: number) {
@@ -356,6 +367,7 @@ async function runSync(userId: number) {
   const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
   if (!ownedRaw) throw new Error('PRIVATE_PROFILE');
   const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
+  try { cacheSet(`paidids:v1:${steamid}`, [...ownPaidIds]); } catch { /* noop */ }
   const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
   const prev = new Map<number, number>();
   let prevTotal = 0;
@@ -408,7 +420,8 @@ async function runSync(userId: number) {
       const after = Number(g.playtime_forever || 0);
       // before === undefined (new game, e.g. shared in family): local hours are a baseline, not today's event.
       if (before !== undefined && after > before && !merge.skipLocalEvents) {
-        run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+        const eventDate = eventDateFor(g, today, now);
+        run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
       }
     }
     if (built.familyComplete) {
@@ -585,9 +598,18 @@ export async function lightSync(userId: number): Promise<boolean> {
   if (running.has(userId)) return false; // a full sync is in progress
   const steamid = String(user.steamid64);
   try {
-    const [ownedRaw, ownedPaid] = await Promise.all([getOwnedGames(steamid, true), getOwnedGames(steamid, false)]);
+    const cachedPaid = cacheGet(`paidids:v1:${steamid}`, 2 * 3600);
+    const [ownedRaw, ownedPaid] = await Promise.all([
+      getOwnedGames(steamid, true),
+      Array.isArray(cachedPaid) && cachedPaid.length ? Promise.resolve(null) : getOwnedGames(steamid, false),
+    ]);
     if (!ownedRaw) return false;
-    const ownPaidIds = new Set<number>((ownedPaid || ownedRaw).map((g: any) => Number(g.appid)));
+    let paidList: number[] | null = Array.isArray(cachedPaid) && cachedPaid.length ? cachedPaid.map((x: any) => Number(x)) : null;
+    if (!paidList) {
+      paidList = (ownedPaid || ownedRaw).map((g: any) => Number(g.appid));
+      try { cacheSet(`paidids:v1:${steamid}`, paidList); } catch { /* noop */ }
+    }
+    const ownPaidIds = new Set<number>(paidList);
     const prevRows = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId);
     const prev = new Map<number, number>();
     let prevTotal = 0;
@@ -632,7 +654,8 @@ export async function lightSync(userId: number): Promise<boolean> {
         const before = prev.get(appid);
         const after = Number(g.playtime_forever || 0);
         if (before !== undefined && after > before && !merge.skipLocalEvents) {
-          run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, today, after - before);
+          const eventDate = eventDateFor(g, today, now);
+          run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
         }
       }
       if (built.familyComplete) {
@@ -650,11 +673,14 @@ export async function lightSync(userId: number): Promise<boolean> {
     );
     // Official art in the background: does not delay playtime sync or block the UI.
     queueGameArt(owned.map((g: any) => Number(g.appid)));
-    // Store prices: only queries those missing or older than 7 days for the user's region/currency.
-    try {
-      const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
-      await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
-    } catch (e) { console.warn('[lightsync] prices', e); }
+    // Store prices: only queries missing/old entries, and at most every 10 minutes during light sync.
+    if (Date.now() - (lastLightPrices.get(userId) || 0) > 10 * 60 * 1000) {
+      try {
+        const pricingUser = get('SELECT * FROM users WHERE id = ?', userId);
+        await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
+        lastLightPrices.set(userId, Date.now());
+      } catch (e) { console.warn('[lightsync] prices', e); }
+    }
     const pricing = getUserPricing(userId);
     const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
     const achCount = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId) as any;

@@ -8,6 +8,7 @@ import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
 import type { EntryInitial } from '../components/EntryEditor';
+import NotesRush, { hasPersonalNote } from '../components/NotesRush';
 
 const GAMES_UI_KEY = 'guire_games_ui_v2';
 function loadGamesUi(): any {
@@ -34,7 +35,7 @@ function isUnplayedGame(g: any): boolean {
 export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
-  const tab: 'mine' | 'externos' = params.get('tab') === 'externos' ? 'externos' : 'mine';
+  const tab: 'mine' | 'externos' | 'rush' = params.get('tab') === 'externos' ? 'externos' : (params.get('tab') === 'rush' ? 'rush' : 'mine');
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [err, setErr] = useState<string | null>(null);
@@ -129,6 +130,9 @@ export default function GamesPage() {
 
   const steamGames = useMemo(() => (data?.games || []).map((g: any) => ({
     ...g,
+    source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid),
+    igdbId: (steamEntryByAppid.get(Number(g.appid)) || g.entry)?.igdbId || null,
+    owned: true,
     isExternal: false,
     entry: steamEntryByAppid.get(Number(g.appid)) || g.entry || null,
   })), [data, steamEntryByAppid]);
@@ -181,11 +185,11 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  function setTab(next: 'mine' | 'externos') {
+  function setTab(next: 'mine' | 'externos' | 'rush') {
     if (next === tab) return;
     persistUi(window.scrollY);
     const p = new URLSearchParams(params);
-    if (next === 'externos') p.set('tab', 'externos'); else p.delete('tab');
+    if (next === 'mine') p.delete('tab'); else p.set('tab', next);
     setParams(p, { replace: true });
     window.scrollTo({ top: 0, behavior: 'auto' });
   }
@@ -226,6 +230,7 @@ export default function GamesPage() {
 
   const playedCount = allGames.filter(isPlayedGame).length;
   const unplayedCount = allGames.filter(isUnplayedGame).length;
+  const pendingRushCount = allGames.filter((g: any) => !hasPersonalNote(g.entry)).length;
   const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
   const totalAll = allGames.length;
 
@@ -233,12 +238,12 @@ export default function GamesPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : t('games.kicker')}</div>
-          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : t('games.title')}</h1>
-          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : t('games.sub')}</p>
+          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : (tab === 'rush' ? t('rush.kicker') : t('games.kicker'))}</div>
+          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : (tab === 'rush' ? t('rush.title') : t('games.title'))}</h1>
+          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : (tab === 'rush' ? t('rush.sub') : t('games.sub'))}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : t('games.tag', { n: fmtInt(totalAll) })}</span>
+          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : (tab === 'rush' ? t('rush.left', { n: fmtInt(pendingRushCount) }) : t('games.tag', { n: fmtInt(totalAll) }))}</span>
         </div>
       </header>
 
@@ -250,9 +255,15 @@ export default function GamesPage() {
         <button type="button" role="tab" aria-selected={tab === 'externos'} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
           <Globe2 size={14} /> <span>{t('games.tabExternal')}</span>
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'rush'} className={`col-tab ${tab === 'rush' ? 'on' : ''}`} onClick={() => setTab('rush')}>
+          <NotebookPen size={14} /> <span>{t('games.tabRush')}</span>
+          <span className="col-tab-count">{fmtInt(pendingRushCount)}</span>
+        </button>
       </div>
 
-      {tab === 'externos' ? (
+      {tab === 'rush' ? (
+        <NotesRush allGames={allGames} onEntries={applyEntries} onLeave={() => setTab('mine')} />
+      ) : tab === 'externos' ? (
         <CatalogPanel entries={entries} lang={lang} onEdit={(initial, entry) => setEditor({ initial, entry })} />
       ) : (
         <>

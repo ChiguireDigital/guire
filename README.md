@@ -56,13 +56,22 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 
 - **Home:** summary with total hours, most-played game, playtime by day/week/month/year with Top 5, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
-- **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges. External cards show hours played (no percentage bar), status, platform and review snippet; click to open their detail page or use the notebook button to edit notes.
+- **My games:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting, achievement progress, Steam + external games, and personal status/rating/review badges. External cards show hours played (no percentage bar), status, platform and review snippet; click to open their detail page or use the notebook button to edit notes. The **Rush de notas** tab quickly walks through games without notes, and the **Metas** sidebar section tracks games finished per period using each game's completion date.
 - **External games:** global catalog search (IGDB, the same metadata source Backloggd uses, plus the Steam store) to add any game from any platform to **Mis juegos** with status, 1–10 rating, platform, hours, review and private notes. Falls back to Steam store search when IGDB is not configured yet. Every catalog card links to its detail page (**Ver detalle y reseñas**) even before adding the game.
 - **Detail:** Steam game sheet with art, achievement plan, achievement list with real icons, and a **Personal note** panel; external games get the same dossier template (hero, tags, rating ring, personal note, actions) without Steam-only blocks, plus **Friends' reviews** shared through Güire Cloud (by Steam appid when available, or by `igdb:<id>` for games without a Steam appid such as *GTA VI*). External details and their reviews can be opened without adding the game to Mis juegos; **Agregar a Mis juegos** from the detail page updates it in place.
 - **Friends:** list with filter and library comparison (shared games, hours and trophies for both).
 - **Settings:** Steam account, optional support, updates, privacy, help, and session.
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
+
+## What's new in 0.15.0
+
+- **Playtime day fix:** playtime deltas are credited to the day the game was last played (Steam `lastPlayed`, Lima time) instead of the day the sync ran, so playing before sleeping no longer shows up as “played today” after waking up. The desktop tracker also excludes PC sleep/hibernation time from the current/recent session timer. Güire Cloud 1.5.0 uses the same date attribution so offline events are not duplicated.
+- **Rush de notas:** a third tab in **Colección** that walks you through every game in **Mis juegos** without a note/review/rating (Steam and external games). Fill rating, status, platform, hours, completion month/day, review and private notes, then **Guardar y siguiente** (or `Ctrl + Enter`); **Siguiente sin guardar** skips; progress and remaining count are shown.
+- **Metas:** new **Metas** item in the main sidebar. Create goals with a month range (e.g. January–June 2027) and a target number of games; games automatically count when their **completion date** falls inside the period. Cards show progress, status (Active, Upcoming, Completed, Missed), remaining/over-target text and the finished games with covers, dates and ratings.
+- **Completion date on every game:** the personal note editor (and Rush de notas) now has **Terminado (mes y año)** + optional day; the date appears as a “Terminado …” tag on Steam and external detail pages and feeds Metas automatically.
+- **Performance & resources:** faster SQLite settings and new indexes, cached Steam paid-game IDs and `localconfig.vdf` reads, throttled price/art checks, smaller art batches and less frequent local account reads in the tray thread.
+- **Backloggd import (info):** Backloggd has no native CSV export yet (it is on their roadmap); the planned Güire CSV/JSON importer flow is documented in `docs/BACKLOGGD.md`.
 
 ## What's new in 0.14.2
 

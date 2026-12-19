@@ -110,3 +110,29 @@ was decided.
 4. Verify `GET https://guire-cloud.chiguiredigital.workers.dev/igdb/status` returns
    `{"ok":true,"configured":true,...}`. Without credentials the app still searches the Steam
    store and explains that the global IGDB catalog is not connected.
+
+
+## Planned CSV/JSON importer design (Güire)
+
+Backloggd still has no official CSV export (the "Exporting — CSV export tool" item is on its
+roadmap). When it ships — or for any user spreadsheet — Güire's importer would work fully locally:
+
+1. **Select a file:** the user picks a `.csv` or `.json` file exported from Backloggd (or built
+   from the template) in **Mis juegos → Importar**. The file is parsed on the local backend; no
+   Backloggd request is made.
+2. **Flexible columns (Spanish/English aliases):** `title/name/game`, `rating/score` (accepts
+   1–10 or 0.5–5 stars converted ×2), `status` (Played, Playing, Completed, Backlog, Wishlist,
+   Dropped, Retired → Güire statuses), `review/notes` (personal notes), `platform`, `hours`,
+   `finished/completed date` (day/month/year or month/year), optional `steam_appid`/`igdb_id`.
+3. **Preview and match:** each row is shown in a preview table. Rows are matched in this order:
+   existing Steam library by appid or normalized title; IGDB search through Güire Cloud's official
+   proxy (best match by title/year, with a manual picker for ambiguous names); unresolved rows can
+   be skipped or fixed by hand. Only the game title is sent to the IGDB proxy.
+4. **Merge without duplicates:** if a game already has a collection entry, empty fields are filled
+   and the user chooses whether to keep or replace existing notes/ratings; entries are keyed by
+   `(user_id, source, source_id)` as today. External games use `source='steam'` or `'igdb'` with
+   `external=1`; owned Steam games `external=0`.
+5. **Optional social review:** imported private notes/reviews stay in local SQLite; publishing
+   them in **Reseñas de amigos** remains a separate explicit action.
+6. **Idempotent re-import:** running the same file again only updates entries by stable key and
+   never duplicates games.

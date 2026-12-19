@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Bell,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -18,6 +18,7 @@ const NAV_MAIN = [
   { to: '/logros', key: 'nav.achievements', icon: Trophy },
   { to: '/amigos', key: 'nav.friends', icon: Users },
   { to: '/retos', key: 'nav.challenges', icon: Swords },
+  { to: '/metas', key: 'nav.goals', icon: Target },
 ];
 const NAV_COLLECTION = [
   { to: '/juegos', key: 'nav.games', icon: Library },
@@ -30,6 +31,7 @@ function crumbKey(pathname: string): string {
   if (pathname.startsWith('/juegos/')) return 'nav.gamesDetail';
   if (pathname === '/amigos') return 'nav.friends';
   if (pathname === '/retos') return 'nav.challenges';
+  if (pathname === '/metas') return 'nav.goals';
   if (pathname === '/ajustes') return 'nav.settings';
   return 'nav.home';
 }

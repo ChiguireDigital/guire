@@ -2,6 +2,25 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.15.0] - 2026-12-19
+
+Playtime attribution fix + sleep handling, **Rush de notas**, **Metas** with completion dates, and performance optimizations.
+
+### Added/Changed
+
+- **Playtime day fix:** `sync.ts` (`runSync` and `lightSync`) and Worker 1.5.0 `/sync/playtime` attribute positive deltas to the game's last-played day in Lima time (`lastPlayed` sent per game from `user_games.rtime_last_played`; Worker helper `limaDateFromTs`) instead of the sync/upload date; missing/future timestamps fall back to the provided date. Local event import uses max per `(appid, date)`, so the same day key avoids double counting. Rust tray thread imports `Instant`, tracks elapsed wall time and shifts `session_started` by `elapsed - 5` when elapsed > 20 s (PC sleep/hibernation) so sleep is not counted in active/recent sessions; local accounts are cached and refreshed every 6 ticks (~30 s).
+- **Rush de notas:** third tab in Colección (`?tab=rush`, `NotesRush.tsx`), pending queue = Steam + external games where `entry` has no `review`, `notes` or `rating` (`hasPersonalNote`), inline form (status, rating, platform suggestions, hours, completion month/day, review, notes), progress bar/count, **Guardar y siguiente**, **Siguiente sin guardar**, `Ctrl+Enter`, done state, `onEntries` updates collection state; `steamGames` in `Games.tsx` now carries `source/sourceId/steamAppid/igdbId` so the rush can save them. Pending count shown as tab badge and "Quedan N sin nota".
+- **Metas (`/metas`, `Goals.tsx`, `goals.ts`):** sidebar Principal item **Metas** (`Target` icon), `goals` table (`id, user_id, title, start_date, end_date, target_count, created_at, updated_at`), `GET/POST /api/goals`, `PUT/DELETE /api/goals/:id`. Goals use month ranges (`startMonth`/`endMonth` YYYY-MM → first/last day of month), target count 1–100000, auto progress from collection entries whose `completed_date` is within range, statuses `active`/`upcoming`/`done`/`missed`, games list with covers/dates/ratings linking to details, create/edit modal, delete, empty state, toast messages; local-only data.
+- **Completion date:** migration `ALTER TABLE collection_entries ADD COLUMN completed_date TEXT` (+ index) after schema; `CollectionEntry.completedDate`; `upsertCollectionEntry` validates `YYYY-MM-DD` (1950–2100) and allows clearing with null; EntryEditor and NotesRush add **Terminado (mes y año)** (`type=month`) + **Día (opcional)** (day defaults to 1); detail personal panels (Steam + external) show a gold **Terminado {date}** tag (`fmtCompletedDate`: month/year when day = 1, day+month+year otherwise).
+- **Performance:** SQLite `synchronous=NORMAL`, `cache_size=-8000`, `temp_store=MEMORY`; new indexes `idx_desktop_sessions_user(user_id, started_at DESC)`, `idx_user_ach_user_app(user_id, appid)`, `idx_goals_user(user_id)`, `idx_collection_user_completed(user_id, completed_date)`. `lightSync` caches paid game IDs in `app_cache paidids:v1:<steamid>` (2 h, refreshed by `runSync`) to skip the second Steam library call, caches `getLocalSteamContext` by file mtime/size (120 s), throttles price checks to 10 min, and `enqueueOwnedArt` only queues ≤48 outdated/missing-art games once per 5 min. Rust tray loop caches accounts (~30 s).
+- **Worker 1.5.0:** `/sync/playtime` lastPlayed attribution; health 1.5.0; admin footer auto-updated. No D1 schema changes.
+- **i18n:** 60 new keys per locale (goals, rush, completion date) → 870 keys per language, no duplicates.
+- **Docs:** `docs/BACKLOGGD.md` adds the planned CSV/JSON importer design (no native Backloggd export yet); README/GUIA/MVP/cloudflare README updated.
+
+### Tests
+
+- `goals-api-test.mjs` 15/15 (CRUD, validation, auto-fill, status, clearing date); `goals-rush-ui-test.mjs` 15/15 (goal creation 30 games Jan–Jun 2027, completion date day/month via editor and month-only external tag, auto progress, done at 100%, superada, Rush tab + pending count + external no-note inclusion, skip, save & next, completion date joins goal, leave). Worker playtime harness 7/7 (yesterday attribution, fallback, no duplicate, future guard), Worker IGDB 17/17, reviews 13/13. Full regression/installed verification recorded in `docs/MVP.md`.
+
 ## [0.14.2] - 2026-12-19
 
 External game details can now be opened and reviewed without adding the game to Mis juegos.
@@ -779,6 +798,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.15.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.0
 [0.14.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.2
 [0.14.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.1
 [0.14.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.0

@@ -4,7 +4,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
@@ -1056,8 +1056,25 @@ pub fn run() {
                 let mut last = String::new();
                 let mut current_appid: Option<u32> = None;
                 let mut session_started: Option<u64> = None;
+                let mut last_tick = Instant::now();
+                let mut tick_count: u64 = 0;
+                let mut cached_accounts: Vec<SteamAccount> = Vec::new();
                 loop {
-                    let accounts = local_accounts();
+                    // If Windows slept/hibernated, the loop resumes with a large wall-clock jump:
+                    // shift the open session start so sleep time is not counted as playtime.
+                    let tick_now = Instant::now();
+                    let elapsed = tick_now.duration_since(last_tick).as_secs();
+                    last_tick = tick_now;
+                    if elapsed > 20 {
+                        if let Some(start) = session_started {
+                            session_started = Some(start.saturating_add(elapsed - 5));
+                        }
+                    }
+                    if tick_count % 6 == 0 {
+                        cached_accounts = local_accounts();
+                    }
+                    tick_count = tick_count.wrapping_add(1);
+                    let accounts = cached_accounts.clone();
                     let running = tray_running_game();
                     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
                     let running_appid = running.as_ref().map(|(id, _)| *id);

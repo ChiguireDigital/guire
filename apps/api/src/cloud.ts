@@ -86,9 +86,10 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
   if (!CLOUD_URL || !sync) return false;
   if (expectedSteamId && String(expectedSteamId) !== sync.steamid) return false;
   try {
-    const games = all('SELECT appid, playtime_forever FROM user_games WHERE user_id = ?', userId).map((g: any) => ({
+    const games = all('SELECT appid, playtime_forever, rtime_last_played FROM user_games WHERE user_id = ?', userId).map((g: any) => ({
       appid: Number(g.appid),
       minutes: Math.max(0, Math.trunc(Number(g.playtime_forever || 0))),
+      lastPlayed: Math.max(0, Math.trunc(Number(g.rtime_last_played || 0))),
     })).filter((g: any) => Number.isFinite(g.appid) && g.appid > 0);
     const localEvents = all('SELECT appid, date, minutes_delta FROM play_events WHERE user_id = ?', userId).map((e: any) => ({
       appid: Number(e.appid), date: String(e.date), minutes: Math.max(0, Math.trunc(Number(e.minutes_delta || 0))),

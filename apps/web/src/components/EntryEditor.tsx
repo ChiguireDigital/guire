@@ -46,6 +46,9 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const [rating, setRating] = useState<string>(entry?.rating != null ? String(entry.rating) : '');
   const [platform, setPlatform] = useState<string>(entry?.platform || '');
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
+  const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
+  const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
+  const [completedDay, setCompletedDay] = useState<string>(completedInit && Number(completedInit.slice(8, 10)) > 1 ? String(Number(completedInit.slice(8, 10))) : '');
   const [review, setReview] = useState<string>(entry?.review || '');
   const [notes, setNotes] = useState<string>(entry?.notes || '');
   const [error, setError] = useState<string | null>(null);
@@ -82,6 +85,20 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       const n = Number(h);
       if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
     }
+    let completedDate: string | null = null;
+    if (completedMonth) {
+      if (!/^\d{4}-\d{2}$/.test(completedMonth)) { setError(t('collection.errorCompleted')); return; }
+      const y = Number(completedMonth.slice(0, 4));
+      const mo = Number(completedMonth.slice(5, 7));
+      const maxDay = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      const dayRaw = completedDay.trim();
+      const dayNum = dayRaw === '' ? 1 : Number(dayRaw);
+      if (!Number.isInteger(dayNum) || dayNum < 1 || dayNum > maxDay) { setError(t('collection.errorCompleted')); return; }
+      completedDate = `${completedMonth}-${String(dayNum).padStart(2, '0')}`;
+    } else if (completedDay.trim() !== '') {
+      setError(t('collection.errorCompleted'));
+      return;
+    }
     setSaving(true);
     try {
       const body: any = {
@@ -89,6 +106,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
         rating: r === '' ? null : Number(r),
         platform: platform.trim(),
         hours: h === '' ? null : Number(h),
+        completedDate,
         review: review.trim(),
         notes: notes.trim(),
       };
@@ -184,10 +202,18 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
             </label>
           </div>
 
-          <div className="entry-grid entry-grid-2">
+          <div className="entry-grid entry-grid-3">
             <label className="entry-field" htmlFor={`${fid}-hours`}>
               <span>{t('collection.hoursLabel')}</span>
               <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+            </label>
+            <label className="entry-field" htmlFor={`${fid}-completed-month`}>
+              <span>{t('collection.completedMonthLabel')}</span>
+              <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
+            </label>
+            <label className="entry-field" htmlFor={`${fid}-completed-day`}>
+              <span>{t('collection.completedDayLabel')}</span>
+              <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
             </label>
           </div>
 

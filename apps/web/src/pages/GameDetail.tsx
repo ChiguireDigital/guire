@@ -6,7 +6,7 @@ import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, pctLabel, timeAgo, steamHeroUrl } from '../format';
+import { fmtCompletedDate, fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
 import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
@@ -370,6 +370,7 @@ export default function GameDetail() {
               {collectionEntry.rating != null && <span className="tag"><Star size={10} fill="currentColor" /> {fmtRating(collectionEntry.rating)} / 10</span>}
               {collectionEntry.platform && <span className="tag">{collectionEntry.platform}</span>}
               {collectionEntry.hours != null && <span className="tag">{fmtPlaytime(collectionEntry.hours)}</span>}
+              {collectionEntry.completedDate && <span className="tag gold">{t('collection.completedTag', { date: fmtCompletedDate(collectionEntry.completedDate) })}</span>}
             </div>
             {collectionEntry.review && (
               <div className="personal-block">
