@@ -739,11 +739,15 @@ select.entry-input { padding-right: 6px; }
 .rush-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .rush-side-meta { margin-top: 9px; display: flex; flex-direction: column; gap: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
 .rush-side-meta b { color: var(--text); font-family: var(--font-display); font-size: 14px; letter-spacing: -.2px; line-height: 1.25; text-transform: none; }
+.rush-side-meta span { text-transform: none; }
 .rush-main { min-width: 0; }
 .rush-source-tags { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
 .rush-game-title { font-family: var(--font-display); font-size: 23px; font-weight: 650; letter-spacing: -.5px; line-height: 1.12; color: var(--text); overflow-wrap: anywhere; }
 .rush-game-sub { margin-top: 4px; font-family: var(--font-mono); font-size: 10px; letter-spacing: .04em; color: var(--faint); text-transform: uppercase; }
 .rush-form { display: flex; flex-direction: column; gap: 10px; margin-top: 14px; }
+.rush-rating-field { margin-top: 2px; }
+.rush-rating-row { margin-bottom: 0; }
+.rush-rating-field .rating-big b { font-size: 34px; }
 .rush-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
 .rush-actions-right { display: flex; gap: 8px; margin-left: auto; flex-wrap: wrap; }
 .rush-hint { font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); letter-spacing: .03em; }

@@ -56,6 +56,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const [deleting, setDeleting] = useState(false);
   const busy = saving || deleting;
   const isOwned = !!(entry ? !entry.external : initial.owned);
+  const showPlatformHours = !isOwned;
   const source = entry ? entry.source : initial.source;
   const sourceId = entry ? entry.sourceId : initial.sourceId;
   const coverAppid = initial.steamAppid || (initial.source === 'steam' ? initial.sourceId : 0);
@@ -81,7 +82,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       if (!Number.isFinite(n) || n < 1 || n > 10) { setError(t('collection.errorRating')); return; }
     }
     const h = hours.trim().replace(',', '.');
-    if (h !== '') {
+    if (showPlatformHours && h !== '') {
       const n = Number(h);
       if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
     }
@@ -104,12 +105,14 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       const body: any = {
         status,
         rating: r === '' ? null : Number(r),
-        platform: platform.trim(),
-        hours: h === '' ? null : Number(h),
         completedDate,
         review: review.trim(),
         notes: notes.trim(),
       };
+      if (showPlatformHours) {
+        body.platform = platform.trim();
+        body.hours = h === '' ? null : Number(h);
+      }
       if (initial.name) body.name = initial.name;
       if (initial.steamAppid != null) body.steamAppid = initial.steamAppid;
       if (initial.igdbId != null) body.igdbId = initial.igdbId;
@@ -182,7 +185,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
         <p className="entry-lead">{t('collection.modalLead')} <span className="entry-private"><Lock size={11} /> {t('collection.privateHint')}</span></p>
 
         <form className="entry-form" onSubmit={save}>
-          <div className="entry-grid entry-grid-3">
+          <div className={`entry-grid ${showPlatformHours ? 'entry-grid-3' : 'entry-grid-2'}`}>
             <label className="entry-field" htmlFor={`${fid}-status`}>
               <span>{t('collection.statusLabel')}</span>
               <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={busy}>
@@ -193,20 +196,24 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
               <span>{t('collection.ratingLabel')}</span>
               <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
             </label>
-            <label className="entry-field" htmlFor={`${fid}-platform`}>
-              <span>{t('collection.platformLabel')}</span>
-              <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
-              <datalist id={`${fid}-platforms`}>
-                {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
-              </datalist>
-            </label>
+            {showPlatformHours && (
+              <label className="entry-field" htmlFor={`${fid}-platform`}>
+                <span>{t('collection.platformLabel')}</span>
+                <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
+                <datalist id={`${fid}-platforms`}>
+                  {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
+                </datalist>
+              </label>
+            )}
           </div>
 
-          <div className="entry-grid entry-grid-3">
-            <label className="entry-field" htmlFor={`${fid}-hours`}>
-              <span>{t('collection.hoursLabel')}</span>
-              <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
-            </label>
+          <div className={`entry-grid ${showPlatformHours ? 'entry-grid-3' : 'entry-grid-2'}`}>
+            {showPlatformHours && (
+              <label className="entry-field" htmlFor={`${fid}-hours`}>
+                <span>{t('collection.hoursLabel')}</span>
+                <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+              </label>
+            )}
             <label className="entry-field" htmlFor={`${fid}-completed-month`}>
               <span>{t('collection.completedMonthLabel')}</span>
               <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />

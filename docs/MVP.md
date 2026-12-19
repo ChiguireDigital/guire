@@ -1,4 +1,4 @@
-# Güire 0.15.1 - Scope, architecture, and status
+# Güire 0.15.2 - Scope, architecture, and status
 
 Güire is a free, open-source desktop app for Windows that brings together the playtime, achievements, and library of a Steam account (hours by day/week/month/year, achievements, platinums, library, and comparison with friends). **0.8.0 "Self-contained"** was the first public release, **0.8.1** enabled the updater in the installed app, **0.8.2** fixed the `node.exe` lock on update, and **0.9.0** renews the interface and adds support features: borderless window at 1200 × 740, new logo, more legible typography, Now Playing, daily usage meter, problem reports with screenshots, and configurable support (Yape, Plin, PayPal, Ko-fi). **0.14.0 "Personal repertoire"** turns the collection into a cross-platform personal repertoire: **Mis juegos** + **Juegos externos** (IGDB official catalog + Steam store), private status/rating/platform/hours/review/notes for any game, and Worker 1.4.0 IGDB proxy with credentials managed from the creator panel.
 
@@ -151,6 +151,12 @@ Full and light sync both call this step. If the Worker responds 401 (revoked tok
 ### Shared live cache + updater freshness (0.15.1 / Worker 1.5.1)
 
 - `/api/dashboard` and `/api/live` share `liveCache`/`liveInflight` (`refreshLivePayload` in `index.ts`). Dashboard reuses cached friend sessions up to 30 s; `/api/live` returns cached snapshots instantly and triggers a background refresh when older than 5 s, deduping concurrent requests. Worker 1.5.1 removed `cf: { cacheTtl: 30, cacheEverything: true }` from the updater manifest fetch so new releases appear immediately; health 1.5.1.
+
+### Rush de notas polish (0.15.2)
+
+- `NotesRush.tsx`: 1–10 rating now uses the shared review slider markup (`.rating-row`/`.rating-big`/`.rating-control`/`.rating-scale`, range 1..10 step 0.1, `--pct` fill), defaulting to 8.5 (or existing entry rating); Steam library games (`!isExternal`) hide Plataforma/Horas jugadas and omit them from the saved body, showing Status + Terminado (mes y año) + Día (opcional) on one row; external entries keep Status/Plataforma/Horas and Terminado/Día rows.
+- `EntryEditor.tsx`: `showPlatformHours = !isOwned` hides Plataforma/Horas jugadas for owned Steam notes, adjusts grids to 2 columns, validates hours only when shown and omits platform/hours from the body so existing values are preserved; external entries unchanged. External catalog results still show platform/hours because they are not owned Steam entries.
+- CSS: `.rush-rating-field`, `.rush-rating-row`, rating big size; `.rush-side-meta span { text-transform: none; }`.
 
 ### Support services (Worker 1.2.3)
 

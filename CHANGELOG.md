@@ -2,6 +2,17 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.15.2] - 2026-12-19
+
+Rush de notas polish: review-style rating slider and Steam-only field cleanup.
+
+### Added/Changed
+
+- **Rush rating slider (`NotesRush.tsx`):** replaced the number input with the game-detail review slider (`.rating-row`/`.rating-big`/`.rating-control`/`.rating-scale`, range 1–10 step 0.1, golden `--pct` fill); defaults to 8.5 when there is no rating and prefills existing rating; saves rounded rating. CSS `.rush-rating-field` / `.rush-rating-row`; side meta no longer uppercases values.
+- **Platform/hours only for external games:** `NotesRush.tsx` hides Plataforma and Horas jugadas for owned Steam library games (`!isExternal`) and omits them from the PUT body; external entries keep and save those fields. `EntryEditor.tsx` hides the same fields when `isOwned` (owned Steam notes; `showPlatformHours = !isOwned`), adjusts the grid (2 cols instead of 3), validates hours only when shown and omits platform/hours from the body for owned Steam so existing values are preserved.
+- **Tests:** `goals-rush-ui-test.mjs` 15/15 (slider present, no platform/hours for Steam, save without platform/hours); `collection-ui-test.mjs` 22/22 (owned Steam editor hides platform/hours, saves rating/review/notes/completion date; external modal still shows platform/hours).
+- **Docs/version:** app 0.15.2; Worker unchanged at 1.5.1. README/GUIA/MVP updated.
+
 ## [0.15.1] - 2026-12-19
 
 Home loading/live performance and immediate update detection.
@@ -808,6 +819,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.15.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.2
 [0.15.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.1
 [0.15.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.0
 [0.14.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.14.2

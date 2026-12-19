@@ -32,7 +32,7 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const [queue] = useState<any[]>(() => allGames.filter((g) => !hasPersonalNote(g.entry)));
   const [idx, setIdx] = useState(0);
   const [status, setStatus] = useState('played');
-  const [rating, setRating] = useState('');
+  const [rating, setRating] = useState('8.5');
   const [platform, setPlatform] = useState('');
   const [hours, setHours] = useState('');
   const [completedMonth, setCompletedMonth] = useState('');
@@ -46,7 +46,7 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   useEffect(() => {
     const e = current?.entry || null;
     setStatus(e?.status || 'played');
-    setRating(e?.rating != null ? String(e.rating) : '');
+    setRating(e?.rating != null ? String(e.rating) : '8.5');
     setPlatform(e?.platform || '');
     setHours(e?.hours != null ? String(e.hours) : '');
     const cd = e?.completedDate ? String(e.completedDate) : '';
@@ -76,13 +76,12 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
     e.preventDefault();
     if (!current) return;
     setError(null);
-    const r = rating.trim().replace(',', '.');
-    if (r !== '') {
-      const n = Number(r);
-      if (!Number.isFinite(n) || n < 1 || n > 10) { setError(t('collection.errorRating')); return; }
-    }
+    const isExternal = !!current.isExternal;
+    const r = String(rating || '8.5').trim().replace(',', '.');
+    const ratingNum = Number(r);
+    if (!Number.isFinite(ratingNum) || ratingNum < 1 || ratingNum > 10) { setError(t('collection.errorRating')); return; }
     const h = hours.trim().replace(',', '.');
-    if (h !== '') {
+    if (isExternal && h !== '') {
       const n = Number(h);
       if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
     }
@@ -105,9 +104,7 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
       const entry = current.entry || null;
       const body: any = {
         status,
-        rating: r === '' ? null : Number(r),
-        platform: platform.trim(),
-        hours: h === '' ? null : Number(h),
+        rating: Math.round(ratingNum * 10) / 10,
         completedDate,
         review: review.trim(),
         notes: notes.trim(),
@@ -122,6 +119,10 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
         releaseYear: current.releaseYear ?? entry?.releaseYear ?? null,
         sourceUrl: current.sourceUrl || entry?.sourceUrl || null,
       };
+      if (isExternal) {
+        body.platform = platform.trim();
+        body.hours = h === '' ? null : Number(h);
+      }
       if (current.source === 'steam') {
         body.steamAppid = Number(current.steamAppid || current.sourceId);
       } else if (current.steamAppid) {
@@ -151,6 +152,7 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   }
 
   const sourceLabel = t(current.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
+  const isExternal = !!current.isExternal;
   const total = queue.length;
   const currentNum = idx + 1;
   const pct = Math.round((idx / total) * 100);
@@ -198,38 +200,71 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
           {subBits.length > 0 && <div className="rush-game-sub">{subBits.join(' · ')}</div>}
 
           <form ref={formRef} className="rush-form" onSubmit={save}>
-            <div className="entry-grid entry-grid-3">
-              <label className="entry-field" htmlFor={`${fid}-status`}>
-                <span>{t('collection.statusLabel')}</span>
-                <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={saving}>
-                  {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
-                </select>
-              </label>
-              <label className="entry-field" htmlFor={`${fid}-rating`}>
-                <span>{t('collection.ratingLabel')}</span>
-                <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={saving} />
-              </label>
-              <label className="entry-field" htmlFor={`${fid}-platform`}>
-                <span>{t('collection.platformLabel')}</span>
-                <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={saving} />
-                <datalist id={`${fid}-platforms`}>{PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}</datalist>
-              </label>
+            <div className="entry-field rush-rating-field">
+              <span>{t('collection.ratingLabel')}</span>
+              <div className="rating-row rush-rating-row">
+                <div className="rating-big"><b>{fmtRating(Number(rating))}</b><span>/ 10</span></div>
+                <div className="rating-control">
+                  <input
+                    type="range" min={1} max={10} step={0.1} value={Number(rating)}
+                    onChange={(e) => setRating(e.target.value)}
+                    aria-label={t('reviews.ratingAria')}
+                    disabled={saving}
+                    style={{ ['--pct' as any]: `${((Number(rating) - 1) / 9) * 100}%` }}
+                  />
+                  <div className="rating-scale"><span>1</span><span>5</span><span>10</span></div>
+                </div>
+              </div>
             </div>
 
-            <div className="entry-grid entry-grid-3">
-              <label className="entry-field" htmlFor={`${fid}-hours`}>
-                <span>{t('collection.hoursLabel')}</span>
-                <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={saving} />
-              </label>
-              <label className="entry-field" htmlFor={`${fid}-month`}>
-                <span>{t('collection.completedMonthLabel')}</span>
-                <input id={`${fid}-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={saving} />
-              </label>
-              <label className="entry-field" htmlFor={`${fid}-day`}>
-                <span>{t('collection.completedDayLabel')}</span>
-                <input id={`${fid}-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={saving} />
-              </label>
-            </div>
+            {isExternal ? (
+              <>
+                <div className="entry-grid entry-grid-3">
+                  <label className="entry-field" htmlFor={`${fid}-status`}>
+                    <span>{t('collection.statusLabel')}</span>
+                    <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={saving}>
+                      {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
+                    </select>
+                  </label>
+                  <label className="entry-field" htmlFor={`${fid}-platform`}>
+                    <span>{t('collection.platformLabel')}</span>
+                    <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={saving} />
+                    <datalist id={`${fid}-platforms`}>{PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}</datalist>
+                  </label>
+                  <label className="entry-field" htmlFor={`${fid}-hours`}>
+                    <span>{t('collection.hoursLabel')}</span>
+                    <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={saving} />
+                  </label>
+                </div>
+                <div className="entry-grid entry-grid-2">
+                  <label className="entry-field" htmlFor={`${fid}-month`}>
+                    <span>{t('collection.completedMonthLabel')}</span>
+                    <input id={`${fid}-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={saving} />
+                  </label>
+                  <label className="entry-field" htmlFor={`${fid}-day`}>
+                    <span>{t('collection.completedDayLabel')}</span>
+                    <input id={`${fid}-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={saving} />
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div className="entry-grid entry-grid-3">
+                <label className="entry-field" htmlFor={`${fid}-status`}>
+                  <span>{t('collection.statusLabel')}</span>
+                  <select id={`${fid}-status`} className="entry-input" value={status} onChange={(e) => setStatus(e.target.value)} disabled={saving}>
+                    {COLLECTION_STATUSES.map((s) => <option key={s} value={s}>{t(`collection.status.${s}`)}</option>)}
+                  </select>
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-month`}>
+                  <span>{t('collection.completedMonthLabel')}</span>
+                  <input id={`${fid}-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={saving} />
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-day`}>
+                  <span>{t('collection.completedDayLabel')}</span>
+                  <input id={`${fid}-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={saving} />
+                </label>
+              </div>
+            )}
 
             <label className="entry-field" htmlFor={`${fid}-review`}>
               <span>{t('collection.reviewLabel')}</span>

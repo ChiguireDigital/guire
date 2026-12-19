@@ -64,6 +64,10 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.15.2
+
+- **Rush de notas:** the 1–10 score now uses the same slider as the game-detail review form (big value, golden bar with 1–5–10 scale, decimals). Owned Steam games no longer show **Platform** or **Hours played** in Rush or in the personal note editor, because Steam already provides them; those fields appear only for external games.
+
 ## What's new in 0.15.1
 
 - **Faster Home & live updates:** `/api/live` and `/api/dashboard` share a live cache with background refresh, so Home loads quickly and the 4-second live poll no longer blocks on a cloud request every time per tab.
