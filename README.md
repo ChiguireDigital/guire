@@ -64,6 +64,11 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.16.1
+
+- **Hotfix for the game widget:** on 0.16.0 the lazy widget could freeze the window when a game started and never appear. The widget now loads correctly while a game is running and is destroyed when idle; darting it off/on from Settings recreates it.
+- **English metadata for existing libraries:** old Spanish genre/description rows are quietly refreshed to English in the background during light sync (no manual full sync needed).
+
 ## What's new in 0.16.0
 
 - **Rush de notas fixed:** the form now resets between games (notes, review, date and rating no longer carry over), and rating is optional again — press **Puntuar** to use the 1–10 review slider or leave the game unrated when you only want to save notes.

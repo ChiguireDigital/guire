@@ -385,6 +385,57 @@ export async function refreshFriends(user: any): Promise<boolean> {
   }
 }
 
+const detailRefreshRunning = new Set<number>();
+const lastDetailRefresh = new Map<number, number>();
+
+/** Fetches Steam metadata (genres, categories, description, images) in English for one game. */
+async function enrichGameDetails(appid: number, now: number): Promise<void> {
+  try {
+    const d = await getAppDetails(appid, 'US', 'english');
+    if (!d) {
+      run("UPDATE games SET details_fetched_at = ?, details_lang = 'english' WHERE appid = ?", now, appid);
+      return;
+    }
+    const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
+    run(
+      `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ?, details_lang = 'english' WHERE appid = ?`,
+      d.header_image || null, hero, now,
+      JSON.stringify((d.genres || []).map((x: any) => x.description)),
+      JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
+      d.release_date?.date || null,
+      d.short_description || null,
+      d.achievements?.total ?? null,
+      now, appid
+    );
+  } catch (e) { console.warn('[sync] appdetails', appid, e); }
+}
+
+/**
+ * Existing installations stored metadata in Spanish before 0.16.0. Light sync quietly refreshes a
+ * small batch of stale rows (top playtime first, max 15 every 5 minutes) so they move to English
+ * without waiting for a manual full sync.
+ */
+function queueStaleDetailRefresh(userId: number): void {
+  const nowMs = Date.now();
+  if (detailRefreshRunning.has(userId)) return;
+  if (nowMs - (lastDetailRefresh.get(userId) || 0) < 5 * 60 * 1000) return;
+  lastDetailRefresh.set(userId, nowMs);
+  detailRefreshRunning.add(userId);
+  void (async () => {
+    try {
+      const rows = all(
+        `SELECT ug.appid FROM user_games ug JOIN games g ON g.appid = ug.appid
+         WHERE ug.user_id = ? AND g.is_demo = 0 AND (g.details_lang IS NULL OR g.details_lang != 'english')
+         ORDER BY ug.playtime_forever DESC LIMIT 15`, userId
+      );
+      if (!rows.length) return;
+      const now = nowSec();
+      await mapLimit(rows.map((r: any) => Number(r.appid)), 2, (appid: number) => enrichGameDetails(appid, now));
+    } catch (e) { console.warn('[details] refresh', e); }
+    finally { detailRefreshRunning.delete(userId); }
+  })();
+}
+
 async function runSync(userId: number) {
   const user = get('SELECT * FROM users WHERE id = ?', userId)!;
   const steamid = String(user.steamid64);
@@ -568,26 +619,9 @@ async function runSync(userId: number) {
   setSync(userId, 'running', 70, `Updating genres and details (${toEnrich.length} games)…`);
   await mapLimit(toEnrich, 3, async (g: any) => {
     const appid = Number(g.appid);
-    try {
-      // Metadata (genres, description, images) is fetched in English (neutral store, no country dependency)
-      // so players with any UI language get consistent Steam labels; prices are handled separately.
-      const d = await getAppDetails(appid, 'US', 'english');
-      if (!d) {
-        run("UPDATE games SET details_fetched_at = ?, details_lang = 'english' WHERE appid = ?", now, appid);
-        return;
-      }
-      const hero = d.background_raw && d.background_raw !== d.background && !/\/images\/storepagebackground\//.test(d.background_raw) ? d.background_raw : null;
-      run(
-        `UPDATE games SET header_image = COALESCE(?, header_image), hero_image = COALESCE(hero_image, ?), art_fetched_at = ?, genres = ?, categories = ?, release_date = ?, short_description = ?, achievements_total = COALESCE(?, achievements_total), details_fetched_at = ?, details_lang = 'english' WHERE appid = ?`,
-        d.header_image || null, hero, now,
-        JSON.stringify((d.genres || []).map((x: any) => x.description)),
-        JSON.stringify((d.categories || []).map((x: any) => x.description).slice(0, 10)),
-        d.release_date?.date || null,
-        d.short_description || null,
-        d.achievements?.total ?? null,
-        now, appid
-      );
-    } catch (e) { console.warn('[sync] appdetails', appid, e); }
+    // Metadata (genres, description, images) is fetched in English (neutral store, no country dependency)
+    // so players with any UI language get consistent Steam labels; prices are handled separately.
+    await enrichGameDetails(appid, now);
   });
 
   // 7b. Official art for the whole library (StoreBrowse in batches: vertical cover and lightweight hero)
@@ -727,6 +761,8 @@ export async function lightSync(userId: number): Promise<boolean> {
     // Cloud: merges playtime deltas with other devices before returning the dashboard.
     await syncPlaytimeToCloud(userId, steamid, merge);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
+    // Quietly refresh legacy Spanish metadata rows to English (background, does not block this sync).
+    queueStaleDetailRefresh(userId);
     return true;
   } catch (e) {
     console.warn('[lightsync]', e);

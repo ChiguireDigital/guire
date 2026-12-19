@@ -553,22 +553,34 @@ fn create_widget_window(app: &AppHandle) -> Result<(), String> {
 
 /// Creates the widget webview only while it is actually needed (game running + signed in + enabled)
 /// and destroys it otherwise, so no second WebView2 renderer/GPU memory stays alive while idle.
+///
+/// Must run on a worker thread: Tauri/WebView2 window creation dispatches to the event loop and waits
+/// for it, which deadlocks if called synchronously on the main thread (for example inside a command).
+static WIDGET_SYNC_LOCK: Mutex<()> = Mutex::new(());
+
 fn sync_widget_window(app: &AppHandle, runtime: &std::sync::Arc<WidgetRuntime>) {
-    let app_main = app.clone();
-    let rt = runtime.clone();
-    let _ = app.run_on_main_thread(move || {
-        let want = widget_wanted(&rt);
-        let existing = app_main.get_webview_window("widget");
+    let app = app.clone();
+    let runtime = runtime.clone();
+    std::thread::spawn(move || {
+        let _guard = match WIDGET_SYNC_LOCK.lock() {
+            Ok(g) => g,
+            Err(p) => p.into_inner(),
+        };
+        let want = widget_wanted(&runtime);
+        let existing = app.get_webview_window("widget");
+        let log_file = data_dir(&app).join("backend.log");
         if want {
             if existing.is_none() {
-                if let Err(e) = create_widget_window(&app_main) {
-                    eprintln!("[Güire] could not create the game widget: {e}");
+                if let Err(e) = create_widget_window(&app) {
+                    append_log(&log_file, &format!("[widget] create failed: {e}"));
                     return;
                 }
             }
-            if let Some(w) = app_main.get_webview_window("widget") {
+            if let Some(w) = app.get_webview_window("widget") {
                 position_widget(&w);
-                let _ = w.show();
+                if let Err(e) = w.show() {
+                    append_log(&log_file, &format!("[widget] show failed: {e}"));
+                }
             }
         } else if let Some(w) = existing {
             let _ = w.hide();

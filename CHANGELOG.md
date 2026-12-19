@@ -2,6 +2,15 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.16.1] - 2026-12-19
+
+Hotfix for the 0.16.0 game widget and background metadata refresh.
+
+### Fixed
+
+- **Lazy game widget deadlock (Rust):** creating the widget webview synchronously on the main thread (0.16.0) blocked the event loop. `sync_widget_window` now serializes work on a worker thread (`WIDGET_SYNC_LOCK`), creates the window only when `widget_wanted` (enabled + running + signed in + not hidden), positions/shows it, and hides/destroys it when not needed. Verified: idle app has only the main renderer; with a running game the /widget target loads and the window is visible & docked; toggling the widget off in Settings destroys the webview and toggling it back recreates it.
+- **Existing-install metadata refresh (`sync.ts`):** `enrichGameDetails(appid, now)` helper shared by full sync and the new `queueStaleDetailRefresh(userId)` called from `lightSync`; refreshes up to 15 stale (`details_lang != 'english'`) games ordered by playtime every 5 minutes in the background, so legacy Spanish metadata rows migrate to English without a manual full sync.
+
 ## [0.16.0] - 2026-12-19
 
 Audit release: Rush fixes, catalog covers, sleep tracking, data export/import, reliability, privacy and performance. Worker 1.5.2.
@@ -843,6 +852,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.16.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.1
 [0.16.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.16.0
 [0.15.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.2
 [0.15.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.15.1
