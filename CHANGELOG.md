@@ -2,6 +2,26 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [0.13.2] - 2026-12-19
+
+Home focus card matching Most played and live playing/closed states; top-bar playing chip removed.
+
+### Added/Changed
+
+- **Focus card matches Most played:** `.home-recent` uses the same column proportions and 28 px gap as `.home-hero`, so `.last-played-card` has the same width as `.hero-game` (562.4 px at 1440, 444 px at 1200, 752 px at 1920); both cards are 236 px high. Recent sessions panel is 236 px tall with compact 3-row layout (`recentSessions.slice(0, 3)`).
+- **Jugando ahora:** Home tracks the running game from Shell's `/api/local/now-playing` polling (`guire:game-state` now carries `{ playing, game }`; poll every 4 s) and from active backend sessions. While playing, the focus card shows kicker **Jugando ahora** with green live dot, the game's art, total hours and `Sesión actual: X min` (`home.currentSession` key in 5 locales); when the game closes it flips back to **Último jugado** with `última vez…`. Instant live poll on state change; no reload.
+- **Top bar:** removed `.tb-now` rendering from Shell and the `nowPlaying` state; Shell still polls `/api/local/now-playing` only to dispatch state changes.
+- **Sidebar:** **Invitar amigos** moved out of the Main navigation to the bottom of the sidebar, directly above Actualizaciones (`side-invite-wrap` between `side-spacer` and `SidebarUpdate`), keeping its icon button styling and modal.
+- **Backend:** `getRecentSessions()` returns `playtimeHours` (join `user_games` in real sessions; demo uses `playtime_forever`).
+- **Smoke test:** replaced the old top-bar “Jugando” assertion with: no `.tb-now` chip and focus card shows **Jugando ahora** while a mocked Steam game runs.
+- **Docs:** release notes, README, GUIA, MVP updated for 0.13.2. 732 locale keys per language.
+
+### Tests
+
+- `smoke-09.mjs` 74/74; `prefs-test.mjs` 11/11; `family-test.mjs` 15/15; `currency-price-test.mjs` 9/9; hidden playtime 20/20; zero baseline 10/10; web `tsc --noEmit` clean.
+- Layout: 1440 → most/last 562.4×236; 1200 → 444×236; 1920 → 752×236; Recent sessions 236 px with 3 rows; no horizontal overflow. Simulated playing: `JUGANDO AHORA`, `Sesión actual: 1 min`, green live dot; stopped: `ÚLTIMO JUGADO`, `última vez hace 1 h`; no `.tb-now`.
+- Real update 0.13.x → 0.13.2 and installed verification recorded in `docs/MVP.md`.
+
 ## [0.13.1] - 2026-12-19
 
 Live updates, challenge covers + trophy popup, friend-session covers, and collapsed games by year. Güire Cloud 1.3.2.
@@ -697,6 +717,7 @@ First public release of Güire. The desktop app no longer depends on a local ser
 
 - Initial MVP iterations: Steam OpenID login and demo account, library, playtime, achievements, friends, and local support.
 
+[0.13.2]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.2
 [0.13.1]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.1
 [0.13.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.13.0
 [0.12.0]: https://github.com/ChiguireDigital/guire/releases/tag/v0.12.0

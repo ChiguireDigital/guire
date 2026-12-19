@@ -157,8 +157,9 @@ body.widget-body #root { min-height: 0; }
 .year-ach-date { font-family: var(--font-mono); font-size: 9.5px; color: var(--faint); white-space: nowrap; }
 
 /* Sidebar invite + invite modal */
-.side-invite-btn { width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--rule-soft); cursor: pointer; font-family: inherit; text-align: left; }
-.side-invite-btn:hover { color: var(--gold-2, #F0D49A); }
+.side-invite-wrap { border-top: 1px solid var(--line); padding: 7px 0 4px; margin: 0; flex-shrink: 0; }
+.side-invite-btn { width: 100%; height: 36px; margin: 0; background: transparent; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
+.side-invite-btn:hover { color: var(--text); background: rgba(243, 234, 226, .03); }
 .invite-modal { max-width: 540px; }
 .invite-box { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface-2, #130A0D); }
 .invite-box-label { font-family: var(--font-mono); font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 5px; }
@@ -442,3 +443,29 @@ a.fs-row:hover .fs-game { color: var(--gold-2, #F0D49A); }
 .year-game-chev.rot { transform: rotate(180deg); color: var(--gold-2, #F0D49A); }
 .year-game-link { flex-shrink: 0; }
 .year-game .year-ach-list { margin-top: 10px; }
+
+/* ============================ 0.13.2: focus card matches Most played + playing-now state ============================ */
+.home-recent { grid-template-columns: minmax(0, 1fr) minmax(0, 1.02fr); gap: 28px; align-items: stretch; }
+.home-hero .hero-game { height: 236px; min-height: 236px; }
+.home-recent .last-played-card { height: 236px; min-height: 236px; border-color: var(--line-2); }
+.last-played-card.is-playing { border-color: rgba(123, 201, 160, .46); }
+.last-played-kicker { display: inline-flex; align-items: center; gap: 6px; }
+.last-played-kicker.is-playing { color: #7BC9A0; }
+.last-live-dot { width: 6px; height: 6px; border-radius: 50%; background: #7BC9A0; box-shadow: 0 0 0 3px rgba(123, 201, 160, .16); display: inline-block; flex-shrink: 0; }
+.last-playing-now { display: inline-flex; align-items: center; gap: 6px; color: #7BC9A0; font-family: var(--font-mono); font-size: 11px; letter-spacing: .02em; }
+.recent-panel { padding: 12px 16px; min-height: 236px; height: 236px; overflow: hidden; display: flex; flex-direction: column; }
+.recent-panel .panel-head { margin-bottom: 2px; flex-shrink: 0; }
+.recent-panel .recent-list { flex: 1; min-height: 0; }
+.recent-panel .recent-row { padding: 5px 2px; }
+.recent-panel .recent-row .cover { width: 30px !important; height: 40px !important; flex-basis: 30px; }
+@media (max-width: 980px) {
+  .home-recent { grid-template-columns: 1fr; gap: 16px; }
+  .home-hero .hero-game { height: 220px; min-height: 220px; }
+  .home-recent .last-played-card { height: 220px; min-height: 220px; }
+  .recent-panel { height: auto; min-height: 0; overflow: visible; padding: 16px 18px; }
+  .recent-panel .recent-row { padding: 7px 2px; }
+  .recent-panel .recent-row .cover { width: 32px !important; height: 44px !important; flex-basis: 32px; }
+}
+@media (max-width: 600px) {
+  .home-recent .last-played-card { height: 200px; min-height: 200px; }
+}

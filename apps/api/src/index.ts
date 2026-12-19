@@ -391,14 +391,18 @@ function getRecentSessions(user: any) {
       return {
         id: `demo-${i}`, appid: Number(r.appid), name: r.name, iconUrl: r.icon_url,
         coverImage: r.cover_image || null, cardImage: r.card_image || null, headerImage: r.header_image || null, heroImage: r.hero_image || null,
+        playtimeHours: Math.round((Number(r.playtime_forever || 0) / 60) * 10) / 10,
         startedAt: ended - duration * 60, endedAt: ended, minutes: duration, active: false,
       };
     });
   }
   const rows = all(
     `SELECT ds.id, ds.appid, ds.game_name, ds.started_at, ds.ended_at, ds.minutes,
-            g.name AS g_name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image
-     FROM desktop_sessions ds LEFT JOIN games g ON g.appid = ds.appid
+            g.name AS g_name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image,
+            ug.playtime_forever AS ug_playtime_forever
+     FROM desktop_sessions ds
+     LEFT JOIN games g ON g.appid = ds.appid
+     LEFT JOIN user_games ug ON ug.user_id = ds.user_id AND ug.appid = ds.appid
      WHERE ds.user_id = ? ORDER BY ds.started_at DESC LIMIT 8`, userId
   );
   return rows.map((r: any) => {
@@ -408,6 +412,7 @@ function getRecentSessions(user: any) {
       id: Number(r.id), appid: Number(r.appid), name: r.g_name || r.game_name || `App ${r.appid}`,
       iconUrl: r.icon_url || null, coverImage: r.cover_image || null, cardImage: r.card_image || null,
       headerImage: r.header_image || null, heroImage: r.hero_image || null,
+      playtimeHours: r.ug_playtime_forever != null ? Math.round((Number(r.ug_playtime_forever) / 60) * 10) / 10 : null,
       startedAt: Number(r.started_at || 0), endedAt: r.ended_at == null ? null : Number(r.ended_at), minutes, active,
     };
   });

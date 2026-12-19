@@ -749,5 +749,6 @@ const fr: Record<string, string> = {
   'challenges.trophyType': 'Type',
   'challenges.guideSteam': 'Chercher un guide sur Steam',
   'challenges.popClose': 'Fermer',
+  'home.currentSession': 'Session en cours : {time}',
 };
 export default fr;

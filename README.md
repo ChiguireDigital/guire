@@ -63,6 +63,13 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Desktop:** borderless window with custom controls, a **Playing** indicator when a game is open, a small always-on-top **game widget** near the taskbar with the game cover and live session timer (toggle with **Alt+A** or in **Settings**), system tray, automatic start with Windows in the background, and built-in updates.
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 
+## What's new in 0.13.2
+
+- **Último jugado = Más jugado:** the Home focus card now matches the Most played card in size and proportions, with a compact 3-row Recent sessions panel beside it.
+- **Jugando ahora / Último jugado live:** while a Steam game is running, the focus card becomes **Jugando ahora** with a green live dot and **Sesión actual: X min**; when the game closes it returns to **Último jugado** with “última vez hace un momento”, without reloading.
+- **Top-bar “Jugando” chip removed:** the playing indicator now lives only in the Home focus card.
+- **Sidebar:** **Invite friends** moved to the bottom, directly above **Updates**.
+
 ## What's new in 0.13.1
 
 - **Live updates:** Home refreshes recents sessions, friends' sessions and challenge notifications every 4 seconds; the Challenges page refreshes live every 4 seconds (new challenges, replies, completed status and screenshots appear without reloading); notification badges also refresh automatically.

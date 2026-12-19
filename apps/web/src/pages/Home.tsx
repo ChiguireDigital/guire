@@ -119,6 +119,7 @@ export default function HomePage() {
   const navigate = useNavigate();
   const [data, setData] = useState<any>(() => peekCache('/api/dashboard'));
   const [chSummary, setChSummary] = useState<any>(null);
+  const [liveNowPlaying, setLiveNowPlaying] = useState<{ appid: number; name: string } | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [range, setRange] = useState<RangeKey>('month');
@@ -202,16 +203,27 @@ export default function HomePage() {
         }
       } catch { /* keep the last snapshot */ }
     }
+    // Shell polls the running Steam game for the whole app; use it to flip the focus card immediately.
+    const onGameState = (e: Event) => {
+      const detail = (e as CustomEvent).detail;
+      const g = detail?.playing && detail?.game?.appid
+        ? { appid: Number(detail.game.appid), name: String(detail.game.name || '') }
+        : null;
+      setLiveNowPlaying(g);
+      void pollLive();
+    };
     pollLive();
     const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, 4000);
     const onLiveWake = () => { if (document.visibilityState === 'visible') pollLive(); };
     document.addEventListener('visibilitychange', onLiveWake);
     window.addEventListener('focus', onLiveWake);
+    window.addEventListener('guire:game-state', onGameState as EventListener);
     return () => {
       alive = false;
       window.clearInterval(liveId);
       document.removeEventListener('visibilitychange', onLiveWake);
       window.removeEventListener('focus', onLiveWake);
+      window.removeEventListener('guire:game-state', onGameState as EventListener);
       window.removeEventListener('guire:challenges', onCh);
     };
   }, []);
@@ -262,7 +274,30 @@ export default function HomePage() {
   const starGame = topGames?.[0] || null;
   const starArt = starGame ? [starGame.cardImage, starGame.heroImage, steamHeroUrl(starGame.appid), starGame.coverImage, starGame.headerImage] : [];
   const stackCovers = topGames ? topGames.slice(0, 3).slice().reverse() : [];
-  const lastArt = lastPlayed ? [lastPlayed.cardImage, lastPlayed.heroImage, steamHeroUrl(lastPlayed.appid), lastPlayed.coverImage, lastPlayed.headerImage].filter(Boolean) : [];
+
+  // Focus card: while a Steam game is running it becomes "Jugando ahora"; when it closes it returns to "Último jugado".
+  const activeRow = recentSessions.find((s: any) => s && s.active) || null;
+  let playingSession: any = null;
+  if (liveNowPlaying && liveNowPlaying.appid) {
+    if (activeRow && Number(activeRow.appid) === Number(liveNowPlaying.appid)) {
+      playingSession = activeRow;
+    } else {
+      const sameLast = lastPlayed && Number(lastPlayed.appid) === Number(liveNowPlaying.appid) ? lastPlayed : null;
+      playingSession = {
+        appid: Number(liveNowPlaying.appid), name: liveNowPlaying.name || activeRow?.name || sameLast?.name || '',
+        iconUrl: sameLast?.iconUrl || null, coverImage: sameLast?.coverImage || null, cardImage: sameLast?.cardImage || null,
+        headerImage: sameLast?.headerImage || null, heroImage: sameLast?.heroImage || null,
+        playtimeHours: sameLast?.playtimeHours ?? null, minutes: activeRow?.minutes || 1, active: true,
+      };
+    }
+  } else if (activeRow) {
+    playingSession = activeRow;
+  }
+  const playingNow = !!playingSession;
+  const focusGame = playingSession
+    ? { ...playingSession, isPlaying: true }
+    : lastPlayed ? { ...lastPlayed, isPlaying: false } : null;
+  const lastArt = focusGame ? [focusGame.cardImage, focusGame.heroImage, steamHeroUrl(focusGame.appid), focusGame.coverImage, focusGame.headerImage].filter(Boolean) : [];
 
   // Almost 100%
   const nearList: any[] = nearComplete || [];
@@ -385,20 +420,34 @@ export default function HomePage() {
         )}
       </section>
 
-      {/* Last played + recent play sessions */}
-      {(lastPlayed || recentSessions.length > 0) && (
+      {/* Last played / playing now + recent play sessions */}
+      {(focusGame || recentSessions.length > 0) && (
         <section className="home-recent">
-          {lastPlayed && (
-            <Link to={`/juegos/${lastPlayed.appid}`} className="last-played-card">
+          {focusGame && (
+            <Link to={`/juegos/${focusGame.appid}`} className={`last-played-card ${playingNow ? 'is-playing' : ''}`}>
               <BackdropArt className="hero-game-art" sources={lastArt} eager />
               <div className="hero-game-shade" />
               <div className="last-played-copy">
-                <div className="kicker gold">{t('home.lastPlayed')}</div>
-                <div className="hero-game-name">{lastPlayed.name}</div>
+                <div className={`kicker last-played-kicker ${playingNow ? 'is-playing' : 'gold'}`}>
+                  {playingNow && <span className="last-live-dot" aria-hidden="true" />}
+                  {playingNow ? t('home.recentNow') : t('home.lastPlayed')}
+                </div>
+                <div className="hero-game-name">{focusGame.name}</div>
                 <div className="hero-game-meta">
-                  <span><b>{fmtPlaytime(lastPlayed.playtimeHours)}</b> {t('home.hoursPlayedSuffix')}</span>
-                  <i />
-                  <span>{lastPlayed.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(lastPlayed.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
+                  {focusGame.playtimeHours != null && (
+                    <>
+                      <span><b>{fmtPlaytime(focusGame.playtimeHours)}</b> {t('home.hoursPlayedSuffix')}</span>
+                      <i />
+                    </>
+                  )}
+                  {playingNow ? (
+                    <span className="last-playing-now">
+                      <span className="last-live-dot" aria-hidden="true" />
+                      {t('home.currentSession', { time: fmtPlaytime(Number(playingSession?.minutes || 1) / 60) })}
+                    </span>
+                  ) : (
+                    <span>{focusGame.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(focusGame.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
+                  )}
                 </div>
               </div>
             </Link>
@@ -414,7 +463,7 @@ export default function HomePage() {
               <div className="inline-empty">{t('home.recentEmpty')}</div>
             ) : (
               <div className="recent-list">
-                {recentSessions.slice(0, 5).map((s: any) => (
+                {recentSessions.slice(0, 3).map((s: any) => (
                   <Link to={`/juegos/${s.appid}`} key={s.id} className="recent-row">
                     <Cover appid={s.appid} name={s.name} iconUrl={s.iconUrl} coverUrl={s.coverImage} headerImage={s.headerImage} className="c-sm" />
                     <span className="recent-main">

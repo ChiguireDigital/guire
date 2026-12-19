@@ -24,8 +24,6 @@ const NAV_COLLECTION = [
   { to: '/ajustes', key: 'nav.settings', icon: SettingsIcon },
 ];
 
-type NowPlaying = { appid: number; name: string } | null;
-
 function crumbKey(pathname: string): string {
   if (pathname === '/logros') return 'nav.achievements';
   if (pathname === '/juegos') return 'nav.games';
@@ -46,7 +44,6 @@ export default function Shell() {
   const [q, setQ] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
-  const [nowPlaying, setNowPlaying] = useState<NowPlaying>(null);
   const [unreadChallenges, setUnreadChallenges] = useState(0);
   const lastUnreadRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -104,10 +101,11 @@ export default function Shell() {
     };
   }, [toast]);
 
-  // Steam game currently running on this PC (shown in the top bar as «Now playing»).
+  // Watches whether Steam has a game running and tells the pages (the Home focus card switches to
+  // "Jugando ahora" while playing and back to "Último jugado" when the game closes). No top-bar chip.
   useEffect(() => {
     let alive = true;
-    let hadGame = false;
+    let lastKey = '';
     async function poll() {
       try {
         const r = await fetch('/api/local/now-playing');
@@ -115,17 +113,15 @@ export default function Shell() {
         const d = await r.json();
         if (!alive) return;
         const game = d?.game?.name ? { appid: Number(d.game.appid || 0), name: String(d.game.name) } : null;
-        setNowPlaying(game);
-        const hasGame = !!game;
-        if (hasGame !== hadGame) {
-          hadGame = hasGame;
-          // Let Home refresh its session list right when a game starts or closes.
-          window.dispatchEvent(new CustomEvent('guire:game-state', { detail: { playing: hasGame } }));
+        const key = game ? `${game.appid}|${game.name}` : '';
+        if (key !== lastKey) {
+          lastKey = key;
+          window.dispatchEvent(new CustomEvent('guire:game-state', { detail: { playing: !!game, game } }));
         }
       } catch { /* no game or no local engine */ }
     }
     poll();
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 8000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 4000);
     const onVisible = () => { if (document.visibilityState === 'visible') poll(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => {
@@ -179,10 +175,6 @@ export default function Shell() {
               {item.to === '/retos' && unreadChallenges > 0 && <span className="nav-badge" aria-label={t('challenges.unreadAria', { n: unreadChallenges })}>{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
             </NavLink>
           ))}
-          <button type="button" className="nav-item side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
-            <UserPlus size={16} />
-            <span>{t('nav.invite')}</span>
-          </button>
           <div className="nav-label">{t('nav.collection')}</div>
           {NAV_COLLECTION.map((item) => (
             <NavLink key={item.to} to={item.to} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
@@ -217,6 +209,13 @@ export default function Shell() {
 
         <div className="side-spacer" />
 
+        <div className="side-invite-wrap">
+          <button type="button" className="nav-item side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
+            <UserPlus size={16} />
+            <span>{t('nav.invite')}</span>
+          </button>
+        </div>
+
         <SidebarUpdate />
 
         <SupportMini />
@@ -242,13 +241,6 @@ export default function Shell() {
               <span className="tb-here">{crumb}</span>
             </div>
           </div>
-          {nowPlaying && (
-            <div className="tb-now" aria-label={t('shell.playingAria', { name: nowPlaying.name })}>
-              <span className="tb-now-label">{t('shell.jugando')}</span>
-              <span className="tb-now-sep">·</span>
-              <span className="tb-now-game">{nowPlaying.name}</span>
-            </div>
-          )}
           <div className="tb-right">
             <form className="search" onSubmit={(e) => { e.preventDefault(); navigate(`/juegos${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); }}>
               <Search size={14} />
