@@ -10,6 +10,14 @@ Planned improvements for a future update on the `next` branch. Not implemented y
 
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
+## [1.1.2] - 2026-12-20
+
+Patch release: DLC and achievement set names keep their original Steam names in every app language instead of being translated.
+
+### Fixed
+
+- **Steam Achievement Set names stay untranslated (`apps/api/src/sync.ts`, `apps/api/src/index.ts`):** DLC and extra set names now use Steam's original English/canonical group names in every UI language instead of Steam's localized group names, and the detail view backfills them once per existing game via the `achgrpcanon:v1:<appid>` marker while ignoring legacy `achievement_groups_i18n` rows (localized achievement titles, descriptions and UI copy remain localized). Hollow Knight: Silksong now shows **Sea of Sorrow** (not "Mar del Pesar"); Halls of Torment shows **The Boglands**, **The Lost Archives** and **Bardcore** (not "El cenagal", "El archivo perdido", "Bardobaridad"); Call of Duty groups use official English names such as "Co-op Campaign" and "Zombies" (not "Campaña cooperativa" / "Zombis"). Verified with `round2-ui-test.mjs` 25/25 on a temp copy of the 1.1.1 database (existing localized group rows updated to canonical names on first open, `achgrpcanon` markers stored, 0 console errors).
+
 ## [1.1.1] - 2026-12-20
 
 Patch release: every Steam Achievement Set (including extra non-DLC sets) is shown separately, the private collection rating is removed leaving only the public friends' review score, and the creator dashboard now monitors all Workers Paid limits (Worker 1.5.7/1.5.8, already live).

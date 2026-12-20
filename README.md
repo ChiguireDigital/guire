@@ -58,7 +58,7 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
 - **Mis juegos:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting (hours, name, completion, recent, Steam reviews best/worst first), achievement progress and Steam + external games. The notebook button opens the collection editor (platform, hours and optional completion month/day) for any Steam or external game, and **Metas** tracks games finished per period using completion dates.
 - **Juegos externos:** global catalog search (IGDB plus the Steam store) to add any game from any platform to Mis juegos. Every catalog card opens a detail page with **friends' reviews** even before adding the game; the external detail hero adds it to the collection or reopens the editor.
-- **Game detail:** Steam game sheet with hero artwork, achievement plan, achievements with real icons (separated into **Base game** and every extra Steam Achievement Set — DLCs and free/extra sets — each with its own count and progress, plus an **All** view), Trading Cards, and **friends' reviews** shared through Güire Cloud (by Steam appid or `igdb:<id>` for games without a Steam appid such as *GTA VI*).
+- **Game detail:** Steam game sheet with hero artwork, achievement plan, achievements with real icons (separated into **Base game** and every extra Steam Achievement Set — DLCs and free/extra sets, keeping their original Steam names in every language — each with its own count and progress, plus an **All** view), Trading Cards, and **friends' reviews** shared through Güire Cloud (by Steam appid or `igdb:<id>` for games without a Steam appid such as *GTA VI*).
 - **Friends:** friends list with search, active/recent sessions, library comparison (shared games, hours and trophies for both), and a **share card** generated at 2400×1520 with the game's wide artwork, square panels, a gold frame and a crisp Güire logo.
 - **Retos:** challenge a friend to unlock a specific achievement or platinum (the friend picker is searchable and alphabetical, showing only the first 40 matches at a time), reply with messages and screenshots, and track incoming/outgoing challenges with notifications.
 - **Privacy and robustness:** Steam OpenID sign-in (no passwords stored), cloud tokens that expire after 180 days and are revoked on sign-out, automatic database backup before migrations, a local engine that restarts itself, timestamped/rotated logs, account deletion that verifies cloud cleanup, and localized sync errors.
@@ -67,11 +67,9 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.1.1
+## What's new in 1.1.2
 
-- **Achievements grouped like Steam:** every achievement set Steam separates is now shown as its own group, including extra non-DLC sets such as "Sea of Sorrow" in Hollow Knight: Silksong; games without groups look the same as before.
-- **One score per game:** the personal collection rating was removed from the editor, Mis juegos, Metas and the external game hero; the public friends' review (1–10 + text) is the only score, while hours, dates and saved data stay intact.
-- **Simpler Mis juegos:** the "My rating" sort options, personal rating badges and Notes Rush tab are gone; Steam review sorting and the rest of the collection remain.
+- **DLC and achievement set names stay untranslated:** each set keeps its original Steam name in every app language (for example "Sea of Sorrow" in Hollow Knight: Silksong, or "The Boglands", "The Lost Archives" and "Bardcore" in Halls of Torment). Achievement titles and descriptions remain translated.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 

@@ -1312,15 +1312,16 @@ app.get('/api/games/:appid', async (c) => {
      LEFT JOIN achievements_i18n ai ON ai.appid = ac.appid AND ai.apiname = ac.apiname AND ai.lang = ?
      WHERE ac.appid = ?`, userId, uiLang, appid
   );
+  // Set names are canonical (original Steam English names) and are shown untranslated in every UI
+  // language, so the legacy achievement_groups_i18n rows are intentionally ignored here.
   const rawGroups = all(
     `SELECT g.group_id, g.dlc_appid, g.archived, g.sort_order,
-            COALESCE(gi.name, g.name, '') AS group_name
+            COALESCE(g.name, '') AS group_name
      FROM achievement_groups g
-     LEFT JOIN achievement_groups_i18n gi ON gi.appid = g.appid AND gi.group_id = g.group_id AND gi.lang = ?
      WHERE g.appid = ?
      ORDER BY CASE WHEN g.group_id = 0 THEN -1 WHEN g.dlc_appid > 0 THEN 0 ELSE 1 END,
               g.sort_order ASC, g.group_id ASC`,
-    uiLang, appid
+    appid
   );
   const rawGroupById = new Map<number, any>();
   for (const rg of rawGroups) rawGroupById.set(Number(rg.group_id), rg);

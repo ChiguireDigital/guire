@@ -321,7 +321,7 @@ export async function ensureAchLocale(appid: number, lang: string): Promise<void
 
 const achGroupsInFlight = new Map<string, Promise<void>>();
 
-function upsertAchievementGroups(appid: number, data: SteamGameAchievements, code: string): void {
+function upsertAchievementGroups(appid: number, data: SteamGameAchievements, canonicalNames: boolean): void {
   const groups = [...data.groups];
   // Group 0 is the implicit base-game set; keep a row even for games without named sets so
   // "group structure already synced" can be checked without hitting Steam on every detail view.
@@ -329,6 +329,9 @@ function upsertAchievementGroups(appid: number, data: SteamGameAchievements, cod
     groups.unshift({ groupId: 0, name: '', dlcAppid: 0, archived: false, order: 0 });
   }
   for (const g of groups) {
+    // Steam only exposes group names localized in the requested language. The English request is
+    // the canonical/original set name (for example "Sea of Sorrow", "The Boglands") and is what we
+    // display in every UI locale; localized fetches never overwrite an existing canonical name.
     run(
       `INSERT INTO achievement_groups (appid, group_id, name, dlc_appid, archived, sort_order)
        VALUES (?, ?, ?, ?, ?, ?)
@@ -336,16 +339,12 @@ function upsertAchievementGroups(appid: number, data: SteamGameAchievements, cod
          dlc_appid = excluded.dlc_appid,
          archived = excluded.archived,
          sort_order = excluded.sort_order,
-         name = CASE WHEN achievement_groups.name IS NULL OR achievement_groups.name = '' THEN excluded.name ELSE achievement_groups.name END`,
-      appid, g.groupId, g.name, g.dlcAppid, g.archived ? 1 : 0, g.order
+         name = CASE
+           WHEN ? = 1 AND excluded.name <> '' THEN excluded.name
+           WHEN COALESCE(achievement_groups.name, '') = '' THEN excluded.name
+           ELSE achievement_groups.name END`,
+      appid, g.groupId, g.name, g.dlcAppid, g.archived ? 1 : 0, g.order, canonicalNames ? 1 : 0
     );
-    if (g.name) {
-      run(
-        `INSERT INTO achievement_groups_i18n (appid, group_id, lang, name) VALUES (?, ?, ?, ?)
-         ON CONFLICT(appid, group_id, lang) DO UPDATE SET name = excluded.name`,
-        appid, g.groupId, code, g.name
-      );
-    }
   }
 }
 
@@ -355,11 +354,11 @@ function upsertAchievementGroups(appid: number, data: SteamGameAchievements, cod
  * to its group, and drops catalog rows Steam no longer returns. With replaceCatalog (English full
  * sync) it also upserts names/descriptions/icons/global percentages into the catalog.
  */
-function applyGameAchievements(appid: number, data: SteamGameAchievements, code: string, replaceCatalog: boolean): void {
+function applyGameAchievements(appid: number, data: SteamGameAchievements, code: string, replaceCatalog: boolean, canonicalNames = code === 'en'): void {
   const list = data.achievements;
   const keep = new Set(list.map((a) => a.apiname));
   tx(() => {
-    upsertAchievementGroups(appid, data, code);
+    upsertAchievementGroups(appid, data, canonicalNames);
     for (const a of list) {
       run(
         `INSERT INTO achievements_i18n (appid, apiname, lang, display_name, description) VALUES (?, ?, ?, ?, ?)
@@ -391,8 +390,9 @@ function applyGameAchievements(appid: number, data: SteamGameAchievements, code:
 }
 
 /**
- * On-demand sync for the game detail page: ensures Steam Achievement Sets structure, localized
- * group names and localized achievement texts exist (one GetGameAchievements call per game/lang).
+ * On-demand sync for the game detail page: ensures Steam Achievement Sets structure, canonical
+ * (English/original) set names and localized achievement texts exist. The canonical English group
+ * names are downloaded once per game and never overwritten by localized Steam responses.
  */
 export async function ensureAchGroups(appid: number, lang: string): Promise<void> {
   const code = ACH_STEAM_LANG[lang] ? lang : 'en';
@@ -401,22 +401,30 @@ export async function ensureAchGroups(appid: number, lang: string): Promise<void
   if (pending) return pending;
   const task = (async () => {
     try {
+      const canonKey = `achgrpcanon:v1:${appid}`;
+      const canonDone = !!cacheGet(canonKey, 365 * 86400);
       const hasI18n = Number((get('SELECT COUNT(*) AS c FROM achievements_i18n WHERE appid = ? AND lang = ?', appid, code) as any)?.c || 0) > 0;
       const hasGroups = Number((get('SELECT COUNT(*) AS c FROM achievement_groups WHERE appid = ?', appid) as any)?.c || 0) > 0;
-      let missingDlcNames = 0;
-      if (hasGroups) {
-        missingDlcNames = Number((get(
-          `SELECT COUNT(*) AS c FROM achievement_groups g
-           WHERE g.appid = ? AND g.dlc_appid > 0
-             AND NOT EXISTS (SELECT 1 FROM achievement_groups_i18n gi WHERE gi.appid = g.appid AND gi.group_id = g.group_id AND gi.lang = ?)`,
-          appid, code
-        ) as any)?.c || 0);
-      }
       const marker = cacheGet(`achgrp:v1:${appid}:${code}`, 30 * 86400);
-      if (hasGroups && missingDlcNames === 0 && (hasI18n || marker)) return;
+      const needsLocalized = !(hasGroups && (hasI18n || marker));
+      let canonicalFetchedForEnglish = false;
+      if (!canonDone) {
+        const enData = await getGameAchievements(appid, 'english');
+        if (enData) {
+          applyGameAchievements(appid, enData, 'en', false, true);
+          cacheSet(canonKey, { fetchedAt: nowSec() });
+          if (code === 'en') {
+            cacheSet(`achgrp:v1:${appid}:en`, { fetchedAt: nowSec(), count: enData.achievements.length });
+            canonicalFetchedForEnglish = true;
+          }
+        }
+      }
+      if (!needsLocalized) return;
+      if (code === 'en' && canonicalFetchedForEnglish) return;
       const data = await getGameAchievements(appid, ACH_STEAM_LANG[code] || 'english');
       if (!data) return;
-      applyGameAchievements(appid, data, code, false);
+      applyGameAchievements(appid, data, code, false, code === 'en');
+      if (code === 'en') cacheSet(canonKey, { fetchedAt: nowSec() });
       cacheSet(`achgrp:v1:${appid}:${code}`, { fetchedAt: nowSec(), count: data.achievements.length });
     } catch (e) {
       console.warn('[sync] ach groups', appid, code, e);
@@ -439,6 +447,7 @@ export async function ensureAchCatalog(appid: number) {
   if (modern) {
     applyGameAchievements(appid, modern, 'en', true);
     cacheSet(marker, { fetchedAt: nowSec(), count: modern.achievements.length });
+    cacheSet(`achgrpcanon:v1:${appid}`, { fetchedAt: nowSec() });
     return;
   }
   // Legacy fallback if the newer Web API is unavailable: schema + global percentages only.
