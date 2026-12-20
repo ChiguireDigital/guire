@@ -1,15 +1,26 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Globe2, Library, NotebookPen, Search, Star, X } from 'lucide-react';
+import { AlertCircle, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
+import NotesRush from '../components/NotesRush';
 import type { EntryInitial } from '../components/EntryEditor';
 
 type SteamReviewSummary = { score: number; label: string; pct: number; total: number };
+type MyReviewsState = { status: 'loading' | 'ready' | 'unlinked' | 'error'; items: Record<string, any> };
+
+/** Public review identity of a Mis juegos card (matches the Worker reviews / game_reviews tables). */
+function gameReviewKey(g: any): string {
+  if (!g.isExternal) return `appid:${Number(g.appid)}`;
+  const appid = Number(g.steamAppid || 0) || (g.source === 'steam' ? Number(g.sourceId) : 0);
+  if (appid > 0) return `appid:${appid}`;
+  const source = g.source === 'igdb' ? 'igdb' : 'steam';
+  return `gameKey:${source}:${g.sourceId}`;
+}
 
 const SORTS = ['hours', 'name', 'completion', 'recent', 'reviews_desc', 'reviews_asc'];
 const GAMES_UI_KEY = 'guire_games_ui_v2';
@@ -37,10 +48,43 @@ function isUnplayedGame(g: any): boolean {
 export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
-  const tab: 'mine' | 'externos' = params.get('tab') === 'externos' ? 'externos' : 'mine';
+  const rawTab = params.get('tab');
+  const tab: 'mine' | 'externos' | 'rush' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [err, setErr] = useState<string | null>(null);
+  const [myReviews, setMyReviews] = useState<MyReviewsState>({ status: 'loading', items: {} });
+  const reviewLoadSeq = useRef(0);
+  const loadMyReviews = useCallback(async () => {
+    const seq = ++reviewLoadSeq.current;
+    setMyReviews({ status: 'loading', items: {} });
+    try {
+      const items: Record<string, any> = {};
+      let before: number | null = null;
+      for (let page = 0; page < 50; page++) {
+        const qs = new URLSearchParams({ scope: 'mine', limit: '50' });
+        if (before != null) qs.set('before', String(before));
+        const res = await api(`/api/reviews/feed?${qs.toString()}`, { fresh: true });
+        if (res?.linked === false) {
+          if (seq === reviewLoadSeq.current) setMyReviews({ status: 'unlinked', items: {} });
+          return;
+        }
+        for (const r of res?.reviews || []) {
+          if (r?.kind === 'gameKey' || r?.gameKey) items[`gameKey:${r.gameKey}`] = r;
+          else if (r?.appid != null) items[`appid:${Number(r.appid)}`] = r;
+        }
+        if (!res?.hasMore || res?.nextBefore == null) break;
+        before = Number(res.nextBefore);
+      }
+      if (seq === reviewLoadSeq.current) setMyReviews({ status: 'ready', items });
+    } catch {
+      if (seq === reviewLoadSeq.current) setMyReviews({ status: 'error', items: {} });
+    }
+  }, []);
+  const markReviewSaved = useCallback((reviewKey: string, review: { rating: number; text: string }) => {
+    setMyReviews((s) => (s.status === 'ready' ? { ...s, items: { ...s.items, [reviewKey]: review } } : s));
+  }, []);
+  useEffect(() => { void loadMyReviews(); }, [loadMyReviews]);
   const initialUi = useRef(loadGamesUi());
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
@@ -193,6 +237,19 @@ export default function GamesPage() {
 
   const allGames = useMemo(() => [...steamGames, ...externalEntries], [steamGames, externalEntries]);
 
+  const pendingGames = useMemo(() => {
+    if (myReviews.status !== 'ready') return [];
+    const seen = new Set<string>();
+    const out: any[] = [];
+    for (const g of allGames) {
+      const reviewKey = gameReviewKey(g);
+      if (seen.has(reviewKey)) continue;
+      seen.add(reviewKey);
+      if (!myReviews.items[reviewKey]) out.push({ ...g, reviewKey });
+    }
+    return out;
+  }, [allGames, myReviews]);
+
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
     const list = allGames.filter((g: any) => {
@@ -241,7 +298,7 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  function setTab(next: 'mine' | 'externos') {
+  function setTab(next: 'mine' | 'externos' | 'rush') {
     if (next === tab) return;
     persistUi(window.scrollY);
     const p = new URLSearchParams(params);
@@ -302,17 +359,19 @@ export default function GamesPage() {
   const unplayedCount = allGames.filter(isUnplayedGame).length;
   const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
   const totalAll = allGames.length;
+  const rushTag = tab === 'rush' && myReviews.status === 'ready' ? t('rush.left', { n: fmtInt(pendingGames.length) }) : null;
+  const mastTag = tab === 'externos' ? 'IGDB · STEAM' : tab === 'rush' ? rushTag : t('games.tag', { n: fmtInt(totalAll) });
 
   return (
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : t('games.kicker')}</div>
-          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : t('games.title')}</h1>
-          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : t('games.sub')}</p>
+          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : tab === 'rush' ? t('rush.kicker') : t('games.kicker')}</div>
+          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : tab === 'rush' ? t('rush.title') : t('games.title')}</h1>
+          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : tab === 'rush' ? t('rush.sub') : t('games.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : t('games.tag', { n: fmtInt(totalAll) })}</span>
+          {mastTag && <span className="tag">{mastTag}</span>}
         </div>
       </header>
 
@@ -324,9 +383,30 @@ export default function GamesPage() {
         <button type="button" role="tab" aria-selected={tab === 'externos'} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
           <Globe2 size={14} /> <span>{t('games.tabExternal')}</span>
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'rush'} className={`col-tab ${tab === 'rush' ? 'on' : ''}`} onClick={() => setTab('rush')}>
+          <NotebookPen size={14} /> <span>{t('games.tabRush')}</span>
+          {myReviews.status === 'ready' && <span className="col-tab-count">{fmtInt(pendingGames.length)}</span>}
+        </button>
       </div>
 
-      {tab === 'externos' ? (
+      {tab === 'rush' ? (
+        myReviews.status === 'loading' ? (
+          <div className="panel rush-state"><Loader text={t('common.loading')} /></div>
+        ) : myReviews.status === 'unlinked' ? (
+          <div className="panel rush-state"><div className="reviews-note"><Lock size={15} /><span>{t('reviews.unlinked')}</span></div></div>
+        ) : myReviews.status === 'error' ? (
+          <div className="panel rush-state">
+            <Empty
+              icon={<AlertCircle size={20} />}
+              title={t('common.error')}
+              text={t('rush.loadError')}
+              action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadMyReviews(); }}>{t('common.retry')}</button>}
+            />
+          </div>
+        ) : (
+          <NotesRush initialQueue={pendingGames} onEntries={applyEntries} onReviewSaved={markReviewSaved} onLeave={() => setTab('mine')} />
+        )
+      ) : tab === 'externos' ? (
         <CatalogPanel entries={entries} lang={lang} onEdit={(initial, entry) => setEditor({ initial, entry })} />
       ) : (
         <>

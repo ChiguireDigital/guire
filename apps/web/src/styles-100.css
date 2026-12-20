@@ -829,6 +829,12 @@ select.entry-input { padding-right: 6px; }
 .rush-rating-row.is-unrated .rating-control input[type=range]::-webkit-slider-thumb { background: #8A7F82; box-shadow: 0 0 0 2px rgba(243,234,226,.10); }
 .rush-rating-row .rush-rating-hint { margin-top: 5px; }
 
+/* 1.2.1: Rush de notas — public review composer */
+.rush-state { padding: 26px 20px 22px; }
+.rush-state .reviews-note { border: 0; padding: 0; }
+.rush-form .review-form-head { margin-bottom: 0; }
+.rush-review-text { min-height: 96px; }
+
 /* Next update: searchable, alphabetical friend picker in the challenge modal */
 .ch-combo { position: relative; }
 .ch-combo-btn { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
