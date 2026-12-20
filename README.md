@@ -67,16 +67,12 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.0.0
+## What's new in 1.1.0
 
-- **Official launch release:** Güire 1.0.0 is the first stable version.
-- **Steam-only sign-in:** the demo account entry points and the demo auth endpoint were removed.
-- **Cleaner game details:** the "Your collection / Personal note" panel was removed from Steam and external detail pages, so Steam games you already own no longer show "Add to my collection".
-- **Simpler collection editor:** removed the game status field, its filter in Mis juegos and the personal notes field everywhere (editor and Rush); the completion month field is now marked optional, and the notebook button is simply "Edit in My games".
-- **Rush de notas:** the rating slider is always visible and draggable from the first game (optional rating is kept; clearing it leaves the game unrated). The form stays clean after advancing to the next game.
-- **Back always goes back:** the detail breadcrumb now reads **Volver / Back** and returns to the previous page (for example Home friends' sessions or Logros), not always to Mis juegos.
-- **Centered sidebar profile chip** and a sharper 2× (2400×1520) share card.
-- **Güire Cloud 1.5.3:** light sync no longer rewrites unchanged play events and usage writes are batched, keeping D1 usage healthy.
+- **Achievements by game and DLC:** each game page now separates Base game achievements from each DLC set, with their own count and progress (plus an All view); games without DLC sets look the same as before.
+- **New orders in Mis juegos:** sort by Steam reviews (best or worst first) or by your own rating (highest or lowest first).
+- **Easier Retos:** the friend picker is searchable and sorted alphabetically, showing only the first 40 matches at a time.
+- **Simpler collection:** the private review field that clashed with the public friends' review was removed from the editor and Rush; the public review on each game page stays, and existing data is preserved.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
