@@ -165,6 +165,13 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
     if (isGameKey) {
       const gameKey = String(r.gameKey || '');
       const [src, id] = gameKey.split(':');
+      let platform = String(r.platform || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      // Own profile/feed fallback: if the cloud row predates platform storage, use the platform
+      // saved in my local collection entry for that external game.
+      if (!platform && author.isMe && (src === 'igdb' || src === 'steam') && /^\d+$/.test(id || '')) {
+        const localEntry = get('SELECT platform FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ?', userId, src, id) as any;
+        platform = String(localEntry?.platform || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      }
       return {
         ...common,
         key: `g:${gameKey}:${author.steamid}`,
@@ -172,6 +179,7 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
         gameName: String(r.gameName || `Juego ${gameKey}`),
         gameHeader: r.gameHeader || null,
         gameCover: r.gameCover || null,
+        platform: platform || '',
         gameHref: (src === 'igdb' || src === 'steam') && /^\d+$/.test(id || '') ? `/juegos/ext/${src}/${id}` : null,
       };
     }

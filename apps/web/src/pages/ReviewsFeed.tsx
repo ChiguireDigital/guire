@@ -198,7 +198,7 @@ export default function ReviewsFeed() {
                     <div className="feed-foot">
                       <span className="feed-when">
                         {timeAgo(r.updatedAt, t)}<i className="dot" />
-                        {r.kind === 'gameKey' ? t('feed.fromExternal') : t('feed.fromSteam')}
+                        {r.kind === 'gameKey' ? (String(r.platform || '').trim() || t('feed.externalLabel')) : t('feed.fromSteam')}
                       </span>
                       {r.gameHref ? (
                         <Link to={r.gameHref} className="feed-link">{t('feed.viewReview')} <ArrowRight size={12} /></Link>

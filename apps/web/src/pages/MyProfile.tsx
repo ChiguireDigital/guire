@@ -101,17 +101,10 @@ export default function MyProfile() {
   const ageLabel = ageYears > 0 ? t(ageYears === 1 ? 'shell.steamYearOne' : 'shell.steamYears', { n: ageYears }) : t('shell.steamAccount');
   const editable = !!data.linked && !!data.cover?.url;
 
-  const kicker = (
-    <>
-      <span className="kicker gold">{t('profile.ownKicker')}</span>
-      <span className="prof-tag"><i /> {t('profile.inGuire')}</span>
-    </>
-  );
   const sub = (
     <>
       <span>SteamID <b className="mono-inline">{p.steamid}</b></span><i />
-      <span>{ageLabel}</span><i />
-      <span>{t('profile.ownSub')}</span>
+      <span>{ageLabel}</span>
     </>
   );
   const actions = (
@@ -147,9 +140,8 @@ export default function MyProfile() {
     <>
       <ProfileHero
         profile={{ name: p.personaName || me?.user?.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl || me?.user?.avatarUrl }}
-        kicker={kicker} sub={sub} actions={actions} kpis={kpis}
+        sub={sub} actions={actions} kpis={kpis}
         cover={data.cover} editable={editable} onSaveCover={saveCover}
-        coverCreditLabel={t('profile.coverCredit')}
       />
 
       <div className="pf-layout">

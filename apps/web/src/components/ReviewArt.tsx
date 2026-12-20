@@ -16,9 +16,8 @@ export default function ReviewArt({ review, variant = 'row' }: { review: any; va
   useEffect(() => { setErr(false); }, [review.gameHeader, review.gameCover]);
   const src = !err ? (review.gameHeader || review.gameCover || null) : null;
   const external = review.kind === 'gameKey' || review.gameKey;
-  const sourceLabel = external
-    ? (String(review.gameKey || '').startsWith('igdb:') ? t('feed.sourceIgdb') : t('feed.sourceExternal'))
-    : t('feed.sourceSteam');
+  const platform = String(review.platform || '').replace(/\s+/g, ' ').trim();
+  const sourceLabel = external ? (platform || t('feed.externalLabel')) : t('feed.sourceSteam');
   return (
     <div className={`rv-art rv-art-${variant}`}>
       {src ? (

@@ -158,6 +158,7 @@ CREATE TABLE IF NOT EXISTS game_reviews (
   game_name TEXT,
   game_cover TEXT,
   game_header TEXT,
+  platform TEXT,
   rating REAL NOT NULL,
   text TEXT NOT NULL DEFAULT '',
   author_name TEXT,
@@ -167,6 +168,7 @@ CREATE TABLE IF NOT EXISTS game_reviews (
   PRIMARY KEY (steamid, game_key)
 );
 CREATE INDEX IF NOT EXISTS idx_game_reviews_key ON game_reviews(game_key, updated_at);
+-- Existing databases created before Worker 1.5.10 need: ALTER TABLE game_reviews ADD COLUMN platform TEXT;
 
 -- Social profiles & reviews feed (Worker 1.5.9): per-user saved cover framing + read indexes
 CREATE INDEX IF NOT EXISTS idx_reviews_steamid_updated ON reviews(steamid, updated_at);

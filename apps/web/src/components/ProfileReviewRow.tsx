@@ -6,6 +6,9 @@ import ReviewArt from './ReviewArt';
 
 export default function ProfileReviewRow({ review }: { review: any }) {
   const { t } = useI18n();
+  const external = review.kind === 'gameKey' || !!review.gameKey;
+  const platform = String(review.platform || '').replace(/\s+/g, ' ').trim();
+  const originLabel = external ? (platform || t('feed.externalLabel')) : t('feed.fromSteam');
   return (
     <article className="pf-rev-row">
       <ReviewArt review={review} variant="row" />
@@ -16,7 +19,7 @@ export default function ProfileReviewRow({ review }: { review: any }) {
         </div>
         {review.text ? <p className="pf-rev-text">{review.text}</p> : <p className="pf-rev-empty">{t('feed.noText')}</p>}
         <div className="pf-rev-foot">
-          <span>{review.kind === 'gameKey' ? t('feed.fromExternal') : t('feed.fromSteam')}</span>
+          <span>{originLabel}</span>
           <span>·</span>
           <span>{t('feed.scoreLine', { n: fmtRating(review.rating) })}</span>
           {review.gameHref && (

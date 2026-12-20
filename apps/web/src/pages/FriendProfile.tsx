@@ -103,17 +103,11 @@ export default function FriendProfile() {
   const hasCommon = common && !common.private && common.count != null;
   const friendSinceLabel = p.friendSince ? fmtDate(p.friendSince, { month: 'long', year: 'numeric' }) : null;
 
-  const kicker = (
-    <>
-      <span className="kicker gold">{t('profile.friendKicker')}</span>
-      <span className="prof-tag"><i /> {t('profile.steamFriendTag')}</span>
-    </>
-  );
   const sub = (
     <>
-      {friendSinceLabel && <><span>{t('profile.friendSince', { date: friendSinceLabel })}</span><i /></>}
-      {p.years != null && <><span className="mono-inline">{t('profile.yearsInList', { n: Number(p.years).toFixed(1) })}</span><i /></>}
-      <span>{t('profile.sharesReviews')}</span>
+      {friendSinceLabel && <span>{t('profile.friendSince', { date: friendSinceLabel })}</span>}
+      {friendSinceLabel && p.years != null && <i />}
+      {p.years != null && <span className="mono-inline">{t('profile.yearsInList', { n: Number(p.years).toFixed(1) })}</span>}
     </>
   );
   const actions = (
@@ -153,8 +147,8 @@ export default function FriendProfile() {
 
       <ProfileHero
         profile={{ name: p.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl }}
-        kicker={kicker} sub={sub} actions={actions} kpis={kpis}
-        cover={data.cover} coverCreditLabel={t('profile.coverCredit')}
+        sub={sub} actions={actions} kpis={kpis}
+        cover={data.cover}
       />
 
       <div className="pf-layout">

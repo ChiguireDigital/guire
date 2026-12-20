@@ -1587,6 +1587,7 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await saveCloudCatalogReview(Number(user.id), {
     gameKey, rating: rounded, text, gameName: game.name, gameCover: game.coverImage || null, gameHeader: game.headerImage || null,
+    platform: String(resolved.entry?.platform || '').replace(/\s+/g, ' ').trim().slice(0, 60) || null,
     authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));

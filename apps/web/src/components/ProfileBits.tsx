@@ -16,17 +16,15 @@ function round3(v: number): number {
 /** Shared profile hero: Steam profile background cover + avatar/name/actions + KPI strip.
  *  On your own profile it also provides drag / wheel / slider pan & zoom cover editing. */
 export default function ProfileHero({
-  profile, kicker, sub, actions, kpis, cover, editable = false, onSaveCover, coverCreditLabel,
+  profile, sub, actions, kpis, cover, editable = false, onSaveCover,
 }: {
   profile: { name: string; avatarUrl?: string | null };
-  kicker: ReactNode;
   sub: ReactNode;
   actions?: ReactNode;
   kpis: HeroKpi[];
   cover: CoverValue | null;
   editable?: boolean;
   onSaveCover?: (cover: CoverValue) => Promise<void>;
-  coverCreditLabel: string;
 }) {
   const { t } = useI18n();
   const coverRef = useRef<HTMLDivElement>(null);
@@ -168,14 +166,12 @@ export default function ProfileHero({
             <div className="prof-cover-fallback" aria-hidden="true" />
           )}
           <div className="prof-cover-shade" aria-hidden="true" />
-          {view?.url && !imgErr && <span className="prof-cover-credit">{coverCreditLabel}</span>}
 
           <div className="prof-hero-top">
             <span className="prof-avatar" aria-hidden="true">
               {profile.avatarUrl ? <img src={profile.avatarUrl} alt="" draggable={false} /> : <span>{initial}</span>}
             </span>
             <div className="prof-hero-main">
-              <div className="prof-kicker-row">{kicker}</div>
               <h1 className="prof-name">{profile.name}</h1>
               <div className="prof-sub">{sub}</div>
             </div>
