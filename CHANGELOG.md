@@ -12,6 +12,7 @@ Improvements being collected for the next update on the `next` branch. Not relea
 
 ### Changed
 
+- **Creator dashboard — linked accounts names + search (`/admin`, Worker 1.5.6, deployed):** the linked accounts table now shows the Steam persona name and avatar for each account (resolved server-side via the cached `getSteamProfiles` → `GetPlayerSummaries`; falls back to "Steam user" + initials), and includes a search box filtering by name or SteamID (case/accent-insensitive) with a "Mostrando X de Y" counter, clear button and empty-results state. `/admin` CSP updated to allow Steam avatar hosts.
 - **Retos — friend picker (`ChallengeModal.tsx`):** the "Reta a un amigo" friend selector is now a searchable combobox. Friends are sorted alphabetically (locale-aware, case/accent-insensitive), a search box filters by name as you type, only the first 40 matches are rendered at a time (with a "Showing X of Y" hint; Enter picks the first match), each row shows the friend's avatar, and the list is only mounted while the dropdown is open. Escape closes the dropdown before the modal and clicking outside closes it. New locale keys in all 5 languages.
 
 ## [1.0.0] - 2026-12-19
