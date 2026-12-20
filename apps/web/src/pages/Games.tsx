@@ -352,10 +352,9 @@ export default function GamesPage() {
                     <div className="gc-meta">
                       <b>{g.hours != null ? fmtPlaytime(g.hours) : '—'}</b>
                     </div>
-                    {(g.platform || g.entry?.review) && (
+                    {g.platform && (
                       <div className="gc-personal">
-                        {g.platform && <span className="gp-platform">{g.platform}</span>}
-                        {g.entry?.review && <span className="gp-note">{g.entry.review}</span>}
+                        <span className="gp-platform">{g.platform}</span>
                       </div>
                     )}
                   </Link>

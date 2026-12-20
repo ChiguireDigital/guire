@@ -47,7 +47,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
   const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
   const [completedDay, setCompletedDay] = useState<string>(completedInit && !entry?.completedMonthOnly ? String(Number(completedInit.slice(8, 10))) : '');
-  const [review, setReview] = useState<string>(entry?.review || '');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -110,7 +109,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
         rating: r === '' ? null : Number(r),
         completedDate,
         completedMonthOnly,
-        review: review.trim(),
       };
       if (showPlatformHours) {
         body.platform = platform.trim();
@@ -237,11 +235,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
               </label>
             </div>
           )}
-
-          <label className="entry-field" htmlFor={`${fid}-review`}>
-            <span>{t('collection.reviewLabel')}</span>
-            <textarea id={`${fid}-review`} className="entry-textarea" rows={3} maxLength={4000} placeholder={t('collection.reviewPlaceholder')} value={review} onChange={(e) => setReview(e.target.value)} disabled={busy} />
-          </label>
 
           {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}
 

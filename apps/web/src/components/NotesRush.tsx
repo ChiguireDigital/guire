@@ -13,10 +13,10 @@ const PLATFORM_SUGGESTIONS = [
   'Mobile', 'Retro', 'Other',
 ];
 
-/** True when the entry already has a personal note/review or rating (so it does not need to appear in Notes Rush). */
+/** True when the entry already has a rating (so it does not need to appear in Notes Rush). */
 export function hasPersonalNote(entry: any): boolean {
   if (!entry) return false;
-  return !!(String(entry.review || '').trim() || entry.rating != null);
+  return entry.rating != null;
 }
 
 export default function NotesRush({ allGames, onEntries, onLeave }: {
@@ -36,7 +36,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
   const [hours, setHours] = useState('');
   const [completedMonth, setCompletedMonth] = useState('');
   const [completedDay, setCompletedDay] = useState('');
-  const [review, setReview] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const current = idx < queue.length ? queue[idx] : null;
@@ -51,7 +50,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
     const cd = e?.completedDate ? String(e.completedDate) : '';
     setCompletedMonth(cd ? cd.slice(0, 7) : '');
     setCompletedDay(cd && !e?.completedMonthOnly ? String(Number(cd.slice(8, 10))) : '');
-    setReview(e?.review || '');
     setError(null);
   }, [current]);
 
@@ -115,7 +113,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
         rating: ratingValue,
         completedDate,
         completedMonthOnly,
-        review: review.trim(),
         name: current.name,
         coverImage: current.coverImage ?? null,
         headerImage: current.headerImage ?? null,
@@ -272,11 +269,6 @@ export default function NotesRush({ allGames, onEntries, onLeave }: {
                 </label>
               </div>
             )}
-
-            <label className="entry-field" htmlFor={`${fid}-review`}>
-              <span>{t('collection.reviewLabel')}</span>
-              <textarea id={`${fid}-review`} className="entry-textarea" rows={3} maxLength={4000} placeholder={t('collection.reviewPlaceholder')} value={review} onChange={(e) => setReview(e.target.value)} disabled={saving} />
-            </label>
 
             {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}
 
