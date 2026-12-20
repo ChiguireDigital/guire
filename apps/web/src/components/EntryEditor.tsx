@@ -102,6 +102,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       const body: any = {
         completedDate,
         completedMonthOnly,
+        external: !isOwned,
       };
       if (showPlatformHours) {
         body.platform = platform.trim();
@@ -135,7 +136,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
     setError(null);
     setDeleting(true);
     try {
-      const res = await api(`/api/collection/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`, { method: 'DELETE' });
+      const res = await api(`/api/collection/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}?external=${entry?.external ? 1 : 0}`, { method: 'DELETE' });
       toast(t(entry?.external ? 'collection.deletedToast' : 'collection.deletedNoteToast'), 'ok');
       onDeleted?.(res.entries || []);
     } catch (err: any) {

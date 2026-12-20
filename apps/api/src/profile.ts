@@ -169,7 +169,7 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
       // Own profile/feed fallback: if the cloud row predates platform storage, use the platform
       // saved in my local collection entry for that external game.
       if (!platform && author.isMe && (src === 'igdb' || src === 'steam') && /^\d+$/.test(id || '')) {
-        const localEntry = get('SELECT platform FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ?', userId, src, id) as any;
+        const localEntry = get('SELECT platform FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = 1 LIMIT 1', userId, src, id) as any;
         platform = String(localEntry?.platform || '').replace(/\s+/g, ' ').trim().slice(0, 60);
       }
       return {

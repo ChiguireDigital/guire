@@ -92,6 +92,7 @@ const HEADER_ALIASES: Record<string, string[]> = {
   igdbId: ['igdbid', 'igdb'],
   source: ['source', 'fuente', 'origen'],
   sourceId: ['sourceid'],
+  external: ['external', 'externo', 'externa'],
   completedMonthOnly: ['completedmonthonly'],
   ratingScale: ['ratingscale'],
   releaseYear: ['releaseyear', 'year', 'ano'],
@@ -352,6 +353,8 @@ function parseCsvImport(text: string): { rows: { title: string; fields: ImportFi
     if (rec.releaseYear && Number.isFinite(Number(rec.releaseYear))) fields.releaseYear = Number(rec.releaseYear);
     if (rec.source === 'igdb' || rec.source === 'steam') fields._sourceHint = rec.source;
     if (rec.sourceId && /^\d+$/.test(rec.sourceId)) fields._sourceIdHint = rec.sourceId;
+    if (rec.external === '1' || rec.external === 'true') fields._externalHint = true;
+    else if (rec.external === '0' || rec.external === 'false') fields._externalHint = false;
     out.push({ title, fields });
   }
   return { rows: out, isGuireExport, skipped };
@@ -424,7 +427,8 @@ export async function previewImport(user: any, payload: any, lang: string, count
     const entries: any[] = Array.isArray(parsed?.collection) ? parsed.collection : (Array.isArray(parsed) ? parsed : []);
     if (!entries.length) throw new TransferError('The JSON has no collection entries.');
     const existing = listCollection(userId);
-    const existingByKey = new Map(existing.map((e) => [`${e.source}:${e.sourceId}`, e]));
+    const extKey = (source: string, sourceId: string, external: boolean) => `${source}:${sourceId}:${external ? 1 : 0}`;
+    const existingByKey = new Map(existing.map((e) => [extKey(e.source, e.sourceId, e.external), e]));
     const rows: PreviewRow[] = [];
     let idx = 0;
     for (const raw of entries) {
@@ -444,7 +448,6 @@ export async function previewImport(user: any, payload: any, lang: string, count
         platforms: Array.isArray(raw.platforms) ? raw.platforms : [], summary: raw.summary ?? '',
         sourceUrl: raw.sourceUrl ?? null, steamAppid: raw.steamAppid ?? null, igdbId: raw.igdbId ?? null,
       };
-      const ownedAppid = source === 'steam' && raw.external === false ? Number(sourceId) : null;
       const target: ImportTarget = {
         kind: 'existing',
         source, sourceId, name,
@@ -454,23 +457,23 @@ export async function previewImport(user: any, payload: any, lang: string, count
       if (source === 'steam' && raw.external !== true) {
         // Could be an owned Steam game; check against the library.
         const owned = get('SELECT 1 AS x FROM user_games WHERE user_id = ? AND appid = ?', userId, Number(sourceId));
+        fields.platform = raw.platform ?? '';
+        fields.hours = raw.hours ?? null;
         if (owned) {
           target.kind = 'owned';
-          fields.platform = raw.platform ?? undefined;
-          fields.hours = raw.hours ?? undefined;
           // Owned Steam games keep Steam's platform/hours; only personal fields are restored.
           delete fields.platform; delete fields.hours;
         } else {
-          fields.platform = raw.platform ?? '';
-          fields.hours = raw.hours ?? null;
-          target.kind = 'new';
+          target.kind = existingByKey.has(extKey(source, sourceId, true)) ? 'existing' : 'new';
         }
       } else {
         fields.platform = raw.platform ?? '';
         fields.hours = raw.hours ?? null;
-        target.kind = existingByKey.has(`${source}:${sourceId}`) ? 'existing' : (raw.external === false && ownedAppid ? 'owned' : 'new');
+        const ext = raw.external === true || (source === 'igdb' && raw.external !== false);
+        target.kind = existingByKey.has(extKey(source, sourceId, ext)) ? 'existing' : 'new';
       }
-      rows.push({ index: idx++, title: name, fields, target, action: existingByKey.has(`${source}:${sourceId}`) ? 'update' : 'create' });
+      const targetExternal = target.kind !== 'owned';
+      rows.push({ index: idx++, title: name, fields, target, action: existingByKey.has(extKey(target.source, target.sourceId, targetExternal)) ? 'update' : 'create' });
     }
     const existingGoals = listGoals(userId);
     const goals = (Array.isArray(parsed?.goals) ? parsed.goals : []).map((g: any, i: number) => {
@@ -500,12 +503,14 @@ export async function previewImport(user: any, payload: any, lang: string, count
   const entries = listCollection(userId);
   const entriesByTitle = new Map<string, CollectionEntry>();
   const entriesByKey = new Map<string, CollectionEntry>();
+  const entriesByKeyExt = new Map<string, CollectionEntry>();
   const entriesBySteam = new Map<number, CollectionEntry>();
   for (const e of entries) {
     entriesByKey.set(`${e.source}:${e.sourceId}`, e);
+    entriesByKeyExt.set(`${e.source}:${e.sourceId}:${e.external ? 1 : 0}`, e);
     const key = normalizeTitle(e.name);
     if (key && !entriesByTitle.has(key)) entriesByTitle.set(key, e);
-    if (e.steamAppid) entriesBySteam.set(Number(e.steamAppid), e);
+    if (e.steamAppid && e.external) entriesBySteam.set(Number(e.steamAppid), e);
   }
   const rows: PreviewRow[] = [];
   let catalogBudget = 30;
@@ -514,6 +519,8 @@ export async function previewImport(user: any, payload: any, lang: string, count
     const fields: ImportFields = { ...item.fields };
     const sourceHint = fields._sourceHint; delete fields._sourceHint;
     const sourceIdHint = fields._sourceIdHint; delete fields._sourceIdHint;
+    const extHint = fields._externalHint === true || fields._externalHint === false ? fields._externalHint : undefined;
+    delete fields._externalHint;
     const title = item.title.slice(0, 200);
     const nt = normalizeTitle(title);
     let target: ImportTarget | null = null;
@@ -522,10 +529,23 @@ export async function previewImport(user: any, payload: any, lang: string, count
 
     // 0) Explicit source/sourceId from a Güire CSV export
     if (sourceHint && sourceIdHint) {
-      const ex = entriesByKey.get(`${sourceHint}:${sourceIdHint}`);
-      if (ex) target = targetFromEntry(ex, ex.source === 'steam' && !ex.external ? 'owned' : 'existing');
-      else if (sourceHint === 'steam' && owned.byAppid.has(Number(sourceIdHint))) {
-        target = { kind: 'owned', source: 'steam', sourceId: sourceIdHint, name: owned.byAppid.get(Number(sourceIdHint)) || title, steamAppid: Number(sourceIdHint) };
+      if (extHint === true) {
+        // External copy row (can coexist with an owned personal note of the same Steam game).
+        const ex = entriesByKeyExt.get(`${sourceHint}:${sourceIdHint}:1`);
+        if (ex) target = targetFromEntry(ex, 'existing');
+        else {
+          target = {
+            kind: 'new', source: sourceHint, sourceId: sourceIdHint, name: title,
+            steamAppid: fields.steamAppid ?? (sourceHint === 'steam' ? Number(sourceIdHint) : null),
+            igdbId: fields.igdbId ?? (sourceHint === 'igdb' ? Number(sourceIdHint) : null),
+          };
+        }
+      } else {
+        const ex = extHint === false ? entriesByKeyExt.get(`${sourceHint}:${sourceIdHint}:0`) : entriesByKey.get(`${sourceHint}:${sourceIdHint}`);
+        if (ex) target = targetFromEntry(ex, ex.source === 'steam' && !ex.external ? 'owned' : 'existing');
+        else if (sourceHint === 'steam' && owned.byAppid.has(Number(sourceIdHint))) {
+          target = { kind: 'owned', source: 'steam', sourceId: sourceIdHint, name: owned.byAppid.get(Number(sourceIdHint)) || title, steamAppid: Number(sourceIdHint) };
+        }
       }
     }
     // 1) Explicit steam appid
@@ -550,8 +570,8 @@ export async function previewImport(user: any, payload: any, lang: string, count
         // Try to resolve metadata (may fold into an owned Steam game).
         try {
           const res = await resolveExternalGame(user, 'igdb', String(igdbId), lang, country);
-          if (res.owned && res.redirectAppid && owned.byAppid.has(res.redirectAppid)) {
-            target = { kind: 'owned', source: 'steam', sourceId: String(res.redirectAppid), name: owned.byAppid.get(res.redirectAppid) || title, steamAppid: res.redirectAppid };
+          if (res.steamOwned && res.steamAppid && owned.byAppid.has(res.steamAppid)) {
+            target = { kind: 'owned', source: 'steam', sourceId: String(res.steamAppid), name: owned.byAppid.get(res.steamAppid) || title, steamAppid: res.steamAppid };
           } else if (res.game) {
             target = {
               kind: 'new', source: 'igdb', sourceId: String(igdbId), name: String(res.game.name || title),
@@ -596,8 +616,8 @@ export async function previewImport(user: any, payload: any, lang: string, count
             const ownedTarget = targetFromCatalog(best, owned);
             if (ownedTarget) {
               if (ownedTarget.kind === 'owned') target = ownedTarget;
-              else if (entriesByKey.has(`${ownedTarget.source}:${ownedTarget.sourceId}`)) {
-                target = targetFromEntry(entriesByKey.get(`${ownedTarget.source}:${ownedTarget.sourceId}`)!, 'existing');
+              else if (entriesByKeyExt.has(`${ownedTarget.source}:${ownedTarget.sourceId}:1`)) {
+                target = targetFromEntry(entriesByKeyExt.get(`${ownedTarget.source}:${ownedTarget.sourceId}:1`)!, 'existing');
               } else target = ownedTarget;
             }
           }
@@ -610,7 +630,7 @@ export async function previewImport(user: any, payload: any, lang: string, count
     if (target) {
       if (target.kind === 'existing') action = 'update';
       else if (target.kind === 'owned') {
-        action = entriesByKey.has(`steam:${target.sourceId}`) ? 'update' : 'create';
+        action = entriesByKeyExt.has(`steam:${target.sourceId}:0`) ? 'update' : 'create';
       } else action = 'create';
     }
     // Sanity: owned Steam games do not import platform/hours (Steam provides those).
@@ -649,6 +669,7 @@ export function applyImport(userId: number, payload: any) {
           ...f,
           source: 'steam', sourceId: String(t.sourceId), steamAppid: Number(t.sourceId),
           name: t.name || f.name || `App ${t.sourceId}`,
+          external: false,
         };
         if (t.igdbId && body.igdbId == null) body.igdbId = t.igdbId;
       } else {
@@ -668,7 +689,8 @@ export function applyImport(userId: number, payload: any) {
           ...f,
           source: t.source, sourceId: String(t.sourceId),
         };
-        delete body.external;
+        // Imported non-owned rows are external copies (they may coexist with a Steam-owned personal note).
+        body.external = true;
         delete body._sourceHint; delete body._sourceIdHint;
       }
       delete body._sourceHint; delete body._sourceIdHint;

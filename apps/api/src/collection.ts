@@ -194,8 +194,10 @@ export function listCollection(userId: number): CollectionEntry[] {
   return rows.map(mapCollectionRow);
 }
 
-export function getCollectionEntry(userId: number, source: string, sourceId: string): CollectionEntry | null {
-  const row = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ?', userId, source, sourceId);
+export function getCollectionEntry(userId: number, source: string, sourceId: string, external?: boolean): CollectionEntry | null {
+  const row = external === undefined
+    ? get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? ORDER BY external DESC LIMIT 1', userId, source, sourceId)
+    : get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external ? 1 : 0);
   return row ? mapCollectionRow(row) : null;
 }
 
@@ -222,15 +224,29 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
   let steamAppid = validPositiveId(payload?.steamAppid);
   let igdbId = source === 'igdb' ? Number(sourceId) : null;
   let external = 1;
+  const forceExternalCopy = payload?.external === true;
 
-  if (source === 'steam') {
+  if (forceExternalCopy) {
+    // External copy: always saved as external = 1 with its catalog identity, even when the game
+    // is also owned on Steam. It can coexist with the owned personal note (external = 0).
+    external = 1;
+    if (source === 'steam') {
+      const appid = Number(sourceId);
+      if (!validPositiveId(appid)) throw new CollectionError('Invalid game id', 400);
+      steamAppid = appid;
+      igdbId = validPositiveId(payload?.igdbId) || null;
+    } else {
+      if (!validPositiveId(sourceId)) throw new CollectionError('Invalid game id', 400);
+      igdbId = Number(sourceId);
+    }
+  } else if (source === 'steam') {
     const appid = Number(sourceId);
     steamAppid = appid;
     igdbId = validPositiveId(payload?.igdbId) || igdbId;
     external = isSteamOwned(userId, appid) ? 0 : 1;
   } else {
     if (steamAppid && isSteamOwned(userId, steamAppid)) {
-      // The game is already in the Steam library: keep a single personal entry on the Steam game.
+      // Legacy behavior: games already in the Steam library fold into the owned Steam entry.
       source = 'steam';
       sourceId = String(steamAppid);
       external = 0;
@@ -240,7 +256,7 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     }
   }
 
-  const existingRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ?', userId, source, sourceId) as any;
+  const existingRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external) as any;
   const existing = existingRow ? mapCollectionRow(existingRow) : null;
   const base = source === 'steam' ? baseSteamGame(Number(sourceId)) : null;
 
@@ -282,7 +298,7 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
        release_year, genres, platforms, summary, source_url, external, status, rating, review, notes,
        platform, hours, completed_date, completed_month_only, created_at, updated_at
      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT(user_id, source, source_id) DO UPDATE SET
+     ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET
        steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
        cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
        release_year = excluded.release_year, genres = excluded.genres, platforms = excluded.platforms,
@@ -294,14 +310,22 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     releaseYear, JSON.stringify(genres), JSON.stringify(platforms), summary, sourceUrl, external,
     status, rating, review, notes, platform, hours, completedDate, completedMonthOnly ? 1 : 0, now, now
   );
-  return getCollectionEntry(userId, source, sourceId)!;
+  return getCollectionEntry(userId, source, sourceId, !!external)!;
 }
 
-export function deleteCollectionEntry(userId: number, source: string, sourceId: string): boolean {
+export function deleteCollectionEntry(userId: number, source: string, sourceId: string, external?: boolean): boolean {
   if (source !== 'steam' && source !== 'igdb') throw new CollectionError('Invalid collection source', 400);
-  if (!/^\d+$/.test(String(sourceId))) throw new CollectionError('Invalid game id', 400);
-  const res = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ?', userId, source, String(sourceId));
-  return Number((res as any)?.changes || 0) > 0;
+  const sid = String(sourceId);
+  if (!/^\d+$/.test(sid)) throw new CollectionError('Invalid game id', 400);
+  if (external === true || external === false) {
+    const res = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sid, external ? 1 : 0);
+    return Number((res as any)?.changes || 0) > 0;
+  }
+  // Legacy clients without ?external: remove the external entry if present, otherwise the owned note.
+  const ext = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = 1', userId, source, sid);
+  if (Number((ext as any)?.changes || 0) > 0) return true;
+  const own = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = 0', userId, source, sid);
+  return Number((own as any)?.changes || 0) > 0;
 }
 
 // ---------- Catalog: IGDB (global, via Worker) + Steam store search ----------
@@ -454,25 +478,15 @@ async function steamStoreFeatured(country: string, lang: string): Promise<any[]>
   return out;
 }
 
-type EntryLookup = { bySteamOwned: Map<number, CollectionEntry>; all: CollectionEntry[] };
+type EntryLookup = { external: CollectionEntry[] };
 
-function entryForResult(result: any, owned: Set<number>, lookup: EntryLookup): CollectionEntry | null {
-  const appid = result.steamAppid ? Number(result.steamAppid) : null;
-  if (result.source === 'steam') {
-    const sid = String(result.sourceId);
-    const exact = lookup.all.find((e) => e.source === 'steam' && e.sourceId === sid);
-    if (exact) return exact;
-    if (appid) {
-      const ownedEntry = lookup.bySteamOwned.get(appid);
-      if (ownedEntry) return ownedEntry;
-      return lookup.all.find((e) => e.steamAppid === appid) || null;
-    }
-    return null;
-  }
-  const exactIgdb = lookup.all.find((e) => e.source === 'igdb' && e.sourceId === String(result.sourceId));
-  if (exactIgdb) return exactIgdb;
-  if (appid && owned.has(appid)) return lookup.bySteamOwned.get(appid) || null;
-  if (appid) return lookup.all.find((e) => e.steamAppid === appid) || null;
+/** Catalog results track only external copies (external = 1); owned Steam personal notes are a separate concept. */
+function entryForResult(result: any, lookup: EntryLookup): CollectionEntry | null {
+  const sid = String(result.sourceId);
+  const exact = lookup.external.find((e) => e.source === result.source && e.sourceId === sid);
+  if (exact) return exact;
+  const appid = result.steamAppid ? Number(result.steamAppid) : (result.source === 'steam' ? Number(result.sourceId) : null);
+  if (appid) return lookup.external.find((e) => Number(e.steamAppid || 0) === appid) || null;
   return null;
 }
 
@@ -483,8 +497,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
   const ownedRows = all('SELECT appid FROM user_games WHERE user_id = ?', userId);
   const owned = new Set<number>(ownedRows.map((r: any) => Number(r.appid)));
   const lookup: EntryLookup = {
-    bySteamOwned: new Map(entries.filter((e) => e.source === 'steam' && !e.external).map((e) => [Number(e.sourceId), e])),
-    all: entries,
+    external: entries.filter((e) => e.external),
   };
 
   const [steamRes, igdbRes] = await Promise.allSettled([
@@ -541,7 +554,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
       ...g,
       steamAppid: appid || null,
       owned: !!(appid && owned.has(appid)),
-      entry: entryForResult(g, owned, lookup),
+      entry: entryForResult(g, lookup),
     });
   }
   for (const g of steamGames) {
@@ -550,7 +563,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
     results.push({
       ...g,
       owned: owned.has(Number(g.steamAppid)),
-      entry: entryForResult(g, owned, lookup),
+      entry: entryForResult(g, lookup),
     });
   }
 
@@ -615,6 +628,7 @@ export type ResolvedExternalGame = {
   game: any | null;
   inCollection: boolean;
   owned: boolean;
+  steamOwned: boolean;
   redirectAppid: number | null;
   steamAppid: number | null;
   gameKey: string | null;
@@ -633,26 +647,25 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
   const sourceId = String(rawSourceId ?? '').trim();
   const userId = Number(user.id);
   const empty: ResolvedExternalGame = {
-    entry: null, game: null, inCollection: false, owned: false, redirectAppid: null,
+    entry: null, game: null, inCollection: false, owned: false, steamOwned: false, redirectAppid: null,
     steamAppid: null, gameKey: null, reviewMode: 'gameKey',
   };
   if ((source !== 'steam' && source !== 'igdb') || !/^\d+$/.test(sourceId) || !validPositiveId(sourceId)) {
     return { ...empty, error: 'Invalid game' };
   }
   const id = Number(sourceId);
-  const entry = getCollectionEntry(userId, source, sourceId);
-  if (entry) {
-    const owned = !entry.external && entry.source === 'steam';
-    const steamAppid = owned ? Number(entry.sourceId) : (entry.steamAppid ?? null);
-    const gameKey = steamAppid ? null : (entry.source === 'igdb' ? `igdb:${entry.sourceId}` : `steam:${entry.sourceId}`);
+  const copyView = (entry: CollectionEntry, appid: number | null): ResolvedExternalGame => {
+    const steamOwned = !!(appid && isSteamOwned(userId, appid));
+    const gameKey = appid ? null : (entry.source === 'igdb' ? `igdb:${entry.sourceId}` : `steam:${entry.sourceId}`);
     return {
-      entry, game: entry, inCollection: true, owned,
-      redirectAppid: owned ? Number(entry.sourceId) : null,
-      steamAppid, gameKey, reviewMode: steamAppid ? 'appid' : 'gameKey',
+      entry, game: entry, inCollection: true, owned: false, steamOwned,
+      redirectAppid: null, steamAppid: appid, gameKey, reviewMode: appid ? 'appid' : 'gameKey',
     };
-  }
-  if (source === 'steam' && isSteamOwned(userId, id)) {
-    return { ...empty, owned: true, redirectAppid: id, steamAppid: id, reviewMode: 'appid' };
+  };
+  const exactCopy = getCollectionEntry(userId, source, sourceId, true);
+  if (exactCopy) {
+    const appid = exactCopy.steamAppid || (exactCopy.source === 'steam' ? Number(exactCopy.sourceId) : null);
+    return copyView(exactCopy, appid);
   }
 
   const cacheKey = `cataloggame:v1:${source}:${sourceId}`;
@@ -673,14 +686,34 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
     try {
       game = await steamAppDetails(id, country, lang);
       if (game) cacheSet(cacheKey, game);
-    } catch { /* fall through to not found */ }
+    } catch { /* fall through to local library fallback */ }
+    if (!game && isSteamOwned(userId, id)) {
+      const b = baseSteamGame(id);
+      if (b?.name) {
+        const ym = String(b.release_date || '').match(/\b(19|20)\d{2}\b/);
+        game = {
+          source: 'steam', sourceId: String(id), steamAppid: id, igdbId: null, name: String(b.name),
+          coverImage: safeAssetUrl(b.cover_image) || null,
+          headerImage: safeAssetUrl(b.header_image) || steamHeader(id),
+          iconUrl: safeAssetUrl(b.icon_url) || null,
+          releaseYear: ym ? normalizeYear(ym[0]) : null,
+          genres: parseJson<string[]>(b.genres, []),
+          platforms: ['PC'],
+          summary: safeText(b.short_description, 2000),
+          sourceUrl: `https://store.steampowered.com/app/${id}/`,
+        };
+      }
+    }
   }
   if (!game) return { ...empty, error: source === 'igdb' ? 'IGDB game not available' : 'Steam game not available' };
 
   const steamAppid = validPositiveId(game.steamAppid) || (source === 'steam' ? id : null);
-  if (steamAppid && isSteamOwned(userId, steamAppid)) {
-    return { ...empty, owned: true, redirectAppid: steamAppid, steamAppid, gameKey: null, reviewMode: 'appid' };
+  if (steamAppid) {
+    // A copy may have been saved under another catalog identity (e.g. IGDB vs Steam store) with the same appid.
+    const copyRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND external = 1 AND steam_appid = ? ORDER BY updated_at DESC LIMIT 1', userId, steamAppid) as any;
+    if (copyRow) return copyView(mapCollectionRow(copyRow), steamAppid);
   }
+  const steamOwned = !!(steamAppid && isSteamOwned(userId, steamAppid));
   const gameKey = steamAppid ? null : (source === 'igdb' ? `igdb:${id}` : `steam:${id}`);
   const normalized = {
     ...game,
@@ -701,7 +734,7 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
     inCollection: false,
   };
   return {
-    entry: null, game: normalized, inCollection: false, owned: false, redirectAppid: null,
+    entry: null, game: normalized, inCollection: false, owned: false, steamOwned, redirectAppid: null,
     steamAppid, gameKey, reviewMode: steamAppid ? 'appid' : 'gameKey',
   };
 }

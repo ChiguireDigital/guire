@@ -258,7 +258,29 @@ function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set
       }
       continue;
     }
-    run("UPDATE collection_entries SET external = 1 WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, String(appid));
+    // Keep the personal data of an owned game removed from Steam as an external entry. If an
+    // external copy already exists (schema v4), merge any missing personal fields into it instead of colliding.
+    const sid = String(appid);
+    const ownedRow = get("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid) as any;
+    if (ownedRow) {
+      const copyRow = get("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1", userId, sid) as any;
+      if (!copyRow) {
+        run("UPDATE collection_entries SET external = 1 WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid);
+      } else {
+        const notes = [copyRow.notes, ownedRow.notes].map((x) => String(x || '').trim()).filter(Boolean)
+          .filter((x, i, arr) => arr.indexOf(x) === i).join('\n\n').slice(0, 2000);
+        const review = String(copyRow.review || '').trim() ? copyRow.review : ownedRow.review;
+        const rating = copyRow.rating != null ? copyRow.rating : ownedRow.rating;
+        const status = copyRow.status && copyRow.status !== 'played' ? copyRow.status : (ownedRow.status || copyRow.status || 'played');
+        const completedDate = copyRow.completed_date || ownedRow.completed_date || null;
+        const completedMonthOnly = copyRow.completed_date ? copyRow.completed_month_only : (ownedRow.completed_date ? ownedRow.completed_month_only : 0);
+        run(
+          "UPDATE collection_entries SET notes = ?, review = ?, rating = ?, status = ?, completed_date = ?, completed_month_only = ?, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1",
+          notes, review || '', rating, status, completedDate, completedMonthOnly ? 1 : 0, Number(ownedRow.updated_at || 0), userId, sid
+        );
+        run("DELETE FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid);
+      }
+    }
     run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
   }
 }

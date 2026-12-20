@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -120,10 +120,10 @@ export default function ExternalDetail() {
     );
   }
   if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
-  // Owned Steam games use the full Steam detail page (achievements, trading cards, etc.).
-  if (d.owned) return <Navigate to={`/juegos/${d.redirectAppid || sourceId}`} replace />;
   const entry = d.entry || d.game;
   const inCollection = !!d.entry;
+  const steamOwned = !!d.steamOwned;
+  const steamAppid = d.steamAppid || entry?.steamAppid || null;
   if (!entry) {
     return (
       <div className="panel">
@@ -131,7 +131,6 @@ export default function ExternalDetail() {
       </div>
     );
   }
-  if (inCollection && !entry.external && entry.source === 'steam') return <Navigate to={`/juegos/${entry.sourceId}`} replace />;
 
   const sourceLabel = t(entry.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
@@ -165,6 +164,7 @@ export default function ExternalDetail() {
           <div className="dossier-main">
             <div className="dossier-tags">
               <span className="tag">{sourceLabel}</span>
+              {steamOwned && <span className="tag gold"><Library size={10} /> {t('catalog.inLibrary')}</span>}
               {!inCollection && entry.communityRating != null && (
                 <span className="tag">IGDB {entry.communityRating}</span>
               )}
@@ -190,8 +190,13 @@ export default function ExternalDetail() {
             <div className="dossier-actions">
               <button type="button" className="btn btn-accent btn-sm" onClick={() => setCollectionOpen(true)}>
                 {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
-                {inCollection ? t('detail.personalEdit') : t('catalog.add')}
+                {inCollection ? t('detail.personalEdit') : (steamOwned ? t('catalog.addExternalCopy') : t('catalog.add'))}
               </button>
+              {steamOwned && steamAppid && (
+                <Link to={`/juegos/${steamAppid}`} className="btn btn-ghost btn-sm">
+                  <Library size={13} /> {t('catalog.openSteamDetail')}
+                </Link>
+              )}
               {entry.sourceUrl && (
                 <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(entry.sourceUrl, e)}>
                   <ExternalLink size={13} /> {t('collection.openSource', { source: sourceLabel })}

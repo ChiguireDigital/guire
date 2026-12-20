@@ -200,7 +200,7 @@ export default function GoalsPage() {
                           ? `/juegos/${game.sourceId}`
                           : `/juegos/ext/${encodeURIComponent(game.source)}/${encodeURIComponent(game.sourceId)}`;
                         return (
-                          <Link key={`${game.source}-${game.sourceId}`} to={href} className="goal-game">
+                          <Link key={`${game.source}-${game.sourceId}-${game.external ? 'ext' : 'own'}`} to={href} className="goal-game">
                             <Cover appid={game.steamAppid || 0} name={game.name} iconUrl={game.iconUrl} coverUrl={game.coverImage} headerImage={game.headerImage} className="goal-game-cover" />
                             <div className="goal-game-info">
                               <b>{game.name}</b>

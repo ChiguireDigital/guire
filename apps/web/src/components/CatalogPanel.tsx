@@ -27,20 +27,14 @@ function findEntry(result: any, entries: any[]): any | null {
 }
 
 function initialFromResult(r: any): EntryInitial {
-  if (r.owned && r.steamAppid) {
-    return {
-      source: 'steam', sourceId: String(r.steamAppid), steamAppid: Number(r.steamAppid), igdbId: r.igdbId || null,
-      name: r.name, coverImage: r.coverImage ?? null, headerImage: r.headerImage ?? null, iconUrl: r.iconUrl ?? null,
-      releaseYear: r.releaseYear ?? null, genres: r.genres || [], platforms: r.platforms || [],
-      summary: r.summary || '', sourceUrl: r.sourceUrl || `https://store.steampowered.com/app/${r.steamAppid}/`, owned: true,
-    };
-  }
+  // Catalog entries always open the external collection editor (platform, hours, completion date),
+  // even when the game is also in the Steam library: that saves an external copy (external = 1).
   return {
     source: r.source === 'igdb' ? 'igdb' : 'steam', sourceId: String(r.sourceId),
-    steamAppid: r.steamAppid || null, igdbId: r.igdbId || null,
+    steamAppid: r.steamAppid || null, igdbId: r.igdbId || (r.source === 'igdb' ? Number(r.sourceId) : null),
     name: r.name, coverImage: r.coverImage ?? null, headerImage: r.headerImage ?? null, iconUrl: r.iconUrl ?? null,
     releaseYear: r.releaseYear ?? null, genres: r.genres || [], platforms: r.platforms || [],
-    summary: r.summary || '', sourceUrl: r.sourceUrl || null, owned: !!r.owned,
+    summary: r.summary || '', sourceUrl: r.sourceUrl || (r.source === 'steam' ? `https://store.steampowered.com/app/${r.sourceId}/` : null), owned: false,
   };
 }
 
@@ -167,9 +161,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
           {results.map((r, i) => {
             const entry = findEntry(r, entries);
             const sourceLabel = t(r.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
-            const detailHref = (r.owned && r.steamAppid)
-              ? `/juegos/${r.steamAppid}`
-              : `/juegos/ext/${encodeURIComponent(r.source)}/${encodeURIComponent(r.sourceId)}`;
+            const detailHref = `/juegos/ext/${encodeURIComponent(r.source)}/${encodeURIComponent(r.sourceId)}`;
             const metaBits = [
               r.releaseYear ? String(r.releaseYear) : '',
               ...((r.genres || []).slice(0, 2) as string[]).map(localizeGenre),
@@ -207,7 +199,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
                       </button>
                     ) : r.owned ? (
                       <button type="button" className="btn btn-primary btn-sm" onClick={() => onEdit(initialFromResult(r), null)}>
-                        <Plus size={13} /> {t('catalog.addNote')}
+                        <Plus size={13} /> {t('catalog.addExternalCopy')}
                       </button>
                     ) : (
                       <button type="button" className="btn btn-accent btn-sm" onClick={() => onEdit(initialFromResult(r), null)}>

@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 3;
+const SCHEMA_VERSION = 4;
 
 function backupBeforeUpgrade(): void {
   try {
@@ -291,7 +291,7 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   completed_month_only INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  PRIMARY KEY (user_id, source, source_id)
+  PRIMARY KEY (user_id, source, source_id, external)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(user_id, external);
 CREATE TABLE IF NOT EXISTS goals (
@@ -336,6 +336,58 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
     db.exec("UPDATE collection_entries SET completed_month_only = 1 WHERE completed_date IS NOT NULL AND completed_date != '' AND substr(completed_date, 9, 2) = '01'");
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
+  // Schema v4: an external copy of a Steam-owned game (external = 1) can coexist with its
+  // personal Steam entry (external = 0). Rebuild the table so the primary key includes external.
+  const colSql = String((db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'collection_entries'").get() as any)?.sql || '');
+  if (!/PRIMARY KEY\s*\(\s*user_id\s*,\s*source\s*,\s*source_id\s*,\s*external\s*\)/i.test(colSql)) {
+    db.exec('PRAGMA foreign_keys = OFF');
+    try {
+      db.exec('BEGIN IMMEDIATE');
+      db.exec(`
+        CREATE TABLE collection_entries_v4 (
+          user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          source TEXT NOT NULL,
+          source_id TEXT NOT NULL,
+          steam_appid INTEGER,
+          igdb_id INTEGER,
+          name TEXT NOT NULL,
+          cover_url TEXT,
+          header_url TEXT,
+          icon_url TEXT,
+          release_year INTEGER,
+          genres TEXT,
+          platforms TEXT,
+          summary TEXT,
+          source_url TEXT,
+          external INTEGER NOT NULL DEFAULT 1,
+          status TEXT NOT NULL DEFAULT 'played',
+          rating REAL,
+          review TEXT NOT NULL DEFAULT '',
+          notes TEXT NOT NULL DEFAULT '',
+          platform TEXT,
+          hours REAL,
+          completed_date TEXT,
+          completed_month_only INTEGER NOT NULL DEFAULT 0,
+          created_at INTEGER NOT NULL,
+          updated_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, source, source_id, external)
+        )
+      `);
+      const cols = 'user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, release_year, genres, platforms, summary, source_url, external, status, rating, review, notes, platform, hours, completed_date, completed_month_only, created_at, updated_at';
+      db.exec(`INSERT INTO collection_entries_v4 (${cols}) SELECT ${cols} FROM collection_entries`);
+      db.exec('DROP TABLE collection_entries');
+      db.exec('ALTER TABLE collection_entries_v4 RENAME TO collection_entries');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(user_id, external)');
+      db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
+      db.exec('COMMIT');
+      console.log('[db] migrated collection_entries to schema v4 (external copies can coexist with owned entries)');
+    } catch (e) {
+      try { db.exec('ROLLBACK'); } catch { /* noop */ }
+      throw e;
+    } finally {
+      db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
   const achCols = (db.prepare('PRAGMA table_info(achievements_catalog)').all() as any[]).map((r) => r.name);
   if (!achCols.includes('group_id')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0');
   if (!achCols.includes('archived')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');

@@ -1405,7 +1405,7 @@ app.get('/api/games/:appid', async (c) => {
     },
     completion: total > 0 ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
     achievements, achievementGroups, plan, hasCatalog: achRows.length > 0,
-    collectionEntry: getCollectionEntry(userId, 'steam', String(appid)),
+    collectionEntry: getCollectionEntry(userId, 'steam', String(appid), false),
   });
 });
 
@@ -1510,7 +1510,9 @@ app.delete('/api/collection/:source/:sourceId', (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   try {
-    const deleted = deleteCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'));
+    const extRaw = c.req.query('external');
+    const ext = extRaw === '1' || extRaw === 'true' ? true : extRaw === '0' || extRaw === 'false' ? false : undefined;
+    const deleted = deleteCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'), ext);
     return c.json({ ok: true, deleted, entries: listCollection(Number(user.id)) });
   } catch (e: any) {
     if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
@@ -1541,16 +1543,10 @@ app.get('/api/collection/detail/:source/:sourceId', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const { resolved } = await resolveDetailContext(c, user);
-  if (resolved.owned) {
-    return c.json({
-      ok: true, owned: true, redirectAppid: resolved.redirectAppid || Number(c.req.param('sourceId')),
-      inCollection: resolved.inCollection, entry: resolved.entry, game: resolved.game, reviews: null,
-    });
-  }
-  if (!resolved.game) return c.json({ error: 'Game not found in the catalog' }, 404);
+  if (!resolved.game) return c.json({ error: resolved.error || 'Game not found in the catalog' }, 404);
   const reviews = await detailReviewsReload(user, resolved);
   return c.json({
-    ok: true, owned: false, inCollection: resolved.inCollection,
+    ok: true, owned: false, steamOwned: !!resolved.steamOwned, inCollection: resolved.inCollection,
     entry: resolved.entry, game: resolved.game,
     reviewMode: resolved.reviewMode, reviewAppid: resolved.steamAppid, gameKey: resolved.gameKey,
     reviews,
