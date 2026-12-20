@@ -3,15 +3,15 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { Globe2, Library, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
-import { fmtPlaytime, fmtInt, fmtRating, getFormatLocale, localizeGenre, pctLabel } from '../format';
+import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
 import type { EntryInitial } from '../components/EntryEditor';
-import NotesRush, { hasPersonalNote } from '../components/NotesRush';
 
 type SteamReviewSummary = { score: number; label: string; pct: number; total: number };
 
+const SORTS = ['hours', 'name', 'completion', 'recent', 'reviews_desc', 'reviews_asc'];
 const GAMES_UI_KEY = 'guire_games_ui_v2';
 function loadGamesUi(): any {
   try { return JSON.parse(sessionStorage.getItem(GAMES_UI_KEY) || '{}') || {}; } catch { return {}; }
@@ -37,14 +37,14 @@ function isUnplayedGame(g: any): boolean {
 export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
-  const tab: 'mine' | 'externos' | 'rush' = params.get('tab') === 'externos' ? 'externos' : (params.get('tab') === 'rush' ? 'rush' : 'mine');
+  const tab: 'mine' | 'externos' = params.get('tab') === 'externos' ? 'externos' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [err, setErr] = useState<string | null>(null);
   const initialUi = useRef(loadGamesUi());
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
-  const [sort, setSort] = useState(initialUi.current.sort || 'hours');
+  const [sort, setSort] = useState(SORTS.includes(initialUi.current.sort) ? initialUi.current.sort : 'hours');
   const [reviews, setReviews] = useState<Record<string, SteamReviewSummary> | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState(false);
@@ -230,19 +230,6 @@ export default function GamesPage() {
         if (ra.pct !== rb.pct) return (ra.pct - rb.pct) * dir;
         return nameCmp(a, b);
       });
-    } else if (sort === 'rating_desc' || sort === 'rating_asc') {
-      const dir = sort === 'rating_desc' ? -1 : 1;
-      cp.sort((a: any, b: any) => {
-        const ra = a.entry?.rating;
-        const rb = b.entry?.rating;
-        const ha = ra != null;
-        const hb = rb != null;
-        if (!ha && !hb) return nameCmp(a, b);
-        if (!ha) return 1;
-        if (!hb) return -1;
-        const diff = Number(ra) - Number(rb);
-        return diff !== 0 ? diff * dir : nameCmp(a, b);
-      });
     }
     return cp;
   }, [allGames, q, filter, sort, reviews]);
@@ -254,7 +241,7 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  function setTab(next: 'mine' | 'externos' | 'rush') {
+  function setTab(next: 'mine' | 'externos') {
     if (next === tab) return;
     persistUi(window.scrollY);
     const p = new URLSearchParams(params);
@@ -313,7 +300,6 @@ export default function GamesPage() {
 
   const playedCount = allGames.filter(isPlayedGame).length;
   const unplayedCount = allGames.filter(isUnplayedGame).length;
-  const pendingRushCount = allGames.filter((g: any) => !hasPersonalNote(g.entry)).length;
   const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
   const totalAll = allGames.length;
 
@@ -321,12 +307,12 @@ export default function GamesPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : (tab === 'rush' ? t('rush.kicker') : t('games.kicker'))}</div>
-          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : (tab === 'rush' ? t('rush.title') : t('games.title'))}</h1>
-          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : (tab === 'rush' ? t('rush.sub') : t('games.sub'))}</p>
+          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : t('games.kicker')}</div>
+          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : t('games.title')}</h1>
+          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : t('games.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : (tab === 'rush' ? t('rush.left', { n: fmtInt(pendingRushCount) }) : t('games.tag', { n: fmtInt(totalAll) }))}</span>
+          <span className="tag">{tab === 'externos' ? 'IGDB · STEAM' : t('games.tag', { n: fmtInt(totalAll) })}</span>
         </div>
       </header>
 
@@ -338,15 +324,9 @@ export default function GamesPage() {
         <button type="button" role="tab" aria-selected={tab === 'externos'} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
           <Globe2 size={14} /> <span>{t('games.tabExternal')}</span>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'rush'} className={`col-tab ${tab === 'rush' ? 'on' : ''}`} onClick={() => setTab('rush')}>
-          <NotebookPen size={14} /> <span>{t('games.tabRush')}</span>
-          <span className="col-tab-count">{fmtInt(pendingRushCount)}</span>
-        </button>
       </div>
 
-      {tab === 'rush' ? (
-        <NotesRush allGames={allGames} onEntries={applyEntries} onLeave={() => setTab('mine')} />
-      ) : tab === 'externos' ? (
+      {tab === 'externos' ? (
         <CatalogPanel entries={entries} lang={lang} onEdit={(initial, entry) => setEditor({ initial, entry })} />
       ) : (
         <>
@@ -385,8 +365,6 @@ export default function GamesPage() {
                 <option value="recent">{t('games.sortRecent')}</option>
                 <option value="reviews_desc">{t('games.sortReviewsDesc')}</option>
                 <option value="reviews_asc">{t('games.sortReviewsAsc')}</option>
-                <option value="rating_desc">{t('games.sortRatingDesc')}</option>
-                <option value="rating_asc">{t('games.sortRatingAsc')}</option>
               </select>
             </label>
           </div>
@@ -429,7 +407,6 @@ export default function GamesPage() {
                     <div className="gcover-wrap">
                       <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
                       <span className={`ext-pill src-${g.source}`}>{t(g.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}</span>
-                      {g.entry?.rating != null && <span className="ext-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
                       {renderSteamReviewBadge(g)}
                     </div>
                     <div className="gc-title">{g.name}</div>
@@ -474,11 +451,6 @@ export default function GamesPage() {
                         <span className="pct">{t('common.sinLogros')}</span>
                       )}
                     </div>
-                    {g.entry && g.entry.rating != null && (
-                      <div className="gc-personal">
-                        <span className="gp-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>
-                      </div>
-                    )}
                   </Link>
                   <button
                     type="button"

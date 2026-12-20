@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
-import { AlertCircle, Check, Edit3, Flag, Loader2, Plus, Star, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, Edit3, Flag, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
-import { fmtCompletedDate, fmtInt, fmtRating, getFormatLocale } from '../format';
+import { fmtCompletedDate, fmtInt, getFormatLocale } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 
 function fmtMonth(month: string): string {
@@ -216,7 +216,6 @@ export default function GoalsPage() {
                               <b>{game.name}</b>
                               <span>{fmtCompletedDate(game.completedDate, game.completedMonthOnly)}</span>
                             </div>
-                            {game.rating != null && <span className="goal-game-rating"><Star size={10} fill="currentColor" /> {fmtRating(game.rating)}</span>}
                           </Link>
                         );
                       })}

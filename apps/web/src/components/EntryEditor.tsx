@@ -41,7 +41,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const { t } = useI18n();
   const { toast } = useApp();
   const fid = useId();
-  const [rating, setRating] = useState<string>(entry?.rating != null ? String(entry.rating) : '');
   const [platform, setPlatform] = useState<string>(entry?.platform || '');
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
   const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
@@ -72,11 +71,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   async function save(e: FormEvent) {
     e.preventDefault();
     setError(null);
-    const r = rating.trim().replace(',', '.');
-    if (r !== '') {
-      const n = Number(r);
-      if (!Number.isFinite(n) || n < 1 || n > 10) { setError(t('collection.errorRating')); return; }
-    }
     const h = hours.trim().replace(',', '.');
     if (showPlatformHours && h !== '') {
       const n = Number(h);
@@ -106,7 +100,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
     setSaving(true);
     try {
       const body: any = {
-        rating: r === '' ? null : Number(r),
         completedDate,
         completedMonthOnly,
       };
@@ -192,10 +185,6 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
           {showPlatformHours ? (
             <>
               <div className="entry-grid entry-grid-2">
-                <label className="entry-field" htmlFor={`${fid}-rating`}>
-                  <span>{t('collection.ratingLabel')}</span>
-                  <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
-                </label>
                 <label className="entry-field" htmlFor={`${fid}-platform`}>
                   <span>{t('collection.platformLabel')}</span>
                   <input id={`${fid}-platform`} className="entry-input" type="text" list={`${fid}-platforms`} maxLength={60} placeholder={t('collection.platformPlaceholder')} value={platform} onChange={(e) => setPlatform(e.target.value)} disabled={busy} />
@@ -203,12 +192,12 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
                     {PLATFORM_SUGGESTIONS.map((p) => <option key={p} value={p} />)}
                   </datalist>
                 </label>
-              </div>
-              <div className="entry-grid entry-grid-3">
                 <label className="entry-field" htmlFor={`${fid}-hours`}>
                   <span>{t('collection.hoursLabel')}</span>
                   <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
                 </label>
+              </div>
+              <div className="entry-grid entry-grid-2">
                 <label className="entry-field" htmlFor={`${fid}-completed-month`}>
                   <span>{t('collection.completedMonthLabel')}</span>
                   <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
@@ -220,11 +209,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
               </div>
             </>
           ) : (
-            <div className="entry-grid entry-grid-3">
-              <label className="entry-field" htmlFor={`${fid}-rating`}>
-                <span>{t('collection.ratingLabel')}</span>
-                <input id={`${fid}-rating`} className="entry-input" type="number" min={1} max={10} step={0.1} inputMode="decimal" placeholder={t('collection.ratingPlaceholder')} value={rating} onChange={(e) => setRating(e.target.value)} disabled={busy} />
-              </label>
+            <div className="entry-grid entry-grid-2">
               <label className="entry-field" htmlFor={`${fid}-completed-month`}>
                 <span>{t('collection.completedMonthLabel')}</span>
                 <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />

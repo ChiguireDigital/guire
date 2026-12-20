@@ -36,7 +36,7 @@ The interface is available in **Spanish, English, Portuguese (Brazil), French an
 | **Friends and comparison** | **Settings** |
 | ![Friends](docs/screenshots/v1.0/05-amigos.png) | ![Settings](docs/screenshots/v1.0/10-ajustes.png) |
 
-More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/v1.0): Metas, Retos, Rush de notas, external catalog, library comparison and the share card.
+More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/v1.0): Metas, Retos, external catalog, library comparison and the share card.
 
 ## Download and installation
 
@@ -56,9 +56,9 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 
 - **Home:** total hours, games, achievements and library value, most-played game, playtime by day/week/month/year with Top 5, recent sessions, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
-- **Mis juegos:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting (hours, name, completion, recent, Steam reviews best/worst first, my 1–10 rating highest/lowest first), achievement progress, Steam + external games and personal rating badges. The notebook button opens the collection editor (1–10 rating, platform, hours and optional completion month/day) for any Steam or external game. The **Rush de notas** tab walks through games without a rating with an always-ready rating slider, and **Metas** tracks games finished per period using completion dates.
+- **Mis juegos:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting (hours, name, completion, recent, Steam reviews best/worst first), achievement progress and Steam + external games. The notebook button opens the collection editor (platform, hours and optional completion month/day) for any Steam or external game, and **Metas** tracks games finished per period using completion dates.
 - **Juegos externos:** global catalog search (IGDB plus the Steam store) to add any game from any platform to Mis juegos. Every catalog card opens a detail page with **friends' reviews** even before adding the game; the external detail hero adds it to the collection or reopens the editor.
-- **Game detail:** Steam game sheet with hero artwork, achievement plan, achievements with real icons (separated into **Base game** and each **DLC** set with its own count and progress when Steam provides Achievement Sets, plus an **All** view), Trading Cards, and **friends' reviews** shared through Güire Cloud (by Steam appid or `igdb:<id>` for games without a Steam appid such as *GTA VI*).
+- **Game detail:** Steam game sheet with hero artwork, achievement plan, achievements with real icons (separated into **Base game** and every extra Steam Achievement Set — DLCs and free/extra sets — each with its own count and progress, plus an **All** view), Trading Cards, and **friends' reviews** shared through Güire Cloud (by Steam appid or `igdb:<id>` for games without a Steam appid such as *GTA VI*).
 - **Friends:** friends list with search, active/recent sessions, library comparison (shared games, hours and trophies for both), and a **share card** generated at 2400×1520 with the game's wide artwork, square panels, a gold frame and a crisp Güire logo.
 - **Retos:** challenge a friend to unlock a specific achievement or platinum (the friend picker is searchable and alphabetical, showing only the first 40 matches at a time), reply with messages and screenshots, and track incoming/outgoing challenges with notifications.
 - **Privacy and robustness:** Steam OpenID sign-in (no passwords stored), cloud tokens that expire after 180 days and are revoked on sign-out, automatic database backup before migrations, a local engine that restarts itself, timestamped/rotated logs, account deletion that verifies cloud cleanup, and localized sync errors.
@@ -67,12 +67,11 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.1.0
+## What's new in 1.1.1
 
-- **Achievements by game and DLC:** each game page now separates Base game achievements from each DLC set, with their own count and progress (plus an All view); games without DLC sets look the same as before.
-- **New orders in Mis juegos:** sort by Steam reviews (best or worst first) or by your own rating (highest or lowest first).
-- **Easier Retos:** the friend picker is searchable and sorted alphabetically, showing only the first 40 matches at a time.
-- **Simpler collection:** the private review field that clashed with the public friends' review was removed from the editor and Rush; the public review on each game page stays, and existing data is preserved.
+- **Achievements grouped like Steam:** every achievement set Steam separates is now shown as its own group, including extra non-DLC sets such as "Sea of Sorrow" in Hollow Knight: Silksong; games without groups look the same as before.
+- **One score per game:** the personal collection rating was removed from the editor, Mis juegos, Metas and the external game hero; the public friends' review (1–10 + text) is the only score, while hours, dates and saved data stay intact.
+- **Simpler Mis juegos:** the "My rating" sort options, personal rating badges and Notes Rush tab are gone; Steam review sorting and the rest of the collection remain.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 

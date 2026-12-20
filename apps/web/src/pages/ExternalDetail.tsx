@@ -136,7 +136,8 @@ export default function ExternalDetail() {
   const sourceLabel = t(entry.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
-  const ratingPct = inCollection && entry.rating != null ? Math.max(0, Math.min(100, Math.round(Number(entry.rating) * 10))) : 0;
+  const reviewAvg = rev.summary?.count > 0 ? Number(rev.summary.average) : null;
+  const reviewPct = reviewAvg != null ? Math.max(0, Math.min(100, Math.round(reviewAvg * 10))) : 0;
   const hasPlatforms = !inCollection && Array.isArray(entry.platforms) && entry.platforms.length > 0;
   const hasHours = inCollection;
 
@@ -164,9 +165,6 @@ export default function ExternalDetail() {
           <div className="dossier-main">
             <div className="dossier-tags">
               <span className="tag">{sourceLabel}</span>
-              {inCollection && entry.rating != null && (
-                <span className="tag rating-tag"><Star size={10} fill="currentColor" /> {fmtRating(entry.rating)} / 10</span>
-              )}
               {!inCollection && entry.communityRating != null && (
                 <span className="tag">IGDB {entry.communityRating}</span>
               )}
@@ -201,14 +199,14 @@ export default function ExternalDetail() {
               )}
             </div>
           </div>
-          <div className="dossier-comp" title={t('collection.ratingLabel')}>
-            {inCollection && entry.rating != null ? (
-              <Ring pct={ratingPct} size={104} stroke={7}>
-                <b>{fmtRating(entry.rating)}</b>
+          <div className="dossier-comp" title={t('reviews.title')}>
+            {reviewAvg != null ? (
+              <Ring pct={reviewPct} size={104} stroke={7}>
+                <b>{fmtRating(reviewAvg)}</b>
                 <span>/ 10</span>
               </Ring>
             ) : (
-              <div className="no-comp"><span>★</span><small>{t('collection.ratingPlaceholder')}</small></div>
+              <div className="no-comp"><span>★</span><small>{t('reviews.emptyShort')}</small></div>
             )}
           </div>
         </div>

@@ -1318,22 +1318,25 @@ app.get('/api/games/:appid', async (c) => {
      FROM achievement_groups g
      LEFT JOIN achievement_groups_i18n gi ON gi.appid = g.appid AND gi.group_id = g.group_id AND gi.lang = ?
      WHERE g.appid = ?
-     ORDER BY g.sort_order ASC, g.group_id ASC`,
+     ORDER BY CASE WHEN g.group_id = 0 THEN -1 WHEN g.dlc_appid > 0 THEN 0 ELSE 1 END,
+              g.sort_order ASC, g.group_id ASC`,
     uiLang, appid
   );
   const rawGroupById = new Map<number, any>();
   for (const rg of rawGroups) rawGroupById.set(Number(rg.group_id), rg);
-  // Base game = Steam group 0 plus any non-DLC base-game sets (dlc_appid = 0). Groups with a
-  // dlc_appid are returned as separate DLC groups.
-  const mergedGroupId = (rawId: number): number => {
-    const rg = rawGroupById.get(Number(rawId));
-    return rg && Number(rg.dlc_appid || 0) > 0 ? Number(rg.group_id) : 0;
+  // Match Steam Achievement Sets exactly: group 0 is the base game and every non-zero group
+  // returned by Steam is its own set, including free/extra sets whose dlc_appid is 0 (for example
+  // "Sea of Sorrow" in Hollow Knight: Silksong). Only achievements pointing to an unknown group
+  // fall back to the base group.
+  const resolvedGroupId = (rawId: number): number => {
+    const id = Number(rawId || 0);
+    return rawGroupById.has(id) ? id : 0;
   };
   const achievements = achRows.map((a: any) => ({
     apiname: a.apiname, name: a.display_name, description: a.description, hidden: !!a.hidden,
     iconUrl: a.icon_url, iconGrayUrl: a.icongray_url, globalPercent: a.global_percent,
     unlocked: a.unlocktime != null, unlockTime: a.unlocktime || null,
-    groupId: mergedGroupId(Number(a.group_id || 0)), archived: !!a.archived,
+    groupId: resolvedGroupId(Number(a.group_id || 0)), archived: !!a.archived,
   }));
   const unlocked = achievements.filter((a: any) => a.unlocked);
   achievements.sort((a: any, b: any) => Number(b.unlocked) - Number(a.unlocked) || (a.globalPercent ?? 100) - (b.globalPercent ?? 100));
@@ -1348,7 +1351,7 @@ app.get('/api/games/:appid', async (c) => {
         const rg = rawGroupById.get(id);
         g = {
           id, name: String(rg?.group_name || ''), dlcAppid: Number(rg?.dlc_appid || 0),
-          archived: !!rg?.archived, isDlc: true, total: 0, earned: 0, pct: 0,
+          archived: !!rg?.archived, isDlc: Number(rg?.dlc_appid || 0) > 0, total: 0, earned: 0, pct: 0,
         };
       }
       groupAgg.set(id, g);
@@ -1365,7 +1368,7 @@ app.get('/api/games/:appid', async (c) => {
   if (groupAgg.has(0)) achievementGroups.push(groupAgg.get(0));
   for (const rg of rawGroups) {
     const id = Number(rg.group_id);
-    if (id !== 0 && Number(rg.dlc_appid || 0) > 0 && groupAgg.has(id)) achievementGroups.push(groupAgg.get(id));
+    if (id !== 0 && groupAgg.has(id)) achievementGroups.push(groupAgg.get(id));
   }
   const total = achievements.length || Number(st?.total || 0);
   const earned = unlocked.length || Number(st?.earned || 0);
