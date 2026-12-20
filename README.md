@@ -36,7 +36,7 @@ The interface is available in **Spanish, English, Portuguese (Brazil), French an
 | **Friends and comparison** | **Settings** |
 | ![Friends](docs/screenshots/v1.0/05-amigos.png) | ![Settings](docs/screenshots/v1.0/10-ajustes.png) |
 
-More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/launch): Metas, Retos, Rush de notas, external catalog, library comparison and the share card.
+More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/v1.0): Metas, Retos, Rush de notas, external catalog, library comparison and the share card.
 
 ## Download and installation
 
