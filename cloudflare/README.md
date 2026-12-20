@@ -1,5 +1,7 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
+> **Worker 1.5.7 (hotfix deployed 2026-12-20):** cuts D1 rows read/written after the free-tier exhaustion: admin overview no longer runs `COUNT(*)` on `playtime_state`/`play_events` (meta counters initialized once and updated incrementally by sync/delete/reset); `collectFriendsSessions` filters friends with one `json_each(?)` parameter instead of chunked `IN (?,?,…)` placeholders and caches the payload 20 s (Cache API + isolate memory); `POST /sync/playtime` stores a canonical payload signature and skips the `playtime_state` scan/writes when the payload is unchanged; usage meter samples 1 in 10 requests (weight +10) to avoid per-isolate flush writes. Local SQLite-backed Worker test 19/19. No app update needed.
+
 > **Worker 1.5.6 (Güire 1.0.0):** the creator dashboard **Linked Steam accounts** section now shows each account's Steam persona name and avatar (resolved via the cached `getSteamProfiles` / `ISteamUser/GetPlayerSummaries` server-side; falls back to "Steam user" + initials if unavailable) and adds a search box that filters by name or SteamID (case/accent-insensitive) with a "Mostrando X de Y" counter and clear button; `/admin` CSP allows Steam avatar images (`img-src ... https://*.steamstatic.com`). Includes 1.5.5 (accounts section), 1.5.4 (20 s auto-refresh), 1.5.3 (playtime write fix / batched usage) and 1.5.2 (180-day tokens, revoke, cap). Admin panel shows v1.5.6.
 
 Public Worker that supports the installed app **without the user needing to configure keys**:
