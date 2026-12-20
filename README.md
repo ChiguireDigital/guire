@@ -1,5 +1,5 @@
 <div align="center">
-  <img src="docs/screenshots/launch/01-inicio.png" alt="Güire — Home" width="100%">
+  <img src="docs/screenshots/v1.0/01-inicio.png" alt="Güire — Home" width="100%">
 </div>
 
 # Güire
@@ -30,13 +30,13 @@ The interface is available in **Spanish, English, Portuguese (Brazil), French an
 
 | Home | My games |
 |---|---|
-| ![Home](docs/screenshots/launch/01-inicio.png) | ![My games](docs/screenshots/launch/02-mis-juegos.png) |
+| ![Home](docs/screenshots/v1.0/01-inicio.png) | ![My games](docs/screenshots/v1.0/02-mis-juegos.png) |
 | **Achievements** | **Game detail** |
-| ![Achievements](docs/screenshots/launch/03-logros.png) | ![Game detail](docs/screenshots/launch/04-detalle-juego.png) |
+| ![Achievements](docs/screenshots/v1.0/03-logros.png) | ![Game detail](docs/screenshots/v1.0/04-detalle-juego.png) |
 | **Friends and comparison** | **Settings** |
-| ![Friends](docs/screenshots/launch/05-amigos.png) | ![Settings](docs/screenshots/launch/10-ajustes.png) |
+| ![Friends](docs/screenshots/v1.0/05-amigos.png) | ![Settings](docs/screenshots/v1.0/10-ajustes.png) |
 
-More real-account screenshots in [`docs/screenshots/launch/`](docs/screenshots/launch): Metas, Retos, Rush de notas, external catalog, library comparison and the share card.
+More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/launch): Metas, Retos, Rush de notas, external catalog, library comparison and the share card.
 
 ## Download and installation
 
