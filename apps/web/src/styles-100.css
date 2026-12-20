@@ -845,3 +845,21 @@ select.entry-input { padding-right: 6px; }
 .ch-friend-opt > svg { color: var(--gold-2, #F0D49A); flex-shrink: 0; }
 .ch-friend-empty { padding: 10px 4px 4px; font-size: 12px; }
 .ch-friend-more { margin-top: 7px; padding: 0 2px; font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
+
+/* Mis juegos: Steam review sort badge + loading/retry note */
+.gcover-wrap .steam-review-pill {
+  position: absolute; right: 6px; bottom: 6px; z-index: 2; pointer-events: none;
+  display: inline-flex; align-items: center; gap: 3px; height: 19px; padding: 0 6px;
+  font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; line-height: 1;
+  color: #E8D7B5; background: rgba(9, 4, 5, .9); border: 1px solid var(--line-2); border-radius: 3px;
+}
+.gcover-wrap .steam-review-pill.rev-pos { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
+.gcover-wrap .steam-review-pill.rev-mix { color: #EFE6DA; }
+.gcover-wrap .steam-review-pill.rev-neg { color: #F0A6AE; border-color: rgba(224, 82, 108, .45); }
+.lib-reviews-note { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+.lib-reviews-note.err { color: #F0A6AE; }
+.lib-reviews-note button {
+  appearance: none; border: 0; background: transparent; padding: 0; margin: 0; cursor: pointer;
+  color: var(--gold-2); font: inherit; letter-spacing: inherit; text-transform: inherit; text-decoration: underline;
+}
+.lib-reviews-note button:hover { color: var(--gold); }

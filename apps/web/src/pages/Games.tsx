@@ -10,6 +10,8 @@ import EntryEditor from '../components/EntryEditor';
 import type { EntryInitial } from '../components/EntryEditor';
 import NotesRush, { hasPersonalNote } from '../components/NotesRush';
 
+type SteamReviewSummary = { score: number; label: string; pct: number; total: number };
+
 const GAMES_UI_KEY = 'guire_games_ui_v2';
 function loadGamesUi(): any {
   try { return JSON.parse(sessionStorage.getItem(GAMES_UI_KEY) || '{}') || {}; } catch { return {}; }
@@ -43,6 +45,10 @@ export default function GamesPage() {
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
   const [sort, setSort] = useState(initialUi.current.sort || 'hours');
+  const [reviews, setReviews] = useState<Record<string, SteamReviewSummary> | null>(null);
+  const [reviewsLoading, setReviewsLoading] = useState(false);
+  const [reviewsError, setReviewsError] = useState(false);
+  const [reviewTick, setReviewTick] = useState(0);
   const [editor, setEditor] = useState<{ initial: EntryInitial; entry: any | null } | null>(null);
   const restoredScroll = useRef(false);
   const scrollRef = useRef(Number(initialUi.current.scrollY || 0));
@@ -56,6 +62,27 @@ export default function GamesPage() {
   useEffect(() => {
     if (params.get('q') != null) setQ(params.get('q') || '');
   }, [params]);
+
+  const reviewsWanted = sort === 'reviews_desc' || sort === 'reviews_asc';
+  useEffect(() => {
+    if (!reviewsWanted) return;
+    if (reviews && !reviewsError) return;
+    let cancelled = false;
+    setReviewsLoading(true);
+    setReviewsError(false);
+    api('/api/games/reviews').then((res) => {
+      if (cancelled) return;
+      setReviews(res?.reviews || {});
+      setReviewsError(!!res?.unavailable);
+      setReviewsLoading(false);
+    }).catch(() => {
+      if (cancelled) return;
+      setReviewsError(true);
+      setReviewsLoading(false);
+    });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reviewsWanted, reviewTick]);
 
   function persistUi(scrollY?: number) {
     try {
@@ -177,8 +204,9 @@ export default function GamesPage() {
       return true;
     });
     const cp = [...list];
+    const nameCmp = (a: any, b: any) => String(a.name).localeCompare(String(b.name), getFormatLocale());
     if (sort === 'hours') cp.sort((a, b) => Number(b.playtimeHours || 0) - Number(a.playtimeHours || 0));
-    else if (sort === 'name') cp.sort((a, b) => String(a.name).localeCompare(String(b.name), getFormatLocale()));
+    else if (sort === 'name') cp.sort(nameCmp);
     else if (sort === 'completion') cp.sort((a, b) => (b.completion?.pct || 0) - (a.completion?.pct || 0));
     else if (sort === 'recent') {
       cp.sort((a, b) => {
@@ -186,9 +214,38 @@ export default function GamesPage() {
         const tb = b.isExternal ? Number(b.updatedAt || 0) : Number(b.lastPlayed || 0);
         return tb - ta;
       });
+    } else if (sort === 'reviews_desc' || sort === 'reviews_asc') {
+      const dir = sort === 'reviews_desc' ? -1 : 1;
+      const summaryOf = (g: any): SteamReviewSummary | null => {
+        const id = g.isExternal ? Number(g.steamAppid || 0) : Number(g.appid || 0);
+        return reviews && id > 0 ? reviews[String(id)] || null : null;
+      };
+      cp.sort((a: any, b: any) => {
+        const ra = summaryOf(a);
+        const rb = summaryOf(b);
+        if (!ra && !rb) return nameCmp(a, b);
+        if (!ra) return 1;
+        if (!rb) return -1;
+        if (ra.score !== rb.score) return (ra.score - rb.score) * dir;
+        if (ra.pct !== rb.pct) return (ra.pct - rb.pct) * dir;
+        return nameCmp(a, b);
+      });
+    } else if (sort === 'rating_desc' || sort === 'rating_asc') {
+      const dir = sort === 'rating_desc' ? -1 : 1;
+      cp.sort((a: any, b: any) => {
+        const ra = a.entry?.rating;
+        const rb = b.entry?.rating;
+        const ha = ra != null;
+        const hb = rb != null;
+        if (!ha && !hb) return nameCmp(a, b);
+        if (!ha) return 1;
+        if (!hb) return -1;
+        const diff = Number(ra) - Number(rb);
+        return diff !== 0 ? diff * dir : nameCmp(a, b);
+      });
     }
     return cp;
-  }, [allGames, q, filter, sort]);
+  }, [allGames, q, filter, sort, reviews]);
 
   function updateQuery(value: string) {
     setQ(value);
@@ -235,6 +292,20 @@ export default function GamesPage() {
       },
       entry,
     });
+  }
+
+  function renderSteamReviewBadge(g: any) {
+    if (!reviewsWanted || !reviews) return null;
+    const id = g.isExternal ? Number(g.steamAppid || 0) : Number(g.appid || 0);
+    const summary = id > 0 ? reviews[String(id)] : null;
+    if (!summary) return null;
+    const label = summary.score >= 1 && summary.score <= 9 ? t('rating.' + summary.score) : summary.label;
+    const tone = summary.score <= 4 ? 'neg' : (summary.score === 5 ? 'mix' : 'pos');
+    return (
+      <span className={'steam-review-pill rev-' + tone} title={label + ' · ' + t('detail.steamRatingTitle', { pct: summary.pct, n: fmtInt(summary.total) })}>
+        <Star size={8} fill="currentColor" /> {summary.pct}%
+      </span>
+    );
   }
 
   if (err && !data) return <div className="panel"><Empty title={t('games.error')} text={err} /></div>;
@@ -312,6 +383,10 @@ export default function GamesPage() {
                 <option value="name">{t('games.sortName')}</option>
                 <option value="completion">{t('games.sortCompletion')}</option>
                 <option value="recent">{t('games.sortRecent')}</option>
+                <option value="reviews_desc">{t('games.sortReviewsDesc')}</option>
+                <option value="reviews_asc">{t('games.sortReviewsAsc')}</option>
+                <option value="rating_desc">{t('games.sortRatingDesc')}</option>
+                <option value="rating_asc">{t('games.sortRatingAsc')}</option>
               </select>
             </label>
           </div>
@@ -326,6 +401,15 @@ export default function GamesPage() {
             <span>{t('games.summaryExternal', { n: fmtInt(externalEntries.length) })}</span>
             <span>{t('games.summaryPlayed', { n: fmtInt(playedCount) })}</span>
             <span>{t('games.summaryUnplayed', { n: fmtInt(unplayedCount) })}</span>
+            {reviewsWanted && !reviews && reviewsLoading && (
+              <span className="lib-reviews-note" role="status">{t('games.reviewsLoading')}</span>
+            )}
+            {reviewsWanted && reviewsError && !reviewsLoading && (
+              <span className="lib-reviews-note err" role="alert">
+                {t('games.reviewsError')}
+                <button type="button" onClick={() => setReviewTick((n) => n + 1)}>{t('common.retry')}</button>
+              </span>
+            )}
           </div>
 
           {filtered.length === 0 ? (
@@ -346,6 +430,7 @@ export default function GamesPage() {
                       <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
                       <span className={`ext-pill src-${g.source}`}>{t(g.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}</span>
                       {g.entry?.rating != null && <span className="ext-rating"><Star size={9} fill="currentColor" /> {fmtRating(g.entry.rating)}</span>}
+                      {renderSteamReviewBadge(g)}
                     </div>
                     <div className="gc-title">{g.name}</div>
                     <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
@@ -374,6 +459,7 @@ export default function GamesPage() {
                     <div className="gcover-wrap">
                       <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="gcover" eager={i < 6} />
                       {g.isFamily && <span className="family-pill" title={t('detail.familyHint')}>{t('common.family')}</span>}
+                      {renderSteamReviewBadge(g)}
                     </div>
                     <div className="gc-title">{g.name}</div>
                     <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || t('common.sinGenero')}</div>

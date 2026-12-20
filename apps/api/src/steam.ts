@@ -210,21 +210,51 @@ export async function getStoreItems(appids: number[], opts: StoreItemsOpts = {})
   return out;
 }
 
-/** Steam store review summary (official StoreBrowse data): score 1–9, label, positive %, total reviews. */
-export async function getAppReviewSummary(appid: number): Promise<{ score: number; label: string; pct: number; total: number } | null> {
+export type ReviewSummary = { score: number; label: string; pct: number; total: number };
+
+function reviewSummaryFromItem(item: any): ReviewSummary | null {
+  const r = item?.reviews?.summary_filtered || item?.reviews?.summary_language_specific;
+  if (!r) return null;
+  const total = Number(r.review_count || 0);
+  const score = Number(r.review_score || 0);
+  if (!total || !(score >= 1 && score <= 9)) return null;
+  return {
+    score,
+    label: String(r.review_score_label || ''),
+    pct: Number(r.percent_positive || 0),
+    total,
+  };
+}
+
+/**
+ * Batch Steam store review summaries (official StoreBrowse data) for many appids at once.
+ * Requests are grouped in chunks of 50 with up to 4 in flight. Returns null when Steam could
+ * not be reached at all; an empty map means Steam answered but no appid has a summary.
+ */
+export async function getAppReviewSummaries(appids: number[]): Promise<Map<number, ReviewSummary> | null> {
+  const ids = [...new Set(appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 900000000))];
+  const out = new Map<number, ReviewSummary>();
+  if (!ids.length) return out;
+  const chunks: number[][] = [];
+  for (let i = 0; i < ids.length; i += 50) chunks.push(ids.slice(i, i + 50));
+  let anyOk = false;
+  await mapLimit(chunks, 4, async (chunk) => {
+    const map = await getStoreItems(chunk, { assets: false, basic: false, reviews: true, country: 'US', language: 'english' });
+    if (!map) return;
+    anyOk = true;
+    for (const [appid, item] of map) {
+      const summary = reviewSummaryFromItem(item);
+      if (summary) out.set(appid, summary);
+    }
+  });
+  return anyOk ? out : null;
+}
+
+/** Steam store review summary for a single app (official StoreBrowse data): score 1–9, label, positive %, total reviews. */
+export async function getAppReviewSummary(appid: number): Promise<ReviewSummary | null> {
   try {
-    const map = await getStoreItems([appid], { assets: false, basic: false, reviews: true, country: 'US', language: 'english' });
-    const item: any = map?.get(Number(appid));
-    const r = item?.reviews?.summary_filtered || item?.reviews?.summary_language_specific;
-    if (!r) return null;
-    const total = Number(r.review_count || 0);
-    if (!total) return null;
-    return {
-      score: Number(r.review_score || 0),
-      label: String(r.review_score_label || ''),
-      pct: Number(r.percent_positive || 0),
-      total,
-    };
+    const map = await getAppReviewSummaries([appid]);
+    return map?.get(Number(appid)) || null;
   } catch {
     return null;
   }

@@ -20,7 +20,7 @@ import {
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
 } from './cloud.ts';
 import {
-  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getTradingCards,
+  getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
 } from './steam.ts';
 import {
   decorateCloudReviews, getDemoReviews, saveDemoReview, deleteDemoReview,
@@ -1238,6 +1238,43 @@ app.get('/api/games', (c) => {
   const freeCount = games.filter((g: any) => g.isFree).length;
   const ownedCount = games.filter((g: any) => !g.isFree && !g.isFamily).length;
   return c.json({ games, total: games.length, meta: { total: games.length, ownedCount, freeCount, familyCount } });
+});
+
+// Steam review summaries for the whole library (used by Mis juegos sorting).
+app.get('/api/games/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const userId = Number(user.id);
+  const rows = all(
+    `SELECT appid FROM user_games WHERE user_id = ?
+     UNION
+     SELECT steam_appid AS appid FROM collection_entries WHERE user_id = ? AND external = 1 AND steam_appid IS NOT NULL`,
+    userId, userId
+  );
+  const appids = rows
+    .map((r: any) => Number(r.appid))
+    .filter((id: number) => Number.isInteger(id) && id > 0 && id < 900000000);
+  const reviews: Record<string, any> = {};
+  const missing: number[] = [];
+  for (const appid of appids) {
+    const cached = cacheGet(`steamreviews:${appid}`, 7 * 86400);
+    if (cached && Number(cached.total || 0) > 0) reviews[String(appid)] = cached;
+    else missing.push(appid);
+  }
+  let unavailable = false;
+  if (missing.length && !user.is_demo) {
+    const fetched = await getAppReviewSummaries(missing).catch(() => null);
+    if (!fetched) unavailable = true;
+    else {
+      if (fetched.size) {
+        tx(() => {
+          for (const [appid, summary] of fetched) cacheSet(`steamreviews:${appid}`, summary);
+        });
+      }
+      for (const [appid, summary] of fetched) reviews[String(appid)] = summary;
+    }
+  }
+  return c.json({ reviews, unavailable, total: appids.length, found: Object.keys(reviews).length });
 });
 
 app.get('/api/games/:appid', async (c) => {

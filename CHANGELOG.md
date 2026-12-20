@@ -8,6 +8,8 @@ Improvements being collected for the next update on the `next` branch. Not relea
 
 ### Added
 
+- **Mis juegos — sort by Steam reviews and by personal rating (`Games.tsx`, `/api/games/reviews`, `steam.ts`):** two new sorting criteria in the Mis juegos sort dropdown: **Steam reviews: best first / worst first** (official StoreBrowse review score 1–9 — Abrumadoramente negativas … Abrumadoramente positivas — tie-broken by positive %, games without data last) and **My rating: highest first / lowest first** (personal 1–10 rating, unrated games last). When sorting by Steam reviews, cards show a compact `★ %` review badge with label/count tooltip, and a loading/error hint with retry is shown while the library summaries load. The new `GET /api/games/reviews` endpoint batches missing appids in parallel groups of 50, caches each summary under `steamreviews:<appid>` for 7 days (shared with the game detail page) and includes external entries with a linked `steamAppid`. New locale keys in all 5 languages.
+
 - **Creator dashboard — linked Steam accounts (`/admin`, Worker 1.5.5, deployed):** new **Cuentas vinculadas** section (sidebar item + count badge) listing every Steam account linked to Güire Cloud, newest first: SteamID64 linked to its Steam profile, link date, last activity and whether the account has an active session/token. Included in the dashboard 20 s auto-refresh; reads only `users`, `tokens` and `presence`. Worker-only change (no app update needed for users).
 
 ### Changed
