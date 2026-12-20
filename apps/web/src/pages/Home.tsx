@@ -255,7 +255,6 @@ export default function HomePage() {
   const challengeUnread = Number(chSummary?.unread?.total || 0);
   const isDemoAccount = user.isDemo;
   const firstYear = achievementsByYear.length ? achievementsByYear[0].year : null;
-  const bestYear = achievementsByYear.length ? achievementsByYear.reduce((a: any, b: any) => (b.count > a.count ? b : a)) : null;
   const rangeMeta = RANGES.find((r) => r.key === range)!;
   const rangeData = ranges[range] || { points: [], hasData: false, current: null, stats: null };
   const cur = rangeData.current;
@@ -268,7 +267,6 @@ export default function HomePage() {
   const ownedCount = Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0);
   const libraryCount = Number(kpis.gameCount ?? ownedCount);
   const valueCurrency = String(kpis.libraryValueCurrency || 'USD');
-  const dayCount = Math.max(1, Math.floor((Date.now() / 1000 - user.createdAt) / 86400) + 1);
 
   // Star game = the one with the most hours; its hero art decorates the main spread (a single image, without downloading 3 versions)
   const starGame = topGames?.[0] || null;
@@ -348,16 +346,7 @@ export default function HomePage() {
       {/* Masthead */}
       <header className="masthead">
         <div>
-          <div className="kicker">{t('home.kicker')}</div>
           <h1 className="mast-title">{t('home.title')}</h1>
-          <div className="mast-sub">
-            {isDemoAccount
-              ? t('home.demoSub')
-              : t('home.connectedSub', { day: dayCount, ago: timeAgo(user.lastSyncAt, t) })}
-          </div>
-        </div>
-        <div className="mast-side">
-          <span className="tag">{isDemoAccount ? t('home.tagDemo') : t('home.tagSteam')}</span>
         </div>
       </header>
 
@@ -487,7 +476,6 @@ export default function HomePage() {
       <section className="panel friends-sessions-panel">
         <div className="panel-head">
           <div>
-            <div className="kicker">{t('home.friendsSessionsKicker')}</div>
             <h2 className="panel-title">{t('home.friendsSessionsTitle')}</h2>
           </div>
           <Link to="/amigos" className="text-link">{t('home.friendsSessionsLink')} <ArrowRight size={12} /></Link>
@@ -610,11 +598,6 @@ export default function HomePage() {
             <span className="mono-dim">{firstYear}—{data.year}</span>
           </div>
           <YearBars data={achievementsByYear} currentYear={data.year} />
-          <p className="note">
-            {bestYear
-              ? <>{t('home.yearsNoteBestPrefix')} <b>{t('home.yearsNoteBestBold', { count: bestYear.count, year: bestYear.year })}</b>{t('home.yearsNoteBestSuffix')}</>
-              : t('home.yearsNoteEmpty')}
-          </p>
         </div>
       </section>
 
@@ -659,7 +642,6 @@ export default function HomePage() {
               <div className="kicker">{t('home.nearKicker')}</div>
               <h2 className="near-title">{t('home.nearTitle')}</h2>
             </div>
-            {near0 && <span className="tag gold">{near0.remaining === 1 ? t('home.nearLeftTag', { n: near0.remaining }) : t('home.nearLeftTagMany', { n: near0.remaining })}</span>}
           </div>
 
           {near0 ? (
@@ -689,7 +671,7 @@ export default function HomePage() {
                     ))}
                   </div>
                 )}
-                <div className="near-count">{near0.remaining === 1 ? t('home.nearCount', { i: activeIdx + 1, n: nearList.length, m: near0.remaining }) : t('home.nearCountMany', { i: activeIdx + 1, n: nearList.length, m: near0.remaining })}</div>
+                <div className="near-count">{near0.remaining === 1 ? t('home.nearCount', { m: near0.remaining }) : t('home.nearCountMany', { m: near0.remaining })}</div>
               </div>
             </>
           ) : (

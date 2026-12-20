@@ -182,7 +182,7 @@ export default function FriendProfile() {
             </>
           ) : data.linked && !data.cloudError ? (
             <div className="pf-empty">
-              <Empty icon={<Star size={20} />} title={t('profile.noReviewsTitle')} text={t('profile.noReviewsFriend', { name: p.personaName || t('shell.steamUser') })} />
+              <Empty icon={<Star size={20} />} title={t('profile.noReviewsTitle')} />
             </div>
           ) : null}
         </section>

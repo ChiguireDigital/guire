@@ -56,7 +56,6 @@ export default function AchievementsPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{t('ach.kicker')}</div>
           <h1 className="mast-title">{t('ach.title')}</h1>
           <p className="mast-sub">{t('ach.sub')}</p>
         </div>
@@ -87,7 +86,6 @@ export default function AchievementsPage() {
         <section className="panel">
           <div className="panel-head">
             <div>
-              <div className="kicker">{t('ach.nearKicker')}</div>
               <h2 className="panel-title">{t('ach.nearTitle')}</h2>
             </div>
             <span className="mono-dim">{t('ach.nearCount', { n: d.nearComplete.length })}</span>
@@ -155,7 +153,6 @@ export default function AchievementsPage() {
             <div className="kicker">{t('ach.yearsKicker')}</div>
             <h2 className="panel-title">{t('ach.yearsTitle')}</h2>
           </div>
-          <span className="mono-dim">{t('ach.byYear')}</span>
         </div>
         <div className="years-layout">
           <div className="years-chart">
@@ -177,7 +174,6 @@ export default function AchievementsPage() {
               <span className="v">{fmtInt(avgPerYear)}</span>
               <span className="s">{t('ach.avgYearSub')}</span>
             </div>
-            <p className="note">{t('ach.yearsNote')}</p>
           </aside>
         </div>
 

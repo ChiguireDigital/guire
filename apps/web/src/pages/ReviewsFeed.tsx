@@ -113,7 +113,6 @@ export default function ReviewsFeed() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{t('feed.kicker')}</div>
           <h1 className="mast-title">{t('feed.title')}</h1>
           <p className="mast-sub">{t('feed.sub')}</p>
         </div>
@@ -194,7 +193,7 @@ export default function ReviewsFeed() {
                   </div>
                   <div className="feed-card-body">
                     <h2 className="feed-game">{r.gameName}</h2>
-                    {r.text ? <p className="feed-text">{r.text}</p> : <p className="feed-text is-empty">{t('feed.noText')}</p>}
+                    {r.text ? <p className="feed-text">{r.text}</p> : null}
                     <div className="feed-foot">
                       <span className="feed-when">
                         {timeAgo(r.updatedAt, t)}<i className="dot" />

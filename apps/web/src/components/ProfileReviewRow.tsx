@@ -17,7 +17,7 @@ export default function ProfileReviewRow({ review }: { review: any }) {
           <div className="pf-rev-title">{review.gameName}</div>
           <span className="pf-rev-date">{timeAgo(review.updatedAt, t)}</span>
         </div>
-        {review.text ? <p className="pf-rev-text">{review.text}</p> : <p className="pf-rev-empty">{t('feed.noText')}</p>}
+        {review.text ? <p className="pf-rev-text">{review.text}</p> : null}
         <div className="pf-rev-foot">
           <span>{originLabel}</span>
           <span>·</span>

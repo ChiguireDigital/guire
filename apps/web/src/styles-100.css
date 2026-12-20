@@ -254,7 +254,7 @@ body.widget-body #root { min-height: 0; }
 .review-textarea::placeholder, .ch-textarea::placeholder { color: var(--faint); }
 .review-form-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
 .review-hint { font-family: var(--font-mono); font-size: 10px; color: var(--faint); }
-.review-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.review-actions { display: flex; gap: 6px; flex-wrap: wrap; margin-left: auto; }
 .review-delete { color: #E08A96; border-color: rgba(224, 108, 117, .28); }
 .review-delete:hover:not(:disabled) { background: rgba(224, 108, 117, .1); border-color: rgba(224, 108, 117, .5); }
 .reviews-list-wrap { min-width: 0; }

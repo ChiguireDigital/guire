@@ -81,7 +81,6 @@ export default function FriendsPage() {
         <div>
           <div className="kicker">{t('friends.kicker')}</div>
           <h1 className="mast-title">{t('friends.title')}</h1>
-          <p className="mast-sub">{t('friends.sub')}</p>
         </div>
         <div className="mast-side">
           <span className="tag">{t('friends.tag', { n: d.count })}</span>
@@ -92,7 +91,6 @@ export default function FriendsPage() {
         <div className="led-cell">
           <span className="k">{t('friends.kpiFriends')}</span>
           <span className="v">{d.count}</span>
-          <span className="s">{t('friends.kpiFriendsSub')}</span>
         </div>
         <div className="led-cell">
           <span className="k">{t('friends.kpiOldest')}</span>
@@ -106,7 +104,6 @@ export default function FriendsPage() {
           <div>
             <div className="kicker">{t('friends.rosterKicker', { shown: friends.length, total: d.count })}</div>
             <h2 className="panel-title">{t('friends.rosterTitle')}</h2>
-            <p className="panel-sub">{t('friends.rosterSub')}</p>
           </div>
           <div className="roster-tools">
             <button type="button" className="btn btn-ghost btn-sm" onClick={refreshFriendsList} disabled={refreshing} title={t('friends.refreshHint')}>
@@ -185,7 +182,6 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
           <div>
             <div className="kicker">{t('friends.compareKicker')}</div>
             <h2 className="cmp-title">{t('friends.compareTitle', { name: friendName })}</h2>
-            <p className="cmp-lead">{t('friends.compareLead')}</p>
           </div>
           <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         </div>

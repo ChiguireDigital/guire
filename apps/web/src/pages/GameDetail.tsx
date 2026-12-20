@@ -262,7 +262,6 @@ export default function GameDetail() {
           <aside className="panel plan-panel" ref={planRef} id="plan">
             <div className="panel-head">
               <div>
-                <div className="kicker">{t('detail.planKicker')}</div>
                 <h2 className="panel-title">{t('detail.planTitle')}</h2>
               </div>
               <span className="tag gold">{t('detail.planLeft', { n: plan.length })}</span>
@@ -384,7 +383,6 @@ export default function GameDetail() {
         <section className="panel cards-panel">
           <div className="panel-head cards-head">
             <div>
-              <div className="kicker">{t('cards.kicker')}</div>
               <h2 className="panel-title">{t('cards.title')}</h2>
               <p className="panel-sub">
                 {tcards ? t('cards.sub', { owned: tcards.owned, total: tcards.total }) : t('cards.unavailableSub')}
@@ -429,9 +427,7 @@ export default function GameDetail() {
       <section className="panel reviews-panel">
         <div className="panel-head">
           <div>
-            <div className="kicker">{t('reviews.kicker')}</div>
             <h2 className="panel-title">{t('reviews.title')}</h2>
-            <p className="panel-sub">{t('reviews.sub')}</p>
           </div>
           {rev.summary?.count > 0 && (
             <span className="tag gold"><Star size={10} fill="currentColor" /> {t('reviews.summaryTag', { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
@@ -465,7 +461,6 @@ export default function GameDetail() {
                   placeholder={t('reviews.textPlaceholder')} aria-label={t('reviews.textAria')}
                 />
                 <div className="review-form-foot">
-                  <span className="review-hint">{t('reviews.decimalHint')}</span>
                   <div className="review-actions">
                     {myReview && (
                       <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={removeReview} disabled={reviewSaving}>

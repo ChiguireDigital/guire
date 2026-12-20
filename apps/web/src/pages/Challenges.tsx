@@ -97,7 +97,6 @@ export default function ChallengesPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{t('challenges.kicker')}</div>
           <h1 className="mast-title">{t('challenges.title')}</h1>
           <p className="mast-sub">{t('challenges.sub')}</p>
         </div>
@@ -313,7 +312,6 @@ function TrophyModal({ challenge: c, onClose }: { challenge: any; onClose: () =>
     <div className="overlay trophy-overlay" onClick={onClose}>
       <div className="modal trophy-modal" role="dialog" aria-modal="true" aria-labelledby="trophy-pop-title" onClick={(e) => e.stopPropagation()}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
-        <div className="kicker gold trophy-pop-kicker"><Trophy size={11} /> {isPlatinum ? t('challenges.trophyPopKickerPlat') : t('challenges.trophyPopKicker')}</div>
         <div className="trophy-pop-head">
           <div className="trophy-pop-icon">
             {isPlatinum

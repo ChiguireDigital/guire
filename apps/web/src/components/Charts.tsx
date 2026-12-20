@@ -133,7 +133,6 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
         >
           <div className="plat-pop-head">
             <div>
-              <div className="pp-kicker">{t('charts.popKicker')}</div>
               <div className="plat-pop-title">{t('charts.popTitle', { year: open.year })}</div>
             </div>
             <span className="plat-pop-count">{open.games.length}</span>

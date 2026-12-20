@@ -27,13 +27,6 @@ function currentMonth(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
-function statusKey(status: string): string {
-  if (status === 'active') return 'goals.statusActive';
-  if (status === 'upcoming') return 'goals.statusUpcoming';
-  if (status === 'done') return 'goals.statusDone';
-  return 'goals.statusMissed';
-}
-
 function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () => void; onSaved: (goals: any[]) => void }) {
   const { t } = useI18n();
   const { toast } = useApp();
@@ -145,7 +138,6 @@ export default function GoalsPage() {
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{t('goals.kicker')}</div>
           <h1 className="mast-title">{t('goals.title')}</h1>
           <p className="mast-sub">{t('goals.sub')}</p>
         </div>
@@ -174,7 +166,6 @@ export default function GoalsPage() {
               <article key={g.id} className={`goal-card status-${g.status}`}>
                 <div className="goal-head">
                   <div className="goal-heading">
-                    <span className={`goal-status ${g.status}`}>{t(statusKey(g.status))}</span>
                     <h2 className="goal-title">{g.title}</h2>
                     <div className="goal-period">{fmtMonth(g.startMonth)} – {fmtMonth(g.endMonth)}</div>
                   </div>
@@ -187,7 +178,6 @@ export default function GoalsPage() {
                 <div className="goal-progress">
                   <div className="goal-numbers">
                     <b>{fmtInt(g.completedCount)}<span> / {fmtInt(g.targetCount)}</span></b>
-                    <span className="goal-progress-label">{t('goals.progress', { done: g.completedCount, target: g.targetCount })}</span>
                   </div>
                   <div className="goal-pct">{g.pct}%</div>
                 </div>
@@ -220,9 +210,7 @@ export default function GoalsPage() {
                         );
                       })}
                     </div>
-                  ) : (
-                    <p className="goal-games-empty">{t('goals.gamesEmpty')}</p>
-                  )}
+                  ) : null}
                 </div>
               </article>
             );
