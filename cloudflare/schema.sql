@@ -183,3 +183,36 @@ CREATE TABLE IF NOT EXISTS profile_covers (
   offset_y REAL NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
+
+-- Personal collection sync (Worker 1.5.11): personal library and external games across devices.
+-- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale entries.
+CREATE TABLE IF NOT EXISTS collection_entries (
+  steamid TEXT NOT NULL,
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  external INTEGER NOT NULL DEFAULT 1,
+  steam_appid INTEGER,
+  igdb_id INTEGER,
+  name TEXT NOT NULL DEFAULT '',
+  cover_url TEXT,
+  header_url TEXT,
+  icon_url TEXT,
+  release_year INTEGER,
+  genres TEXT NOT NULL DEFAULT '[]',
+  platforms TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  source_url TEXT,
+  status TEXT NOT NULL DEFAULT 'played',
+  rating REAL,
+  review TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  platform TEXT,
+  hours REAL,
+  completed_date TEXT,
+  completed_month_only INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, source, source_id, external)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_steamid_updated ON collection_entries(steamid, updated_at);

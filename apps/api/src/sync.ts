@@ -1,5 +1,6 @@
 import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
-import { syncCloudPlaytime, hasCloudSync } from './cloud.ts';
+import { syncCloudPlaytime, syncCloudCollection, hasCloudSync } from './cloud.ts';
+import { recordCollectionTombstone } from './collection.ts';
 import { getLocalSteamContext } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
@@ -264,8 +265,10 @@ function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set
     const ownedRow = get("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid) as any;
     if (ownedRow) {
       const copyRow = get("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1", userId, sid) as any;
+      const tombstoneAt = Math.max(nowSec(), Number(ownedRow.updated_at || 0) + 1);
       if (!copyRow) {
-        run("UPDATE collection_entries SET external = 1 WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid);
+        run("UPDATE collection_entries SET external = 1, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", tombstoneAt, userId, sid);
+        recordCollectionTombstone(userId, 'steam', sid, false, tombstoneAt);
       } else {
         const notes = [copyRow.notes, ownedRow.notes].map((x) => String(x || '').trim()).filter(Boolean)
           .filter((x, i, arr) => arr.indexOf(x) === i).join('\n\n').slice(0, 2000);
@@ -274,11 +277,13 @@ function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set
         const status = copyRow.status && copyRow.status !== 'played' ? copyRow.status : (ownedRow.status || copyRow.status || 'played');
         const completedDate = copyRow.completed_date || ownedRow.completed_date || null;
         const completedMonthOnly = copyRow.completed_date ? copyRow.completed_month_only : (ownedRow.completed_date ? ownedRow.completed_month_only : 0);
+        const copyStamp = Math.max(tombstoneAt, Number(copyRow.updated_at || 0) + 1);
         run(
           "UPDATE collection_entries SET notes = ?, review = ?, rating = ?, status = ?, completed_date = ?, completed_month_only = ?, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1",
-          notes, review || '', rating, status, completedDate, completedMonthOnly ? 1 : 0, Number(ownedRow.updated_at || 0), userId, sid
+          notes, review || '', rating, status, completedDate, completedMonthOnly ? 1 : 0, copyStamp, userId, sid
         );
         run("DELETE FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid);
+        recordCollectionTombstone(userId, 'steam', sid, false, copyStamp);
       }
     }
     run('DELETE FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
@@ -801,9 +806,10 @@ async function runSync(userId: number) {
     userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
   );
 
-  // 9. Cloud: canonical totals and play events shared across devices
+  // 9. Cloud: canonical totals, play events and personal collection shared across devices
   setSync(userId, 'running', 97, 'Syncing with the cloud…');
   await syncPlaytimeToCloud(userId, steamid, merge);
+  await syncCloudCollection(userId).catch(() => false);
   await sleep(50);
 }
 
@@ -905,8 +911,9 @@ export async function lightSync(userId: number): Promise<boolean> {
        ON CONFLICT(user_id, date) DO UPDATE SET total_minutes = excluded.total_minutes, game_count = excluded.game_count, achievements_unlocked = excluded.achievements_unlocked, library_value_cents = excluded.library_value_cents`,
       userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
     );
-    // Cloud: merges playtime deltas with other devices before returning the dashboard.
+    // Cloud: merges playtime deltas and the personal collection with other devices.
     await syncPlaytimeToCloud(userId, steamid, merge);
+    await syncCloudCollection(userId).catch(() => false);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
     // Quietly refresh legacy Spanish metadata rows to English (background, does not block this sync).
     queueStaleDetailRefresh(userId);

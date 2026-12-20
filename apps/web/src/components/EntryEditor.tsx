@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, Check, ExternalLink, Loader2, Lock, Trash2, X } from 'lucide-react';
+import { AlertCircle, Check, Cloud, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
 import { api } from '../api';
 import { openExternal } from '../external';
 import { useI18n } from '../i18n';
@@ -180,7 +180,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
           </div>
         </div>
 
-        <p className="entry-lead">{t('collection.modalLead')} <span className="entry-private"><Lock size={11} /> {t('collection.privateHint')}</span></p>
+        <p className="entry-lead">{t('collection.modalLead')} <span className="entry-private"><Cloud size={11} /> {t('collection.privateHint')}</span></p>
 
         <form className="entry-form" onSubmit={save}>
           {showPlatformHours ? (

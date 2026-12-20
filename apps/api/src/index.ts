@@ -18,6 +18,7 @@ import {
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
+  ensureCloudCollectionFresh, kickCloudCollectionSync,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -1204,10 +1205,11 @@ app.get('/api/live', async (c) => {
 });
 
 // ---------- games ----------
-app.get('/api/games', (c) => {
+app.get('/api/games', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
+  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
   const pricing = pricingOfUser(user);
   const pm = progressMap(userId);
   const rows = all(
@@ -1424,9 +1426,10 @@ app.get('/api/games/:appid/cards', async (c) => {
 });
 
 // ---------- goals / metas (0.15.0) ----------
-app.get('/api/goals', (c) => {
+app.get('/api/goals', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  await ensureCloudCollectionFresh(Number(user.id), 0).catch(() => {});
   return c.json({ ok: true, goals: listGoals(Number(user.id)) });
 });
 
@@ -1469,10 +1472,12 @@ app.delete('/api/goals/:id', (c) => {
 });
 
 // ---------- personal collection + global catalog (0.14.0) ----------
-app.get('/api/collection', (c) => {
+app.get('/api/collection', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  const entries = listCollection(Number(user.id));
+  const userId = Number(user.id);
+  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
+  const entries = listCollection(userId);
   return c.json({ ok: true, entries, externalCount: entries.filter((e) => e.external).length });
 });
 
@@ -1481,12 +1486,14 @@ app.put('/api/collection/:source/:sourceId', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const entry = upsertCollectionEntry(Number(user.id), {
+    const userId = Number(user.id);
+    const entry = upsertCollectionEntry(userId, {
       ...body,
       source: c.req.param('source'),
       sourceId: c.req.param('sourceId'),
     });
-    return c.json({ ok: true, entry, entries: listCollection(Number(user.id)) });
+    kickCloudCollectionSync(userId);
+    return c.json({ ok: true, entry, entries: listCollection(userId) });
   } catch (e: any) {
     if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -1498,8 +1505,10 @@ app.post('/api/collection', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const entry = upsertCollectionEntry(Number(user.id), body);
-    return c.json({ ok: true, entry, entries: listCollection(Number(user.id)) });
+    const userId = Number(user.id);
+    const entry = upsertCollectionEntry(userId, body);
+    kickCloudCollectionSync(userId);
+    return c.json({ ok: true, entry, entries: listCollection(userId) });
   } catch (e: any) {
     if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -1510,10 +1519,12 @@ app.delete('/api/collection/:source/:sourceId', (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   try {
+    const userId = Number(user.id);
     const extRaw = c.req.query('external');
     const ext = extRaw === '1' || extRaw === 'true' ? true : extRaw === '0' || extRaw === 'false' ? false : undefined;
-    const deleted = deleteCollectionEntry(Number(user.id), c.req.param('source'), c.req.param('sourceId'), ext);
-    return c.json({ ok: true, deleted, entries: listCollection(Number(user.id)) });
+    const deleted = deleteCollectionEntry(userId, c.req.param('source'), c.req.param('sourceId'), ext);
+    if (deleted) kickCloudCollectionSync(userId);
+    return c.json({ ok: true, deleted, entries: listCollection(userId) });
   } catch (e: any) {
     if (e instanceof CollectionError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -2194,6 +2205,7 @@ app.post('/api/import/apply', async (c) => {
   const body: any = await c.req.json().catch(() => ({}));
   try {
     const result = applyImport(uid, body);
+    if (result.imported > 0) kickCloudCollectionSync(uid);
     return c.json({ ...result, entries: listCollection(uid), goals: listGoals(uid) });
   } catch (e: any) {
     if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);

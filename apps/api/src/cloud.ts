@@ -130,6 +130,232 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
   }
 }
 
+// ---------- Personal collection sync (library + external games across devices) ----------
+
+function cloudJsonArray(value: any): string[] {
+  let arr: any = value;
+  if (typeof value === 'string') {
+    try { arr = JSON.parse(value); } catch { arr = []; }
+  }
+  return Array.isArray(arr) ? arr.map((x) => String(x)).filter(Boolean) : [];
+}
+
+function cloudCollectionPayload(row: any): any {
+  return {
+    source: row.source === 'igdb' ? 'igdb' : 'steam',
+    sourceId: String(row.source_id),
+    external: !!Number(row.external),
+    steamAppid: row.steam_appid != null ? Number(row.steam_appid) : null,
+    igdbId: row.igdb_id != null ? Number(row.igdb_id) : null,
+    name: String(row.name || ''),
+    coverImage: row.cover_url || null,
+    headerImage: row.header_url || null,
+    iconUrl: row.icon_url || null,
+    releaseYear: row.release_year != null ? Number(row.release_year) : null,
+    genres: cloudJsonArray(row.genres),
+    platforms: cloudJsonArray(row.platforms),
+    summary: String(row.summary || ''),
+    sourceUrl: row.source_url || null,
+    status: String(row.status || 'played'),
+    rating: row.rating != null ? Number(row.rating) : null,
+    review: String(row.review || ''),
+    notes: String(row.notes || ''),
+    platform: String(row.platform || ''),
+    hours: row.hours != null ? Number(row.hours) : null,
+    completedDate: row.completed_date || null,
+    completedMonthOnly: !!Number(row.completed_month_only),
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+function normalizeCloudCollectionEntry(raw: any): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
+  const sourceId = String(raw.sourceId ?? '').trim();
+  const name = String(raw.name ?? '').trim().slice(0, 200);
+  if (!source || !/^\d+$/.test(sourceId) || !name) return null;
+  const updatedAt = Math.trunc(Number(raw.updatedAt || 0));
+  if (!Number.isFinite(updatedAt) || updatedAt < 1) return null;
+  const numOrNull = (v: any) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+  return {
+    source, sourceId,
+    external: !!raw.external,
+    steamAppid: numOrNull(raw.steamAppid),
+    igdbId: numOrNull(raw.igdbId),
+    name,
+    coverImage: raw.coverImage ? String(raw.coverImage) : null,
+    headerImage: raw.headerImage ? String(raw.headerImage) : null,
+    iconUrl: raw.iconUrl ? String(raw.iconUrl) : null,
+    releaseYear: numOrNull(raw.releaseYear),
+    genres: Array.isArray(raw.genres) ? raw.genres.map((x: any) => String(x)).filter(Boolean) : [],
+    platforms: Array.isArray(raw.platforms) ? raw.platforms.map((x: any) => String(x)).filter(Boolean) : [],
+    summary: String(raw.summary || ''),
+    sourceUrl: raw.sourceUrl ? String(raw.sourceUrl) : null,
+    status: String(raw.status || 'played'),
+    rating: numOrNull(raw.rating),
+    review: String(raw.review || ''),
+    notes: String(raw.notes || ''),
+    platform: String(raw.platform || ''),
+    hours: numOrNull(raw.hours),
+    completedDate: raw.completedDate ? String(raw.completedDate) : null,
+    completedMonthOnly: !!raw.completedMonthOnly,
+    createdAt: Math.max(0, Math.trunc(Number(raw.createdAt || 0))),
+    updatedAt,
+  };
+}
+
+function normalizeCloudCollectionTombstone(raw: any): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
+  const sourceId = String(raw.sourceId ?? '').trim();
+  const deletedAt = Math.trunc(Number(raw.deletedAt || 0));
+  if (!source || !/^\d+$/.test(sourceId) || !Number.isFinite(deletedAt) || deletedAt < 1) return null;
+  return { source, sourceId, external: !!raw.external, deletedAt };
+}
+
+const LOCAL_COLLECTION_UPSERT = `INSERT INTO collection_entries (
+  user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
+  release_year, genres, platforms, summary, source_url, external, status, rating, review, notes, platform, hours,
+  completed_date, completed_month_only, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET
+  steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
+  cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
+  release_year = excluded.release_year, genres = excluded.genres, platforms = excluded.platforms,
+  summary = excluded.summary, source_url = excluded.source_url, status = excluded.status,
+  rating = excluded.rating, review = excluded.review, notes = excluded.notes, platform = excluded.platform,
+  hours = excluded.hours, completed_date = excluded.completed_date, completed_month_only = excluded.completed_month_only,
+  created_at = excluded.created_at, updated_at = excluded.updated_at`;
+
+const collectionSyncStates = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
+const lastCollectionSyncAt = new Map<number, number>();
+
+async function doSyncCloudCollection(userId: number): Promise<boolean> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return false;
+  try {
+    const entries = all('SELECT * FROM collection_entries WHERE user_id = ?', userId).map(cloudCollectionPayload);
+    const tombstones = all('SELECT * FROM collection_tombstones WHERE user_id = ?', userId).map((r: any) => ({
+      source: r.source === 'igdb' ? 'igdb' : 'steam', sourceId: String(r.source_id), external: !!Number(r.external), deletedAt: Number(r.deleted_at || 0),
+    }));
+    const res = await fetch(CLOUD_URL + '/sync/collection', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      body: JSON.stringify({ entries, tombstones }),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      console.warn('[cloud] token revoked; sign-in is required again');
+      return false;
+    }
+    if (!res.ok) {
+      console.warn('[cloud] collection sync failed:', res.status);
+      return false;
+    }
+    const j: any = await res.json();
+    if (!j?.ok) return false;
+    const remoteEntries = Array.isArray(j.entries) ? j.entries : [];
+    const remoteTombstones = Array.isArray(j.tombstones) ? j.tombstones : [];
+    let changed = 0;
+    tx(() => {
+      for (const raw of remoteEntries) {
+        const e = normalizeCloudCollectionEntry(raw);
+        if (!e) continue;
+        const ext = e.external ? 1 : 0;
+        const localRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, e.source, e.sourceId, ext) as any;
+        const localTomb = get('SELECT deleted_at FROM collection_tombstones WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, e.source, e.sourceId, ext) as any;
+        if (localTomb && Number(localTomb.deleted_at || 0) > e.updatedAt) continue;
+        if (localRow && Number(localRow.updated_at || 0) > e.updatedAt) continue;
+        if (!e.createdAt) e.createdAt = Number(localRow?.created_at || 0) || nowSec();
+        const same = !!localRow && cloudCollectionPayload(localRow).updatedAt === e.updatedAt
+          && JSON.stringify(cloudCollectionPayload(localRow)) === JSON.stringify(e);
+        if (!same) {
+          run(
+            LOCAL_COLLECTION_UPSERT,
+            userId, e.source, e.sourceId, e.steamAppid, e.igdbId, e.name, e.coverImage, e.headerImage, e.iconUrl,
+            e.releaseYear, JSON.stringify(e.genres), JSON.stringify(e.platforms), e.summary, e.sourceUrl,
+            ext, e.status, e.rating, e.review, e.notes, e.platform, e.hours,
+            e.completedDate, e.completedMonthOnly ? 1 : 0, e.createdAt, e.updatedAt
+          );
+          changed++;
+        }
+        if (localTomb) {
+          run('DELETE FROM collection_tombstones WHERE user_id = ? AND source = ? AND source_id = ? AND external = ? AND deleted_at <= ?', userId, e.source, e.sourceId, ext, e.updatedAt);
+        }
+      }
+      for (const raw of remoteTombstones) {
+        const t = normalizeCloudCollectionTombstone(raw);
+        if (!t) continue;
+        const ext = t.external ? 1 : 0;
+        const localRow = get('SELECT updated_at FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, t.source, t.sourceId, ext) as any;
+        if (localRow && Number(localRow.updated_at || 0) <= t.deletedAt) {
+          run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, t.source, t.sourceId, ext);
+          changed++;
+        }
+        // Keep remote tombstones locally as version markers: a future re-add on this device must get a
+        // strictly newer updatedAt than the deletion (otherwise another device's deletion would win).
+        run(
+          `INSERT INTO collection_tombstones (user_id, source, source_id, external, deleted_at) VALUES (?, ?, ?, ?, ?)
+           ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET deleted_at = MAX(collection_tombstones.deleted_at, excluded.deleted_at)`,
+          userId, t.source, t.sourceId, ext, t.deletedAt
+        );
+      }
+    });
+    lastCollectionSyncAt.set(userId, Date.now());
+    if (changed > 0) console.log(`[cloud] collection synced (${changed} local changes)`);
+    return true;
+  } catch (e: any) {
+    console.warn('[cloud] collection sync error:', e?.message || e);
+    return false;
+  }
+}
+
+/**
+ * Pushes local collection entries/tombstones and applies the merged cloud result (LWW by updatedAt).
+ * Concurrent callers share the in-flight loop; a caller arriving while it runs queues one extra pass
+ * so changes committed mid-sync are included.
+ */
+export async function syncCloudCollection(userId: number): Promise<boolean> {
+  const existing = collectionSyncStates.get(userId);
+  if (existing) {
+    existing.queued = true;
+    return existing.promise;
+  }
+  const state: { queued: boolean; promise: Promise<boolean> } = { queued: false, promise: Promise.resolve(false) };
+  state.promise = (async () => {
+    let ok = false;
+    do {
+      state.queued = false;
+      ok = await doSyncCloudCollection(userId);
+    } while (ok && state.queued);
+    return ok;
+  })().finally(() => {
+    if (collectionSyncStates.get(userId) === state) collectionSyncStates.delete(userId);
+  });
+  collectionSyncStates.set(userId, state);
+  return state.promise;
+}
+
+/** Fire-and-forget collection sync after local collection edits (light sync retries if offline). */
+export function kickCloudCollectionSync(userId: number): void {
+  if (!CLOUD_URL || !hasCloudSync(userId)) return;
+  void syncCloudCollection(userId).catch(() => false);
+}
+
+/** Ensures the local collection is reasonably fresh before serving collection-dependent reads. */
+export async function ensureCloudCollectionFresh(userId: number, maxAgeSec = 10): Promise<void> {
+  if (!CLOUD_URL || !hasCloudSync(userId)) return;
+  const existing = collectionSyncStates.get(userId);
+  if (existing) {
+    await existing.promise.catch(() => false);
+    return;
+  }
+  if (Date.now() - (lastCollectionSyncAt.get(userId) || 0) < maxAgeSec * 1000) return;
+  await syncCloudCollection(userId).catch(() => false);
+}
+
 /** Revokes this device's cloud token (on local sign-out). Removes the local link if the cloud confirms or the token is already invalid. */
 export async function revokeCloudToken(userId: number): Promise<boolean> {
   const sync = getCloudSync(userId);

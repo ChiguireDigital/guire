@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 4;
+const SCHEMA_VERSION = 5;
 
 function backupBeforeUpgrade(): void {
   try {
@@ -294,6 +294,14 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   PRIMARY KEY (user_id, source, source_id, external)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_user_external ON collection_entries(user_id, external);
+CREATE TABLE IF NOT EXISTS collection_tombstones (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  external INTEGER NOT NULL DEFAULT 1,
+  deleted_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, source, source_id, external)
+);
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

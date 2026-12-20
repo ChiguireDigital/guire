@@ -258,6 +258,7 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
 
   const existingRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external) as any;
   const existing = existingRow ? mapCollectionRow(existingRow) : null;
+  const tombstoneRow = get('SELECT deleted_at FROM collection_tombstones WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external) as any;
   const base = source === 'steam' ? baseSteamGame(Number(sourceId)) : null;
 
   let name = safeText(payload?.name, 200) || existing?.name || (base?.name ? safeText(base.name, 200) : '');
@@ -291,7 +292,9 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     completedMonthOnly = c.completedMonthOnly;
   }
 
-  const now = nowSec();
+  // Strictly newer than the previous version and any local deletion tombstone so the entry wins
+  // last-write-wins on Güire Cloud even after a quick delete + re-add within the same second.
+  const now = Math.max(nowSec(), Number(existing?.updatedAt || 0) + 1, Number(tombstoneRow?.deleted_at || 0) + 1);
   run(
     `INSERT INTO collection_entries (
        user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
@@ -310,22 +313,42 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     releaseYear, JSON.stringify(genres), JSON.stringify(platforms), summary, sourceUrl, external,
     status, rating, review, notes, platform, hours, completedDate, completedMonthOnly ? 1 : 0, now, now
   );
+  if (tombstoneRow) {
+    run('DELETE FROM collection_tombstones WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external);
+  }
   return getCollectionEntry(userId, source, sourceId, !!external)!;
+}
+
+/** Records a local deletion/removal so Güire Cloud can propagate it to the user's other devices. */
+export function recordCollectionTombstone(userId: number, source: string, sourceId: string, external: boolean, deletedAt?: number): void {
+  const sid = String(sourceId);
+  const src = source === 'igdb' ? 'igdb' : 'steam';
+  const at = Math.max(1, Math.trunc(Number(deletedAt) || nowSec()));
+  run(
+    `INSERT INTO collection_tombstones (user_id, source, source_id, external, deleted_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET deleted_at = MAX(collection_tombstones.deleted_at, excluded.deleted_at)`,
+    userId, src, sid, external ? 1 : 0, at
+  );
 }
 
 export function deleteCollectionEntry(userId: number, source: string, sourceId: string, external?: boolean): boolean {
   if (source !== 'steam' && source !== 'igdb') throw new CollectionError('Invalid collection source', 400);
   const sid = String(sourceId);
   if (!/^\d+$/.test(sid)) throw new CollectionError('Invalid game id', 400);
-  if (external === true || external === false) {
-    const res = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sid, external ? 1 : 0);
-    return Number((res as any)?.changes || 0) > 0;
-  }
+  const deleteOne = (ext: boolean): boolean => {
+    const row = get('SELECT * FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sid, ext ? 1 : 0) as any;
+    if (!row) return false;
+    const res = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sid, ext ? 1 : 0);
+    if (Number((res as any)?.changes || 0) > 0) {
+      recordCollectionTombstone(userId, source, sid, ext, Math.max(nowSec(), Number(row.updated_at || 0) + 1));
+      return true;
+    }
+    return false;
+  };
+  if (external === true || external === false) return deleteOne(external);
   // Legacy clients without ?external: remove the external entry if present, otherwise the owned note.
-  const ext = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = 1', userId, source, sid);
-  if (Number((ext as any)?.changes || 0) > 0) return true;
-  const own = run('DELETE FROM collection_entries WHERE user_id = ? AND source = ? AND source_id = ? AND external = 0', userId, source, sid);
-  return Number((own as any)?.changes || 0) > 0;
+  if (deleteOne(true)) return true;
+  return deleteOne(false);
 }
 
 // ---------- Catalog: IGDB (global, via Worker) + Steam store search ----------
