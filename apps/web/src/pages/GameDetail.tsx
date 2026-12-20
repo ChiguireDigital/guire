@@ -52,6 +52,7 @@ export default function GameDetail() {
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
+  const [achGroupSel, setAchGroupSel] = useState<string | null>(null);
   const planRef = useRef<HTMLDivElement>(null);
   const wantPlan = params.get('plan') === '1';
   const goBack = () => {
@@ -95,6 +96,7 @@ export default function GameDetail() {
     setD(cached);
     setErr(null);
     setExpanded(false);
+    setAchGroupSel(null);
     setChallengeOpen(false);
     setCards(cached?.tradingCards || null);
     setCardsLoading(false);
@@ -177,12 +179,22 @@ export default function GameDetail() {
   const ug = d.userGame;
   const comp = d.completion;
   const ach = d.achievements || [];
+  const groups: any[] = (d.achievementGroups || []).filter((gr: any) => Number(gr.total || 0) > 0);
+  const isGrouped = groups.length > 1;
+  const validGroupKeys = new Set(groups.map((gr: any) => String(gr.id)));
+  const activeGroupKey = isGrouped
+    ? (achGroupSel && (achGroupSel === 'all' || validGroupKeys.has(achGroupSel)) ? achGroupSel : String(groups[0].id))
+    : 'all';
+  const scopedAch = activeGroupKey === 'all' ? ach : ach.filter((a: any) => Number(a.groupId || 0) === Number(activeGroupKey));
+  const scopedEarned = scopedAch.filter((a: any) => a.unlocked).length;
+  const scopedPct = scopedAch.length > 0 ? Math.round((scopedEarned / scopedAch.length) * 1000) / 10 : 0;
+  const pending = Math.max(0, scopedAch.length - scopedEarned);
+  const visible = expanded ? scopedAch : scopedAch.slice(0, 10);
   const plan = d.plan || [];
-  const visible = expanded ? ach : ach.slice(0, 10);
   const hasPlan = comp && plan.length > 0;
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
   const heroSources = [g.heroImage, steamHeroUrl(g.appid), g.coverImage, g.headerImage];
-  const pending = Math.max(0, ach.length - (comp?.earned ?? 0));
+  const groupLabel = (gr: any) => gr.id === 0 && !gr.isDlc ? t('detail.baseGame') : (gr.name || t('detail.dlcTag'));
   const tcards = cards;
   const cardsPct = tcards && tcards.total ? Math.round((tcards.owned / tcards.total) * 100) : 0;
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
@@ -283,19 +295,55 @@ export default function GameDetail() {
           <div className="panel-head">
             <div>
               <div className="kicker">{t('detail.collectionKicker')}</div>
-              <h2 className="panel-title">{t('detail.achievementsTitle')} {ach.length > 0 ? <span className="pt-count">({ach.length})</span> : null}</h2>
+              <h2 className="panel-title">{t('detail.achievementsTitle')} {scopedAch.length > 0 ? <span className="pt-count">({scopedAch.length})</span> : null}</h2>
             </div>
             <div className="ach-head-meta">
-              {ach.length > 0 && (
+              {scopedAch.length > 0 && (
                 <span className="mono-dim">
                   {pending === 1
-                    ? t('detail.unlockedMeta', { earned: comp?.earned ?? 0, pending })
-                    : t('detail.unlockedMetaMany', { earned: comp?.earned ?? 0, pending })}
+                    ? t('detail.unlockedMeta', { earned: scopedEarned, pending })
+                    : t('detail.unlockedMetaMany', { earned: scopedEarned, pending })}
                 </span>
               )}
-              {isPerfect ? <span className="tag gold">{t('detail.platinumTag')}</span> : comp && <span className="tag gold">{pctLabel(comp.pct)}</span>}
+              {isPerfect ? <span className="tag gold">{t('detail.platinumTag')}</span> : comp && <span className="tag gold">{pctLabel(scopedPct)}</span>}
             </div>
           </div>
+
+          {isGrouped && (
+            <div className="ach-group-tabs" role="tablist" aria-label={t('detail.achGroupsAria')}>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeGroupKey === 'all'}
+                className={`ach-group-tab ${activeGroupKey === 'all' ? 'on' : ''}`}
+                title={`${t('detail.allGroups')} · ${fmtInt(ach.length)}`}
+                onClick={() => { setAchGroupSel('all'); setExpanded(false); }}
+              >
+                <span className="agt-name">{t('detail.allGroups')}</span>
+                <span className="agt-count">{fmtInt(ach.length)}</span>
+              </button>
+              {groups.map((gr: any) => {
+                const key = String(gr.id);
+                const label = groupLabel(gr);
+                const on = activeGroupKey === key;
+                return (
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={on}
+                    key={key}
+                    className={`ach-group-tab ${on ? 'on' : ''}`}
+                    title={`${label} · ${fmtInt(gr.earned)}/${fmtInt(gr.total)} · ${pctLabel(gr.pct)}`}
+                    onClick={() => { setAchGroupSel(key); setExpanded(false); }}
+                  >
+                    {gr.isDlc && <span className="agt-dlc">{t('detail.dlcTag')}</span>}
+                    <span className="agt-name">{label}</span>
+                    <span className="agt-count">{fmtInt(gr.total)}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
           {ach.length === 0 ? (
             <Empty title={t('detail.noAchTitle')} text={t('detail.noAchText')} />
@@ -321,9 +369,9 @@ export default function GameDetail() {
                   );
                 })}
               </div>
-              {ach.length > 10 && (
+              {scopedAch.length > 10 && (
                 <button className="btn btn-ghost btn-sm ach-more" onClick={() => setExpanded((v) => !v)}>
-                  {expanded ? t('detail.seeLess') : <>{t('detail.seeAllAch', { n: ach.length })} <ArrowRight size={13} /></>}
+                  {expanded ? t('detail.seeLess') : <>{t('detail.seeAllAch', { n: scopedAch.length })} <ArrowRight size={13} /></>}
                 </button>
               )}
             </>

@@ -6,9 +6,10 @@ import { ensureGameArt, queueGameArt } from './art.ts';
 import { ensurePrices, getUserPricing } from './prices.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
-  getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails,
+  getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails, getGameAchievements,
   mapLimit, sleep,
 } from './steam.ts';
+import type { SteamGameAchievements } from './steam.ts';
 
 const running = new Set<number>();
 const lastLightPrices = new Map<number, number>();
@@ -318,8 +319,115 @@ export async function ensureAchLocale(appid: number, lang: string): Promise<void
   try { await task; } finally { achLocaleInFlight.delete(key); }
 }
 
-async function ensureAchCatalog(appid: number) {
-  const marker = `achcat:${appid}`;
+const achGroupsInFlight = new Map<string, Promise<void>>();
+
+function upsertAchievementGroups(appid: number, data: SteamGameAchievements, code: string): void {
+  const groups = [...data.groups];
+  // Group 0 is the implicit base-game set; keep a row even for games without named sets so
+  // "group structure already synced" can be checked without hitting Steam on every detail view.
+  if (!groups.some((g) => g.groupId === 0)) {
+    groups.unshift({ groupId: 0, name: '', dlcAppid: 0, archived: false, order: 0 });
+  }
+  for (const g of groups) {
+    run(
+      `INSERT INTO achievement_groups (appid, group_id, name, dlc_appid, archived, sort_order)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(appid, group_id) DO UPDATE SET
+         dlc_appid = excluded.dlc_appid,
+         archived = excluded.archived,
+         sort_order = excluded.sort_order,
+         name = CASE WHEN achievement_groups.name IS NULL OR achievement_groups.name = '' THEN excluded.name ELSE achievement_groups.name END`,
+      appid, g.groupId, g.name, g.dlcAppid, g.archived ? 1 : 0, g.order
+    );
+    if (g.name) {
+      run(
+        `INSERT INTO achievement_groups_i18n (appid, group_id, lang, name) VALUES (?, ?, ?, ?)
+         ON CONFLICT(appid, group_id, lang) DO UPDATE SET name = excluded.name`,
+        appid, g.groupId, code, g.name
+      );
+    }
+  }
+}
+
+/**
+ * Applies GetGameAchievements data to the local DB: upserts Steam Achievement Sets groups +
+ * localized group names and achievement translations for `code`, maps every catalog achievement
+ * to its group, and drops catalog rows Steam no longer returns. With replaceCatalog (English full
+ * sync) it also upserts names/descriptions/icons/global percentages into the catalog.
+ */
+function applyGameAchievements(appid: number, data: SteamGameAchievements, code: string, replaceCatalog: boolean): void {
+  const list = data.achievements;
+  const keep = new Set(list.map((a) => a.apiname));
+  tx(() => {
+    upsertAchievementGroups(appid, data, code);
+    for (const a of list) {
+      run(
+        `INSERT INTO achievements_i18n (appid, apiname, lang, display_name, description) VALUES (?, ?, ?, ?, ?)
+         ON CONFLICT(appid, apiname, lang) DO UPDATE SET display_name = excluded.display_name, description = excluded.description`,
+        appid, a.apiname, code, a.displayName || a.apiname, a.description || ''
+      );
+      if (replaceCatalog) {
+        run(
+          `INSERT INTO achievements_catalog (appid, apiname, display_name, description, hidden, icon_url, icongray_url, global_percent, group_id, archived)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT(appid, apiname) DO UPDATE SET display_name = excluded.display_name, description = excluded.description,
+             hidden = excluded.hidden, icon_url = excluded.icon_url, icongray_url = excluded.icongray_url,
+             global_percent = COALESCE(excluded.global_percent, achievements_catalog.global_percent),
+             group_id = excluded.group_id, archived = excluded.archived`,
+          appid, a.apiname, a.displayName || a.apiname, a.description || '', a.hidden ? 1 : 0,
+          achIconAbs(appid, a.icon), achIconAbs(appid, a.iconGray), a.globalPercent, a.groupId, a.archived ? 1 : 0
+        );
+      } else {
+        run('UPDATE achievements_catalog SET group_id = ?, archived = ? WHERE appid = ? AND apiname = ?', a.groupId, a.archived ? 1 : 0, appid, a.apiname);
+      }
+    }
+    if (keep.size > 0) {
+      const existing = all('SELECT apiname FROM achievements_catalog WHERE appid = ?', appid);
+      for (const row of existing) {
+        if (!keep.has(String(row.apiname))) run('DELETE FROM achievements_catalog WHERE appid = ? AND apiname = ?', appid, row.apiname);
+      }
+    }
+  });
+}
+
+/**
+ * On-demand sync for the game detail page: ensures Steam Achievement Sets structure, localized
+ * group names and localized achievement texts exist (one GetGameAchievements call per game/lang).
+ */
+export async function ensureAchGroups(appid: number, lang: string): Promise<void> {
+  const code = ACH_STEAM_LANG[lang] ? lang : 'en';
+  const key = `${appid}:${code}`;
+  const pending = achGroupsInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      const hasI18n = Number((get('SELECT COUNT(*) AS c FROM achievements_i18n WHERE appid = ? AND lang = ?', appid, code) as any)?.c || 0) > 0;
+      const hasGroups = Number((get('SELECT COUNT(*) AS c FROM achievement_groups WHERE appid = ?', appid) as any)?.c || 0) > 0;
+      let missingDlcNames = 0;
+      if (hasGroups) {
+        missingDlcNames = Number((get(
+          `SELECT COUNT(*) AS c FROM achievement_groups g
+           WHERE g.appid = ? AND g.dlc_appid > 0
+             AND NOT EXISTS (SELECT 1 FROM achievement_groups_i18n gi WHERE gi.appid = g.appid AND gi.group_id = g.group_id AND gi.lang = ?)`,
+          appid, code
+        ) as any)?.c || 0);
+      }
+      const marker = cacheGet(`achgrp:v1:${appid}:${code}`, 30 * 86400);
+      if (hasGroups && missingDlcNames === 0 && (hasI18n || marker)) return;
+      const data = await getGameAchievements(appid, ACH_STEAM_LANG[code] || 'english');
+      if (!data) return;
+      applyGameAchievements(appid, data, code, false);
+      cacheSet(`achgrp:v1:${appid}:${code}`, { fetchedAt: nowSec(), count: data.achievements.length });
+    } catch (e) {
+      console.warn('[sync] ach groups', appid, code, e);
+    }
+  })();
+  achGroupsInFlight.set(key, task);
+  try { await task; } finally { achGroupsInFlight.delete(key); }
+}
+
+export async function ensureAchCatalog(appid: number) {
+  const marker = `achcat:v2:${appid}`;
   const cached = cacheGet(marker, 30 * 86400);
   if (cached) {
     if (!cached.count) return; // the game has no achievements (already checked)
@@ -327,6 +435,14 @@ async function ensureAchCatalog(appid: number) {
     if (Number(existing?.c || 0) > 0) return;
     // The cache said there were achievements but they are missing from the table: download again
   }
+  const modern = await getGameAchievements(appid, 'english').catch(() => null);
+  if (modern) {
+    applyGameAchievements(appid, modern, 'en', true);
+    cacheSet(marker, { fetchedAt: nowSec(), count: modern.achievements.length });
+    return;
+  }
+  // Legacy fallback if the newer Web API is unavailable: schema + global percentages only.
+  // Groups will be fetched on demand by ensureAchGroups() when the detail page opens.
   const [schema, globals] = await Promise.all([getSchemaForGame(appid, 'english'), getGlobalAchievementPercentages(appid)]);
   if (schema.length) {
     tx(() => {

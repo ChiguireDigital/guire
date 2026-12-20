@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 2;
+const SCHEMA_VERSION = 3;
 
 function backupBeforeUpgrade(): void {
   try {
@@ -160,7 +160,25 @@ CREATE TABLE IF NOT EXISTS achievements_catalog (
   icon_url TEXT,
   icongray_url TEXT,
   global_percent REAL,
+  group_id INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
   PRIMARY KEY (appid, apiname)
+);
+CREATE TABLE IF NOT EXISTS achievement_groups (
+  appid INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  dlc_appid INTEGER NOT NULL DEFAULT 0,
+  archived INTEGER NOT NULL DEFAULT 0,
+  sort_order INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (appid, group_id)
+);
+CREATE TABLE IF NOT EXISTS achievement_groups_i18n (
+  appid INTEGER NOT NULL,
+  group_id INTEGER NOT NULL,
+  lang TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (appid, group_id, lang)
 );
 CREATE TABLE IF NOT EXISTS achievements_i18n (
   appid INTEGER NOT NULL,
@@ -318,6 +336,9 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
     db.exec("UPDATE collection_entries SET completed_month_only = 1 WHERE completed_date IS NOT NULL AND completed_date != '' AND substr(completed_date, 9, 2) = '01'");
   }
   db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
+  const achCols = (db.prepare('PRAGMA table_info(achievements_catalog)').all() as any[]).map((r) => r.name);
+  if (!achCols.includes('group_id')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0');
+  if (!achCols.includes('archived')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
 
   // Per-country/store prices in their own table. Old prices (always cc=pe) are preserved for PE/PEN.
   db.exec(`

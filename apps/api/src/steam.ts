@@ -112,6 +112,72 @@ export async function getGlobalAchievementPercentages(appid: number): Promise<Re
   return out;
 }
 
+export type SteamAchievementGroup = {
+  groupId: number;
+  name: string;
+  dlcAppid: number;
+  archived: boolean;
+  order: number;
+};
+
+export type SteamGameAchievement = {
+  apiname: string;
+  displayName: string;
+  description: string;
+  hidden: boolean;
+  icon: string;
+  iconGray: string;
+  globalPercent: number | null;
+  groupId: number;
+  archived: boolean;
+};
+
+export type SteamGameAchievements = {
+  achievements: SteamGameAchievement[];
+  groups: SteamAchievementGroup[];
+};
+
+/**
+ * Official Web API for achievements + Steam Achievement Sets (introduced by Steam in 2026):
+ * each achievement carries a groupid, and groups describe base-game/DLC sets (localized name,
+ * dlcappid, archived, order). Also returns icons and global unlock percentages in one call.
+ */
+export async function getGameAchievements(appid: number, language = 'english'): Promise<SteamGameAchievements | null> {
+  try {
+    const j = await fetchJson(apiUrl('/IPlayerService/GetGameAchievements/v0001/', { appid, language, format: 'json' }), {}, 2);
+    const r = j?.response;
+    if (!r || !Array.isArray(r.achievements)) return null;
+    const achievements: SteamGameAchievement[] = [];
+    for (const a of r.achievements) {
+      const apiname = String(a?.internal_name || '');
+      if (!apiname) continue;
+      const pctRaw = a?.player_percent_unlocked;
+      const pct = pctRaw === '' || pctRaw == null ? null : Number(pctRaw);
+      achievements.push({
+        apiname,
+        displayName: String(a?.localized_name || apiname),
+        description: String(a?.localized_desc || ''),
+        hidden: !!a?.hidden,
+        icon: String(a?.icon || ''),
+        iconGray: String(a?.icon_gray || ''),
+        globalPercent: pct != null && Number.isFinite(pct) ? pct : null,
+        groupId: Number(a?.groupid || 0) || 0,
+        archived: !!a?.archived,
+      });
+    }
+    const groups: SteamAchievementGroup[] = (Array.isArray(r.groups) ? r.groups : []).map((g: any) => ({
+      groupId: Number(g?.groupid || 0) || 0,
+      name: String(g?.localized_name || ''),
+      dlcAppid: Number(g?.dlcappid || 0) || 0,
+      archived: !!g?.archived,
+      order: Number(g?.order || 0) || 0,
+    }));
+    return { achievements, groups };
+  } catch {
+    return null;
+  }
+}
+
 // ---------- Store (public store endpoints; no key) ----------
 let storeNextAt = 0;
 async function storeThrottle(ms = 130) {

@@ -863,3 +863,29 @@ select.entry-input { padding-right: 6px; }
   color: var(--gold-2); font: inherit; letter-spacing: inherit; text-transform: inherit; text-decoration: underline;
 }
 .lib-reviews-note button:hover { color: var(--gold); }
+
+/* Game detail: Steam Achievement Sets tabs (base game + DLC groups) */
+.ach-group-tabs {
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden;
+  margin: 0 0 12px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.ach-group-tab {
+  appearance: none; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  height: 29px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--shell); color: var(--muted); font-family: var(--font-mono);
+  font-size: 10px; font-weight: 500; letter-spacing: .03em; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.ach-group-tab:hover { color: var(--text); border-color: var(--line-2); }
+.ach-group-tab.on { color: var(--text); border-color: var(--line-gold); background: rgba(217, 179, 108, .08); }
+.ach-group-tab:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.ach-group-tab .agt-name { max-width: 190px; overflow: hidden; text-overflow: ellipsis; }
+.ach-group-tab .agt-count { color: var(--faint); font-size: 9.5px; }
+.ach-group-tab.on .agt-count { color: var(--gold-2); }
+.ach-group-tab .agt-dlc {
+  display: inline-flex; align-items: center; height: 15px; padding: 0 4px;
+  border: 1px solid var(--line-2); border-radius: 2px; color: var(--muted);
+  font-size: 8px; font-weight: 600; letter-spacing: .06em;
+}
+.ach-group-tab.on .agt-dlc { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
