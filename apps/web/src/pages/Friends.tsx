@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { Download, GitCompareArrows, Loader2, RefreshCw, Search, Share2, Trophy, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useApp } from '../store';
@@ -21,10 +21,25 @@ export default function FriendsPage() {
   const [q, setQ] = useState('');
   const [fq, setFq] = useState('');
   const [refreshing, setRefreshing] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const compareOpenedRef = useRef<string | null>(null);
 
   useEffect(() => {
     api('/api/friends').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
   }, []);
+
+  useEffect(() => {
+    const target = params.get('compare');
+    if (!target || !d?.friends || compareOpenedRef.current === target) return;
+    const f = d.friends.find((x: any) => x.steamid === target);
+    if (!f) return;
+    compareOpenedRef.current = target;
+    void openCompare(f);
+    const next = new URLSearchParams(params);
+    next.delete('compare');
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, d]);
 
   async function refreshFriendsList() {
     setRefreshing(true);
@@ -117,9 +132,11 @@ export default function FriendsPage() {
             {friends.map((f: any, i: number) => (
               <div className="roster-row roster-item" key={f.steamid}>
                 <span className="roster-idx">{String(i + 1).padStart(2, '0')}</span>
-                <Avatar name={f.personaName} url={f.avatarUrl} size={32} />
+                <Link to={`/amigos/${f.steamid}`} className="fr-avatar-link" aria-label={t('profile.openFriend', { name: f.personaName || t('shell.steamUser') })}>
+                  <Avatar name={f.personaName} url={f.avatarUrl} size={32} />
+                </Link>
                 <div className="fr-info">
-                  <div className="fr-name">{f.personaName}</div>
+                  <Link to={`/amigos/${f.steamid}`} className="fr-name">{f.personaName}</Link>
                   <div className="fr-meta">{f.friendSince ? t('friends.since', { date: fmtDate(f.friendSince, { month: 'short', year: 'numeric' }) }) : '—'}</div>
                 </div>
                 <span className="fr-since">{f.years ? t('friends.yearsAgo', { n: f.years.toFixed(1) }) : '—'}</span>

@@ -167,3 +167,17 @@ CREATE TABLE IF NOT EXISTS game_reviews (
   PRIMARY KEY (steamid, game_key)
 );
 CREATE INDEX IF NOT EXISTS idx_game_reviews_key ON game_reviews(game_key, updated_at);
+
+-- Social profiles & reviews feed (Worker 1.5.9): per-user saved cover framing + read indexes
+CREATE INDEX IF NOT EXISTS idx_reviews_steamid_updated ON reviews(steamid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_reviews_updated ON reviews(updated_at);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_steamid_updated ON game_reviews(steamid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_updated ON game_reviews(updated_at);
+CREATE TABLE IF NOT EXISTS profile_covers (
+  steamid TEXT PRIMARY KEY,
+  cover_url TEXT NOT NULL,
+  zoom REAL NOT NULL DEFAULT 1,
+  offset_x REAL NOT NULL DEFAULT 0,
+  offset_y REAL NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);

@@ -247,6 +247,25 @@ export function deleteCloudReview(userId: number, appid: number): Promise<CloudR
 }
 
 // Social reviews for catalog/external games without a Steam appid (keyed by igdb:<id> / steam:<id>).
+export function getCloudReviewsFeed(userId: number, opts: { scope?: string; limit?: number; before?: number | null } = {}): Promise<CloudResult> {
+  const qs = new URLSearchParams();
+  if (opts.scope) qs.set('scope', opts.scope);
+  if (opts.limit) qs.set('limit', String(opts.limit));
+  if (opts.before) qs.set('before', String(opts.before));
+  return socialRequest(userId, `/social/reviews/feed?${qs.toString()}`);
+}
+
+export function getCloudProfile(userId: number, steamid: string, opts: { limit?: number; before?: number | null } = {}): Promise<CloudResult> {
+  const qs = new URLSearchParams();
+  if (opts.limit) qs.set('limit', String(opts.limit));
+  if (opts.before) qs.set('before', String(opts.before));
+  return socialRequest(userId, `/social/profile/${encodeURIComponent(steamid)}?${qs.toString()}`);
+}
+
+export function saveCloudProfileCover(userId: number, payload: { coverUrl: string; zoom: number; x: number; y: number }): Promise<CloudResult> {
+  return socialRequest(userId, '/social/profile/cover', { method: 'PUT', body: payload, timeoutMs: 10000 });
+}
+
 export function getCloudCatalogReviews(userId: number, gameKey: string): Promise<CloudResult> {
   return socialRequest(userId, `/social/reviews?gameKey=${encodeURIComponent(gameKey)}`);
 }

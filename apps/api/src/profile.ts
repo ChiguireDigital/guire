@@ -1,0 +1,445 @@
+import { all, get, cacheGet, cacheSet, nowSec } from './db.ts';
+import {
+  getCloudProfile, getCloudReviewsFeed, saveCloudProfileCover,
+  hasCloudSync,
+} from './cloud.ts';
+import { getStoreItems, storeAssetUrl, getOwnedGames } from './steam.ts';
+
+export class ProfileError extends Error {
+  status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const steamHeaderUrl = (appid: number) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`;
+const steamCoverUrl = (appid: number) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/library_600x900.jpg`;
+
+function validSteamId(value: any): boolean {
+  return /^\d{17}$/.test(String(value || ''));
+}
+
+function clampNum(v: any, min: number, max: number, fallback: number): number {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.min(max, Math.max(min, n));
+}
+
+function yearsSince(ts: any): number | null {
+  const n = Number(ts || 0);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return Math.floor((Date.now() / 1000 - n) / (365.25 * 86400) * 10) / 10;
+}
+
+export function sanitizeSteamAssetUrl(value: any): string | null {
+  const s = String(value || '').trim();
+  if (!s || s.length > 500 || !/^https:\/\/[^\s"'<>]+$/i.test(s)) return null;
+  try {
+    const host = new URL(s).hostname.toLowerCase();
+    const ok = host.endsWith('.steamstatic.com') || host.endsWith('.steampowered.com') || host.endsWith('.akamaihd.net');
+    return ok ? s : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Extracts the public Steam profile background (animated poster or static profile background image). */
+export function extractSteamProfileBackground(html: string): string | null {
+  const source = String(html || '');
+  const clean = (raw: any): string | null => {
+    const s = String(raw || '').replace(/&amp;/g, '&').replace(/\\\//g, '/').trim().replace(/^['"]|['"]$/g, '');
+    return sanitizeSteamAssetUrl(s);
+  };
+  const animated = source.match(/<div[^>]*class="[^"]*\bprofile_animated_background\b[^"]*"[^>]*>[\s\S]{0,1200}?<video[^>]*\bposter="([^"]+)"/i);
+  if (animated) {
+    const u = clean(animated[1]);
+    if (u) return u;
+  }
+  const inlineUrls: string[] = [];
+  for (const m of source.matchAll(/background-image\s*:\s*url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi)) inlineUrls.push(m[2]);
+  for (const raw of inlineUrls) {
+    const u = clean(raw);
+    if (u && /community_assets|\/images\/items\/|steamuserimages/i.test(u)) return u;
+  }
+  for (const raw of inlineUrls) {
+    const u = clean(raw);
+    if (u) return u;
+  }
+  const bgStyle = source.match(/<div[^>]*class="[^"]*\bhas_profile_background\b[^"]*"[^>]*style="([^"]+)"/i);
+  if (bgStyle) {
+    const m = bgStyle[1].match(/background-image\s*:\s*url\(\s*(['"]?)([^)'"]+)\1\s*\)/i);
+    if (m) {
+      const u = clean(m[2]);
+      if (u) return u;
+    }
+  }
+  return null;
+}
+
+/** Public Steam profile background URL with local cache (12 h for hits, 10 min for misses). */
+export async function getSteamProfileBackground(steamid: string): Promise<string | null> {
+  if (!validSteamId(steamid)) return null;
+  const key = `profilebg:v1:${steamid}`;
+  const cached = cacheGet(key, 12 * 3600);
+  if (cached?.url) return String(cached.url);
+  if (cached && nowSec() - Number(cached.fetchedAt || 0) < 600) return null;
+  let url: string | null = null;
+  try {
+    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) url = extractSteamProfileBackground(await res.text());
+  } catch { /* fall back to no cover */ }
+  cacheSet(key, { url: url || '', fetchedAt: nowSec() });
+  return url;
+}
+
+type ReviewGameMeta = { name: string; headerImage: string; coverImage: string | null };
+
+async function resolveReviewGameMeta(appids: number[]): Promise<Map<number, ReviewGameMeta>> {
+  const out = new Map<number, ReviewGameMeta>();
+  const missing: number[] = [];
+  const ids = [...new Set(appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 900000000))];
+  for (const appid of ids) {
+    const cached = cacheGet(`reviewgame:v1:${appid}`, 30 * 86400);
+    if (cached?.name && cached?.headerImage) { out.set(appid, cached); continue; }
+    const local = get('SELECT name, header_image, cover_image FROM games WHERE appid = ?', appid) as any;
+    if (local?.name) {
+      const meta: ReviewGameMeta = {
+        name: String(local.name),
+        headerImage: local.header_image || steamHeaderUrl(appid),
+        coverImage: local.cover_image || steamCoverUrl(appid),
+      };
+      out.set(appid, meta);
+      cacheSet(`reviewgame:v1:${appid}`, meta);
+      continue;
+    }
+    missing.push(appid);
+  }
+  if (missing.length) {
+    try {
+      const map = await getStoreItems(missing, { assets: true, basic: false, country: 'US', language: 'english' });
+      if (map) {
+        for (const [id, item] of map) {
+          const meta: ReviewGameMeta = {
+            name: String(item?.name || `App ${id}`),
+            headerImage: storeAssetUrl(item, 'header') || storeAssetUrl(item, 'library_hero') || steamHeaderUrl(id),
+            coverImage: storeAssetUrl(item, 'library_600x900') || storeAssetUrl(item, 'library_capsule') || steamCoverUrl(id),
+          };
+          out.set(id, meta);
+          cacheSet(`reviewgame:v1:${id}`, meta);
+        }
+      }
+    } catch { /* fall through to placeholders */ }
+    for (const id of missing) {
+      if (out.has(id)) continue;
+      const meta: ReviewGameMeta = { name: `App ${id}`, headerImage: steamHeaderUrl(id), coverImage: steamCoverUrl(id) };
+      out.set(id, meta);
+      cacheSet(`reviewgame:v1:${id}`, meta);
+    }
+  }
+  return out;
+}
+
+async function enrichReviews(reviews: any[], userId: number, mySteamid: string): Promise<any[]> {
+  const list = Array.isArray(reviews) ? reviews : [];
+  if (!list.length) return [];
+  const steamAppids = list.filter((r) => !(r.kind === 'gameKey' || r.gameKey)).map((r) => Number(r.appid));
+  const owned = new Set(all('SELECT appid FROM user_games WHERE user_id = ?', userId).map((r: any) => Number(r.appid)));
+  const meta = await resolveReviewGameMeta(steamAppids);
+  return list.map((r) => {
+    const isGameKey = r.kind === 'gameKey' || !!r.gameKey;
+    const author = {
+      steamid: String(r.steamid),
+      name: String(r.authorName || 'Steam user'),
+      avatarUrl: r.avatarUrl || null,
+      isMe: String(r.steamid) === String(mySteamid),
+    };
+    const common = {
+      rating: Math.round(Number(r.rating || 0) * 10) / 10,
+      text: String(r.text || ''),
+      author, createdAt: Number(r.createdAt || 0), updatedAt: Number(r.updatedAt || 0),
+    };
+    if (isGameKey) {
+      const gameKey = String(r.gameKey || '');
+      const [src, id] = gameKey.split(':');
+      return {
+        ...common,
+        key: `g:${gameKey}:${author.steamid}`,
+        kind: 'gameKey', appid: null, gameKey,
+        gameName: String(r.gameName || `Juego ${gameKey}`),
+        gameHeader: r.gameHeader || null,
+        gameCover: r.gameCover || null,
+        gameHref: (src === 'igdb' || src === 'steam') && /^\d+$/.test(id || '') ? `/juegos/ext/${src}/${id}` : null,
+      };
+    }
+    const appid = Number(r.appid);
+    const m = meta.get(appid);
+    const isOwned = owned.has(appid);
+    return {
+      ...common,
+      key: `s:${appid}:${author.steamid}`,
+      kind: 'steam', appid, gameKey: null,
+      gameName: m?.name || `App ${appid}`,
+      gameHeader: m?.headerImage || steamHeaderUrl(appid),
+      gameCover: m?.coverImage || steamCoverUrl(appid),
+      gameHref: isOwned ? `/juegos/${appid}` : `/juegos/ext/steam/${appid}`,
+    };
+  });
+}
+
+function effectiveCover(saved: any, steamBackground: string | null): any | null {
+  if (saved?.url) {
+    return {
+      url: String(saved.url),
+      zoom: Math.round(clampNum(saved.zoom, 1, 2.5, 1) * 1000) / 1000,
+      x: Math.round(clampNum(saved.x, -1, 1, 0) * 1000) / 1000,
+      y: Math.round(clampNum(saved.y, -1, 1, 0) * 1000) / 1000,
+      saved: true,
+    };
+  }
+  if (steamBackground) return { url: steamBackground, zoom: 1, x: 0, y: 0, saved: false };
+  return null;
+}
+
+function cleanReadPaging(limitRaw: any, beforeRaw: any): { limit: number; before: number } {
+  const limitN = Number(limitRaw);
+  const limit = Number.isFinite(limitN) ? Math.min(50, Math.max(1, Math.trunc(limitN))) : 20;
+  const beforeN = Number(beforeRaw);
+  const before = Number.isFinite(beforeN) && beforeN > 0 ? Math.trunc(beforeN) : 9999999999;
+  return { limit, before };
+}
+
+export async function getReviewsFeedData(user: any, opts: { scope?: string; limit?: any; before?: any }): Promise<any> {
+  const userId = Number(user.id);
+  const scopeParam = String(opts.scope || 'all');
+  const scope = ['all', 'mine', 'friends'].includes(scopeParam) ? scopeParam : 'all';
+  const { limit, before } = cleanReadPaging(opts.limit ?? 24, opts.before);
+  if (!cloudOrUnlinked(userId)) {
+    return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
+  }
+  const res = await getCloudReviewsFeed(userId, { scope, limit, before });
+  if (res.unlinked) return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
+  if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+  const data = res.data || {};
+  const reviews = await enrichReviews(data.reviews, userId, String(user.steamid64 || ''));
+  return {
+    ok: true, linked: true, scope: data.scope || scope,
+    reviews, hasMore: !!data.hasMore, nextBefore: data.nextBefore ?? null,
+    counts: data.counts || null,
+  };
+}
+
+function cloudOrUnlinked(userId: number): boolean {
+  return hasCloudSync(userId);
+}
+
+function cloudErrorMessage(res: { status: number; error?: string }): string {
+  if (res.error === 'unauthorized') return 'Vuelve a iniciar sesión con Steam para vincular tu cuenta.';
+  if (res.error === 'Not friends') return 'Esta persona no está en tu lista de amigos de Steam.';
+  if (res.status === 403) return 'No tienes permiso para ver este perfil.';
+  if (res.status === 404) return 'Perfil no encontrado.';
+  if (!res.status) return 'No se pudo conectar con Güire Cloud. Inténtalo de nuevo.';
+  return res.error || 'No se pudieron cargar las reseñas.';
+}
+
+export async function getOwnProfileData(user: any, opts: { limit?: any; before?: any } = {}): Promise<any> {
+  const userId = Number(user.id);
+  const steamid = String(user.steamid64 || '');
+  const { limit, before } = cleanReadPaging(opts.limit ?? 20, opts.before);
+  let cloud: any = { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null };
+  let cloudError: string | null = null;
+  if (hasCloudSync(userId)) {
+    const res = await getCloudProfile(userId, steamid, { limit, before });
+    if (res.ok && res.data) {
+      cloud = { linked: true, ...res.data };
+    } else if (res.unlinked) {
+      cloud.linked = false;
+    } else {
+      cloud.linked = true;
+      cloudError = cloudErrorMessage(res);
+    }
+  }
+  const steamBg = await getSteamProfileBackground(steamid);
+  const cover = effectiveCover(cloud.cover, steamBg);
+  const [reviews, lib, topRows, goal] = await Promise.all([
+    enrichReviews(cloud.reviews, userId, steamid),
+    Promise.resolve(get('SELECT COUNT(*) AS c, COALESCE(SUM(playtime_forever), 0) AS m FROM user_games WHERE user_id = ?', userId) as any),
+    Promise.resolve(all(
+      `SELECT ug.appid, ug.playtime_forever, g.name, g.cover_image, g.header_image
+       FROM user_games ug JOIN games g ON g.appid = ug.appid
+       WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC LIMIT 3`, userId
+    ) as any[]),
+    Promise.resolve(get('SELECT title, target_count, start_date, end_date FROM goals WHERE user_id = ? ORDER BY id DESC LIMIT 1', userId) as any),
+  ]);
+  const ach: any = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId);
+  const col: any = get('SELECT COUNT(*) AS c FROM collection_entries WHERE user_id = ?', userId);
+  const fr: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', userId);
+  const minutes = Number(lib?.m || 0);
+  const cloudProfile = cloud.profile || {};
+  return {
+    ok: true,
+    linked: !!cloud.linked,
+    cloudError,
+    profile: {
+      steamid,
+      personaName: String(cloudProfile.personaName || user.persona_name || 'Steam user'),
+      avatarUrl: cloudProfile.avatarUrl || user.avatar_url || null,
+      steamAgeYears: yearsSince(user.account_created),
+      friendsCount: Number(fr?.c || 0),
+      steamUrl: `https://steamcommunity.com/profiles/${steamid}`,
+    },
+    cover,
+    reviews,
+    reviewStats: cloud.stats || { count: 0, average: 0 },
+    hasMore: !!cloud.hasMore,
+    nextBefore: cloud.nextBefore ?? null,
+    library: {
+      games: Number(lib?.c || 0),
+      minutes,
+      hours: Math.round((minutes / 60) * 10) / 10,
+      achievements: Number(ach?.c || 0),
+      collectionCount: Number(col?.c || 0),
+      activeGoal: goal?.title ? { title: String(goal.title), targetCount: Number(goal.target_count || 0) } : null,
+      topGames: topRows.map((g: any) => ({
+        appid: Number(g.appid),
+        name: String(g.name || `App ${g.appid}`),
+        coverImage: g.cover_image || steamCoverUrl(Number(g.appid)),
+        headerImage: g.header_image || steamHeaderUrl(Number(g.appid)),
+        hours: Math.round((Number(g.playtime_forever || 0) / 60) * 10) / 10,
+      })),
+    },
+  };
+}
+
+type FriendCommon = {
+  private: boolean;
+  count: number | null;
+  hours: number | null;
+  games: Array<{ appid: number; name: string; coverImage: string; headerImage: string; yourHours: number; friendHours: number }>;
+  fetchedAt: number;
+};
+
+async function loadFriendCommon(userId: number, friendSteamid: string): Promise<FriendCommon> {
+  const key = `friendcommon:v1:${userId}:${friendSteamid}`;
+  const cached = cacheGet(key, 6 * 3600) as FriendCommon | null;
+  if (cached && (!cached.private || nowSec() - Number(cached.fetchedAt || 0) < 900)) return cached;
+  const friendGames = await getOwnedGames(friendSteamid, true).catch(() => null);
+  if (!friendGames) {
+    const val: FriendCommon = { private: true, count: null, hours: null, games: [], fetchedAt: nowSec() };
+    cacheSet(key, val);
+    return val;
+  }
+  const mine = all(
+    `SELECT ug.appid, ug.playtime_forever, g.name, g.cover_image, g.header_image
+     FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?`, userId
+  ) as any[];
+  const myMap = new Map<number, any>();
+  for (const m of mine) myMap.set(Number(m.appid), m);
+  const friendMap = new Map<number, any>();
+  for (const f of friendGames) friendMap.set(Number(f.appid), f);
+  const common: Array<{ appid: number; name: string; coverImage: string; headerImage: string; yourHours: number; friendHours: number; overlap: number; total: number }> = [];
+  let minutesOverlap = 0;
+  for (const [appid, m] of myMap) {
+    const f = friendMap.get(appid);
+    if (!f) continue;
+    const yourMin = Number(m.playtime_forever || 0);
+    const friendMin = Number(f.playtime_forever || 0);
+    const overlap = Math.min(yourMin, friendMin);
+    minutesOverlap += overlap;
+    common.push({
+      appid,
+      name: String(m.name || f.name || `App ${appid}`),
+      coverImage: m.cover_image || steamCoverUrl(appid),
+      headerImage: m.header_image || steamHeaderUrl(appid),
+      yourHours: Math.round((yourMin / 60) * 10) / 10,
+      friendHours: Math.round((friendMin / 60) * 10) / 10,
+      overlap, total: yourMin + friendMin,
+    });
+  }
+  common.sort((a, b) => b.overlap - a.overlap || b.total - a.total || a.name.localeCompare(b.name));
+  const val: FriendCommon = {
+    private: false,
+    count: common.length,
+    hours: Math.round((minutesOverlap / 60) * 10) / 10,
+    games: common.slice(0, 3).map(({ overlap, total, ...g }) => g),
+    fetchedAt: nowSec(),
+  };
+  cacheSet(key, val);
+  return val;
+}
+
+export async function getFriendProfileData(user: any, friendSteamid: string, opts: { limit?: any; before?: any } = {}): Promise<any> {
+  const userId = Number(user.id);
+  const mySteamid = String(user.steamid64 || '');
+  if (!validSteamId(friendSteamid)) throw new ProfileError('Friend not found', 404);
+  const friend = get('SELECT * FROM friends WHERE user_id = ? AND friend_steamid = ?', userId, friendSteamid) as any;
+  if (!friend) throw new ProfileError('Friend not found', 404);
+  const { limit, before } = cleanReadPaging(opts.limit ?? 20, opts.before);
+  const linked = hasCloudSync(userId);
+  let cloud: any = { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null };
+  let cloudError: string | null = null;
+  const cloudPromise = linked
+    ? getCloudProfile(userId, friendSteamid, { limit, before }).then((res) => {
+      if (res.ok && res.data) return { linked: true, ...res.data };
+      if (res.unlinked) return { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null };
+      return { linked: true, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null, error: cloudErrorMessage(res), status: res.status };
+    })
+    : Promise.resolve(cloud);
+  const [cloudRes, common, steamBg] = await Promise.all([
+    cloudPromise,
+    loadFriendCommon(userId, friendSteamid).catch(() => ({ private: true, count: null, hours: null, games: [], fetchedAt: nowSec() } as FriendCommon)),
+    getSteamProfileBackground(friendSteamid),
+  ]);
+  cloud = cloudRes;
+  if (cloud.error) {
+    cloudError = cloud.error;
+    if (cloud.status === 403 || cloud.status === 401) throw new ProfileError(cloud.error, cloud.status);
+  }
+  const cover = effectiveCover(cloud.cover, steamBg);
+  const reviews = await enrichReviews(cloud.reviews, userId, mySteamid);
+  const cp = cloud.profile || {};
+  return {
+    ok: true,
+    linked,
+    cloudError,
+    profile: {
+      steamid: friendSteamid,
+      personaName: String(cp.personaName || friend.persona_name || 'Steam user'),
+      avatarUrl: cp.avatarUrl || friend.avatar_url || null,
+      friendSince: friend.friend_since ? Number(friend.friend_since) : null,
+      years: yearsSince(friend.friend_since),
+      steamUrl: `https://steamcommunity.com/profiles/${friendSteamid}`,
+    },
+    cover,
+    reviews,
+    reviewStats: cloud.stats || { count: 0, average: 0 },
+    hasMore: !!cloud.hasMore,
+    nextBefore: cloud.nextBefore ?? null,
+    common: common.private ? { private: true, count: null, hours: null, games: [] } : { private: false, count: common.count, hours: common.hours, games: common.games },
+  };
+}
+
+export async function saveOwnProfileCover(user: any, body: any): Promise<any> {
+  const userId = Number(user.id);
+  if (!hasCloudSync(userId)) throw new ProfileError('Vincula tu cuenta con Güire Cloud para personalizar tu portada.', 409);
+  const coverUrl = sanitizeSteamAssetUrl(body?.coverUrl);
+  if (!coverUrl) throw new ProfileError('URL de portada no válida.', 400);
+  const zoom = Number(body?.zoom);
+  const x = Number(body?.x);
+  const y = Number(body?.y);
+  if (![zoom, x, y].every(Number.isFinite) || zoom < 1 || zoom > 2.5 || x < -1 || x > 1 || y < -1 || y > 1) {
+    throw new ProfileError('Encuadre de portada no válido.', 400);
+  }
+  const res = await saveCloudProfileCover(userId, {
+    coverUrl,
+    zoom: Math.round(zoom * 1000) / 1000,
+    x: Math.round(x * 1000) / 1000,
+    y: Math.round(y * 1000) / 1000,
+  });
+  if (res.unlinked) throw new ProfileError('Vincula tu cuenta con Güire Cloud para personalizar tu portada.', 409);
+  if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+  return { ok: true, cover: res.data?.cover || null };
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell, Star,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -18,6 +18,7 @@ const NAV_MAIN = [
   { to: '/', key: 'nav.home', icon: Home, end: true },
   { to: '/logros', key: 'nav.achievements', icon: Trophy },
   { to: '/amigos', key: 'nav.friends', icon: Users },
+  { to: '/resenas', key: 'nav.reviews', icon: Star },
   { to: '/retos', key: 'nav.challenges', icon: Swords },
   { to: '/metas', key: 'nav.goals', icon: Target },
 ];
@@ -30,7 +31,9 @@ function crumbKey(pathname: string): string {
   if (pathname === '/logros') return 'nav.achievements';
   if (pathname === '/juegos') return 'nav.games';
   if (pathname.startsWith('/juegos/')) return 'nav.gamesDetail';
-  if (pathname === '/amigos') return 'nav.friends';
+  if (pathname === '/amigos' || pathname.startsWith('/amigos/')) return 'nav.friends';
+  if (pathname === '/resenas') return 'nav.reviews';
+  if (pathname === '/perfil') return 'nav.myProfile';
   if (pathname === '/retos') return 'nav.challenges';
   if (pathname === '/metas') return 'nav.goals';
   if (pathname === '/ajustes') return 'nav.settings';
@@ -240,7 +243,7 @@ export default function Shell() {
 
         <SupportMini />
 
-        <Link to="/ajustes" className="user-chip" onClick={() => setMenuOpen(false)}>
+        <Link to="/perfil" className={`user-chip${location.pathname === '/perfil' ? ' active' : ''}`} onClick={() => setMenuOpen(false)} title={t('nav.myProfile')}>
           <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
           <span className="uc-info">
             <span className="uc-name">{user.personaName || t('shell.steamUser')}</span>

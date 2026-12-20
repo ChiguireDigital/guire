@@ -38,6 +38,9 @@ import {
 } from './collection.ts';
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
+import {
+  ProfileError, getReviewsFeedData, getOwnProfileData, getFriendProfileData, saveOwnProfileCover,
+} from './profile.ts';
 
 const app = new Hono();
 const COOKIE = 'guire_session';
@@ -1747,6 +1750,59 @@ app.get('/api/friends', async (c) => {
     friendSince: f.friend_since, years: ageYears(f.friend_since),
   }));
   return c.json({ friends, count: friends.length, oldest: friends[0] || null });
+});
+
+// ---------- Social reviews feed, profiles + cover framing (1.2.0) ----------
+function profileErrorResponse(c: any, e: any, fallback: string) {
+  if (e instanceof ProfileError) return c.json({ error: e.message }, e.status as any);
+  console.error('[profile/social]', e);
+  return c.json({ error: fallback }, 502);
+}
+
+app.get('/api/reviews/feed', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const data = await getReviewsFeedData(user, {
+      scope: c.req.query('scope'), limit: c.req.query('limit'), before: c.req.query('before'),
+    });
+    return c.json(data);
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudieron cargar las reseñas.');
+  }
+});
+
+app.get('/api/profile', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const data = await getOwnProfileData(user, { limit: c.req.query('limit'), before: c.req.query('before') });
+    return c.json(data);
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudo cargar tu perfil.');
+  }
+});
+
+app.put('/api/profile/cover', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const body = await c.req.json().catch(() => ({}));
+    return c.json(await saveOwnProfileCover(user, body));
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudo guardar la portada.');
+  }
+});
+
+app.get('/api/friends/:steamid/profile', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const data = await getFriendProfileData(user, c.req.param('steamid'), { limit: c.req.query('limit'), before: c.req.query('before') });
+    return c.json(data);
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudo cargar el perfil del amigo.');
+  }
 });
 
 app.post('/api/friends/:steamid/compare', async (c) => {

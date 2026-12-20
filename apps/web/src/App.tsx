@@ -14,6 +14,9 @@ const GamesPage = lazy(() => import('./pages/Games'));
 const GameDetail = lazy(() => import('./pages/GameDetail'));
 const ExternalDetail = lazy(() => import('./pages/ExternalDetail'));
 const FriendsPage = lazy(() => import('./pages/Friends'));
+const FriendProfile = lazy(() => import('./pages/FriendProfile'));
+const ReviewsFeed = lazy(() => import('./pages/ReviewsFeed'));
+const MyProfile = lazy(() => import('./pages/MyProfile'));
 const ChallengesPage = lazy(() => import('./pages/Challenges'));
 const GoalsPage = lazy(() => import('./pages/Goals'));
 const SettingsPage = lazy(() => import('./pages/Settings'));
@@ -46,6 +49,9 @@ export default function App() {
           <Route path="/juegos/ext/:source/:sourceId" element={<ExternalDetail />} />
           <Route path="/juegos/:appid" element={<GameDetail />} />
           <Route path="/amigos" element={<FriendsPage />} />
+          <Route path="/amigos/:steamid" element={<FriendProfile />} />
+          <Route path="/resenas" element={<ReviewsFeed />} />
+          <Route path="/perfil" element={<MyProfile />} />
           <Route path="/retos" element={<ChallengesPage />} />
           <Route path="/metas" element={<GoalsPage />} />
           <Route path="/ajustes" element={<SettingsPage />} />

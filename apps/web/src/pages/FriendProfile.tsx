@@ -1,0 +1,240 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, Navigate, useParams } from 'react-router-dom';
+import { ArrowRight, ExternalLink, GitCompareArrows, Lock, Star, Users } from 'lucide-react';
+import { api, peekCache } from '../api';
+import { useI18n } from '../i18n';
+import { useApp } from '../store';
+import { openExternal } from '../external';
+import { fmtDate, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
+import { Cover, Empty, Loader } from '../components/Bits';
+import ProfileHero from '../components/ProfileBits';
+import ProfileReviewRow from '../components/ProfileReviewRow';
+
+const PAGE_SIZE = 20;
+
+export default function FriendProfile() {
+  const { t } = useI18n();
+  const { me } = useApp();
+  const { steamid = '' } = useParams();
+  const apiPath = `/api/friends/${encodeURIComponent(steamid)}/profile?limit=${PAGE_SIZE}`;
+  const [data, setData] = useState<any>(() => peekCache(apiPath));
+  const [reviews, setReviews] = useState<any[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [loading, setLoading] = useState(!data);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [err, setErr] = useState<{ message: string; status?: number } | null>(null);
+  const reqRef = useRef(0);
+
+  function applyData(res: any) {
+    setData(res);
+    setReviews(res.reviews || []);
+    setHasMore(!!res.hasMore);
+    setNextBefore(res.nextBefore ?? null);
+  }
+
+  async function load(fresh = false) {
+    const id = ++reqRef.current;
+    if (!data) setLoading(true);
+    setErr(null);
+    try {
+      const res = await api<any>(apiPath, { fresh });
+      if (id !== reqRef.current) return;
+      applyData(res);
+    } catch (e: any) {
+      if (id !== reqRef.current) return;
+      if (!data) setErr({ message: e?.message || t('common.error'), status: e?.status });
+    } finally {
+      if (id === reqRef.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const cached = peekCache<any>(apiPath);
+    if (cached) applyData(cached); else { setData(null); setReviews([]); setHasMore(false); setNextBefore(null); }
+    load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiPath]);
+
+  async function loadMore() {
+    if (loadingMore || !hasMore || nextBefore == null) return;
+    setLoadingMore(true);
+    try {
+      const res = await api<any>(`${apiPath}&before=${nextBefore}`);
+      setReviews((prev) => {
+        const seen = new Set(prev.map((r) => r.key));
+        return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
+      });
+      setHasMore(!!res.hasMore);
+      setNextBefore(res.nextBefore ?? null);
+    } catch {
+      /* keep current list; user can retry */
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  const featured = useMemo(() => {
+    const withText = reviews.filter((r) => String(r.text || '').trim().length > 0);
+    if (!withText.length) return null;
+    return withText.slice().sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0))[0];
+  }, [reviews]);
+
+  if (me?.user?.steamid64 && steamid === String(me.user.steamid64)) return <Navigate to="/perfil" replace />;
+
+  if (!data && loading) return <div className="page-loader"><Loader text={t('profile.loading')} /></div>;
+  if (!data && err) {
+    return (
+      <div className="panel pf-error-panel">
+        <Empty
+          icon={<Users size={20} />}
+          title={err.status === 404 || err.status === 403 ? t('profile.notFoundTitle') : t('profile.errorTitle')}
+          text={err.status === 404 || err.status === 403 ? t('profile.notFoundText') : err.message}
+          action={<Link to="/amigos" className="btn btn-ghost btn-sm">{t('profile.backFriends')}</Link>}
+        />
+      </div>
+    );
+  }
+  if (!data) return null;
+
+  const p = data.profile || {};
+  const stats = data.reviewStats || { count: 0, average: 0 };
+  const common = data.common || { private: true, count: null, hours: null, games: [] };
+  const hasCommon = common && !common.private && common.count != null;
+  const friendSinceLabel = p.friendSince ? fmtDate(p.friendSince, { month: 'long', year: 'numeric' }) : null;
+
+  const kicker = (
+    <>
+      <span className="kicker gold">{t('profile.friendKicker')}</span>
+      <span className="prof-tag"><i /> {t('profile.steamFriendTag')}</span>
+    </>
+  );
+  const sub = (
+    <>
+      {friendSinceLabel && <><span>{t('profile.friendSince', { date: friendSinceLabel })}</span><i /></>}
+      {p.years != null && <><span className="mono-inline">{t('profile.yearsInList', { n: Number(p.years).toFixed(1) })}</span><i /></>}
+      <span>{t('profile.sharesReviews')}</span>
+    </>
+  );
+  const actions = (
+    <>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(p.steamUrl || `https://steamcommunity.com/profiles/${steamid}`, e)}>
+        <ExternalLink size={12} /> {t('profile.viewSteam')}
+      </button>
+      <Link to={`/amigos?compare=${encodeURIComponent(steamid)}`} className="btn btn-accent btn-sm">
+        <GitCompareArrows size={13} /> {t('profile.compare')}
+      </Link>
+    </>
+  );
+  const kpis = [
+    { key: 'reviews', k: t('profile.kpiReviews'), value: fmtInt(stats.count), sub: t('profile.kpiReviewsSub') },
+    {
+      key: 'average', k: t('profile.kpiAverage'),
+      value: stats.count > 0 ? <><em>{fmtRating(stats.average)}</em><small>/ 10</small></> : '—',
+      sub: t('profile.kpiAverageSub'),
+    },
+    {
+      key: 'common', k: t('profile.kpiCommon'),
+      value: hasCommon ? <>{fmtInt(common.count)} <small>{t('profile.gamesUnit')}</small></> : '—',
+      sub: hasCommon ? t('profile.kpiCommonSub') : t('profile.commonUnavailable'),
+    },
+    {
+      key: 'hours', k: t('profile.kpiCommonHours'),
+      value: hasCommon ? fmtPlaytime(common.hours) : '—',
+      sub: t('profile.kpiCommonHoursSub'),
+    },
+  ];
+
+  return (
+    <>
+      <Link to="/amigos" className="pf-back">
+        <ArrowRight size={12} style={{ transform: 'rotate(180deg)' }} /> {t('profile.backFriends')}
+      </Link>
+
+      <ProfileHero
+        profile={{ name: p.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl }}
+        kicker={kicker} sub={sub} actions={actions} kpis={kpis}
+        cover={data.cover} coverCreditLabel={t('profile.coverCredit')}
+      />
+
+      <div className="pf-layout">
+        <section className="panel pf-panel">
+          <div className="pf-panel-head">
+            <div>
+              <div className="kicker">{t('profile.reviewsKicker')}</div>
+              <h2 className="panel-title">{t('profile.friendReviewsTitle', { name: p.personaName || t('shell.steamUser') })}</h2>
+              <p className="panel-sub">{t('profile.friendReviewsSub')}</p>
+            </div>
+            <div className="pf-panel-head-side">
+              <span className="tag gold">{t('feed.tag', { n: stats.count })}</span>
+            </div>
+          </div>
+
+          {!data.linked && (
+            <div className="pf-notice"><Lock size={14} /><span>{t('feed.unlinked')}</span></div>
+          )}
+          {data.linked && data.cloudError && (
+            <div className="pf-notice err"><Lock size={14} /><span>{data.cloudError}</span></div>
+          )}
+
+          {reviews.length > 0 ? (
+            <>
+              {reviews.map((r) => <ProfileReviewRow key={r.key} review={r} />)}
+              {hasMore && (
+                <button type="button" className="pf-panel-more" onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? t('feed.loadingMore') : t('profile.loadMoreReviews')} {!loadingMore && <ArrowRight size={12} />}
+                </button>
+              )}
+            </>
+          ) : data.linked && !data.cloudError ? (
+            <div className="pf-empty">
+              <Empty icon={<Star size={20} />} title={t('profile.noReviewsTitle')} text={t('profile.noReviewsFriend', { name: p.personaName || t('shell.steamUser') })} />
+            </div>
+          ) : null}
+        </section>
+
+        <aside className="pf-side">
+          <section className="panel pf-side-panel">
+            <div className="kicker">{t('profile.commonKicker')}</div>
+            {hasCommon ? (
+              <>
+                <h3>{common.games?.length ? t('profile.commonTitle') : t('profile.commonEmptyTitle')}</h3>
+                <p className="pf-side-sub">{t('profile.commonCountLine', { games: fmtInt(common.count), hours: fmtHours(common.hours) })}</p>
+                {common.games?.length > 0 && (
+                  <div className="pf-common-list">
+                    {common.games.map((g: any) => (
+                      <Link key={g.appid} to={`/juegos/${g.appid}`} className="pf-common-row">
+                        <Cover appid={g.appid} name={g.name} coverUrl={g.coverImage} headerImage={g.headerImage} className="pf-common-cover" />
+                        <div className="pf-common-info">
+                          <b>{g.name}</b>
+                          <span>{t('profile.commonHoursRow', { you: fmtHours(g.yourHours), friend: fmtHours(g.friendHours) })}</span>
+                        </div>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+                <Link to={`/amigos?compare=${encodeURIComponent(steamid)}`} className="pf-side-link">{t('profile.openCompare')} <ArrowRight size={12} /></Link>
+              </>
+            ) : (
+              <>
+                <h3>{t('profile.commonPrivateTitle')}</h3>
+                <p className="pf-side-sub">{t('profile.commonPrivateText')}</p>
+              </>
+            )}
+          </section>
+
+          {featured && (
+            <section className="panel pf-side-panel">
+              <div className="kicker gold">{t('profile.featuredKicker')}</div>
+              <div className="pf-quote">“{featured.text}”<b>{featured.gameName} · {fmtRating(featured.rating)} / 10</b></div>
+            </section>
+          )}
+
+          <section className="panel pf-side-panel">
+            <div className="pf-privacy"><Lock size={12} /><span><b>{t('profile.privacyFriendBold')}</b> {t('profile.privacyFriend')}</span></div>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}

@@ -1,0 +1,236 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { ArrowRight, ExternalLink, Lock, Settings as SettingsIcon, Star } from 'lucide-react';
+import { api, peekCache } from '../api';
+import { useI18n } from '../i18n';
+import { useApp } from '../store';
+import { openExternal } from '../external';
+import { fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
+import { Cover, Empty, Loader } from '../components/Bits';
+import ProfileHero from '../components/ProfileBits';
+import type { CoverValue } from '../components/ProfileBits';
+import ProfileReviewRow from '../components/ProfileReviewRow';
+
+const PAGE_SIZE = 20;
+
+export default function MyProfile() {
+  const { t } = useI18n();
+  const { me, toast } = useApp();
+  const apiPath = `/api/profile?limit=${PAGE_SIZE}`;
+  const [data, setData] = useState<any>(() => peekCache(apiPath));
+  const [reviews, setReviews] = useState<any[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [loading, setLoading] = useState(!data);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const reqRef = useRef(0);
+
+  function applyData(res: any) {
+    setData(res);
+    setReviews(res.reviews || []);
+    setHasMore(!!res.hasMore);
+    setNextBefore(res.nextBefore ?? null);
+  }
+
+  async function load(fresh = false) {
+    const id = ++reqRef.current;
+    if (!data) setLoading(true);
+    setErr(null);
+    try {
+      const res = await api<any>(apiPath, { fresh });
+      if (id !== reqRef.current) return;
+      applyData(res);
+    } catch (e: any) {
+      if (id !== reqRef.current) return;
+      setErr(e?.message || t('profile.errorTitle'));
+    } finally {
+      if (id === reqRef.current) setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const cached = peekCache<any>(apiPath);
+    if (cached) applyData(cached);
+    load(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [apiPath]);
+
+  async function loadMore() {
+    if (loadingMore || !hasMore || nextBefore == null) return;
+    setLoadingMore(true);
+    try {
+      const res = await api<any>(`${apiPath}&before=${nextBefore}`);
+      setReviews((prev) => {
+        const seen = new Set(prev.map((r) => r.key));
+        return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
+      });
+      setHasMore(!!res.hasMore);
+      setNextBefore(res.nextBefore ?? null);
+    } catch { /* keep current list */ } finally {
+      setLoadingMore(false);
+    }
+  }
+
+  async function saveCover(cover: CoverValue) {
+    try {
+      const res = await api<any>('/api/profile/cover', { method: 'PUT', body: { coverUrl: cover.url, zoom: cover.zoom, x: cover.x, y: cover.y } });
+      const saved = { ...cover, ...(res?.cover || {}) };
+      setData((d: any) => (d ? { ...d, cover: { url: saved.url, zoom: saved.zoom, x: saved.x, y: saved.y, saved: true } } : d));
+      toast(t('profile.coverSaved'), 'ok');
+    } catch (e: any) {
+      toast(e?.message || t('profile.coverError'), 'err');
+      throw e;
+    }
+  }
+
+  if (!data && loading) return <div className="page-loader"><Loader text={t('profile.loading')} /></div>;
+  if (!data && err) {
+    return (
+      <div className="panel pf-error-panel">
+        <Empty icon={<Star size={20} />} title={t('profile.errorTitle')} text={err} action={<button type="button" className="btn btn-ghost btn-sm" onClick={() => load(true)}>{t('feed.retry')}</button>} />
+      </div>
+    );
+  }
+  if (!data) return null;
+
+  const p = data.profile || {};
+  const stats = data.reviewStats || { count: 0, average: 0 };
+  const lib = data.library || { games: 0, minutes: 0, hours: 0, achievements: 0, collectionCount: 0, activeGoal: null, topGames: [] };
+  const ageYears = Number(p.steamAgeYears != null ? Math.floor(p.steamAgeYears) : (me?.steamAgeYears ? Math.floor(me.steamAgeYears) : 0));
+  const ageLabel = ageYears > 0 ? t(ageYears === 1 ? 'shell.steamYearOne' : 'shell.steamYears', { n: ageYears }) : t('shell.steamAccount');
+  const editable = !!data.linked && !!data.cover?.url;
+
+  const kicker = (
+    <>
+      <span className="kicker gold">{t('profile.ownKicker')}</span>
+      <span className="prof-tag"><i /> {t('profile.inGuire')}</span>
+    </>
+  );
+  const sub = (
+    <>
+      <span>SteamID <b className="mono-inline">{p.steamid}</b></span><i />
+      <span>{ageLabel}</span><i />
+      <span>{t('profile.ownSub')}</span>
+    </>
+  );
+  const actions = (
+    <>
+      <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(p.steamUrl || `https://steamcommunity.com/profiles/${p.steamid}`, e)}>
+        <ExternalLink size={12} /> {t('profile.viewSteam')}
+      </button>
+      <Link to="/ajustes" className="btn btn-accent btn-sm">
+        <SettingsIcon size={12} /> {t('profile.settings')}
+      </Link>
+    </>
+  );
+  const kpis = [
+    { key: 'reviews', k: t('profile.kpiReviews'), value: fmtInt(stats.count), sub: t('profile.kpiReviewsOwnSub') },
+    {
+      key: 'average', k: t('profile.kpiAverage'),
+      value: stats.count > 0 ? <><em>{fmtRating(stats.average)}</em><small>/ 10</small></> : '—',
+      sub: t('profile.kpiAverageSub'),
+    },
+    {
+      key: 'library', k: t('profile.kpiLibrary'),
+      value: <>{fmtInt(lib.games)} <small>{t('profile.gamesUnit')}</small></>,
+      sub: t('profile.kpiLibraryOwnSub', { n: fmtInt(lib.achievements) }),
+    },
+    {
+      key: 'hours', k: t('profile.kpiHours'),
+      value: fmtPlaytime(lib.hours),
+      sub: t('profile.kpiHoursOwnSub', { n: fmtInt(lib.minutes) }),
+    },
+  ];
+
+  return (
+    <>
+      <ProfileHero
+        profile={{ name: p.personaName || me?.user?.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl || me?.user?.avatarUrl }}
+        kicker={kicker} sub={sub} actions={actions} kpis={kpis}
+        cover={data.cover} editable={editable} onSaveCover={saveCover}
+        coverCreditLabel={t('profile.coverCredit')}
+      />
+
+      <div className="pf-layout">
+        <section className="panel pf-panel">
+          <div className="pf-panel-head">
+            <div>
+              <div className="kicker">{t('profile.reviewsKicker')}</div>
+              <h2 className="panel-title">{t('profile.ownReviewsTitle')}</h2>
+              <p className="panel-sub">{t('profile.ownReviewsSub')}</p>
+            </div>
+            <div className="pf-panel-head-side">
+              <span className="tag gold">{t('feed.tag', { n: stats.count })}</span>
+            </div>
+          </div>
+
+          {!data.linked && (
+            <div className="pf-notice"><Lock size={14} /><span>{t('feed.unlinked')}</span></div>
+          )}
+          {data.linked && data.cloudError && (
+            <div className="pf-notice err"><Lock size={14} /><span>{data.cloudError}</span></div>
+          )}
+
+          {reviews.length > 0 ? (
+            <>
+              {reviews.map((r) => <ProfileReviewRow key={r.key} review={r} />)}
+              {hasMore && (
+                <button type="button" className="pf-panel-more" onClick={loadMore} disabled={loadingMore}>
+                  {loadingMore ? t('feed.loadingMore') : t('profile.loadMoreReviews')} {!loadingMore && <ArrowRight size={12} />}
+                </button>
+              )}
+            </>
+          ) : data.linked && !data.cloudError ? (
+            <div className="pf-empty">
+              <Empty icon={<Star size={20} />} title={t('profile.noReviewsTitle')} text={t('profile.noReviewsOwn')} />
+            </div>
+          ) : null}
+
+          <Link to="/resenas?scope=mine" className="pf-panel-more">
+            {t('profile.allReviewsMine')} <ArrowRight size={12} />
+          </Link>
+        </section>
+
+        <aside className="pf-side">
+          <section className="panel pf-side-panel">
+            <div className="kicker">{t('profile.ownLibraryKicker')}</div>
+            <h3>{t('profile.ownLibraryTitle')}</h3>
+            <p className="pf-side-sub">{t('profile.ownLibrarySub', { games: fmtInt(lib.games), hours: fmtHours(lib.hours) })}</p>
+            {lib.topGames?.length > 0 && (
+              <div className="pf-common-list">
+                {lib.topGames.map((g: any) => (
+                  <Link key={g.appid} to={`/juegos/${g.appid}`} className="pf-common-row">
+                    <Cover appid={g.appid} name={g.name} coverUrl={g.coverImage} headerImage={g.headerImage} className="pf-common-cover" />
+                    <div className="pf-common-info">
+                      <b>{g.name}</b>
+                      <span>{t('profile.playedHours', { n: fmtPlaytime(g.hours) })}</span>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+            <Link to="/juegos" className="pf-side-link">{t('profile.openGames')} <ArrowRight size={12} /></Link>
+          </section>
+
+          <section className="panel pf-side-panel">
+            <div className="kicker gold">{t('profile.summaryKicker')}</div>
+            <h3>{t('profile.summaryTitle')}</h3>
+            <div className="pf-sum-list">
+              <div className="pf-sum-row"><span>{t('profile.achievements')}</span><b>{fmtInt(lib.achievements)}</b></div>
+              <div className="pf-sum-row"><span>{t('profile.friendsSteam')}</span><b>{fmtInt(p.friendsCount)}</b></div>
+              <div className="pf-sum-row"><span>{t('profile.collectionCount')}</span><b>{fmtInt(lib.collectionCount)}</b></div>
+              {lib.activeGoal && (
+                <div className="pf-sum-row"><span>{t('profile.activeGoal')}</span><b>{lib.activeGoal.title}</b></div>
+              )}
+            </div>
+          </section>
+
+          <section className="panel pf-side-panel">
+            <div className="pf-privacy"><Lock size={12} /><span><b>{t('profile.privacyOwnBold')}</b> {t('profile.privacyOwn')}</span></div>
+          </section>
+        </aside>
+      </div>
+    </>
+  );
+}
