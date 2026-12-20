@@ -57,7 +57,7 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Home:** total hours, games, achievements and library value, most-played game, playtime by day/week/month/year with Top 5, recent sessions, achievements by year, and Almost 100%.
 - **Achievements:** My platinums, Almost 100%, achievements by year with platinum details, and a table of games with achievements.
 - **Mis juegos:** personal repertoire in a cover grid with search, filters (All, Played, Unplayed, With achievements, Free), sorting (hours, name, completion, recent, Steam reviews best/worst first), achievement progress and Steam + external games. The notebook button opens the collection editor (platform, hours and optional completion month/day) for any Steam or external game, and **Metas** tracks games finished per period using completion dates.
-- **Juegos externos:** global catalog search (IGDB plus the Steam store) to add any game from any platform to Mis juegos. Every catalog card opens a detail page with **friends' reviews** even before adding the game; the external detail hero adds it to the collection or reopens the editor.
+- **Juegos externos:** global catalog search (IGDB plus the Steam store) to add any game from any platform to Mis juegos. Games you already own on Steam can also be added as an **external copy** with their own platform, hours, completion date and notes, shown as a separate card without touching Steam hours, achievements or notes. Every catalog card opens a detail page with **friends' reviews** even before adding the game; the external detail hero adds it to the collection or reopens the editor.
 - **Game detail:** Steam game sheet with hero artwork, achievement plan, achievements with real icons (separated into **Base game** and every extra Steam Achievement Set — DLCs and free/extra sets, keeping their original Steam names in every language — each with its own count and progress, plus an **All** view), Trading Cards, and **friends' reviews** shared through Güire Cloud (by Steam appid or `igdb:<id>` for games without a Steam appid such as *GTA VI*).
 - **Friends:** friends list with search, active/recent sessions, library comparison (shared games, hours and trophies for both), and a **share card** generated at 2400×1520 with the game's wide artwork, square panels, a gold frame and a crisp Güire logo.
 - **Reseñas:** a social reviews feed in the main menu (All / Mine / From friends, search, recent or highest rated) with square-corner cards mixing Steam reviews and external IGDB/Steam games, linked authors and games, counts and pagination. External reviews show the platform saved on the game in your collection (or **Externo** when none is set).
@@ -69,9 +69,14 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.1.2
+## What's new in 1.2.0
 
-- **DLC and achievement set names stay untranslated:** each set keeps its original Steam name in every app language (for example "Sea of Sorrow" in Hollow Knight: Silksong, or "The Boglands", "The Lost Archives" and "Bardcore" in Halls of Torment). Achievement titles and descriptions remain translated.
+This update brings social reviews, profiles for you and your friends, and an easier way to save the games you play on other platforms.
+
+- **Reviews:** new **Reseñas** section in the menu: browse yours and your friends', search by game or text, and sort by most recent or highest rated. Reviews of external games show the platform you played them on (or "Externo" if you didn't set one).
+- **Profiles:** new **friend profile** with Steam cover, public reviews, average score, common games, shared hours and a direct shortcut to compare libraries. New **Mi perfil** with your reviews, average, library, hours, most played games and active goal. Personalize your cover by moving and zooming the background image and saving the framing so your friends see it the same way.
+- **External copies:** if you own a game on Steam but played it on another platform, you can now add it as an **external copy** with its platform, hours, completion date and notes. It appears as a separate card in **Mis juegos**, without touching your Steam hours, achievements or notes.
+- **A little polish:** cleaner, more direct interface with fewer unnecessary texts on several screens.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
