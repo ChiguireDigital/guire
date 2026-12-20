@@ -1,6 +1,6 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
-> **Worker 1.5.4 (Güire 1.0.0):** the creator dashboard (`/admin`) now refreshes itself every 20 s (pauses while the tab is hidden, refreshes immediately on focus/visibility, only rebuilds the reports list when feedback data changed and never overwrites IGDB fields you are editing); the refresh button stays available and the header shows the last update time and cadence. Includes 1.5.3: `/sync/playtime` only upserts changed `play_events` rows and the `/usage` counter flushes every 20 s or 50 requests; 1.5.2: 180-day tokens, max 20 per account, `/auth/revoke` on sign-out. Admin panel shows v1.5.4.
+> **Worker 1.5.5 (Güire 1.0.0):** the creator dashboard (`/admin`) adds a **Linked Steam accounts** section (SteamID64 linked to its Steam profile, link date, last activity and whether the account has an active session/token; newest first, admin-only via the existing admin session) included in the 20 s auto-refresh. Account data comes from `users`, `tokens` and `presence` only (cheap D1 reads). Includes 1.5.4: `/admin` auto-refreshes every 20 s (pauses when hidden, refreshes on focus/visibility, only rebuilds the reports list when feedback changed and never overwrites IGDB fields being edited); 1.5.3: `/sync/playtime` only upserts changed `play_events` rows and usage batches flush every 20 s or 50 requests; 1.5.2: 180-day tokens, max 20 per account, `/auth/revoke` on sign-out. Admin panel shows v1.5.5.
 
 Public Worker that supports the installed app **without the user needing to configure keys**:
 
