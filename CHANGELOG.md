@@ -2,6 +2,14 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
+## [Unreleased]
+
+Improvements being collected for the next update on the `next` branch. Not released yet.
+
+### Changed
+
+- **Retos — friend picker (`ChallengeModal.tsx`):** the "Reta a un amigo" friend selector is now a searchable combobox. Friends are sorted alphabetically (locale-aware, case/accent-insensitive), a search box filters by name as you type, only the first 40 matches are rendered at a time (with a "Showing X of Y" hint; Enter picks the first match), each row shows the friend's avatar, and the list is only mounted while the dropdown is open. Escape closes the dropdown before the modal and clicking outside closes it. New locale keys in all 5 languages.
+
 ## [1.0.0] - 2026-12-19
 
 Official launch release.

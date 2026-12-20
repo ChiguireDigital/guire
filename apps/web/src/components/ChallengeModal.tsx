@@ -1,9 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
-import { Award, Check, Loader2, Search, Send, Swords, Trophy, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Award, Check, ChevronDown, Loader2, Search, Send, Swords, Trophy, X } from 'lucide-react';
 import { api } from '../api';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { AchMedal, Empty, Loader } from './Bits';
+import { AchMedal, Avatar, Empty, Loader } from './Bits';
+
+const FRIEND_LIMIT = 40;
+function norm(s: any): string {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
 
 export function challengeErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -23,12 +28,16 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
   defaultTarget?: { targetType: 'platinum' | 'achievement'; targetApiname?: string | null };
   onClose: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const { toast } = useApp();
   const [friends, setFriends] = useState<any[]>([]);
   const [loadingFriends, setLoadingFriends] = useState(true);
   const [friendsErr, setFriendsErr] = useState<string | null>(null);
   const [friendId, setFriendId] = useState<string>(defaultFriend?.steamid ? String(defaultFriend.steamid) : '');
+  const [friendQ, setFriendQ] = useState('');
+  const [friendOpen, setFriendOpen] = useState(false);
+  const friendComboRef = useRef<HTMLDivElement>(null);
+  const friendSearchRef = useRef<HTMLInputElement>(null);
   const [targetType, setTargetType] = useState<'platinum' | 'achievement'>(defaultTarget?.targetType === 'achievement' && achievements.length ? 'achievement' : 'platinum');
   const [achId, setAchId] = useState<string>(defaultTarget?.targetApiname || '');
   const [achQ, setAchQ] = useState('');
@@ -50,10 +59,42 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
   }, []);
 
   useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== 'Escape') return;
+      // Close the friend dropdown first; only a second Escape closes the modal.
+      if (friendOpen) { setFriendOpen(false); return; }
+      onClose();
+    }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, friendOpen]);
+
+  useEffect(() => {
+    if (!friendOpen) return;
+    const focusTimer = window.setTimeout(() => friendSearchRef.current?.focus(), 20);
+    function onDown(e: MouseEvent) {
+      if (friendComboRef.current && !friendComboRef.current.contains(e.target as Node)) setFriendOpen(false);
+    }
+    document.addEventListener('mousedown', onDown);
+    return () => { window.clearTimeout(focusTimer); document.removeEventListener('mousedown', onDown); };
+  }, [friendOpen]);
+
+  // Friends are shown alphabetically (locale-aware, accent/case-insensitive) and only the first
+  // FRIEND_LIMIT matches are rendered at a time; the search box filters the rest.
+  const sortedFriends = useMemo(() => [...friends].sort((a: any, b: any) =>
+    String(a.personaName || '').localeCompare(String(b.personaName || ''), locale || undefined, { sensitivity: 'base', numeric: true })
+  ), [friends, locale]);
+  const friendMatches = useMemo(() => {
+    const q = norm(friendQ.trim());
+    return q ? sortedFriends.filter((f: any) => norm(f.personaName).includes(q)) : sortedFriends;
+  }, [sortedFriends, friendQ]);
+  const visibleFriends = friendMatches.slice(0, FRIEND_LIMIT);
+  const selectedFriend = friends.find((f: any) => String(f.steamid) === String(friendId)) || null;
+  function pickFriend(f: any) {
+    setFriendId(String(f.steamid));
+    setFriendOpen(false);
+    setFriendQ('');
+  }
 
   const filteredAch = useMemo(() => {
     const q = achQ.trim().toLowerCase();
@@ -117,11 +158,58 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
           <div style={{ marginTop: 8 }}><Empty icon={<Trophy size={20} />} title={t('challenges.noAchievementsTitle')} text={t('challenges.noAchievementsText')} /></div>
         ) : (
           <div className="ch-form">
-            <label className="ch-label" htmlFor="ch-friend">{t('challenges.friendLabel')}</label>
-            <select id="ch-friend" className="ch-select" value={friendId} onChange={(e) => setFriendId(e.target.value)}>
-              <option value="">{t('challenges.friendPlaceholder')}</option>
-              {friends.map((f: any) => <option key={f.steamid} value={String(f.steamid)}>{f.personaName}</option>)}
-            </select>
+            <label className="ch-label" htmlFor="ch-friend-btn">{t('challenges.friendLabel')}</label>
+            <div className={`ch-combo ${friendOpen ? 'open' : ''}`} ref={friendComboRef}>
+              <button
+                type="button" id="ch-friend-btn" className="ch-select ch-combo-btn"
+                aria-haspopup="listbox" aria-expanded={friendOpen}
+                onClick={() => { setFriendOpen((v) => !v); setFriendQ(''); }}
+              >
+                <span className={selectedFriend ? '' : 'ch-combo-ph'}>{selectedFriend ? selectedFriend.personaName : t('challenges.friendPlaceholder')}</span>
+                <ChevronDown size={14} aria-hidden="true" />
+              </button>
+              {friendOpen && (
+                <div className="ch-combo-pop">
+                  <div className="ch-ach-search ch-friend-search">
+                    <Search size={13} />
+                    <input
+                      ref={friendSearchRef} value={friendQ}
+                      onChange={(e) => setFriendQ(e.target.value)}
+                      onKeyDown={(e) => { if (e.key === 'Enter' && visibleFriends.length) { e.preventDefault(); pickFriend(visibleFriends[0]); } }}
+                      placeholder={t('challenges.searchFriend')}
+                      aria-label={t('challenges.searchFriend')}
+                      autoComplete="off" spellCheck={false}
+                    />
+                    {friendQ && (
+                      <button type="button" className="icon-clear" onClick={() => { setFriendQ(''); friendSearchRef.current?.focus(); }} aria-label={t('common.clearSearch')}>
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+                  {visibleFriends.length === 0 ? (
+                    <div className="inline-empty small ch-friend-empty">{t('challenges.noFriendMatch', { q: friendQ.trim() })}</div>
+                  ) : (
+                    <div className="ch-ach-list ch-friend-list" role="listbox" aria-label={t('challenges.friendLabel')}>
+                      {visibleFriends.map((f: any) => (
+                        <button
+                          type="button" key={f.steamid} role="option"
+                          aria-selected={String(f.steamid) === String(friendId)}
+                          className={`ch-ach-opt ch-friend-opt ${String(f.steamid) === String(friendId) ? 'on' : ''}`}
+                          onClick={() => pickFriend(f)}
+                        >
+                          <Avatar name={f.personaName || '?'} url={f.avatarUrl} size={24} />
+                          <span className="ch-friend-name">{f.personaName}</span>
+                          {String(f.steamid) === String(friendId) && <Check size={12} aria-hidden="true" />}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  {friendMatches.length > visibleFriends.length && (
+                    <div className="ch-friend-more">{t('challenges.friendListMore', { shown: visibleFriends.length, total: friendMatches.length })}</div>
+                  )}
+                </div>
+              )}
+            </div>
 
             <div className="ch-label">{t('challenges.targetLabel')}</div>
             <div className="ch-target-tabs" role="tablist" aria-label={t('challenges.targetLabel')}>
