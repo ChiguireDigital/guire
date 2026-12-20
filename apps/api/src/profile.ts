@@ -77,23 +77,38 @@ export function extractSteamProfileBackground(html: string): string | null {
   return null;
 }
 
-/** Public Steam profile background URL with local cache (12 h for hits, 10 min for misses). */
-export async function getSteamProfileBackground(steamid: string): Promise<string | null> {
+/**
+ * Public Steam profile background URL with local cache. v2 invalidates old 12 h entries and keeps
+ * a short cache (15 min by default); profile page loads pass force=true so Steam background
+ * changes appear as soon as the profile is opened again.
+ */
+export async function getSteamProfileBackground(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<string | null> {
   if (!validSteamId(steamid)) return null;
-  const key = `profilebg:v1:${steamid}`;
-  const cached = cacheGet(key, 12 * 3600);
-  if (cached?.url) return String(cached.url);
-  if (cached && nowSec() - Number(cached.fetchedAt || 0) < 600) return null;
+  const key = `profilebg:v2:${steamid}`;
+  const maxAge = opts.maxAgeSec ?? 15 * 60;
+  const cached = cacheGet(key, 30 * 86400);
+  const age = cached ? nowSec() - Number(cached.fetchedAt || 0) : Infinity;
+  if (!opts.force && cached && age <= maxAge) {
+    if (cached.url) return String(cached.url);
+    if (age <= 600) return null;
+  }
   let url: string | null = null;
+  let fetched = false;
   try {
     const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
       headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
       signal: AbortSignal.timeout(8000),
     });
-    if (res.ok) url = extractSteamProfileBackground(await res.text());
-  } catch { /* fall back to no cover */ }
-  cacheSet(key, { url: url || '', fetchedAt: nowSec() });
-  return url;
+    if (res.ok) {
+      fetched = true;
+      url = extractSteamProfileBackground(await res.text());
+    }
+  } catch { /* fall back to last known cover */ }
+  if (fetched) {
+    cacheSet(key, { url: url || '', fetchedAt: nowSec() });
+    return url;
+  }
+  return cached?.url ? String(cached.url) : null;
 }
 
 type ReviewGameMeta = { name: string; headerImage: string; coverImage: string | null };
@@ -199,17 +214,21 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
 }
 
 function effectiveCover(saved: any, steamBackground: string | null): any | null {
+  // The saved Cloud row stores the user's framing (zoom/pan) and the last cover URL. Prefer the
+  // fresh Steam background URL so a changed Steam background is shown immediately, while keeping
+  // the saved framing on top of it. Fall back to the saved URL only if no current background is known.
+  const url = steamBackground || (saved?.url ? String(saved.url) : null);
+  if (!url) return null;
   if (saved?.url) {
     return {
-      url: String(saved.url),
+      url,
       zoom: Math.round(clampNum(saved.zoom, 1, 2.5, 1) * 1000) / 1000,
       x: Math.round(clampNum(saved.x, -1, 1, 0) * 1000) / 1000,
       y: Math.round(clampNum(saved.y, -1, 1, 0) * 1000) / 1000,
       saved: true,
     };
   }
-  if (steamBackground) return { url: steamBackground, zoom: 1, x: 0, y: 0, saved: false };
-  return null;
+  return { url, zoom: 1, x: 0, y: 0, saved: false };
 }
 
 function cleanReadPaging(limitRaw: any, beforeRaw: any): { limit: number; before: number } {
@@ -270,7 +289,18 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
       cloudError = cloudErrorMessage(res);
     }
   }
-  const steamBg = await getSteamProfileBackground(steamid);
+  const steamBg = await getSteamProfileBackground(steamid, { force: !opts.before });
+  if (cloud.cover?.url && steamBg && String(cloud.cover.url) !== steamBg) {
+    // Steam background changed: keep the saved framing (zoom/x/y) and point the Cloud cover row at
+    // the new background so friends get it too without waiting for a manual re-save.
+    const zoom = Math.round(clampNum(cloud.cover.zoom, 1, 2.5, 1) * 1000) / 1000;
+    const x = Math.round(clampNum(cloud.cover.x, -1, 1, 0) * 1000) / 1000;
+    const y = Math.round(clampNum(cloud.cover.y, -1, 1, 0) * 1000) / 1000;
+    try {
+      const updated = await saveCloudProfileCover(userId, { coverUrl: steamBg, zoom, x, y });
+      if (updated.ok && updated.data?.cover) cloud.cover = { ...cloud.cover, ...updated.data.cover };
+    } catch { /* display still uses the fresh background below */ }
+  }
   const cover = effectiveCover(cloud.cover, steamBg);
   const [reviews, lib, topRows, goal] = await Promise.all([
     enrichReviews(cloud.reviews, userId, steamid),
@@ -399,7 +429,7 @@ export async function getFriendProfileData(user: any, friendSteamid: string, opt
   const [cloudRes, common, steamBg] = await Promise.all([
     cloudPromise,
     loadFriendCommon(userId, friendSteamid).catch(() => ({ private: true, count: null, hours: null, games: [], fetchedAt: nowSec() } as FriendCommon)),
-    getSteamProfileBackground(friendSteamid),
+    getSteamProfileBackground(friendSteamid, { force: !opts.before }),
   ]);
   cloud = cloudRes;
   if (cloud.error) {
