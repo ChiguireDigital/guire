@@ -16,6 +16,7 @@ Official launch release.
 - **Rush de notas rating slider:** the 1–10 slider is always rendered and draggable (neutral muted state at 5 until dragged; optional rating preserved, "Sin puntuación" clears it) instead of hiding behind a "Puntuar" button.
 - **Sidebar user chip:** avatar, name and Steam age are centered inside the chip with balanced padding and a 10 px radius.
 - **README:** rewritten for launch — current features and real-account screenshots only; older "What's new" sections live in this changelog and the release notes.
+- **Güire Cloud Worker 1.5.4:** the creator dashboard (`/admin`) auto-refreshes every 20 s (paused while the tab is hidden, refreshed on focus/visibility, reports list rebuilt only when data changes, IGDB edits preserved) and shows the last update time + cadence; no app update required.
 - **Güire Cloud Worker 1.5.3:** `handleSyncPlaytime` only upserts `play_events` rows that actually changed (unchanged events were rewritten on every light sync, exhausting D1's daily rows-written limit and causing HTTP 500); the usage counter flushes to D1 every 20 s or 50 requests. Token TTL, revoke and cap behavior from 1.5.2 unchanged.
 - **Sharper share card (0.16.4):** 2× canvas (2400×1520) and logo drawn crisp without shadow; includes the 0.16.3 share card redesign.
 

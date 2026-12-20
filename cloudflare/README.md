@@ -1,6 +1,6 @@
 # Güire Cloud (Cloudflare Worker + D1)
 
-> **Worker 1.5.3 (Güire 1.0.0):** `/sync/playtime` only upserts `play_events` rows that actually changed (unchanged events were rewritten on every light sync, exhausting D1's daily rows-written quota and causing 500s), and the `/usage` counter flushes in-memory batches to D1 every 20 s or 50 requests; the admin panel shows v1.5.3. Includes 1.5.2: cloud tokens expire after 180 days, are capped at 20 per account and are revoked on sign-out (`POST /auth/revoke`).
+> **Worker 1.5.4 (Güire 1.0.0):** the creator dashboard (`/admin`) now refreshes itself every 20 s (pauses while the tab is hidden, refreshes immediately on focus/visibility, only rebuilds the reports list when feedback data changed and never overwrites IGDB fields you are editing); the refresh button stays available and the header shows the last update time and cadence. Includes 1.5.3: `/sync/playtime` only upserts changed `play_events` rows and the `/usage` counter flushes every 20 s or 50 requests; 1.5.2: 180-day tokens, max 20 per account, `/auth/revoke` on sign-out. Admin panel shows v1.5.4.
 
 Public Worker that supports the installed app **without the user needing to configure keys**:
 
