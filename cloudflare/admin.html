@@ -342,6 +342,39 @@
   .emg-foot { margin:10px 0 0; font-size:11px; line-height:1.6; color:var(--faint); }
   .emg-foot b { color:var(--muted); }
 
+  /* ---------- Linked accounts ---------- */
+  .acc-table { border:1px solid var(--line); border-radius:8px; overflow:hidden; background:rgba(9,4,5,.32); }
+  .acc-list { display:flex; flex-direction:column; }
+  .acc-tools { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-bottom:11px; }
+  .acc-search { display:flex; align-items:center; gap:7px; flex:1; min-width:220px; max-width:380px; height:32px; padding:0 9px; border:1px solid var(--line); border-radius:6px; background:rgba(9,4,5,.45); color:var(--faint); }
+  .acc-search:focus-within { border-color:var(--line-gold); }
+  .acc-search input { flex:1; min-width:0; background:transparent; border:0; outline:0; color:var(--text); font-family:var(--font-body); font-size:12px; }
+  .acc-search input::-webkit-search-cancel-button { display:none; }
+  .acc-clear { border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:16px; line-height:1; padding:0 2px; }
+  .acc-clear:hover { color:var(--text); }
+  .acc-row { display:grid; grid-template-columns:minmax(260px,1.9fr) 168px 140px 116px; gap:10px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .acc-row:last-child { border-bottom:0; }
+  .acc-head { background:rgba(243,234,226,.025); font-family:var(--font-mono); font-size:9px; font-weight:600; letter-spacing:.11em; text-transform:uppercase; color:var(--faint); padding-top:8px; padding-bottom:8px; }
+  .acc-item:hover { background:rgba(243,234,226,.022); }
+  .acc-who { display:flex; align-items:center; gap:9px; min-width:0; }
+  .acc-av { width:26px; height:26px; border-radius:50%; overflow:hidden; flex-shrink:0; background:rgba(243,234,226,.06); border:1px solid var(--line-2); display:grid; place-items:center; font-family:var(--font-display); font-weight:650; font-size:12px; color:var(--gold-2); }
+  .acc-av img { width:100%; height:100%; object-fit:cover; display:block; }
+  .acc-names { display:flex; flex-direction:column; gap:2px; min-width:0; }
+  .acc-name { font-size:12.5px; font-weight:600; color:var(--text); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .acc-account .acc-steamid { font-size:10px; color:var(--faint); }
+  .acc-account .acc-steamid:hover { color:var(--gold-2); }
+  .acc-steamid { color:var(--text); text-decoration:none; font-family:var(--font-mono); font-size:11.5px; letter-spacing:.01em; width:max-content; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .acc-steamid:hover { color:var(--gold-2); text-decoration:underline; }
+  .acc-cell { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .acc-mk { display:none; font-family:var(--font-mono); font-size:9px; color:var(--faint); text-transform:uppercase; margin-right:5px; }
+  .acc-item .tag { height:20px; padding:0 7px; font-size:9px; }
+  @media (max-width:700px) {
+    .acc-head { display:none; }
+    .acc-row { grid-template-columns:1fr 1fr; row-gap:7px; padding:11px 12px; }
+    .acc-account { grid-column:1 / -1; }
+    .acc-mk { display:inline; }
+  }
+
   /* ---------- Reports ---------- */
   .filters { display:flex; gap:3px; flex-wrap:wrap; background:rgba(9,4,5,.45); padding:3px; border:1px solid var(--line); border-radius:8px; }
   .filter { height:27px; padding:0 10px; border:0; border-radius:5px; background:transparent; color:var(--muted); font-family:var(--font-mono); font-size:9.5px; font-weight:600; letter-spacing:.07em; text-transform:uppercase; display:inline-flex; align-items:center; gap:6px; transition:color .15s, background .15s; }
@@ -449,6 +482,31 @@
     html { scroll-behavior:auto; }
     *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
   }
+
+  /* ---------- Paid limits (1.5.8) ---------- */
+  .limit-grid { display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:12px; margin-top:14px; }
+  .limit-card { border:1px solid var(--line); border-radius:10px; background:rgba(9,4,5,.42); padding:13px 14px 12px; min-width:0; }
+  .limit-card.level-watch { border-color:rgba(217,179,108,.44); background:rgba(217,179,108,.035); }
+  .limit-card.level-critical { border-color:rgba(230,161,92,.52); background:rgba(230,161,92,.045); }
+  .limit-card.level-emergency, .limit-card.level-out { border-color:rgba(224,108,117,.62); background:rgba(224,108,117,.055); }
+  .limit-card.level-unknown { border-style:dashed; }
+  .lc-head { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+  .lc-name { font-family:var(--font-mono); font-size:9.5px; font-weight:600; letter-spacing:.09em; text-transform:uppercase; color:var(--muted); }
+  .lc-pct { font-family:var(--font-display); font-size:26px; font-weight:650; letter-spacing:-.8px; line-height:1; color:var(--text); white-space:nowrap; }
+  .limit-card.level-watch .lc-pct { color:var(--gold-2); }
+  .limit-card.level-critical .lc-pct { color:#F0C08E; }
+  .limit-card.level-emergency .lc-pct, .limit-card.level-out .lc-pct { color:#F4C0C5; }
+  .limit-card.level-unknown .lc-pct { color:var(--faint); font-size:14px; letter-spacing:0; }
+  .lc-values { display:flex; justify-content:space-between; align-items:baseline; gap:8px; flex-wrap:wrap; margin:6px 0 8px; }
+  .lc-values b { font-family:var(--font-display); font-size:16px; font-weight:650; letter-spacing:-.2px; color:var(--text); }
+  .lc-values span { font-family:var(--font-mono); font-size:10px; color:var(--muted); }
+  .limit-card .bar { height:6px; }
+  .limit-card.level-unknown .bar i { background:var(--faint); opacity:.25; }
+  .lc-meta { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:8px; font-size:10px; color:var(--faint); line-height:1.45; }
+  .lc-note { margin:6px 0 0; font-size:10.5px; color:var(--faint); line-height:1.5; }
+  .hist-wrap.full { border-top:1px solid var(--line); margin-top:18px; padding-top:13px; }
+  .limit-foot { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:12px 0 0; font-size:10.5px; color:var(--faint); line-height:1.55; }
+  @media (max-width: 980px) { .limit-grid { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
@@ -464,16 +522,16 @@
       <div class="auth-copy">
         <div class="kicker gold">CREATOR DASHBOARD</div>
         <h1>Detrás de<br><em>Güire.</em></h1>
-        <p>El centro de control de Güire Cloud: uso diario del Worker, plan de emergencia y los reportes que llegan desde la app.</p>
+        <p>El centro de control de Güire Cloud: uso y límites de Workers Paid, plan de emergencia y los reportes que llegan desde la app.</p>
       </div>
       <div class="auth-feats">
         <div class="auth-feat">
           <span class="af-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span>
-          <div><b>Uso diario en tiempo real</b><span>Cuota gratuita de 100,000 solicitudes al día, con reinicio a las 19:00 (hora Perú).</span></div>
+          <div><b>Uso y límites en tiempo real</b><span>Workers Paid: solicitudes, CPU, D1 y almacenamiento vigilados a la vez.</span></div>
         </div>
         <div class="auth-feat">
           <span class="af-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7v6c0 5 3.8 7.6 9 8 5.2-.4 9-3 9-8V7l-9-4Z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg></span>
-          <div><b>Plan de emergencia fijo</b><span>Qué pasa al agotar la cuota, cuánto cuesta Workers Paid y los pasos exactos para activarlo.</span></div>
+          <div><b>Plan de emergencia fijo</b><span>Qué hacer si cualquier límite de Workers Paid se acerca al 100% y cómo configurar el spending limit.</span></div>
         </div>
         <div class="auth-feat">
           <span class="af-ic"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16v12H7l-3 3V5Z"/></svg></span>
@@ -530,9 +588,14 @@
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
           <span>Resumen</span>
         </a>
-        <a class="nav-item" href="#usage" data-nav="usage" data-label="USO DIARIO">
+        <a class="nav-item" href="#usage" data-nav="usage" data-label="USO Y LÍMITES">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
-          <span>Uso diario</span>
+          <span>Uso y límites</span>
+        </a>
+        <a class="nav-item" href="#accounts" data-nav="accounts" data-label="CUENTAS VINCULADAS">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1a3 3 0 0 0-2.2-2.9"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/></svg>
+          <span>Cuentas vinculadas</span>
+          <span class="nav-count" id="navAccountsCount" hidden>0</span>
         </a>
         <a class="nav-item" id="navEmergency" href="#emergency" data-nav="emergency" data-label="PLAN DE EMERGENCIA">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 3 7v6c0 5 3.8 7.6 9 8 5.2-.4 9-3 9-8V7l-9-4Z"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
@@ -560,9 +623,9 @@
 
       <div class="side-status">
         <div class="ss-row"><span class="live-dot"></span><span>Worker <b>guire-cloud</b></span></div>
-        <div class="ss-meta"><span>v__WORKER_VERSION__</span><span>·</span><span>Plan Free</span></div>
+        <div class="ss-meta"><span>v__WORKER_VERSION__</span><span>·</span><span>Workers Paid</span></div>
         <div class="ss-bar"><i id="sideUsageFill" style="width:0%"></i></div>
-        <div class="ss-foot"><span id="sideUsageText">— / 100,000 hoy</span><span id="sideReset">19:00 Perú</span></div>
+        <div class="ss-foot"><span id="sideUsageText">—</span><span id="sideReset">30 días UTC</span></div>
       </div>
       <div class="side-user">
         <span class="avatar">G</span>
@@ -580,7 +643,7 @@
         </div>
         <div class="tb-right">
           <span class="pill-live"><span class="live-dot"></span> En línea</span>
-          <button id="refreshBtn" class="btn ghost sm" type="button" title="Actualizar datos">
+          <button id="refreshBtn" class="btn ghost sm" type="button" title="Actualizar ahora (el panel también se actualiza solo cada 20 s)">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6"/><path d="M20 4v7h-7"/></svg>
             <span>Actualizar</span>
           </button>
@@ -601,7 +664,7 @@
           <div>
             <div class="kicker">RESUMEN GENERAL</div>
             <h1 class="mast-title">Panel del creador</h1>
-            <p class="mast-sub">Uso de Güire Cloud, plan de emergencia y reportes de la comunidad. <span id="lastUpdated" class="mono-dim"></span></p>
+            <p class="mast-sub">Uso y límites de Güire Cloud, plan de emergencia y reportes de la comunidad. <span id="lastUpdated" class="mono-dim"></span></p>
           </div>
           <div class="mast-side">
             <span class="tag gold" id="mastDate">—</span>
@@ -611,12 +674,12 @@
 
         <section class="stats" aria-label="Resumen">
           <div class="stat">
-            <div class="k">Solicitudes hoy</div>
+            <div class="k">Solicitudes (30 días)</div>
             <div class="v" id="statUsed">—</div>
-            <div class="s">de <span id="statLimit">100,000</span> · cuota Free</div>
+            <div class="s">de <span id="statLimit">10 millones/mes</span> incluidas</div>
           </div>
           <div class="stat">
-            <div class="k">Disponibles hoy</div>
+            <div class="k">Mayor consumo</div>
             <div class="v gold" id="statRemaining">—</div>
             <div class="s" id="statPercent">—</div>
           </div>
@@ -635,43 +698,43 @@
         <section class="panel usage-panel" id="usage" aria-labelledby="usageTitle">
           <div class="panel-head">
             <div>
-              <div class="kicker">CONSUMO · WORKER</div>
-              <h2 class="panel-title" id="usageTitle">Uso diario de solicitudes</h2>
-              <p class="panel-sub">Cada llamada al Worker cuenta para la cuota gratuita de 100,000/día (incluido este panel). El contador reinicia a las 00:00 UTC / 19:00 (hora Perú). Con Workers Paid no hay límite diario: este medidor queda solo como referencia.</p>
+              <div class="kicker">CONSUMO · WORKERS PAID</div>
+              <h2 class="panel-title" id="usageTitle">Uso y límites mensuales</h2>
+              <p class="panel-sub">Workers Paid incluye 10 millones de solicitudes y 30 millones de ms de CPU al mes; D1 incluye 25 mil millones de filas leídas, 50 millones escritas y 5 GB. El panel vigila todos los límites a la vez: solicitudes y D1 son aproximados (muestreo 1 de cada 5, últimos 30 días UTC); el CPU se mide en Cloudflare.</p>
             </div>
-            <span class="tag gold">Plan Free · referencia</span>
+            <span class="tag gold" id="usagePlanTag">Workers Paid · $5/mes</span>
           </div>
-          <div class="usage-grid">
-            <div class="usage-ring-wrap">
-              <div class="ring" id="usageRing">
-                <svg width="172" height="172" viewBox="0 0 172 172" aria-hidden="true">
-                  <defs>
-                    <linearGradient id="ringGrad" x1="0" y1="0" x2="1" y2="1">
-                      <stop offset="0" stop-color="#F0D49A"/><stop offset=".55" stop-color="#D9B36C"/><stop offset="1" stop-color="#C22B4C"/>
-                    </linearGradient>
-                  </defs>
-                  <circle cx="86" cy="86" r="72" fill="none" stroke="rgba(243,234,226,.085)" stroke-width="8"/>
-                  <circle class="ring-fg" id="ringFg" cx="86" cy="86" r="72" fill="none" stroke="url(#ringGrad)" stroke-width="8" stroke-linecap="round" stroke-dasharray="452.39" stroke-dashoffset="452.39" transform="rotate(-90 86 86)"/>
-                </svg>
-                <div class="ring-c"><span class="ring-pct" id="usagePct">—</span><span class="ring-cap">disponible hoy</span></div>
-              </div>
-              <div class="usage-ring-meta">
-                <div><span class="k">Usadas</span><b id="usageUsed">—</b></div>
-                <div><span class="k">Restantes</span><b id="usageRemaining">—</b></div>
-                <div><span class="k">Límite Free</span><b id="usageLimit">100,000</b></div>
-              </div>
+          <div class="limit-grid" id="limitGrid"></div>
+          <div class="hist-wrap full">
+            <div class="hist-head"><span class="kicker">ÚLTIMOS 14 DÍAS · SOLICITUDES (APROX.)</span><span class="mono-dim" id="historyTotal">—</span></div>
+            <div class="hist" id="history" aria-label="Solicitudes en los últimos 14 días"></div>
+          </div>
+          <p class="limit-foot"><span>Límites mensuales incluidos en Workers Paid. El excedente se cobra por consumo; el spending limit de Workers solo aplica a solicitudes y CPU, no a D1.</span><span id="usageWindowLabel">Últimos 30 días (UTC)</span></p>
+        </section>
+
+        <!-- ============ LINKED STEAM ACCOUNTS ============ -->
+        <section class="panel accounts-panel" id="accounts" aria-labelledby="accountsTitle">
+          <div class="panel-head">
+            <div>
+              <div class="kicker">COMUNIDAD · STEAM</div>
+              <h2 class="panel-title" id="accountsTitle">Cuentas de Steam vinculadas</h2>
+              <p class="panel-sub">Cuentas que iniciaron sesión en Güire y quedaron vinculadas a Güire Cloud. Pulsa un nombre o SteamID para abrir su perfil en Steam. Se actualiza solo con el panel.</p>
             </div>
-            <div class="usage-side">
-              <div class="usage-bar-wrap">
-                <div class="usage-bar-head"><span>Solicitudes de hoy</span><span class="mono" id="usagePctSmall">—</span></div>
-                <div class="bar" id="usageBar"><i id="usageFill" style="width:0%"></i></div>
-                <div class="usage-reset-row"><span id="usageReset">—</span><span class="mono" id="usageDay">—</span></div>
-              </div>
-              <div class="hist-wrap">
-                <div class="hist-head"><span class="kicker">ÚLTIMOS 14 DÍAS</span><span class="mono-dim" id="historyTotal">—</span></div>
-                <div class="hist" id="history" aria-label="Solicitudes en los últimos 14 días"></div>
-              </div>
+            <span class="tag gold" id="accountsCount">—</span>
+          </div>
+          <div class="acc-tools">
+            <div class="acc-search">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+              <input id="accSearch" type="search" placeholder="Buscar por nombre o SteamID…" aria-label="Buscar cuenta por nombre o SteamID" autocomplete="off" spellcheck="false">
+              <button type="button" id="accClear" class="acc-clear" hidden aria-label="Limpiar búsqueda">×</button>
             </div>
+            <span class="mono-dim" id="accountsShown"></span>
+          </div>
+          <div class="acc-table">
+            <div class="acc-row acc-head">
+              <span>Cuenta de Steam</span><span>Vinculada</span><span>Última actividad</span><span>Sesión</span>
+            </div>
+            <div id="accList" class="acc-list"><div class="loading"><span class="mini-spinner"></span> Cargando cuentas…</div></div>
           </div>
         </section>
 
@@ -679,69 +742,61 @@
         <section class="panel emg-panel" id="emergency" data-level="ok" aria-labelledby="emgTitle">
           <div class="panel-head">
             <div>
-              <div class="kicker gold">PLAN DE EMERGENCIA · CUOTA DIARIA</div>
-              <h2 class="panel-title" id="emgTitle">Qué hacer si se acaba el uso diario</h2>
-              <p class="panel-sub">Plan fijo para Güire Cloud (Worker <span class="mono">guire-cloud</span>). Si el Worker deja de responder por cuota, este mismo panel tampoco cargará: guarda el enlace a Cloudflare y actúa desde allí.</p>
+              <div class="kicker gold">PLAN DE EMERGENCIA · LÍMITES WORKERS PAID</div>
+              <h2 class="panel-title" id="emgTitle">Qué hacer si un límite se acerca o se agota</h2>
+              <p class="panel-sub">Vigilancia conjunta de los 5 límites de Güire Cloud (Worker <span class="mono">guire-cloud</span> + D1). Si un bloqueo de gasto o un error de Cloudflare tumba el Worker, este panel tampoco cargará: guarda el enlace a Cloudflare y actúa desde allí.</p>
             </div>
             <span class="emg-status ok" id="emgStatus">Cargando…</span>
           </div>
-
           <div class="emg-quick">
             <div class="emg-quick-main">
-              <span class="emg-quick-k">ACCIÓN INMEDIATA SI SE AGOTA</span>
-              <b>Pasar a Workers Paid: $5 USD/mes y listo, sin tocar código ni volver a desplegar.</b>
+              <span class="emg-quick-k">REGLA DE ORO</span>
+              <b>Ningún límite aislado: si cualquier métrica supera 70% se avisa arriba; al 85% se prepara el límite de gasto/alerta y al 95% se actúa antes de que falle.</b>
             </div>
-            <a class="btn accent" href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Abrir Cloudflare Dashboard ↗</a>
+            <a class="btn accent" href="https://dash.cloudflare.com/?to=/:account/billing/spend-management" target="_blank" rel="noopener noreferrer">Spending limit ↗</a>
           </div>
-
-          <p class="emg-live" id="emgLive">Cargando estado de la cuota…</p>
-
+          <p class="emg-live" id="emgLive">Cargando estado de los límites…</p>
           <div class="emg-grid">
             <div class="emg-box">
-              <h3>1. Qué pasa cuando se agota</h3>
+              <h3>1. Límites incluidos en Workers Paid ($5/mes)</h3>
               <ul class="emg-list">
-                <li>El plan <b>Workers Free</b> permite <b>100,000 solicitudes por día</b>; cada llamada al Worker cuenta, incluido este panel.</li>
-                <li>Al superar el límite, Cloudflare devuelve el <b>Error 1027</b> hasta el reinicio diario.</li>
-                <li>Reinicio: <b>00:00 UTC = 19:00 (hora Perú)</b>. El contador vuelve a 100,000 automáticamente.</li>
-                <li>Mientras tanto fallan: inicio de sesión con Steam, sincronización, reseñas, retos, sesiones de amigos y el espejo de actualizaciones. La descarga directa desde GitHub sigue funcionando.</li>
-                <li>Este panel vive en el mismo Worker: durante el corte no abre; usa <span class="mono">dash.cloudflare.com</span> directamente.</li>
+                <li><b>Workers:</b> 10,000,000 solicitudes/mes y 30,000,000 ms de CPU/mes. Excedentes: $0.30/millón de solicitudes y $0.02/millón de ms de CPU.</li>
+                <li><b>D1:</b> 25,000,000,000 filas leídas/mes (+$0.001/millón extra), 50,000,000 filas escritas/mes (+$1.00/millón extra) y 5 GB de almacenamiento (+$0.75/GB-mes extra).</li>
+                <li>El spending limit de Workers bloquea nuevas invocaciones (error 1103) al llegar al umbral, pero <b>solo cuenta solicitudes y CPU</b>; no cubre D1 ni otros productos.</li>
+                <li>D1 en Workers Paid no tiene bloqueo diario: si se supera el uso incluido, se cobra excedente. Por eso el panel vigila también D1 con umbrales 70/85/95% y alertas de facturación.</li>
               </ul>
             </div>
             <div class="emg-box emg-box-gold">
-              <h3>2. Cuánto pagar y qué incluye</h3>
-              <div class="emg-price"><b>$5</b><span>USD / mes<br>mínimo por cuenta</span></div>
-              <ul class="emg-list">
-                <li><b>Workers Paid:</b> <b>$5/mes</b> incluye <b>10 millones de solicitudes/mes</b> y <b>30 millones de CPU-ms/mes</b>, sin límite diario.</li>
-                <li>Excedente: <b>$0.30 por millón</b> de solicitudes adicionales y <b>$0.02 por millón</b> de CPU-ms adicionales.</li>
-                <li><b>D1 Paid</b> ya incluido en el mismo plan: 25 mil millones de filas leídas/mes, 50 millones escritas/mes y 5 GB. Con tu base actual, el costo esperado es <b>~$5/mes</b>.</li>
-                <li>Opcional recomendado: configura un <b>límite de gasto</b> (spending limit), por ejemplo $5 de excedente, para que la factura no pase de ~$10/mes.</li>
-              </ul>
-              <a class="emg-link" href="https://developers.cloudflare.com/workers/platform/pricing/" target="_blank" rel="noopener noreferrer">Ver precios oficiales de Cloudflare Workers ↗</a>
+              <h3>2. Configura los límites de seguridad</h3>
+              <ol class="emg-steps">
+                <li><b>Spending limit de Workers:</b> en Cloudflare → <b>Billing → Spend Management → Workers → Edit the spending limit</b>. El monto cuenta solo excedentes de solicitudes/CPU (excluye los $5 del plan; mínimo mayor que 0). Para topar el extra en ~$5, pon <b>$5</b>; para casi no permitir excedente, usa un valor mínimo como <b>$0.01</b>.</li>
+                <li><b>Alertas de presupuesto:</b> en <b>Billing → Notifications</b> añade o revisa alertas de presupuesto (Cloudflare ya crea una por defecto con umbrales $10/$20/$50/$100).</li>
+                <li><b>Uso de D1:</b> consulta el uso oficial en Cloudflare → <b>Workers &amp; Pages → D1 → guire-sync → Metrics</b> (filas leídas/escritas, almacenamiento) al menos una vez por semana.</li>
+                <li>No crees un spending limit en Durable Objects si no lo usas; cada límite de producto se configura por separado.</li>
+              </ol>
+              <a class="emg-link" href="https://dash.cloudflare.com/?to=/:account/billing/spend-management" target="_blank" rel="noopener noreferrer">Abrir Spend Management ↗</a>
             </div>
           </div>
-
           <div class="emg-grid">
             <div class="emg-box">
-              <h3>3. Pasos exactos (unos 5 minutos)</h3>
-              <ol class="emg-steps">
-                <li>Entra a <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">dash.cloudflare.com</a> con la cuenta dueña del Worker <span class="mono">guire-cloud</span>.</li>
-                <li>Ve a <b>Workers &amp; Pages → Plans</b> (o <b>Manage Account → Billing → Subscriptions</b>).</li>
-                <li>En <b>Workers Paid</b> pulsa <b>Upgrade / Change plan</b>, agrega el método de pago y confirma los <b>$5 USD/mes</b>.</li>
-                <li>No hagas redeploy ni cambies código: el Worker sigue en la misma URL y el límite diario desaparece (normalmente activo en minutos).</li>
-                <li>Vuelve aquí, pulsa <b>Actualizar</b> y verifica que el contador avanza; este medidor seguirá mostrando la referencia de 100,000/día.</li>
-                <li>Opcional: activa una <b>alerta de gasto</b> y un <b>spending limit</b> en Cloudflare.</li>
-              </ol>
+              <h3>3. Umbrales y acción rápida</h3>
+              <div class="emg-table">
+                <div class="emg-row emg-row-ok"><span><b>0–69%</b><br><small>Normal</small></span><span><b>Sin acción.</b> El panel sigue vigilando todos los límites.</span></div>
+                <div class="emg-row emg-row-watch"><span><b>70–84%</b><br><small>Vigilar</small></span><span><b>Revisa qué métrica subió.</b> Evita pruebas de carga y descargas repetidas; verifica tu spending limit y alertas.</span></div>
+                <div class="emg-row emg-row-crit"><span><b>85–94%</b><br><small>Preparar límite</small></span><span><b>Prepara el corte.</b> Ajusta el spending limit de Workers o revisa D1 en Cloudflare antes de llegar al 100%.</span></div>
+                <div class="emg-row emg-row-emg"><span><b>95–99%</b><br><small>Emergencia</small></span><span><b>Actúa ya.</b> Si es Workers, el spending limit bloqueará las invocaciones (error 1103); si es D1, superarás el incluido y empezará el excedente.</span></div>
+                <div class="emg-row emg-row-out"><span><b>100%</b><br><small>Límite alcanzado</small></span><span><b>Revisa Cloudflare ahora.</b> Workers puede estar bloqueado por spending limit; D1 seguirá respondiendo con cargos de excedente.</span></div>
+              </div>
             </div>
             <div class="emg-box">
-              <h3>4. Umbrales y acción rápida</h3>
-              <div class="emg-table">
-                <div class="emg-row emg-row-ok"><span><b>0–69%</b><br><small>0–69,999</small></span><span><b>Normal.</b> Sin acción. Revisa el plan cuando quieras.</span></div>
-                <div class="emg-row emg-row-watch"><span><b>70–84%</b><br><small>70,000–84,999</small></span><span><b>Vigilar.</b> Evita pruebas y descargas repetidas; ten a mano el método de pago.</span></div>
-                <div class="emg-row emg-row-crit"><span><b>85–94%</b><br><small>85,000–94,999</small></span><span><b>Preparar pago.</b> Activa Workers Paid ahora; no esperes al Error 1027.</span></div>
-                <div class="emg-row emg-row-emg"><span><b>95–99%</b><br><small>≥ 95,000 o ≤ 5,000 restantes</small></span><span><b>Emergencia.</b> Activa Workers Paid ya. Si no puedes pagar, avisa y espera el reinicio de las 19:00 (Perú).</span></div>
-                <div class="emg-row emg-row-out"><span><b>100%</b><br><small>0 restantes</small></span><span><b>Agotado.</b> Error 1027 hasta las 19:00 (Perú). Única salida inmediata: Workers Paid ($5).</span></div>
-              </div>
-              <p class="emg-foot">Si no puedes pagar en el momento: el plan Free no se puede extender; espera al reinicio de las <b>19:00 (hora Perú)</b> y mientras tanto comparte la descarga directa de GitHub. El plan de pago se puede cancelar cuando quieras.</p>
+              <h3>4. Si el panel no carga</h3>
+              <ul class="emg-list">
+                <li>El panel vive en el mismo Worker: si Worker está bloqueado por spending limit o error 1103, abre directamente <span class="mono">dash.cloudflare.com</span>.</li>
+                <li>Si el problema es D1, el Worker puede devolver errores 500 aunque el panel siga cargando parcialmente; revisa <b>Workers &amp; Pages → D1 → guire-sync → Metrics</b>.</li>
+                <li>La descarga directa del instalador desde GitHub Releases sigue funcionando aunque el Worker esté caído.</li>
+                <li>Los datos locales de la app no se pierden: la sincronización pendiente se recupera cuando el Worker vuelve.</li>
+              </ul>
+              <p class="emg-foot"><b>Nota:</b> el spending limit es una protección de gasto, no una cuota exacta instantánea; el cobro y el bloqueo pueden tardar unos minutos. La factura final es la de Cloudflare Billing.</p>
             </div>
           </div>
         </section>
@@ -840,7 +895,9 @@
 <script>
 (function () {
   'use strict';
-  var state = { data: null, filter: 'all' };
+  var state = { data: null, filter: 'all', feedbackJson: null, igdbDirty: false, accountsJson: null, accQuery: '' };
+  var lastLoadedAt = 0;
+  var AUTO_REFRESH_MS = 20000;
   var $ = function (id) { return document.getElementById(id); };
   var nf = new Intl.NumberFormat('es-PE');
   var RING_C = 2 * Math.PI * 72;
@@ -875,6 +932,12 @@
   function showLogin(message) {
     closeMenu();
     closeShot();
+    state.data = null;
+    state.feedbackJson = null;
+    state.igdbDirty = false;
+    state.accountsJson = null;
+    state.accQuery = '';
+    var accInp = $('accSearch'); if (accInp) accInp.value = '';
     $('appView').hidden = true;
     $('loginView').hidden = false;
     var err = $('loginErr');
@@ -931,7 +994,7 @@
     var spy = new IntersectionObserver(function (entries) {
       entries.forEach(function (en) { if (en.isIntersecting) setActiveNav(en.target.id); });
     }, { rootMargin: '-30% 0px -60% 0px', threshold: 0 });
-    ['overview', 'usage', 'emergency', 'reports', 'igdb', 'security'].forEach(function (id) {
+    ['overview', 'usage', 'accounts', 'emergency', 'reports', 'igdb', 'security'].forEach(function (id) {
       var el = document.getElementById(id); if (el) spy.observe(el);
     });
   }
@@ -992,33 +1055,72 @@
     catch (e) { return 'Reinicio: 19:00 (hora Perú)'; }
   }
 
-  /* ---------- Emergency plan ---------- */
-  function emgLevel(u) {
-    var used = Number(u.used || 0), limit = Number(u.limit || 100000), remaining = Math.max(0, Number(u.remaining || 0));
-    var pctUsed = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
-    if (remaining <= 0 || used >= limit) return 'out';
-    if (pctUsed >= 95 || remaining <= 5000) return 'emergency';
-    if (pctUsed >= 85) return 'critical';
-    if (pctUsed >= 70) return 'watch';
-    return 'ok';
+  /* ---------- Usage / limits ---------- */
+  var LIMIT_LEVELS = {
+    ok: { label: 'Normal', cls: 'ok' },
+    watch: { label: 'Vigilar', cls: 'watch' },
+    critical: { label: 'Preparar límite', cls: 'critical' },
+    emergency: { label: 'Emergencia', cls: 'emergency' },
+    out: { label: 'Límite alcanzado', cls: 'out' },
+    unknown: { label: 'Medido en Cloudflare', cls: 'unknown' }
+  };
+  function fmtShort(n) {
+    n = Number(n || 0);
+    if (n >= 1000000000) return (n / 1000000000).toLocaleString('es-PE', { maximumFractionDigits: 2 }) + ' mil M';
+    if (n >= 1000000) return (n / 1000000).toLocaleString('es-PE', { maximumFractionDigits: 2 }) + ' M';
+    if (n >= 10000) return (n / 1000).toLocaleString('es-PE', { maximumFractionDigits: 1 }) + ' mil';
+    return nf.format(Math.round(n));
   }
+  function fmtBytes(b) {
+    b = Number(b || 0);
+    if (b >= 1000000000) return (b / 1000000000).toLocaleString('es-PE', { maximumFractionDigits: 2 }) + ' GB';
+    if (b >= 1000000) return (b / 1000000).toLocaleString('es-PE', { maximumFractionDigits: 2 }) + ' MB';
+    if (b >= 1000) return (b / 1000).toLocaleString('es-PE', { maximumFractionDigits: 1 }) + ' KB';
+    return nf.format(Math.round(b)) + ' B';
+  }
+  function metricValueText(m, value) {
+    if (value == null) return '—';
+    if (m.unit === 'bytes') return fmtBytes(value);
+    if (m.unit === 'ms') return fmtShort(value) + ' ms';
+    return fmtShort(value);
+  }
+  function fmtPct(p) {
+    if (p == null || !isFinite(Number(p))) return '—';
+    p = Number(p);
+    if (p >= 10) return p.toFixed(1).replace(/\.0$/, '') + '%';
+    if (p >= 1) return p.toFixed(2).replace(/0+$/, '').replace(/\.$/, '') + '%';
+    if (p === 0) return '0%';
+    return p.toFixed(3).replace(/0+$/, '').replace(/\.$/, '') + '%';
+  }
+  function levelLabel(level) { return (LIMIT_LEVELS[level] || LIMIT_LEVELS.ok).label; }
+  function worstMetric(u) {
+    var best = null;
+    ((u && u.metrics) || []).forEach(function (m) {
+      if (m.level === 'unknown') return;
+      if (!best || Number(m.pct || 0) > Number(best.pct || 0)) best = m;
+    });
+    return best;
+  }
+
   function renderEmergency(u) {
-    var used = Number(u.used || 0), limit = Number(u.limit || 100000), remaining = Math.max(0, Number(u.remaining || 0));
-    var pctUsed = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
-    var level = emgLevel(u);
-    var labels = { ok: 'Todo normal', watch: 'Vigilar', critical: 'Preparar pago', emergency: 'Emergencia · pagar ya', out: 'Cuota agotada' };
-    var headlines = {
-      ok: 'Sin acción. Vas bien.',
-      watch: 'Vas por encima del 70%. Vigila el uso.',
-      critical: 'Vas por encima del 85%. Prepara o activa Workers Paid.',
-      emergency: 'Cuota casi agotada. Activa Workers Paid ahora.',
-      out: 'Cuota agotada: el Worker está en Error 1027 hasta el reinicio o hasta pagar Workers Paid.'
-    };
+    var ms = (u && u.metrics) || [];
+    var level = LIMIT_LEVELS[u && u.level] ? u.level : 'ok';
+    var worst = worstMetric(u);
     var status = $('emgStatus');
-    status.className = 'emg-status ' + level;
-    status.textContent = labels[level];
+    status.className = 'emg-status ' + LIMIT_LEVELS[level].cls;
+    status.textContent = levelLabel(level);
     $('emergency').setAttribute('data-level', level);
-    $('emgLive').textContent = headlines[level] + ' Usadas ' + nf.format(used) + ' de ' + nf.format(limit) + ' (' + pctUsed.toFixed(1) + '%); quedan ' + nf.format(remaining) + '. Próximo reinicio: ' + fmtResetLong(u.resetAt) + '.';
+    var headlines = {
+      ok: 'Todos los límites están en rango normal.',
+      watch: 'Una métrica superó el 70%. Vigila el uso.',
+      critical: 'Una métrica superó el 85%. Prepara el límite de gasto.',
+      emergency: 'Una métrica superó el 95%. Actúa antes de que falle.',
+      out: 'Un límite llegó al 100%. Revisa Cloudflare ahora.'
+    };
+    var detail = worst ? ('Mayor consumo: ' + worst.label + ' (' + fmtPct(worst.pct) + ', ' + metricValueText(worst, worst.used) + ').') : 'Sin métricas disponibles.';
+    var risky = ms.filter(function (m) { return m.level === 'watch' || m.level === 'critical' || m.level === 'emergency' || m.level === 'out'; });
+    if (risky.length > 1) detail += ' En alerta: ' + risky.map(function (m) { return m.label + ' ' + fmtPct(m.pct); }).join(' · ') + '.';
+    $('emgLive').textContent = headlines[level] + ' ' + detail + ' Ventana: ' + ((u && u.windowLabel) || 'últimos 30 días (UTC)') + '.';
     var dot = $('navEmgDot');
     dot.hidden = level === 'ok';
     dot.parentNode.setAttribute('data-level', level);
@@ -1028,50 +1130,67 @@
     } else {
       banner.hidden = false;
       banner.className = 'emg-banner ' + level;
-      $('emgBannerTitle').textContent = labels[level] + ' · ' + headlines[level];
-      $('emgBannerText').textContent = 'Quedan ' + nf.format(remaining) + ' solicitudes hoy. Próximo reinicio: ' + fmtResetLong(u.resetAt) + '. Si se agota: Workers Paid $5 USD/mes, sin cambiar código.';
+      $('emgBannerTitle').textContent = levelLabel(level) + ' · ' + (worst ? worst.label : 'Límite') + ' ' + (worst ? fmtPct(worst.pct) : '');
+      $('emgBannerText').textContent = detail + ' Revisa Uso y límites y actúa en Cloudflare si sigue subiendo.';
     }
   }
 
-  /* ---------- Render ---------- */
   function renderStats(d) {
     var u = d.usage || {};
-    var used = Number(u.used || 0), limit = Number(u.limit || 100000), remaining = Number(u.remaining || 0);
-    var pctRemain = limit > 0 ? Math.max(0, Math.min(100, (remaining / limit) * 100)) : 0;
-    $('statUsed').textContent = nf.format(used);
-    $('statLimit').textContent = nf.format(limit);
-    $('statRemaining').textContent = nf.format(remaining);
-    $('statPercent').textContent = pctRemain.toFixed(pctRemain < 10 ? 1 : 0) + '% disponible';
+    var ms = u.metrics || [];
+    var req = null, worst = worstMetric(u);
+    ms.forEach(function (m) { if (m.id === 'requests') req = m; });
+    $('statUsed').textContent = req ? metricValueText(req, req.used) : '—';
+    $('statLimit').textContent = req ? (req.included || '10 millones/mes') : '10 millones/mes';
+    $('statRemaining').textContent = worst ? fmtPct(worst.pct) : '—';
+    $('statPercent').textContent = worst ? (worst.label + ' · ' + levelLabel(worst.level)) : 'Sin datos';
     $('statNew').textContent = nf.format(d.totals.feedbackNew);
     $('statTotalReports').textContent = nf.format(d.totals.feedbackTotal) + ' en total · ' + nf.format(d.totals.feedbackResolved) + ' resueltos';
     $('statUsers').textContent = nf.format(d.totals.users);
     $('statStates').textContent = nf.format(d.totals.playtimeStates) + ' estados de juego · ' + nf.format(d.totals.playEvents) + ' eventos';
-    $('lastUpdated').textContent = '· Actualizado ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', hour12: false });
+    $('lastUpdated').textContent = '· Actualizado ' + new Date().toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }) + ' · auto cada ' + Math.round(AUTO_REFRESH_MS / 1000) + ' s';
     try { $('mastDate').textContent = new Intl.DateTimeFormat('es-PE', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric', timeZone: 'America/Lima' }).format(new Date()); } catch (e) { /* noop */ }
   }
 
   function renderUsage(d) {
     var u = d.usage || {};
-    var used = Number(u.used || 0), limit = Number(u.limit || 100000), remaining = Math.max(0, Number(u.remaining || 0));
-    var pctUsed = limit > 0 ? Math.min(100, (used / limit) * 100) : 0;
-    var pctRemain = Math.max(0, 100 - pctUsed);
+    var ms = u.metrics || [];
+    var grid = $('limitGrid');
+    grid.textContent = '';
+    ms.forEach(function (m) {
+      var card = document.createElement('article');
+      var level = LIMIT_LEVELS[m.level] ? m.level : 'unknown';
+      card.className = 'limit-card level-' + level;
+      var head = document.createElement('div'); head.className = 'lc-head';
+      var name = document.createElement('span'); name.className = 'lc-name'; name.textContent = m.label;
+      var pct = document.createElement('span'); pct.className = 'lc-pct'; pct.textContent = m.used == null ? levelLabel(m.level) : fmtPct(m.pct);
+      head.appendChild(name); head.appendChild(pct); card.appendChild(head);
+      var vals = document.createElement('div'); vals.className = 'lc-values';
+      var b = document.createElement('b'); b.textContent = m.used == null ? 'Sin medición local' : metricValueText(m, m.used);
+      var sp = document.createElement('span'); sp.textContent = m.used == null ? ('Incluye ' + (m.included || '')) : ('de ' + (m.included || ''));
+      vals.appendChild(b); vals.appendChild(sp); card.appendChild(vals);
+      var bar = document.createElement('div'); bar.className = 'bar';
+      var fill = document.createElement('i'); fill.style.width = (m.pct == null ? 0 : Math.min(100, Math.max(0, Number(m.pct) || 0))) + '%';
+      bar.appendChild(fill); card.appendChild(bar);
+      var meta = document.createElement('div'); meta.className = 'lc-meta';
+      var left = document.createElement('span'); left.textContent = m.used == null ? 'Uso oficial en Cloudflare' : ('Últimos 30 días (UTC) · ' + levelLabel(m.level));
+      var right = document.createElement('span'); right.textContent = m.overage ? ('Excedente: ' + m.overage) : '';
+      meta.appendChild(left); meta.appendChild(right); card.appendChild(meta);
+      if (m.note) { var note = document.createElement('p'); note.className = 'lc-note'; note.textContent = m.note; card.appendChild(note); }
+      card.setAttribute('data-metric', m.id);
+      card.setAttribute('data-level', level);
+      grid.appendChild(card);
+    });
+    if (!ms.length) { var empty = document.createElement('div'); empty.className = 'hist-empty'; empty.textContent = 'Sin métricas de uso disponibles.'; grid.appendChild(empty); }
+    $('usagePlanTag').textContent = (u.plan || 'Workers Paid') + ' · $' + (u.subscriptionUsd || 5) + '/mes';
+    $('usageWindowLabel').textContent = (u.windowLabel || 'Últimos 30 días (UTC)') + ' · ' + (u.plan || 'Workers Paid');
 
-    $('usagePct').textContent = (pctRemain >= 99.95 ? '100' : pctRemain.toFixed(pctRemain < 10 ? 1 : 0)) + '%';
-    $('usageUsed').textContent = nf.format(used);
-    $('usageLimit').textContent = nf.format(limit);
-    $('usageRemaining').textContent = nf.format(remaining);
-    $('usagePctSmall').textContent = pctUsed.toFixed(1) + '% usado';
-    $('ringFg').style.strokeDashoffset = String(RING_C * (1 - pctRemain / 100));
-    $('usageRing').classList.toggle('low', pctRemain < 15);
-    $('usageFill').style.width = pctRemain + '%';
-    $('usageBar').classList.toggle('low', pctRemain < 15);
-    $('usageReset').textContent = fmtReset(u.resetAt);
-    $('usageDay').textContent = (u.day || '') + ' UTC';
-
-    $('sideUsageFill').style.width = Math.min(100, pctUsed).toFixed(1) + '%';
-    $('sideUsageFill').style.background = pctUsed >= 85 ? 'linear-gradient(90deg, #C22B4C, #E06C75)' : (pctUsed >= 70 ? 'linear-gradient(90deg, #D9B36C, #E6A15C)' : 'linear-gradient(90deg, var(--wine), var(--ember-2))');
-    $('sideUsageText').textContent = nf.format(used) + ' / ' + nf.format(limit) + ' hoy';
-    $('sideReset').textContent = limaTime(u.resetAt) + ' Perú';
+    var worst = worstMetric(u);
+    var pctWorst = worst ? Math.min(100, Math.max(0, Number(worst.pct) || 0)) : 0;
+    $('sideUsageFill').style.width = pctWorst.toFixed(2) + '%';
+    $('sideUsageFill').style.background = (worst && (worst.level === 'emergency' || worst.level === 'out')) ? 'linear-gradient(90deg, #C22B4C, #E06C75)' : ((worst && (worst.level === 'watch' || worst.level === 'critical')) ? 'linear-gradient(90deg, #D9B36C, #E6A15C)' : 'linear-gradient(90deg, var(--wine), var(--ember-2))');
+    $('sideUsageText').textContent = worst ? (fmtPct(worst.pct) + ' · ' + worst.label) : 'Sin datos';
+    $('sideReset').textContent = '30 días UTC';
 
     var hist = d.history || [];
     var max = Math.max.apply(null, hist.map(function (h) { return Number(h.requests || 0); }).concat([1]));
@@ -1079,22 +1198,20 @@
     var box = $('history');
     box.textContent = '';
     if (!hist.length) {
-      var empty = document.createElement('div'); empty.className = 'hist-empty'; empty.textContent = 'Aún no hay historial de solicitudes.';
-      box.appendChild(empty);
+      var empty2 = document.createElement('div'); empty2.className = 'hist-empty'; empty2.textContent = 'Aún no hay historial de solicitudes.';
+      box.appendChild(empty2);
     } else {
       hist.forEach(function (h) {
         var col = document.createElement('div');
-        col.className = 'hist-col' + (h.day === u.day ? ' today' : '');
-        col.title = h.day + ': ' + nf.format(h.requests) + ' solicitudes';
-        var bar = document.createElement('div');
-        bar.className = 'hist-bar';
-        bar.style.height = Math.max(2, Math.round((Number(h.requests || 0) / max) * 88)) + 'px';
-        var lab = document.createElement('span');
-        lab.textContent = String(h.day || '').slice(8, 10);
-        col.appendChild(bar); col.appendChild(lab); box.appendChild(col);
+        col.className = 'hist-col' + (h.day === u.today ? ' today' : '');
+        col.title = h.day + ': ' + nf.format(h.requests) + ' solicitudes (aprox.)';
+        var bar2 = document.createElement('div'); bar2.className = 'hist-bar';
+        bar2.style.height = Math.max(2, Math.round((Number(h.requests || 0) / max) * 88)) + 'px';
+        var lab = document.createElement('span'); lab.textContent = String(h.day || '').slice(8, 10);
+        col.appendChild(bar2); col.appendChild(lab); box.appendChild(col);
       });
     }
-    $('historyTotal').textContent = nf.format(total) + ' solicitudes';
+    $('historyTotal').textContent = fmtShort(total) + ' solicitudes (aprox.)';
     renderEmergency(u);
   }
 
@@ -1214,6 +1331,7 @@
     var dot = $('navIgdbDot');
     if (dot) dot.hidden = on;
     if (d && d.source === 'db') $('igdbClientId').readOnly = false;
+    state.igdbDirty = false;
   }
 
   async function loadIgdb() {
@@ -1225,20 +1343,106 @@
     }
   }
 
-  async function load(silent) {
-    if (!silent) { $('refreshBtn').disabled = true; }
+  function accNorm(s) {
+    return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+
+  function renderAccounts(d) {
+    var all = (d && d.accounts) || [];
+    var q = accNorm(state.accQuery || '').trim();
+    var list = q ? all.filter(function (a) { return accNorm((a.name || '') + ' ' + (a.steamid || '')).indexOf(q) >= 0; }) : all;
+    $('accountsCount').textContent = nf.format(all.length) + (all.length === 1 ? ' cuenta' : ' cuentas');
+    var navCount = $('navAccountsCount');
+    if (navCount) { navCount.textContent = nf.format(all.length); navCount.hidden = all.length === 0; }
+    var shown = $('accountsShown'); if (shown) shown.textContent = q ? 'Mostrando ' + nf.format(list.length) + ' de ' + nf.format(all.length) : '';
+    var clearBtn = $('accClear'); if (clearBtn) clearBtn.hidden = !(state.accQuery || '').trim();
+    var box = $('accList');
+    box.textContent = '';
+    if (!all.length) {
+      box.appendChild(emptyState('<path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/>', 'Aún no hay cuentas vinculadas', 'Cuando alguien inicie sesión con Steam en Güire y se vincule a Güire Cloud, aparecerá aquí.'));
+      return;
+    }
+    if (!list.length) {
+      box.appendChild(emptyState('<path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14Zm9 2-3.5-3.5"/>', 'Sin coincidencias', 'Ninguna cuenta coincide con «' + (state.accQuery || '').trim() + '».'));
+      return;
+    }
+    list.forEach(function (a) {
+      var row = document.createElement('div'); row.className = 'acc-row acc-item';
+      var acc = document.createElement('div'); acc.className = 'acc-account acc-cell';
+      var who = document.createElement('div'); who.className = 'acc-who';
+      var av = document.createElement('span'); av.className = 'acc-av'; av.setAttribute('aria-hidden', 'true');
+      var initial = (String(a.name || a.steamid || '?').trim().charAt(0) || '?').toUpperCase();
+      var avatarUrl = /^https:\/\/[^\s"'<>]+$/i.test(String(a.avatarUrl || '')) ? String(a.avatarUrl) : '';
+      if (avatarUrl) {
+        var img = document.createElement('img');
+        img.loading = 'lazy'; img.alt = ''; img.referrerPolicy = 'no-referrer'; img.src = avatarUrl;
+        img.addEventListener('error', function () { av.textContent = initial; });
+        av.appendChild(img);
+      } else {
+        av.textContent = initial;
+      }
+      who.appendChild(av);
+      var names = document.createElement('div'); names.className = 'acc-names';
+      var nm = document.createElement('span'); nm.className = 'acc-name';
+      nm.textContent = a.name || 'Steam user';
+      if (a.name) nm.title = a.name;
+      names.appendChild(nm);
+      var link = document.createElement('a'); link.className = 'acc-steamid';
+      link.href = 'https://steamcommunity.com/profiles/' + encodeURIComponent(a.steamid || '');
+      link.target = '_blank'; link.rel = 'noopener noreferrer';
+      link.textContent = a.steamid || '—'; link.title = 'Abrir perfil de Steam';
+      names.appendChild(link);
+      who.appendChild(names);
+      acc.appendChild(who);
+      row.appendChild(acc);
+
+      var linked = document.createElement('span'); linked.className = 'acc-cell';
+      var mk1 = document.createElement('span'); mk1.className = 'acc-mk'; mk1.textContent = 'Vinculada'; linked.appendChild(mk1);
+      linked.appendChild(document.createTextNode(a.createdAt ? fmtDate(a.createdAt) : '—'));
+      row.appendChild(linked);
+
+      var act = document.createElement('span'); act.className = 'acc-cell';
+      var mk2 = document.createElement('span'); mk2.className = 'acc-mk'; mk2.textContent = 'Última actividad'; act.appendChild(mk2);
+      act.appendChild(document.createTextNode(a.lastActivityAt ? timeAgo(a.lastActivityAt) : '—'));
+      if (a.lastActivityAt) act.title = fmtDate(a.lastActivityAt);
+      row.appendChild(act);
+
+      var ses = document.createElement('span'); ses.className = 'acc-cell';
+      var mk3 = document.createElement('span'); mk3.className = 'acc-mk'; mk3.textContent = 'Sesión'; ses.appendChild(mk3);
+      var active = Number(a.activeTokens || 0);
+      ses.appendChild(badge(active > 0 ? 'Activa' + (active > 1 ? ' · ' + active : '') : 'Sin sesión', active > 0 ? 'green' : ''));
+      row.appendChild(ses);
+      box.appendChild(row);
+    });
+  }
+
+  async function load(silent, auto) {
+    if (!silent && !auto) { $('refreshBtn').disabled = true; }
     try {
       var data = await api('/admin/api/overview');
+      lastLoadedAt = Date.now();
       state.data = data;
       showApp();
       renderStats(data);
       renderUsage(data);
-      renderFeedback();
-      loadIgdb();
+      // Only rebuild the reports list when the data really changed (keeps open screenshot lightboxes untouched and avoids reloading images every poll).
+      var feedbackJson = JSON.stringify(data.feedback || []);
+      if (feedbackJson !== state.feedbackJson) {
+        state.feedbackJson = feedbackJson;
+        renderFeedback();
+      }
+      var accountsJson = JSON.stringify(data.accounts || []);
+      if (accountsJson !== state.accountsJson) {
+        state.accountsJson = accountsJson;
+        renderAccounts(data);
+      }
+      if (!(auto && state.igdbDirty)) loadIgdb();
     } catch (e) {
       if (e.status === 401) { showLogin(''); return; }
-      if (!silent) toast(e.message || 'No se pudo cargar el panel.');
-      else if (state.data) toast('No se pudo actualizar.');
+      if (!auto) {
+        if (!silent) toast(e.message || 'No se pudo cargar el panel.');
+        else if (state.data) toast('No se pudo actualizar.');
+      }
     } finally {
       $('refreshBtn').disabled = false;
     }
@@ -1320,6 +1524,36 @@
       err.textContent = e.status === 401 ? 'La contraseña actual es incorrecta.' : (e.message || 'No se pudo cambiar la contraseña.');
       err.hidden = false;
     }
+  });
+
+  function setAccQuery(value) {
+    state.accQuery = value || '';
+    renderAccounts(state.data || { accounts: [] });
+  }
+  $('accSearch').addEventListener('input', function (e) { setAccQuery(e.target.value); });
+  $('accSearch').addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && state.accQuery) { e.preventDefault(); e.target.value = ''; setAccQuery(''); }
+  });
+  $('accClear').addEventListener('click', function () {
+    var inp = $('accSearch'); if (inp) { inp.value = ''; inp.focus(); }
+    setAccQuery('');
+  });
+
+  $('igdbForm').addEventListener('input', function () { state.igdbDirty = true; });
+
+  var autoRefreshBusy = false;
+  async function autoRefresh() {
+    if (autoRefreshBusy || document.hidden) return;
+    if (!state.data || $('appView').hidden) return;
+    autoRefreshBusy = true;
+    try { await load(true, true); } finally { autoRefreshBusy = false; }
+  }
+  window.setInterval(autoRefresh, AUTO_REFRESH_MS);
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && state.data && Date.now() - lastLoadedAt > 5000) autoRefresh();
+  });
+  window.addEventListener('focus', function () {
+    if (state.data && Date.now() - lastLoadedAt > 5000) autoRefresh();
   });
 
   load(true);

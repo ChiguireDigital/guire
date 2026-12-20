@@ -36,11 +36,15 @@ CREATE TABLE IF NOT EXISTS meta (
   v TEXT
 );
 
--- Daily Worker requests (free plan meter; UTC day)
+-- Sampled daily usage for the Workers Paid 30-day summary (UTC day): requests, D1 rows read/written, observed DB size
 CREATE TABLE IF NOT EXISTS usage_daily (
   day TEXT PRIMARY KEY,
-  requests INTEGER NOT NULL DEFAULT 0
+  requests INTEGER NOT NULL DEFAULT 0,
+  rows_read INTEGER NOT NULL DEFAULT 0,
+  rows_written INTEGER NOT NULL DEFAULT 0,
+  db_size INTEGER NOT NULL DEFAULT 0
 );
+-- Existing databases created before Worker 1.5.8 need a one-time ALTER TABLE for rows_read/rows_written/db_size (already applied to production guire-sync).
 
 -- Public configuration (for example k='donations' with JSON of support methods)
 CREATE TABLE IF NOT EXISTS config (
