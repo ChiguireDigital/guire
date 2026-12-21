@@ -379,23 +379,46 @@ function appendLocalOptions(ctx: MatchContext, title: string, add: (opt: ReviewI
   return { exactLibrary };
 }
 
+/** External Steam copy target for an unowned Steam appid found through an IGDB candidate (so the user can choose IGDB copy or Steam copy). */
+function targetFromSteamCopy(appid: number, fallbackRaw: RawCatalogGame): ReviewImportTarget {
+  const cachedSteam = cacheGet(`cataloggame:v1:steam:${appid}`, 7 * 86400);
+  const steamRaw = mapRawCatalog(cachedSteam);
+  const sourceRaw: RawCatalogGame = steamRaw && steamRaw.source === 'steam' && steamRaw.sourceId === String(appid)
+    ? steamRaw
+    : {
+        ...fallbackRaw, source: 'steam', sourceId: String(appid), steamAppid: appid, igdbId: null,
+        sourceUrl: `https://store.steampowered.com/app/${appid}/`,
+      };
+  const opt = targetFromRawCatalog(sourceRaw);
+  opt.kind = 'external';
+  opt.key = optionKey('external', 'steam', String(appid));
+  if (!opt.igdbId && fallbackRaw.igdbId) opt.igdbId = fallbackRaw.igdbId;
+  return opt;
+}
+
 /** Appends catalog candidates for a title (already scored IGDB/Steam store results), mapping hits back to the Steam library or existing external entries. */
 function appendCatalogOptions(ctx: MatchContext, scored: ScoredCatalog, add: (opt: ReviewImportTarget | null) => boolean): number {
   let addedCatalog = 0;
   for (const { raw } of scored) {
     if (addedCatalog >= 4) break;
     const appid = raw.steamAppid || (raw.source === 'steam' ? Number(raw.sourceId) : 0);
-    if (appid && ctx.libraryById.has(appid)) {
+    const owned = !!(appid && ctx.libraryById.has(appid));
+    if (owned) {
       add(targetFromLibrary(ctx.libraryById.get(appid)));
     }
+    const addSteamCopy = () => {
+      if (appid && !owned && raw.source === 'igdb') add(targetFromSteamCopy(appid, raw));
+    };
     const exKey = `${raw.source}:${raw.sourceId}:1`;
     const ex = ctx.existingByKey.get(exKey);
     if (ex) {
       add(targetFromEntry(ex));
+      addSteamCopy();
       continue;
     }
     const opt = targetFromRawCatalog(raw);
     if (add(opt)) addedCatalog++;
+    addSteamCopy();
   }
   return addedCatalog;
 }

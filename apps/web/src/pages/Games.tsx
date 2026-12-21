@@ -39,10 +39,12 @@ const FILTERS = [
 
 function isPlayedGame(g: any): boolean {
   if (g.isExternal) return true;
+  if (g.customHours != null) return Number(g.customHours) > 0;
   return Number(g.playtimeHours || 0) > 0;
 }
 function isUnplayedGame(g: any): boolean {
   if (g.isExternal) return false;
+  if (g.customHours != null) return Number(g.customHours) <= 0;
   return Number(g.playtimeHours || 0) <= 0;
 }
 
@@ -212,14 +214,23 @@ export default function GamesPage() {
     return m;
   }, [entries]);
 
-  const steamGames = useMemo(() => (data?.games || []).map((g: any) => ({
-    ...g,
-    source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid),
-    igdbId: (steamEntryByAppid.get(Number(g.appid)) || g.entry)?.igdbId || null,
-    owned: true,
-    isExternal: false,
-    entry: steamEntryByAppid.get(Number(g.appid)) || g.entry || null,
-  })), [data, steamEntryByAppid]);
+  const steamGames = useMemo(() => (data?.games || []).map((g: any) => {
+    const entry = steamEntryByAppid.get(Number(g.appid)) || g.entry || null;
+    // Owned Steam games use Steam hours by default; entry.hours != null is an explicit custom-hours override.
+    const customHours = entry && entry.hours != null ? Number(entry.hours) : null;
+    const steamHours = Number(g.playtimeHours || 0);
+    return {
+      ...g,
+      source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid),
+      igdbId: entry?.igdbId || null,
+      owned: true,
+      isExternal: false,
+      entry,
+      customHours,
+      steamHours,
+      playtimeHours: customHours != null ? customHours : steamHours,
+    };
+  }), [data, steamEntryByAppid]);
 
   const externalEntries = useMemo(() => entries.filter((e) => e.external).map((e) => ({
     ...e,
@@ -526,17 +537,23 @@ export default function GamesPage() {
                     </div>
                     <div className="gc-title">{g.name}</div>
                     <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || t('common.sinGenero')}</div>
-                    <div className="gc-meta">
-                      <b>{fmtPlaytime(g.playtimeHours)}</b>
-                      {g.completion ? (
-                        <>
-                          <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>
-                          <span className="pct">{pctLabel(g.completion.pct)}</span>
-                        </>
-                      ) : (
-                        <span className="pct">{t('common.sinLogros')}</span>
-                      )}
-                    </div>
+                    {g.customHours != null ? (
+                      <div className="gc-meta" title={t('collection.hoursModeCustom')}>
+                        <b>{fmtPlaytime(g.customHours)}</b>
+                      </div>
+                    ) : (
+                      <div className="gc-meta">
+                        <b>{fmtPlaytime(g.playtimeHours)}</b>
+                        {g.completion ? (
+                          <>
+                            <span className="minitrack"><i style={{ width: `${Math.max(3, g.completion.pct)}%` }} /></span>
+                            <span className="pct">{pctLabel(g.completion.pct)}</span>
+                          </>
+                        ) : (
+                          <span className="pct">{t('common.sinLogros')}</span>
+                        )}
+                      </div>
+                    )}
                   </Link>
                   <button
                     type="button"

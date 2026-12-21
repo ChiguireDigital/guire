@@ -43,6 +43,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const fid = useId();
   const [platform, setPlatform] = useState<string>(entry?.platform || '');
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
+  const [hoursMode, setHoursMode] = useState<'steam' | 'custom'>(entry && !entry.external && entry.hours != null ? 'custom' : 'steam');
   const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
   const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
   const [completedDay, setCompletedDay] = useState<string>(completedInit && !entry?.completedMonthOnly ? String(Number(completedInit.slice(8, 10))) : '');
@@ -72,9 +73,13 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
     e.preventDefault();
     setError(null);
     const h = hours.trim().replace(',', '.');
-    if (showPlatformHours && h !== '') {
-      const n = Number(h);
-      if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
+    const customOwnedHours = isOwned && hoursMode === 'custom';
+    if (showPlatformHours || customOwnedHours) {
+      if (customOwnedHours && h === '') { setError(t('collection.errorHours')); return; }
+      if (h !== '') {
+        const n = Number(h);
+        if (!Number.isFinite(n) || n < 0) { setError(t('collection.errorHours')); return; }
+      }
     }
     let completedDate: string | null = null;
     let completedMonthOnly = false;
@@ -107,6 +112,9 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       if (showPlatformHours) {
         body.platform = platform.trim();
         body.hours = h === '' ? null : Number(h);
+      } else if (isOwned) {
+        // Owned Steam games: null = use Steam hours (normal); a number = custom hours shown like external games.
+        body.hours = hoursMode === 'custom' && h !== '' ? Number(h) : null;
       }
       if (initial.name) body.name = initial.name;
       if (initial.steamAppid != null) body.steamAppid = initial.steamAppid;
@@ -210,16 +218,40 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
               </div>
             </>
           ) : (
-            <div className="entry-grid entry-grid-2">
-              <label className="entry-field" htmlFor={`${fid}-completed-month`}>
-                <span>{t('collection.completedMonthLabel')}</span>
-                <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
-              </label>
-              <label className="entry-field" htmlFor={`${fid}-completed-day`}>
-                <span>{t('collection.completedDayLabel')}</span>
-                <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
-              </label>
-            </div>
+            <>
+              <div className={`entry-hours-mode${hoursMode === 'custom' ? ' is-custom' : ''}`}>
+                <div className="entry-field">
+                  <span>{t('collection.hoursLabel')}</span>
+                  <div className="entry-hours-options" role="radiogroup" aria-label={t('collection.hoursLabel')}>
+                    <label className={`entry-hours-option${hoursMode === 'steam' ? ' is-on' : ''}`}>
+                      <input type="radio" name={`${fid}-hours-mode`} checked={hoursMode === 'steam'} onChange={() => setHoursMode('steam')} disabled={busy} />
+                      <span>{t('collection.hoursModeSteam')}</span>
+                    </label>
+                    <label className={`entry-hours-option${hoursMode === 'custom' ? ' is-on' : ''}`}>
+                      <input type="radio" name={`${fid}-hours-mode`} checked={hoursMode === 'custom'} onChange={() => setHoursMode('custom')} disabled={busy} />
+                      <span>{t('collection.hoursModeCustom')}</span>
+                    </label>
+                  </div>
+                  <p className="entry-hours-hint">{t('collection.hoursModeHint')}</p>
+                </div>
+                {hoursMode === 'custom' && (
+                  <label className="entry-field" htmlFor={`${fid}-hours`}>
+                    <span>{t('collection.customHoursLabel')}</span>
+                    <input id={`${fid}-hours`} className="entry-input" type="number" min={0} step={0.1} inputMode="decimal" placeholder={t('collection.hoursPlaceholder')} value={hours} onChange={(e) => setHours(e.target.value)} disabled={busy} />
+                  </label>
+                )}
+              </div>
+              <div className="entry-grid entry-grid-2">
+                <label className="entry-field" htmlFor={`${fid}-completed-month`}>
+                  <span>{t('collection.completedMonthLabel')}</span>
+                  <input id={`${fid}-completed-month`} className="entry-input" type="month" min="1950-01" max="2100-12" value={completedMonth} onChange={(e) => setCompletedMonth(e.target.value)} disabled={busy} />
+                </label>
+                <label className="entry-field" htmlFor={`${fid}-completed-day`}>
+                  <span>{t('collection.completedDayLabel')}</span>
+                  <input id={`${fid}-completed-day`} className="entry-input" type="number" min={1} max={31} step={1} inputMode="numeric" placeholder="—" value={completedDay} onChange={(e) => setCompletedDay(e.target.value)} disabled={busy} />
+                </label>
+              </div>
+            </>
           )}
 
           {error && <div className="alert err entry-error" role="alert"><AlertCircle size={14} /><span>{error}</span></div>}

@@ -178,6 +178,7 @@ export default function GameDetail() {
 
   const g = d.game;
   const ug = d.userGame;
+  const customHours = d.collectionEntry?.hours != null ? Number(d.collectionEntry.hours) : null;
   const comp = d.completion;
   const ach = d.achievements || [];
   const groups: any[] = (d.achievementGroups || []).filter((gr: any) => Number(gr.total || 0) > 0);
@@ -234,7 +235,7 @@ export default function GameDetail() {
             <h1 className="dossier-title">{g.name}</h1>
             {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
             <div className="dossier-meta">
-              <span><b>{fmtPlaytime(ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
+              <span title={customHours != null ? t('collection.hoursModeCustom') : undefined}><b>{fmtPlaytime(customHours != null ? customHours : ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
               <i />
               <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
               {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}

@@ -958,3 +958,13 @@ select.entry-input { padding-right: 6px; }
 .export-target-pending { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--gold-2); font-family: var(--font-mono); font-size: 11px; }
 .export-row.is-pending { opacity: .82; }
 .export-done-dupes { color: var(--gold-2); }
+
+/* 1.2.1-next.5: owned Steam games can use Steam hours or custom hours (shown like external games) */
+.entry-hours-mode { display: grid; grid-template-columns: 1fr; gap: 10px; align-items: start; }
+.entry-hours-mode.is-custom { grid-template-columns: 1fr 1fr; }
+.entry-hours-options { display: flex; gap: 8px; flex-wrap: wrap; }
+.entry-hours-option { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: rgba(0, 0, 0, .12); color: var(--text-2); font-size: 12px; cursor: pointer; }
+.entry-hours-option input { accent-color: var(--gold-2); margin: 0; }
+.entry-hours-option.is-on { border-color: rgba(217, 179, 108, .55); background: rgba(217, 179, 108, .08); color: var(--text); }
+.entry-hours-hint { margin: 0; font-size: 11px; line-height: 1.4; color: var(--faint); }
+@media (max-width: 560px) { .entry-hours-mode.is-custom { grid-template-columns: 1fr; } }

@@ -188,9 +188,10 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     ...((current.genres || []).slice(0, 2) as string[]),
     ...((current.platforms || []).slice(0, current.genres?.length ? 0 : 1) as string[]),
   ].filter(Boolean);
+  const ownedCustomHours = !isExternal && current.entry?.hours != null ? Number(current.entry.hours) : null;
   const hoursLabel = isExternal
     ? (current.hours != null ? fmtPlaytime(current.hours) : '')
-    : (current.playtimeHours != null ? fmtPlaytime(current.playtimeHours) : '');
+    : (ownedCustomHours != null ? fmtPlaytime(ownedCustomHours) : (current.playtimeHours != null ? fmtPlaytime(current.playtimeHours) : ''));
   const ratingNum = Number(rating);
 
   return (
