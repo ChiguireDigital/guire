@@ -71,13 +71,13 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.4
+## What's new in 1.2.5
 
-This patch fixes CSV review imports, makes both importers clear about what they do, and leaves Ko-fi as the only support method.
+This patch makes achievements update on their own when you close a game (and when there are new hours), without pressing "Sincronizar ahora".
 
-- **Importar reseñas (antes “Exportar juegos”):** the fourth tab in **Mis juegos** is now called **Importar reseñas** — it imports and publishes your reviews (stars × 2 → 1–10: 5★ → 10, 4.5★ → 9) on your Steam library games or as external games. Old links keep working.
-- **Settings → Import CSV / JSON no longer loses stars or reviews:** uploading a review CSV (`juego, estrellas, reseña, url`) there now shows a notice and an **Ir a Importar reseñas** button that takes you to **Mis juegos → Importar reseñas**; nothing is stored in hidden fields. Mixed collection CSVs still import and warn that stars/reviews are not published from there. Güire JSON backups and CSV exports restore as before, and `estrellas` is accepted as a rating column.
-- **Support: Ko-fi only:** legacy Yape/Plin/PayPal leftovers were removed; the support modal shows only Ko-fi.
+- **Achievements refresh on game close:** when a game closes (or you switch to another), Güire immediately refreshes that game's unlocks with one Steam call. New achievements show up right away in the game page, **Logros** and the daily snapshot.
+- **New hours also refresh achievements:** the automatic light sync refreshes achievements for games with new playtime (for example if Steam saved the hours a moment later or you played on another PC), still one call per affected game and without duplicating a refresh already done at close.
+- **Everything from 1.2.4 included:** Importar reseñas rename, the Settings review-CSV redirect and Ko-fi-only support.
 
 It also includes everything from 1.2.3: animated Steam profile backgrounds, the Steam Trading Cards fix, the 5-minute minimum for recent sessions and the 1.2.2 session recovery fix.
 

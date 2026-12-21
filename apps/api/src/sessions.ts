@@ -1,6 +1,7 @@
 import { all, get, run, nowSec } from './db.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { getCloudSync, kickCloudSessionsSync, pushCloudPresence } from './cloud.ts';
+import { noteClosedGame } from './sync.ts';
 
 /**
  * Local play-session tracker. The desktop tray writes now-playing.json every 5 s; this poller
@@ -65,6 +66,7 @@ function tick() {
         const closed = closeOpenSessions(userId, now);
         for (const s of closed) {
           reportEnded(userId, Number(s.appid), s.game_name || `App ${s.appid}`, Number(s.started_at), Number(s.ended_at), Number(s.minutes));
+          noteClosedGame(userId, Number(s.appid));
         }
       }
       return;
@@ -93,6 +95,7 @@ function tick() {
       const updatedAt = Math.max(now, Number(open.started_at || now) + 1, Number(open.updated_at || 0) + 1);
       run('UPDATE desktop_sessions SET ended_at = ?, minutes = ?, updated_at = ? WHERE id = ?', now, mins, updatedAt, Number(open.id));
       reportEnded(userId, Number(open.appid), open.game_name || `App ${open.appid}`, Number(open.started_at || now), now, mins);
+      noteClosedGame(userId, Number(open.appid));
       kickCloudSessionsSync(userId);
     }
     const existing: any = get(

@@ -15,6 +15,39 @@ import type { SteamGameAchievements } from './steam.ts';
 const running = new Set<number>();
 const lastLightPrices = new Map<number, number>();
 
+// Games that just closed (from the session tracker): their achievements are refreshed on the next light sync.
+const pendingClosedAchievements = new Map<number, Set<number>>();
+
+/** Marks a game that just closed and tries an immediate achievements refresh (1 Steam call; next light sync is the fallback). */
+export function noteClosedGame(userId: number, appid: number): void {
+  const id = Number(userId);
+  const a = Number(appid);
+  if (!Number.isInteger(id) || id <= 0 || !Number.isInteger(a) || a <= 0 || a >= 900000000) return;
+  let set = pendingClosedAchievements.get(id);
+  if (!set) { set = new Set(); pendingClosedAchievements.set(id, set); }
+  set.add(a);
+  void refreshClosedGameNow(id, a).catch(() => {});
+}
+
+const closedRefreshInFlight = new Set<string>();
+
+/** Immediate refresh when a game closes so its unlocks show up right away; the pending queue remains as retry fallback. */
+async function refreshClosedGameNow(userId: number, appid: number): Promise<void> {
+  const key = `${userId}:${appid}`;
+  if (closedRefreshInFlight.has(key) || running.has(userId)) return;
+  closedRefreshInFlight.add(key);
+  try {
+    const user = get('SELECT * FROM users WHERE id = ?', userId);
+    if (!user || user.is_demo) return;
+    const ug = get('SELECT has_stats FROM user_games WHERE user_id = ? AND appid = ?', userId, appid) as any;
+    if (!ug || !Number(ug.has_stats)) return;
+    const ok = await syncPlayerAchievements(userId, String(user.steamid64), appid, { refreshCatalog: false });
+    if (ok) pendingClosedAchievements.get(userId)?.delete(appid);
+  } finally {
+    closedRefreshInFlight.delete(key);
+  }
+}
+
 function setSync(userId: number, status: string, progress: number, message: string, error: string | null = null) {
   run('UPDATE users SET sync_status = ?, sync_progress = ?, sync_message = ?, sync_error = ? WHERE id = ?', status, progress, message, error, userId);
 }
@@ -588,6 +621,43 @@ function queueStaleDetailRefresh(userId: number): void {
   })();
 }
 
+/**
+ * Refreshes one game's unlocked achievements and its game_sync_state row.
+ * Uses the local achievement catalog when present; 1 Steam call (GetPlayerAchievements) per game.
+ */
+async function syncPlayerAchievements(userId: number, steamid: string, appid: number, opts: { markSkipped?: boolean; refreshCatalog?: boolean } = {}): Promise<boolean> {
+  const cachedCount = Number((get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any)?.c || 0);
+  if (opts.refreshCatalog !== false || cachedCount === 0) await ensureAchCatalog(appid);
+  const totalRow = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any;
+  const total = Number(totalRow?.c || 0);
+  if (total <= 0) return false;
+  const player = await getPlayerAchievements(steamid, appid);
+  if (!player) {
+    if (opts.markSkipped) {
+      run(
+        `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, 0, 'sin_estadisticas_publicas')
+         ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, skipped_reason = excluded.skipped_reason`,
+        userId, appid, nowSec(), total
+      );
+    }
+    return false;
+  }
+  const earned = player.filter((a: any) => Number(a.achieved) === 1);
+  tx(() => {
+    run('DELETE FROM user_achievements WHERE user_id = ? AND appid = ?', userId, appid);
+    for (const a of earned) {
+      run('INSERT OR IGNORE INTO user_achievements (user_id, appid, apiname, unlocktime) VALUES (?, ?, ?, ?)',
+        userId, appid, a.apiname, Number(a.unlocktime || 0));
+    }
+    run(
+      `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, ?, NULL)
+       ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, earned = excluded.earned, skipped_reason = NULL`,
+      userId, appid, nowSec(), total, earned.length
+    );
+  });
+  return true;
+}
+
 async function runSync(userId: number) {
   const user = get('SELECT * FROM users WHERE id = ?', userId)!;
   const steamid = String(user.steamid64);
@@ -722,33 +792,7 @@ async function runSync(userId: number) {
   await mapLimit(statGames, 4, async (g: any) => {
     const appid = Number(g.appid);
     try {
-      await ensureAchCatalog(appid);
-      const totalRow = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any;
-      const total = Number(totalRow?.c || 0);
-      if (total > 0) {
-        const player = await getPlayerAchievements(steamid, appid);
-        if (player) {
-          const earned = player.filter((a: any) => Number(a.achieved) === 1);
-          tx(() => {
-            run('DELETE FROM user_achievements WHERE user_id = ? AND appid = ?', userId, appid);
-            for (const a of earned) {
-              run('INSERT OR IGNORE INTO user_achievements (user_id, appid, apiname, unlocktime) VALUES (?, ?, ?, ?)',
-                userId, appid, a.apiname, Number(a.unlocktime || 0));
-            }
-            run(
-              `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned) VALUES (?, ?, ?, ?, ?)
-               ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, earned = excluded.earned`,
-              userId, appid, nowSec(), total, earned.length
-            );
-          });
-        } else {
-          run(
-            `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, 0, 'sin_estadisticas_publicas')
-             ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, skipped_reason = excluded.skipped_reason`,
-            userId, appid, nowSec(), total
-          );
-        }
-      }
+      await syncPlayerAchievements(userId, steamid, appid, { markSkipped: true });
     } catch (e) {
       console.warn('[sync] achievements', appid, e);
     }
@@ -840,6 +884,7 @@ export async function lightSync(userId: number): Promise<boolean> {
     for (const g of built.familyGames) paidIds.add(Number(g.appid));
     const today = todayLima();
     const now = nowSec();
+    const changedAppids = new Map<number, number>();
     tx(() => {
       for (const g of owned) {
         const appid = Number(g.appid);
@@ -875,6 +920,7 @@ export async function lightSync(userId: number): Promise<boolean> {
         if (before !== undefined && after > before && !merge.skipLocalEvents) {
           const eventDate = eventDateFor(g, today, now);
           run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
+          changedAppids.set(appid, after - before);
         }
       }
       pruneRemovedGames(
@@ -897,6 +943,29 @@ export async function lightSync(userId: number): Promise<boolean> {
         await ensurePrices(pricingUser, owned.map((g: any) => Number(g.appid)));
         lastLightPrices.set(userId, Date.now());
       } catch (e) { console.warn('[lightsync] prices', e); }
+    }
+    // Achievements: games with new hours (skipping ones just refreshed on close) + pending closed games.
+    const pendingClosed = pendingClosedAchievements.get(userId);
+    const refreshIds = new Set<number>();
+    if (pendingClosed) {
+      for (const appid of pendingClosed) if (!closedRefreshInFlight.has(`${userId}:${appid}`)) refreshIds.add(appid);
+      pendingClosed.clear();
+    }
+    for (const [appid] of [...changedAppids.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8)) {
+      if (closedRefreshInFlight.has(`${userId}:${appid}`)) continue;
+      const state = get('SELECT synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid) as any;
+      if (state && now - Number(state.synced_at || 0) < 120) continue; // already refreshed when the game closed
+      refreshIds.add(appid);
+    }
+    if (refreshIds.size > 0) {
+      const statsByAppid = new Map<number, boolean>();
+      for (const g of owned) statsByAppid.set(Number(g.appid), !!g.has_community_visible_stats);
+      const toRefresh = [...refreshIds].filter((appid) => statsByAppid.get(appid) === true);
+      if (toRefresh.length > 0) {
+        await mapLimit(toRefresh, 3, async (appid) => {
+          try { await syncPlayerAchievements(userId, steamid, appid, { refreshCatalog: false }); } catch (e) { console.warn('[lightsync] achievements', appid, e); }
+        });
+      }
     }
     const pricing = getUserPricing(userId);
     const totals = get('SELECT COALESCE(SUM(playtime_forever), 0) AS minutes, COUNT(*) AS games FROM user_games WHERE user_id = ?', userId) as any;
