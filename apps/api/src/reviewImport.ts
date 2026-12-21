@@ -65,10 +65,20 @@ type RawCatalogGame = {
 };
 
 const EDITION_SUFFIXES = [
-  'game of the year edition', 'goty edition', 'digital deluxe edition', 'ultimate edition', 'deluxe edition',
-  'definitive edition', 'complete edition', 'gold edition', 'premium edition', 'standard edition',
-  'special edition', 'collector s edition', 'collectors edition', 'legendary edition', 'enhanced edition',
-  'director s cut', 'directors cut', 'master collection version', 'hd edition', 'hd remaster', 'intergrade', 'remastered',
+  'game of the year edition', 'goty edition', 'digital deluxe edition', 'the definitive experience', 'the fire fades edition',
+  'ultimate edition', 'deluxe edition', 'definitive edition', 'complete edition', 'gold edition', 'premium edition',
+  'standard edition', 'royal edition', 'special edition', 'collector s edition', 'collectors edition', 'legendary edition',
+  'enhanced edition', 'director s cut', 'directors cut', 'master collection version', 'hd edition', 'hd remaster', 'intergrade',
+  'remastered',
+  // Localized store titles (Steam store returns game names in the UI language): Spanish, French, Portuguese, German.
+  'edicion definitiva', 'edicion ultima', 'edicion completa', 'edicion dorada', 'edicion coleccionista', 'edicion especial',
+  'edicion legendaria', 'edicion mejorada', 'edicion digital deluxe', 'edicion deluxe', 'edicion estandar',
+  'edicion juego del ano', 'version definitiva',
+  'edition definitive', 'edition ultime', 'edition complete', 'edition or', 'edition collector', 'edition deluxe',
+  'edition digitale deluxe', 'edition speciale', 'edition legendaire', 'edition amelioree',
+  'edicao definitiva', 'edicao completa', 'edicao dourada', 'edicao de colecionador', 'edicao deluxe', 'edicao especial',
+  'edicao lendaria', 'edicao aprimorada',
+  'digitale deluxe edition', 'erweiterte edition', 'sammleredition', 'sonderausgabe',
 ].sort((a, b) => b.length - a.length);
 
 /** Normalized title with Greek delta written out (Δ/δ in Steam titles such as MGS Δ). */
@@ -225,21 +235,179 @@ function mapRawCatalog(g: any): RawCatalogGame | null {
   };
 }
 
-async function catalogSearchCached(user: any, title: string, lang: string, country: string): Promise<RawCatalogGame[]> {
-  const key = `revsearch:v1:${lang}:${country}:${looseNormTitle(title).slice(0, 120)}`;
+function revSearchKey(title: string, lang: string, country: string): string {
+  return `revsearch:v1:${lang}:${country}:${looseNormTitle(title).slice(0, 120)}`;
+}
+
+function queryKeyForTitle(title: string): string {
+  return looseNormTitle(title).slice(0, 120);
+}
+
+async function catalogSearchCachedRaw(user: any, query: string, lang: string, country: string): Promise<{ results: RawCatalogGame[]; incomplete: boolean; cached: boolean }> {
+  const key = revSearchKey(query, lang, country);
   const cached = cacheGet(key, 6 * 3600);
-  if (Array.isArray(cached)) return cached;
+  if (Array.isArray(cached)) return { results: cached as RawCatalogGame[], incomplete: false, cached: true };
   try {
-    const search = await searchCatalog(user, title, lang, country);
+    const search = await searchCatalog(user, query, lang, country);
     const results = (Array.isArray(search?.games) ? search.games : [])
       .map(mapRawCatalog).filter(Boolean) as RawCatalogGame[];
-    // Do not cache incomplete catalog answers (for example IGDB rate-limited/unlinked) so a retry can find them.
-    const igdbIncomplete = !!(search?.sources?.igdb && search.sources.igdb.ok === false);
+    // Do not cache incomplete catalog answers (for example IGDB rate-limited) so a retry can find them.
+    const igdb = search?.sources?.igdb;
+    const igdbIncomplete = !!(igdb && igdb.ok === false && igdb.configured !== false && igdb.error !== 'cloud_unlinked');
     if (!igdbIncomplete) cacheSet(key, results);
-    return results;
+    return { results, incomplete: igdbIncomplete, cached: false };
   } catch {
-    return [];
+    return { results: [], incomplete: true, cached: false };
   }
+}
+
+type ScoredCatalog = { raw: RawCatalogGame; score: number }[];
+
+function strictCatalogMatches(scoreTitle: string, results: RawCatalogGame[]): ScoredCatalog {
+  const scored: ScoredCatalog = [];
+  for (const raw of results) {
+    const score = catalogTitleScore(scoreTitle, raw.name);
+    if (score >= 60) scored.push({ raw, score });
+  }
+  scored.sort((a, b) => b.score - a.score || a.raw.name.localeCompare(b.raw.name));
+  return scored;
+}
+
+/**
+ * Fallback for titles that only exist with a subtitle/character prefix and no exact IGDB/Steam name
+ * (for example "Bad Parenting" → "Bad Parenting 1: Mr. Red Face", "Metal Gear Solid V" → "...: The Phantom Pain").
+ * Only runs when strict matching found nothing; short single-word titles never match sequels by prefix.
+ */
+function prefixCatalogMatches(scoreTitle: string, results: RawCatalogGame[]): ScoredCatalog {
+  const qNorm = looseNormTitle(scoreTitle);
+  const words = qNorm.split(' ').filter(Boolean).length;
+  if (!qNorm || words < 2) return [];
+  const out: ScoredCatalog = [];
+  for (const raw of results) {
+    const rNorm = looseNormTitle(raw.name);
+    if (!rNorm.startsWith(qNorm + ' ')) continue;
+    const rest = rNorm.slice(qNorm.length + 1).trim();
+    if (words < 3 && !/^\d/.test(rest)) continue;
+    out.push({ raw, score: 55 });
+  }
+  out.sort((a, b) => a.raw.name.length - b.raw.name.length || a.raw.name.localeCompare(b.raw.name));
+  return out;
+}
+
+function resolveCatalogMatches(title: string, primaryResults: RawCatalogGame[], fallbackResults: RawCatalogGame[]): ScoredCatalog {
+  const direct = strictCatalogMatches(title, primaryResults);
+  if (direct.length) return direct;
+  const fallbackQuery = editionBaseKey(title);
+  const normTitle = looseNormTitle(title);
+  if (fallbackQuery && fallbackQuery !== normTitle) {
+    const fbStrict = strictCatalogMatches(fallbackQuery, fallbackResults);
+    if (fbStrict.length) return fbStrict;
+    return prefixCatalogMatches(fallbackQuery, fallbackResults);
+  }
+  return prefixCatalogMatches(title, primaryResults);
+}
+
+/** Synchronous cache-only resolution used by the fast preview phase; returns ready=false when any needed search is not cached yet. */
+function resolveCatalogFromCache(title: string, lang: string, country: string): { ready: boolean; scored: ScoredCatalog } {
+  const primaryCached = cacheGet(revSearchKey(title, lang, country), 6 * 3600);
+  if (!Array.isArray(primaryCached)) return { ready: false, scored: [] };
+  const primary = primaryCached as RawCatalogGame[];
+  const direct = strictCatalogMatches(title, primary);
+  if (direct.length) return { ready: true, scored: direct };
+  const fallbackQuery = editionBaseKey(title);
+  const normTitle = looseNormTitle(title);
+  if (fallbackQuery && fallbackQuery !== normTitle) {
+    const fbCached = cacheGet(revSearchKey(fallbackQuery, lang, country), 6 * 3600);
+    if (!Array.isArray(fbCached)) return { ready: false, scored: [] };
+    return { ready: true, scored: resolveCatalogMatches(title, primary, fbCached as RawCatalogGame[]) };
+  }
+  return { ready: true, scored: prefixCatalogMatches(title, primary) };
+}
+
+type MatchContext = {
+  librarySpecs: { row: any; norm: string; base: string }[];
+  libraryById: Map<number, any>;
+  externalEntries: CollectionEntry[];
+  existingByKey: Map<string, CollectionEntry>;
+};
+
+function buildMatchContext(userId: number): MatchContext {
+  const libraryRows = all(
+    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url, g.genres, g.release_date
+     FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? ORDER BY g.name COLLATE NOCASE`,
+    userId
+  );
+  const librarySpecs = libraryRows.map((r: any) => ({ row: r, norm: looseNormTitle(r.name), base: editionBaseKey(r.name) }));
+  const libraryById = new Map<number, any>();
+  for (const row of libraryRows) libraryById.set(Number(row.appid), row);
+  const externalEntries = listCollection(userId).filter((e) => e.external);
+  const existingByKey = new Map<string, CollectionEntry>();
+  for (const e of externalEntries) existingByKey.set(`${e.source}:${e.sourceId}:1`, e);
+  return { librarySpecs, libraryById, externalEntries, existingByKey };
+}
+
+function makeOptions() {
+  const options: ReviewImportTarget[] = [];
+  const seen = new Set<string>();
+  const add = (opt: ReviewImportTarget | null): boolean => {
+    if (!opt) return false;
+    const key = optionKey(opt.kind, opt.source, opt.sourceId);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    options.push({ ...opt, key });
+    return true;
+  };
+  return { options, add };
+}
+
+function appendLocalOptions(ctx: MatchContext, title: string, add: (opt: ReviewImportTarget | null) => boolean) {
+  const qNorm = looseNormTitle(title);
+  const qBase = editionBaseKey(title);
+  // 1) Steam library: exact normalized title first, then edition variants (Ultimate Edition, Intergrade, Director's Cut...).
+  const exactLibrary = ctx.librarySpecs.filter((s) => s.norm === qNorm);
+  const editionLibrary = exactLibrary.length
+    ? []
+    : ctx.librarySpecs.filter((s) => qBase && (s.base === qBase || s.base === qNorm || s.norm === qBase));
+  for (const m of exactLibrary) add(targetFromLibrary(m.row));
+  for (const m of editionLibrary) add(targetFromLibrary(m.row));
+  // 2) Existing external entries in Mis juegos.
+  for (const e of ctx.externalEntries) {
+    const rn = looseNormTitle(e.name);
+    const rb = editionBaseKey(e.name);
+    if (rn === qNorm || (qBase && (rb === qBase || rb === qNorm || rn === qBase))) add(targetFromEntry(e));
+  }
+  return { exactLibrary };
+}
+
+/** Appends catalog candidates for a title (already scored IGDB/Steam store results), mapping hits back to the Steam library or existing external entries. */
+function appendCatalogOptions(ctx: MatchContext, scored: ScoredCatalog, add: (opt: ReviewImportTarget | null) => boolean): number {
+  let addedCatalog = 0;
+  for (const { raw } of scored) {
+    if (addedCatalog >= 4) break;
+    const appid = raw.steamAppid || (raw.source === 'steam' ? Number(raw.sourceId) : 0);
+    if (appid && ctx.libraryById.has(appid)) {
+      add(targetFromLibrary(ctx.libraryById.get(appid)));
+    }
+    const exKey = `${raw.source}:${raw.sourceId}:1`;
+    const ex = ctx.existingByKey.get(exKey);
+    if (ex) {
+      add(targetFromEntry(ex));
+      continue;
+    }
+    const opt = targetFromRawCatalog(raw);
+    if (add(opt)) addedCatalog++;
+  }
+  return addedCatalog;
+}
+
+function matchSummaryFor(options: ReviewImportTarget[], pending = false) {
+  const defaultKey = options.length ? options[0].key : null;
+  const ownedCount = options.filter((o) => o.kind === 'owned').length;
+  const externalCount = options.filter((o) => o.kind !== 'owned').length;
+  let matchKind: 'owned' | 'ambiguous' | 'external' | 'existing' | 'none' = 'none';
+  if (options.length > 1) matchKind = 'ambiguous';
+  else if (options.length === 1) matchKind = options[0].kind === 'owned' ? 'owned' : (options[0].kind === 'existing' ? 'existing' : 'external');
+  return { defaultKey, matchKind, ownedCount, externalCount, ambiguous: options.length > 1, pending };
 }
 
 export async function previewReviewImport(user: any, payload: any, lang: string, country: string) {
@@ -249,127 +417,93 @@ export async function previewReviewImport(user: any, payload: any, lang: string,
   const parsed = parseReviewCsv(content);
   if (parsed.rows.length > 2000) throw new TransferError('The CSV has too many rows (maximum 2000).');
   const userId = Number(user.id);
+  const ctx = buildMatchContext(userId);
 
-  const libraryRows = all(
-    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url, g.genres, g.release_date
-     FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? ORDER BY g.name COLLATE NOCASE`,
-    userId
-  );
-  const librarySpecs = libraryRows.map((r: any) => ({ row: r, norm: looseNormTitle(r.name), base: editionBaseKey(r.name) }));
-  const libraryById = new Map<number, any>();
-  for (const row of libraryRows) libraryById.set(Number(row.appid), row);
-  const entries = listCollection(userId);
-  const externalEntries = entries.filter((e) => e.external);
-  const existingByKey = new Map<string, CollectionEntry>();
-  for (const e of externalEntries) existingByKey.set(`${e.source}:${e.sourceId}:1`, e);
-
-  const existingMatchesFor = (title: string): ReviewImportTarget[] => {
-    const qNorm = looseNormTitle(title);
-    const qBase = editionBaseKey(title);
-    const out: ReviewImportTarget[] = [];
-    for (const e of externalEntries) {
-      const rn = looseNormTitle(e.name);
-      const rb = editionBaseKey(e.name);
-      if (rn === qNorm || (qBase && (rb === qBase || rb === qNorm || rn === qBase))) out.push(targetFromEntry(e));
-    }
-    return out;
-  };
-
-  let catalogBudget = 160;
-  let catalogSearches = 0;
-  const rows = await mapLimit(parsed.rows, 5, async (row) => {
-    const qNorm = looseNormTitle(row.title);
-    const qBase = editionBaseKey(row.title);
-    const options: ReviewImportTarget[] = [];
-    const seen = new Set<string>();
-    const addOption = (opt: ReviewImportTarget | null) => {
-      if (!opt) return;
-      const key = optionKey(opt.kind, opt.source, opt.sourceId);
-      if (seen.has(key)) return;
-      seen.add(key);
-      options.push({ ...opt, key });
-    };
-
-    // 1) Steam library: exact normalized title first, then edition variants (Ultimate Edition, Intergrade, Director's Cut...).
-    const exactLibrary = librarySpecs.filter((s: any) => s.norm === qNorm);
-    const editionLibrary = exactLibrary.length
-      ? []
-      : librarySpecs.filter((s: any) => qBase && (s.base === qBase || s.base === qNorm || s.norm === qBase));
-    for (const m of exactLibrary) addOption(targetFromLibrary(m.row));
-    for (const m of editionLibrary) addOption(targetFromLibrary(m.row));
-
-    // 2) Existing external entries in Mis juegos.
-    for (const ex of existingMatchesFor(row.title)) addOption(ex);
-
-    // 3) Global catalog (IGDB + Steam store) for external games, DLCs and edition alternatives.
-    // Skipped when the title matched the Steam library exactly (no ambiguity to resolve).
+  // First pass is synchronous/local: Steam library + existing external entries + already-cached catalog searches.
+  // Uncached catalog searches are resolved by /api/review-import/search in batches so large CSVs never hit a hard search cap.
+  const pendingMap = new Map<string, string>();
+  let cachedSearches = 0;
+  const rows = parsed.rows.map((row) => {
+    const { options, add } = makeOptions();
+    const { exactLibrary } = appendLocalOptions(ctx, row.title, add);
     const needsCatalog = exactLibrary.length === 0 && !row.invalidRating;
+    let pending = false;
+    let queryKey: string | null = null;
     if (needsCatalog) {
-      if (catalogBudget > 0) {
-        catalogBudget--;
-        catalogSearches++;
-        const catalogGames = await catalogSearchCached(user, row.title, lang, country);
-        const scored: { raw: RawCatalogGame; score: number }[] = [];
-        for (const raw of catalogGames) {
-          const score = catalogTitleScore(row.title, raw.name);
-          if (score >= 60) scored.push({ raw, score });
-        }
-        scored.sort((a, b) => b.score - a.score || a.raw.name.localeCompare(b.raw.name));
-        let addedCatalog = 0;
-        for (const { raw } of scored) {
-          if (addedCatalog >= 4) break;
-          const appid = raw.steamAppid || (raw.source === 'steam' ? Number(raw.sourceId) : 0);
-          if (appid && libraryById.has(appid)) {
-            addOption(targetFromLibrary(libraryById.get(appid)));
-          }
-          const exKey = `${raw.source}:${raw.sourceId}:1`;
-          const ex = existingByKey.get(exKey);
-          if (ex) {
-            addOption(targetFromEntry(ex));
-            continue;
-          }
-          const opt = targetFromRawCatalog(raw);
-          opt.key = optionKey('external', opt.source, opt.sourceId);
-          const before = options.length;
-          addOption(opt);
-          if (options.length > before) addedCatalog++;
-        }
+      const cached = resolveCatalogFromCache(row.title, lang, country);
+      if (cached.ready) {
+        appendCatalogOptions(ctx, cached.scored, add);
+        cachedSearches++;
+      } else {
+        pending = true;
+        queryKey = queryKeyForTitle(row.title);
+        if (queryKey && !pendingMap.has(queryKey)) pendingMap.set(queryKey, row.title);
       }
     }
-
-    const defaultKey = options.length ? options[0].key : null;
-    const ownedCount = options.filter((o) => o.kind === 'owned').length;
-    const externalCount = options.filter((o) => o.kind !== 'owned').length;
-    let matchKind: 'owned' | 'ambiguous' | 'external' | 'existing' | 'none' = 'none';
-    if (options.length > 1) matchKind = 'ambiguous';
-    else if (options.length === 1) matchKind = options[0].kind === 'owned' ? 'owned' : (options[0].kind === 'existing' ? 'existing' : 'external');
+    const summary = matchSummaryFor(options, pending);
     return {
       index: row.index, title: row.title, stars: row.stars, rating: row.rating, review: row.review,
       reviewLength: row.review.length,
       invalidRating: !!row.invalidRating,
-      options, defaultKey, matchKind, ownedCount, externalCount,
-      ambiguous: options.length > 1,
+      options, ...summary, queryKey,
     };
   });
 
-  // mapLimit can leave holes only if a task throws; keep valid rows.
-  const cleanRows = rows.filter(Boolean);
   const summary = {
-    total: cleanRows.length + parsed.skipped,
-    rows: cleanRows.length,
-    withRating: cleanRows.filter((r: any) => r.rating != null).length,
-    withReview: cleanRows.filter((r: any) => r.review.length > 0).length,
-    withoutData: cleanRows.filter((r: any) => r.rating == null && r.review.length === 0).length,
-    owned: cleanRows.filter((r: any) => r.matchKind === 'owned').length,
-    ambiguous: cleanRows.filter((r: any) => r.ambiguous).length,
-    external: cleanRows.filter((r: any) => r.matchKind === 'external' || r.matchKind === 'existing').length,
-    unmatched: cleanRows.filter((r: any) => r.options.length === 0).length,
+    total: rows.length + parsed.skipped,
+    rows: rows.length,
+    withRating: rows.filter((r) => r.rating != null).length,
+    withReview: rows.filter((r) => r.review.length > 0).length,
+    withoutData: rows.filter((r) => r.rating == null && r.review.length === 0).length,
+    owned: rows.filter((r) => r.matchKind === 'owned').length,
+    ambiguous: rows.filter((r) => r.ambiguous).length,
+    external: rows.filter((r) => r.matchKind === 'external' || r.matchKind === 'existing').length,
+    unmatched: rows.filter((r) => !r.pending && r.options.length === 0).length,
     skipped: parsed.skipped,
-    catalogSearches,
+    catalogSearches: cachedSearches,
+    catalogPending: pendingMap.size,
   };
-  return { ok: true, kind: 'review-csv', rows: cleanRows, summary };
+  const pendingTitles = Array.from(pendingMap.entries()).map(([key, title]) => ({ key, title }));
+  return { ok: true, kind: 'review-csv', rows, summary, pendingTitles };
 }
 
+/** Resolves catalog candidates for a batch of uncached titles (used by the Exportar juegos preview after the local preview). */
+export async function searchReviewImportCatalog(user: any, payload: any, lang: string, country: string) {
+  const rawTitles: any[] = Array.isArray(payload?.titles) ? payload.titles : [];
+  if (!rawTitles.length) throw new TransferError('No titles to search.');
+  if (rawTitles.length > 24) throw new TransferError('Too many titles in one search batch (maximum 24).');
+  const items: { key: string; title: string }[] = [];
+  const seenKeys = new Set<string>();
+  for (const raw of rawTitles) {
+    const title = String(typeof raw === 'string' ? raw : (raw?.title || '')).trim().slice(0, 200);
+    if (!title) continue;
+    const key = queryKeyForTitle(title);
+    if (!key || seenKeys.has(key)) continue;
+    seenKeys.add(key);
+    items.push({ key, title });
+  }
+  if (!items.length) return { ok: true, results: {}, searched: 0 };
+  const ctx = buildMatchContext(Number(user.id));
+  const searched = await mapLimit(items, 4, async (it) => {
+    const primary = await catalogSearchCachedRaw(user, it.title, lang, country);
+    let fallbackResults: RawCatalogGame[] = [];
+    let incomplete = primary.incomplete;
+    const fallbackQuery = editionBaseKey(it.title);
+    const normTitle = looseNormTitle(it.title);
+    if (!strictCatalogMatches(it.title, primary.results).length && fallbackQuery && fallbackQuery !== normTitle) {
+      const fb = await catalogSearchCachedRaw(user, fallbackQuery, lang, country);
+      incomplete = incomplete || fb.incomplete;
+      fallbackResults = fb.results;
+    }
+    const scored = resolveCatalogMatches(it.title, primary.results, fallbackResults);
+    const { options, add } = makeOptions();
+    appendCatalogOptions(ctx, scored, add);
+    return { key: it.key, targets: options, incomplete };
+  });
+  const results: Record<string, { targets: ReviewImportTarget[]; incomplete: boolean }> = {};
+  for (const r of searched) if (r) results[r.key] = { targets: r.targets, incomplete: !!r.incomplete };
+  return { ok: true, results, searched: items.length };
+}
 function cleanTarget(raw: any): ReviewImportTarget | null {
   if (!raw || typeof raw !== 'object') return null;
   const kind = raw.kind === 'owned' ? 'owned' : (raw.kind === 'existing' ? 'existing' : (raw.kind === 'external' ? 'external' : null));
@@ -396,7 +530,26 @@ export async function applyReviewImport(user: any, payload: any, lang: string, c
   const rows: any[] = Array.isArray(payload?.rows) ? payload.rows : [];
   if (!rows.length) throw new TransferError('No rows selected.');
   if (rows.length > 2000) throw new TransferError('Too many rows.');
-  const hasAnyReview = rows.some((r) => Number.isFinite(Number(r?.rating)) && Number(r.rating) >= 1 && Number(r.rating) <= 10);
+  // Duplicate CSV rows can resolve to the same target (for example repeated Backloggd entries): process only the first
+  // occurrence so counts and collection changes stay accurate.
+  const seenTargets = new Set<string>();
+  const uniqueRows: any[] = [];
+  const duplicates: { index: number; title: string }[] = [];
+  for (const row of rows) {
+    const target = cleanTarget(row?.target);
+    if (target) {
+      if (seenTargets.has(target.key)) {
+        duplicates.push({
+          index: Number.isFinite(Number(row?.index)) ? Number(row.index) : 0,
+          title: String(row?.title || '').trim().slice(0, 200) || '—',
+        });
+        continue;
+      }
+      seenTargets.add(target.key);
+    }
+    uniqueRows.push(row);
+  }
+  const hasAnyReview = uniqueRows.some((r) => Number.isFinite(Number(r?.rating)) && Number(r.rating) >= 1 && Number(r.rating) <= 10);
   if (hasAnyReview && !hasCloudSync(userId)) {
     throw new TransferError('Cloud account not linked. Sign in with Steam again to publish reviews.', 409);
   }
@@ -407,7 +560,7 @@ export async function applyReviewImport(user: any, payload: any, lang: string, c
   const authorName = user.persona_name || null;
   const avatarUrl = user.avatar_url || null;
 
-  const results = await mapLimit(rows, 4, async (row: any) => {
+  const results = await mapLimit(uniqueRows, 4, async (row: any) => {
     const title = String(row?.title || '').trim().slice(0, 200) || '—';
     const index = Number.isFinite(Number(row?.index)) ? Number(row.index) : 0;
     try {
@@ -520,6 +673,8 @@ export async function applyReviewImport(user: any, payload: any, lang: string, c
     reviews,
     externalAdded,
     unchanged,
+    duplicates: duplicates.length,
+    duplicateRows: duplicates.slice(0, 20),
     errors: failures.map((r) => ({ index: r.index, title: r.title, error: r.error })),
     entries: listCollection(userId),
   };

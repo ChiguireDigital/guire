@@ -39,7 +39,7 @@ import {
 } from './collection.ts';
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
-import { previewReviewImport, applyReviewImport } from './reviewImport.ts';
+import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getFriendProfileData, saveOwnProfileCover,
 } from './profile.ts';
@@ -2224,6 +2224,21 @@ app.post('/api/review-import/preview', async (c) => {
   const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
   try {
     return c.json(await previewReviewImport(user, body, lang, country));
+  } catch (e: any) {
+    if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.post('/api/review-import/search', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const langParam = String(body?.lang || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
+  try {
+    return c.json(await searchReviewImportCatalog(user, body, lang, country));
   } catch (e: any) {
     if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
     throw e;

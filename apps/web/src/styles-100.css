@@ -952,3 +952,9 @@ select.entry-input { padding-right: 6px; }
   .export-row { grid-template-columns: 1fr; gap: 8px; }
   .export-file-info b { max-width: 80vw; }
 }
+
+/* 1.2.1-next.4: batched catalog search progress for large CSV previews */
+.export-progress { display: flex; align-items: center; gap: 8px; padding: 10px 14px; color: var(--gold-2); font-size: 12px; }
+.export-target-pending { display: inline-flex; align-items: center; gap: 6px; margin-top: 4px; color: var(--gold-2); font-family: var(--font-mono); font-size: 11px; }
+.export-row.is-pending { opacity: .82; }
+.export-done-dupes { color: var(--gold-2); }
