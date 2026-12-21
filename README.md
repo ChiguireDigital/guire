@@ -99,6 +99,16 @@ Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https
 - **Delete account:** **Settings → 06 Session** deletes local and sync data.
 - **Steam:** Güire is not affiliated with Valve or Steam. Steam is a trademark of Valve Corporation. Data and images are displayed per the Steam Web API and the Steam store.
 
+## Code signing policy
+
+Release installers are built from source in GitHub Actions ([`.github/workflows/build-installer.yml`](.github/workflows/build-installer.yml)).
+
+Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+
+- Committers and reviewers: [ChiguireDigital](https://github.com/ChiguireDigital)
+- Approvers: [ChiguireDigital](https://github.com/ChiguireDigital)
+- Privacy policy: [`PRIVACY.md`](PRIVACY.md)
+
 ## License
 
 Güire is free software under **GNU General Public License v3.0-only**. You can use, study, share, and improve the code; modified versions must remain under the same license. See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
