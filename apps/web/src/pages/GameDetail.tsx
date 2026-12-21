@@ -11,6 +11,7 @@ import { getLadder } from '../ladder';
 import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
 import ReviewText from '../components/ReviewText';
+import { TopFiveButton } from '../components/TopFive';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -241,6 +242,13 @@ export default function GameDetail() {
               {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}
             </div>
             <div className="dossier-actions">
+              <TopFiveButton
+                item={{
+                  owned: true, source: 'steam', sourceId: String(g.appid), name: g.name,
+                  coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
+                  steamAppid: Number(g.appid), igdbId: null,
+                }}
+              />
               <button type="button" className="btn btn-accent btn-sm dossier-challenge-btn" onClick={() => setChallengeOpen(true)}>
                 <Swords size={13} /> {t('challenges.challengeFriend')}
               </button>

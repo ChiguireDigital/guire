@@ -10,6 +10,7 @@ import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre, timeAgo } from
 import ReviewText from '../components/ReviewText';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
+import { TopFiveButton } from '../components/TopFive';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -193,6 +194,17 @@ export default function ExternalDetail() {
                 {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
                 {inCollection ? t('detail.personalEdit') : (steamOwned ? t('catalog.addExternalCopy') : t('catalog.add'))}
               </button>
+              <TopFiveButton
+                item={{
+                  owned: false,
+                  source: entry.source === 'igdb' ? 'igdb' : 'steam',
+                  sourceId: String(entry.sourceId ?? sourceId),
+                  name: entry.name,
+                  coverImage: entry.coverImage ?? null, headerImage: entry.headerImage ?? null, iconUrl: entry.iconUrl ?? null,
+                  steamAppid: steamAppid ? Number(steamAppid) : null,
+                  igdbId: entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null),
+                }}
+              />
               {steamOwned && steamAppid && (
                 <Link to={`/juegos/${steamAppid}`} className="btn btn-ghost btn-sm">
                   <Library size={13} /> {t('catalog.openSteamDetail')}

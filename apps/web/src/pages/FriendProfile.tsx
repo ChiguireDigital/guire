@@ -9,6 +9,7 @@ import { fmtDate, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
+import TopFiveShowcase from '../components/TopFive';
 
 const PAGE_SIZE = 20;
 
@@ -150,6 +151,8 @@ export default function FriendProfile() {
         sub={sub} actions={actions} kpis={kpis}
         cover={data.cover}
       />
+
+      <TopFiveShowcase favorites={data.favorites} ownerName={p.personaName || t('shell.steamUser')} />
 
       <div className="pf-layout">
         <section className="panel pf-panel">

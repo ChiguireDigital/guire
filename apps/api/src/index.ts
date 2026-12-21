@@ -40,6 +40,7 @@ import {
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
+import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getFriendProfileData, saveOwnProfileCover,
 } from './profile.ts';
@@ -1800,6 +1801,30 @@ app.put('/api/profile/cover', async (c) => {
     return c.json(await saveOwnProfileCover(user, body));
   } catch (e: any) {
     return profileErrorResponse(c, e, 'No se pudo guardar la portada.');
+  }
+});
+
+// ---------- Top 5 favorite games (profile showcase, synced through Güire Cloud) ----------
+app.get('/api/favorites', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    return c.json({ ok: true, ...(await getFavorites(Number(user.id))) });
+  } catch (e: any) {
+    if (e instanceof FavoritesError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.put('/api/favorites', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await updateFavorites(Number(user.id), body)) });
+  } catch (e: any) {
+    if (e instanceof FavoritesError) return c.json({ error: e.message }, e.status as any);
+    throw e;
   }
 });
 

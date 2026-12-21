@@ -493,6 +493,10 @@ export function saveCloudProfileCover(userId: number, payload: { coverUrl: strin
   return socialRequest(userId, '/social/profile/cover', { method: 'PUT', body: payload, timeoutMs: 10000 });
 }
 
+export function syncCloudFavorites(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
+}
+
 export function getCloudCatalogReviews(userId: number, gameKey: string): Promise<CloudResult> {
   return socialRequest(userId, `/social/reviews?gameKey=${encodeURIComponent(gameKey)}`);
 }

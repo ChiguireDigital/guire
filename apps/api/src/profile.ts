@@ -4,6 +4,7 @@ import {
   hasCloudSync,
 } from './cloud.ts';
 import { getStoreItems, storeAssetUrl, getOwnedGames } from './steam.ts';
+import { applyCloudFavorites, loadLocalFavorites } from './favorites.ts';
 
 export class ProfileError extends Error {
   status: number;
@@ -302,6 +303,8 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
     } catch { /* display still uses the fresh background below */ }
   }
   const cover = effectiveCover(cloud.cover, steamBg);
+  const cloudFavorites = cloud.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : null;
+  const favorites = cloudFavorites ? (applyCloudFavorites(userId, cloudFavorites) || loadLocalFavorites(userId)) : loadLocalFavorites(userId);
   const [reviews, lib, topRows, goal] = await Promise.all([
     enrichReviews(cloud.reviews, userId, steamid),
     Promise.resolve(get('SELECT COUNT(*) AS c, COALESCE(SUM(playtime_forever), 0) AS m FROM user_games WHERE user_id = ?', userId) as any),
@@ -330,6 +333,7 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
       steamUrl: `https://steamcommunity.com/profiles/${steamid}`,
     },
     cover,
+    favorites,
     reviews,
     reviewStats: cloud.stats || { count: 0, average: 0 },
     hasMore: !!cloud.hasMore,
@@ -452,6 +456,7 @@ export async function getFriendProfileData(user: any, friendSteamid: string, opt
       steamUrl: `https://steamcommunity.com/profiles/${friendSteamid}`,
     },
     cover,
+    favorites: cloud.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : { items: [], favoriteKey: null, updatedAt: 0 },
     reviews,
     reviewStats: cloud.stats || { count: 0, average: 0 },
     hasMore: !!cloud.hasMore,

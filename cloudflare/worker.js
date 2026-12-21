@@ -1075,6 +1075,7 @@ async function handleSyncDelete(request, env) {
     env.DB.prepare('DELETE FROM meta WHERE k IN (?, ?)').bind('events_reset:' + steamid, 'syncsig:' + steamid),
     env.DB.prepare('DELETE FROM reviews WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM game_reviews WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM profile_favorites WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM collection_entries WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM presence WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM social_sessions WHERE steamid = ?').bind(steamid),
@@ -1792,11 +1793,12 @@ async function handleSocialProfile(request, env, url, steamid) {
   }
   const limit = cleanInt(url.searchParams.get('limit') || 20, 1, 50) || 20;
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999) || 9999999999;
-  const [rows, profileMap, stats, coverRow] = await Promise.all([
+  const [rows, profileMap, stats, coverRow, favoritesRow] = await Promise.all([
     loadReviewsForSteamId(env, steamid, limit, before),
     getSteamProfiles(env, [steamid]),
     collectReviewStats(env, steamid),
     env.DB.prepare('SELECT cover_url, zoom, offset_x, offset_y, updated_at FROM profile_covers WHERE steamid = ?').bind(steamid).first(),
+    env.DB.prepare('SELECT data, favorite_key, updated_at FROM profile_favorites WHERE steamid = ?').bind(steamid).first(),
   ]);
   const page = pageSocialReviews(rows, limit);
   await attachReviewAuthorProfiles(env, page.reviews);
@@ -1815,6 +1817,7 @@ async function handleSocialProfile(request, env, url, steamid) {
       y: Number(coverRow.offset_y || 0),
       updatedAt: Number(coverRow.updated_at || 0),
     } : null,
+    favorites: parseProfileFavorites(favoritesRow),
     reviews: page.reviews,
     stats,
     hasMore: page.hasMore,
@@ -1849,6 +1852,77 @@ async function handleSocialProfileCover(request, env) {
        offset_x = excluded.offset_x, offset_y = excluded.offset_y, updated_at = excluded.updated_at`
   ).bind(me, coverUrl, zr, xr, yr, now).run();
   return json({ ok: true, cover: { url: coverUrl, zoom: zr, x: xr, y: yr, updatedAt: now } });
+}
+
+// ---- Top 5 favorite games (Worker 1.5.17) ----
+function sanitizeFavoriteItem(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
+  if (!source) return null;
+  const owned = raw.owned === true || raw.owned === 1;
+  if (owned && source !== 'steam') return null;
+  const sourceId = collectionCleanId(raw.sourceId ?? raw.source_id);
+  if (!sourceId) return null;
+  const name = collectionCleanText(raw.name, 200);
+  if (!name) return null;
+  const appidFromSource = source === 'steam' ? Number(sourceId) : null;
+  const steamAppid = cleanInt(raw.steamAppid ?? raw.steam_appid, 1, 899999999) ?? (appidFromSource && appidFromSource < 900000000 ? appidFromSource : null);
+  const igdbId = cleanInt(raw.igdbId ?? raw.igdb_id, 1, 899999999) ?? (source === 'igdb' ? Number(sourceId) : null);
+  return {
+    key: owned ? `owned:steam:${sourceId}` : `ext:${source}:${sourceId}`,
+    owned: !!owned,
+    source, sourceId, name,
+    coverImage: sanitizeAssetUrl(raw.coverImage ?? raw.cover_url, 500),
+    headerImage: sanitizeAssetUrl(raw.headerImage ?? raw.header_url, 500),
+    iconUrl: sanitizeAssetUrl(raw.iconUrl ?? raw.icon_url, 500),
+    steamAppid, igdbId,
+  };
+}
+function parseProfileFavorites(row) {
+  if (!row) return { items: [], favoriteKey: null, updatedAt: 0 };
+  let items = [];
+  try {
+    const parsed = JSON.parse(String(row.data || '[]'));
+    if (Array.isArray(parsed)) items = parsed.map(sanitizeFavoriteItem).filter(Boolean).slice(0, 5);
+  } catch { items = []; }
+  let favoriteKey = row.favorite_key ? String(row.favorite_key) : null;
+  if (favoriteKey && !items.some((x) => x.key === favoriteKey)) favoriteKey = null;
+  return { items, favoriteKey, updatedAt: Number(row.updated_at || 0) };
+}
+async function handleSocialFavorites(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (rateLimited(request, 'favorites', 120, 60 * 1000)) return err('Too many requests', 429);
+  const parsed = await readJsonLimited(request, 32768);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const rawItems = Array.isArray(body.items) ? body.items : null;
+  if (!rawItems || rawItems.length > 5) return err('Top 5 allows at most 5 games', 400);
+  const items = [];
+  const seen = new Set();
+  for (const raw of rawItems) {
+    const item = sanitizeFavoriteItem(raw);
+    if (!item) return err('Invalid favorite game', 400);
+    if (seen.has(item.key)) continue;
+    seen.add(item.key);
+    items.push(item);
+  }
+  let favoriteKey = body.favoriteKey != null ? String(body.favoriteKey) : null;
+  if (favoriteKey && !seen.has(favoriteKey)) favoriteKey = null;
+  const incomingUpdated = cleanInt(body.updatedAt, 0, 9999999999) ?? Math.floor(Date.now() / 1000);
+  const existing = await env.DB.prepare('SELECT data, favorite_key, updated_at FROM profile_favorites WHERE steamid = ?').bind(me).first();
+  const existingUpdated = Number(existing?.updated_at || 0);
+  if (existing && incomingUpdated <= existingUpdated) {
+    const canonical = parseProfileFavorites(existing);
+    return json({ ok: true, ...canonical, updatedAt: existingUpdated });
+  }
+  if (!existing && incomingUpdated <= 0) return json({ ok: true, items: [], favoriteKey: null, updatedAt: 0 });
+  await env.DB.prepare(
+    `INSERT INTO profile_favorites (steamid, data, favorite_key, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(steamid) DO UPDATE SET data = excluded.data, favorite_key = excluded.favorite_key, updated_at = excluded.updated_at`
+  ).bind(me, JSON.stringify(items), favoriteKey, incomingUpdated).run();
+  return json({ ok: true, items, favoriteKey, updatedAt: incomingUpdated });
 }
 
 // ---- Challenges (trophy / platinum + counter-replies with screenshot) ----
@@ -2476,7 +2550,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.16' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.17' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);
@@ -2503,6 +2577,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/reviews') return handleSocialReviews(request, env, url);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
       if (path === '/social/profile/cover') return handleSocialProfileCover(request, env, url);
+      if (path === '/social/favorites') return handleSocialFavorites(request, env);
       {
         const profileMatch = /^\/social\/profile\/(\d{17})$/.exec(path);
         if (profileMatch) return handleSocialProfile(request, env, url, profileMatch[1]);

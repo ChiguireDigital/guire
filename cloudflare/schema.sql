@@ -183,6 +183,13 @@ CREATE TABLE IF NOT EXISTS profile_covers (
   offset_y REAL NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL
 );
+-- Top 5 favorite games (Worker 1.5.17): one JSON list + all-time favorite per profile, synced across devices.
+CREATE TABLE IF NOT EXISTS profile_favorites (
+  steamid TEXT PRIMARY KEY,
+  data TEXT NOT NULL DEFAULT '[]',
+  favorite_key TEXT,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
 
 -- Personal collection sync (Worker 1.5.11): personal library and external games across devices.
 -- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale entries.

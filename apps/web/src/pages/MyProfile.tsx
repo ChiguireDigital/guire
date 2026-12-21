@@ -10,8 +10,16 @@ import { Cover, Empty, Loader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
 import type { CoverValue } from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
+import TopFiveShowcase, { topFiveKey } from '../components/TopFive';
+import type { TopFiveItem, TopFiveState } from '../components/TopFive';
 
 const PAGE_SIZE = 20;
+
+function favState(raw: any): TopFiveState {
+  return raw && Array.isArray(raw.items)
+    ? { items: raw.items, favoriteKey: raw.favoriteKey ?? null, updatedAt: Number(raw.updatedAt || 0) }
+    : { items: [], favoriteKey: null, updatedAt: 0 };
+}
 
 export default function MyProfile() {
   const { t } = useI18n();
@@ -24,6 +32,8 @@ export default function MyProfile() {
   const [loading, setLoading] = useState(!data);
   const [loadingMore, setLoadingMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [favorites, setFavorites] = useState<TopFiveState>(() => favState(peekCache(apiPath)?.favorites));
+  const [favBusy, setFavBusy] = useState<string | null>(null);
   const reqRef = useRef(0);
 
   function applyData(res: any) {
@@ -31,6 +41,7 @@ export default function MyProfile() {
     setReviews(res.reviews || []);
     setHasMore(!!res.hasMore);
     setNextBefore(res.nextBefore ?? null);
+    setFavorites(favState(res.favorites));
   }
 
   async function load(fresh = false) {
@@ -82,6 +93,34 @@ export default function MyProfile() {
       toast(e?.message || t('profile.coverError'), 'err');
       throw e;
     }
+  }
+
+  async function persistFavorites(items: TopFiveItem[], favoriteKey: string | null, busyKey: string, toastKey: string) {
+    if (favBusy) return;
+    setFavBusy(busyKey);
+    try {
+      const res = await api<any>('/api/favorites', { method: 'PUT', body: { items, favoriteKey } });
+      const next = favState(res);
+      setFavorites(next);
+      setData((d: any) => (d ? { ...d, favorites: next } : d));
+      if (toastKey) toast(t(toastKey), 'ok');
+    } catch (e: any) {
+      toast(e?.message || t('favorites.errorToast'), 'err');
+    } finally {
+      setFavBusy(null);
+    }
+  }
+
+  function removeFavorite(item: TopFiveItem) {
+    const key = item.key || topFiveKey(item);
+    const items = favorites.items.filter((x) => (x.key || topFiveKey(x)) !== key);
+    const isFav = !!favorites.favoriteKey && favorites.favoriteKey === key;
+    return persistFavorites(items, isFav ? null : favorites.favoriteKey, key, 'favorites.removedToast');
+  }
+
+  function setFavorite(item: TopFiveItem, nextKey: string | null) {
+    const key = item.key || topFiveKey(item);
+    return persistFavorites(favorites.items, nextKey, key, nextKey ? 'favorites.favoriteSetToast' : 'favorites.favoriteClearedToast');
   }
 
   if (!data && loading) return <div className="page-loader"><Loader text={t('profile.loading')} /></div>;
@@ -142,6 +181,14 @@ export default function MyProfile() {
         profile={{ name: p.personaName || me?.user?.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl || me?.user?.avatarUrl }}
         sub={sub} actions={actions} kpis={kpis}
         cover={data.cover} editable={editable} onSaveCover={saveCover}
+      />
+
+      <TopFiveShowcase
+        favorites={favorites}
+        editable
+        busyKey={favBusy}
+        onRemove={removeFavorite}
+        onSetFavorite={setFavorite}
       />
 
       <div className="pf-layout">

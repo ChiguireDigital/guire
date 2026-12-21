@@ -568,26 +568,52 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
   }
 
   const results: any[] = [];
-  const seenSteam = new Set<number>();
+  const steamByAppid = new Map<number, any>();
+  for (const g of steamGames) {
+    const appid = Number(g?.steamAppid || 0);
+    if (appid > 0 && !steamByAppid.has(appid)) steamByAppid.set(appid, g);
+  }
+  // Steam appids that already have an external copy in Mis juegos (either a Steam entry or an IGDB copy linked to Steam).
+  const externalAppids = new Set<number>();
+  for (const e of lookup.external) {
+    const appid = Number(e.steamAppid || (e.source === 'steam' ? e.sourceId : 0));
+    if (appid > 0) externalAppids.add(appid);
+  }
+  const emittedSteam = new Set<number>();
+  const igdbAppids = new Set<number>();
+  const pushSteamResult = (g: any) => {
+    const appid = Number(g?.steamAppid || 0);
+    if (!appid || emittedSteam.has(appid)) return;
+    emittedSteam.add(appid);
+    results.push({
+      ...g,
+      owned: owned.has(appid),
+      entry: entryForResult(g, lookup),
+    });
+  };
   for (const g of igdbGames) {
     if (!g || g.source !== 'igdb' || !g.sourceId) continue;
     const appid = g.steamAppid ? Number(g.steamAppid) : null;
-    if (appid) seenSteam.add(appid);
+    const igdbEntry = entryForResult(g, lookup);
     results.push({
       ...g,
       steamAppid: appid || null,
       owned: !!(appid && owned.has(appid)),
-      entry: entryForResult(g, lookup),
+      entry: igdbEntry,
     });
+    if (!appid) continue;
+    igdbAppids.add(appid);
+    const steamItem = steamByAppid.get(appid);
+    if (!steamItem) continue;
+    // Keep the Steam store card next to its IGDB counterpart for unowned games that are not in Mis juegos yet, so the
+    // Steam version can be added directly (for example Silver Pines, appid 2333000). Owned library games and games
+    // already saved in the collection keep a single IGDB card to avoid duplicate entries.
+    const alreadyTracked = !!igdbEntry || externalAppids.has(appid) || !!entryForResult(steamItem, lookup);
+    if (!owned.has(appid) && !alreadyTracked) pushSteamResult(steamItem);
   }
-  for (const g of steamGames) {
-    if (seenSteam.has(Number(g.steamAppid))) continue;
-    seenSteam.add(Number(g.steamAppid));
-    results.push({
-      ...g,
-      owned: owned.has(Number(g.steamAppid)),
-      entry: entryForResult(g, lookup),
-    });
+  for (const [appid, g] of steamByAppid) {
+    if (igdbAppids.has(appid)) continue;
+    pushSteamResult(g);
   }
 
   return {
