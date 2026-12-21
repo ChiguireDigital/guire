@@ -46,7 +46,7 @@ More real-account screenshots in [`docs/screenshots/v1.0/`](docs/screenshots/v1.
 
 > **SmartScreen:** the installer does not have a Microsoft Authenticode certificate, so Windows may show a warning. Click **More info → Run anyway**. Automatic updates are signed and verified before installation.
 
-Requirements: 64-bit Windows 10/11 with WebView2. To sync your activity, your Steam profile and game details must be set to **Public**, and you should turn off **"Always keep my total playtime private"**. If that option is enabled, Steam returns 0 hours to the API: Güire then uses the hours Steam stores on your computer and notifies you so you can recover the full history. The guide explains how to do this.
+Requirements: 64-bit Windows 10/11 with WebView2. To sync your activity, your Steam profile and game details must be set to **Public**, and you should turn off **"Always keep my total playtime private"**. If that option is enabled, Steam returns 0 hours to the API: Güire then uses the hours Steam stores on your computer and notifies you so you can recover the full history. The guide explains how to do this. Full download details and code signing information: [`docs/DOWNLOAD.md`](docs/DOWNLOAD.md).
 
 ### Updates
 
