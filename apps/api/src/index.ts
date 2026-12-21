@@ -39,6 +39,7 @@ import {
 } from './collection.ts';
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
+import { previewReviewImport, applyReviewImport } from './reviewImport.ts';
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getFriendProfileData, saveOwnProfileCover,
 } from './profile.ts';
@@ -1573,7 +1574,7 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   const rating = Number(body.rating);
   if (!Number.isFinite(rating) || rating < 1 || rating > 10) return c.json({ error: 'Rating must be between 1 and 10' }, 400);
   const rounded = Math.round(rating * 10) / 10;
-  const text = String(body.text || '').trim().slice(0, 1200);
+  const text = String(body.text || '').trim().slice(0, 4000);
   if (resolved.steamAppid) {
     const appid = resolved.steamAppid;
     if (user.is_demo) {
@@ -1655,7 +1656,7 @@ app.post('/api/games/:appid/reviews', async (c) => {
   const rating = Number(body.rating);
   if (!Number.isFinite(rating) || rating < 1 || rating > 10) return c.json({ error: 'Rating must be between 1 and 10' }, 400);
   const rounded = Math.round(rating * 10) / 10;
-  const text = String(body.text || '').trim().slice(0, 1200);
+  const text = String(body.text || '').trim().slice(0, 4000);
   if (user.is_demo) {
     const reviews = { linked: true, demo: true, ...saveDemoReview(user, appid, rounded, text) };
     return c.json({ ok: true, reviews });
@@ -2207,6 +2208,40 @@ app.post('/api/import/apply', async (c) => {
     const result = applyImport(uid, body);
     if (result.imported > 0) kickCloudCollectionSync(uid);
     return c.json({ ...result, entries: listCollection(uid), goals: listGoals(uid) });
+  } catch (e: any) {
+    if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+// ---------- "Exportar juegos": generic CSV with games + stars + reviews → public reviews / external entries ----------
+app.post('/api/review-import/preview', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const langParam = String(body?.lang || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
+  try {
+    return c.json(await previewReviewImport(user, body, lang, country));
+  } catch (e: any) {
+    if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
+    throw e;
+  }
+});
+
+app.post('/api/review-import/apply', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  const body: any = await c.req.json().catch(() => ({}));
+  const langParam = String(body?.lang || '');
+  const lang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
+  const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
+  try {
+    const result = await applyReviewImport(user, body, lang, country);
+    if (result.externalAdded > 0) kickCloudCollectionSync(uid);
+    return c.json(result);
   } catch (e: any) {
     if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
     throw e;

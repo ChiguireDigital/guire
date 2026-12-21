@@ -19,7 +19,7 @@ export class TransferError extends Error {
   }
 }
 
-function normHeader(value: any): string {
+export function normHeader(value: any): string {
   return String(value || '')
     .replace(/^\uFEFF/, '')
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
@@ -39,7 +39,7 @@ export function normalizeTitle(value: any): string {
     .replace(/\s+/g, ' ');
 }
 
-function parseCsvRows(text: string): string[][] {
+export function parseCsvRows(text: string): string[][] {
   const clean = String(text || '').replace(/^\uFEFF/, '');
   if (!clean.trim()) return [];
   // Detect delimiter from the first non-empty line (outside quotes).

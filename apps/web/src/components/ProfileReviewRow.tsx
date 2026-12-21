@@ -3,6 +3,7 @@ import { ArrowRight } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { fmtRating, timeAgo } from '../format';
 import ReviewArt from './ReviewArt';
+import ReviewText from './ReviewText';
 
 export default function ProfileReviewRow({ review }: { review: any }) {
   const { t } = useI18n();
@@ -17,7 +18,7 @@ export default function ProfileReviewRow({ review }: { review: any }) {
           <div className="pf-rev-title">{review.gameName}</div>
           <span className="pf-rev-date">{timeAgo(review.updatedAt, t)}</span>
         </div>
-        {review.text ? <p className="pf-rev-text">{review.text}</p> : null}
+        {review.text ? <ReviewText text={review.text} className="pf-rev-text" lines={2} /> : null}
         <div className="pf-rev-foot">
           <span>{originLabel}</span>
           <span>·</span>

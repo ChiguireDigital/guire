@@ -10,6 +10,7 @@ import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGe
 import { getLadder } from '../ladder';
 import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
+import ReviewText from '../components/ReviewText';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -456,7 +457,7 @@ export default function GameDetail() {
                   </div>
                 </div>
                 <textarea
-                  className="review-textarea" rows={4} maxLength={1200} value={reviewText}
+                  className="review-textarea" rows={4} maxLength={4000} value={reviewText}
                   onChange={(e) => { reviewDirty.current = true; setReviewText(e.target.value); }}
                   placeholder={t('reviews.textPlaceholder')} aria-label={t('reviews.textAria')}
                 />
@@ -496,7 +497,7 @@ export default function GameDetail() {
                       </div>
                       <span className="review-score"><Star size={11} fill="currentColor" /> {fmtRating(r.rating)}<small>/10</small></span>
                     </div>
-                    {r.text && <p className="review-body">{r.text}</p>}
+                    {r.text && <ReviewText text={r.text} className="review-body" lines={5} />}
                   </article>
                 ))}
               </div>

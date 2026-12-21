@@ -6,6 +6,7 @@ import { useI18n } from '../i18n';
 import { timeAgo } from '../format';
 import { Avatar, Empty, Loader } from '../components/Bits';
 import ReviewArt from '../components/ReviewArt';
+import ReviewText from '../components/ReviewText';
 
 const PAGE_SIZE = 24;
 const SCOPES = ['all', 'mine', 'friends'] as const;
@@ -193,7 +194,7 @@ export default function ReviewsFeed() {
                   </div>
                   <div className="feed-card-body">
                     <h2 className="feed-game">{r.gameName}</h2>
-                    {r.text ? <p className="feed-text">{r.text}</p> : null}
+                    {r.text ? <ReviewText text={r.text} className="feed-text" lines={3} /> : null}
                     <div className="feed-foot">
                       <span className="feed-when">
                         {timeAgo(r.updatedAt, t)}<i className="dot" />

@@ -7,6 +7,7 @@ import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre, timeAgo } from '../format';
+import ReviewText from '../components/ReviewText';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 
@@ -250,7 +251,7 @@ export default function ExternalDetail() {
                   </div>
                 </div>
                 <textarea
-                  className="review-textarea" rows={4} maxLength={1200} value={reviewText}
+                  className="review-textarea" rows={4} maxLength={4000} value={reviewText}
                   onChange={(e) => { reviewDirty.current = true; setReviewText(e.target.value); }}
                   placeholder={t('reviews.textPlaceholder')} aria-label={t('reviews.textAria')}
                 />
@@ -290,7 +291,7 @@ export default function ExternalDetail() {
                       </div>
                       <span className="review-score"><Star size={11} fill="currentColor" /> {fmtRating(r.rating)}<small>/10</small></span>
                     </div>
-                    {r.text && <p className="review-body">{r.text}</p>}
+                    {r.text && <ReviewText text={r.text} className="review-body" lines={5} />}
                   </article>
                 ))}
               </div>

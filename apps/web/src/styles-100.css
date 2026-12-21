@@ -271,6 +271,7 @@ body.widget-body #root { min-height: 0; }
 .review-score svg { align-self: center; }
 .review-score small { font-family: var(--font-mono); font-size: 10px; color: var(--faint); font-weight: 500; }
 .review-body { margin: 9px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text-2, #CCBAB1); white-space: pre-wrap; overflow-wrap: anywhere; }
+.review-body + .review-more-btn { margin-top: 5px; }
 
 /* Challenge modal */
 .challenge-modal { max-width: 560px; }
@@ -895,3 +896,59 @@ select.entry-input { padding-right: 6px; }
   font-size: 8px; font-weight: 600; letter-spacing: .06em;
 }
 .ach-group-tab.on .agt-dlc { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
+
+/* 1.2.1-next.3: "Exportar juegos" — generic CSV import of games, stars and public reviews */
+.export-start { padding: 22px; }
+.export-pick { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.export-pick-icon { width: 44px; height: 44px; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: var(--gold-2); border: 1px solid rgba(217,179,108,.35); background: rgba(217,179,108,.08); flex-shrink: 0; }
+.export-pick-copy { flex: 1; min-width: 220px; display: flex; flex-direction: column; gap: 3px; }
+.export-pick-copy b { font-family: var(--font-display); font-size: 15px; color: var(--text); }
+.export-pick-copy span { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.export-file-input { display: none; }
+.export-reading { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--muted); font-size: 12.5px; }
+.export-alert { margin-top: 12px; }
+.export-panel { display: flex; flex-direction: column; gap: 12px; }
+.export-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; }
+.export-file-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.export-file-info b { font-size: 13px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 60vw; }
+.export-file-info span { font-size: 11px; color: var(--faint); font-family: var(--font-mono); letter-spacing: .03em; }
+.export-toolbar-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.export-list { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: rgba(15,8,10,.5); }
+.export-row { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr); gap: 14px; padding: 10px 14px; border-bottom: 1px solid var(--line); align-items: center; }
+.export-row:last-child { border-bottom: 0; }
+.export-row.is-disabled { opacity: .58; }
+.export-row-main { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.export-check { margin-top: 3px; accent-color: var(--gold-2); width: 15px; height: 15px; cursor: pointer; flex-shrink: 0; }
+.export-check:disabled { cursor: not-allowed; }
+.export-row-text { min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.export-row-title { font-size: 13px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+.export-row-meta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 11px; color: var(--muted); }
+.export-score { display: inline-flex; align-items: center; gap: 4px; color: var(--gold-2); font-family: var(--font-mono); font-size: 10px; letter-spacing: .02em; }
+.export-bad { color: #F1B8BD; }
+.export-noscore { color: var(--faint); }
+.export-row-target { min-width: 0; }
+.export-target-empty { font-size: 12px; color: var(--muted); }
+.export-target-single { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
+.export-nochange { font-size: 10.5px; color: var(--faint); font-family: var(--font-mono); }
+.export-options { display: flex; flex-direction: column; gap: 4px; }
+.export-option { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; cursor: pointer; font-size: 12px; color: var(--muted); }
+.export-option:hover { border-color: rgba(217,179,108,.4); }
+.export-option.is-on { border-color: rgba(217,179,108,.55); background: rgba(217,179,108,.07); color: var(--text); }
+.export-option input { accent-color: var(--gold-2); margin: 0; }
+.export-badge { font-family: var(--font-mono); font-size: 9px; letter-spacing: .06em; text-transform: uppercase; padding: 1px 5px; border-radius: 3px; border: 1px solid var(--line); color: var(--muted); flex-shrink: 0; }
+.export-badge.owned { color: #9fe0b0; border-color: rgba(110,210,140,.35); }
+.export-badge.external { color: var(--gold-2); border-color: rgba(217,179,108,.4); }
+.export-badge.existing { color: #9ecbff; border-color: rgba(120,170,240,.4); }
+.export-option-tag { font-size: 11px; color: var(--faint); flex-shrink: 0; }
+.export-option-name { color: inherit; overflow-wrap: anywhere; }
+.export-bottom { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 4px 2px 2px; }
+.export-bottom-count { font-size: 11.5px; color: var(--faint); font-family: var(--font-mono); letter-spacing: .03em; }
+.export-done { padding: 10px 0; }
+.export-done-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.export-done-note { text-align: center; margin: 8px 0 0; font-size: 12px; color: var(--faint); }
+.export-done-errors { margin-top: 14px; align-items: flex-start; }
+.export-done-errors ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; }
+@media (max-width: 720px) {
+  .export-row { grid-template-columns: 1fr; gap: 8px; }
+  .export-file-info b { max-width: 80vw; }
+}

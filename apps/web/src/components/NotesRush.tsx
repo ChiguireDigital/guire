@@ -127,7 +127,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
       return;
     }
     const rounded = Math.round(r * 10) / 10;
-    const text = reviewText.trim().slice(0, 1200);
+    const text = reviewText.trim().slice(0, 4000);
     setSaving(true);
     try {
       const entry = current.entry || null;
@@ -251,7 +251,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
               id={`${fid}-review`}
               className="review-textarea rush-review-text"
               rows={4}
-              maxLength={1200}
+              maxLength={4000}
               value={reviewText}
               onChange={(e) => setReviewText(e.target.value)}
               placeholder={t('reviews.textPlaceholder')}

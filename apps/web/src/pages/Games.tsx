@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
+import { AlertCircle, FileUp, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
@@ -8,6 +8,7 @@ import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
 import NotesRush from '../components/NotesRush';
+import ReviewImport from '../components/ReviewImport';
 import type { EntryInitial } from '../components/EntryEditor';
 
 type SteamReviewSummary = { score: number; label: string; pct: number; total: number };
@@ -49,7 +50,7 @@ export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
-  const tab: 'mine' | 'externos' | 'rush' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : 'mine';
+  const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : rawTab === 'export' ? 'export' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [err, setErr] = useState<string | null>(null);
@@ -298,7 +299,7 @@ export default function GamesPage() {
     setParams(next, { replace: true });
   }
 
-  function setTab(next: 'mine' | 'externos' | 'rush') {
+  function setTab(next: 'mine' | 'externos' | 'rush' | 'export') {
     if (next === tab) return;
     persistUi(window.scrollY);
     const p = new URLSearchParams(params);
@@ -360,15 +361,15 @@ export default function GamesPage() {
   const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
   const totalAll = allGames.length;
   const rushTag = tab === 'rush' && myReviews.status === 'ready' ? t('rush.left', { n: fmtInt(pendingGames.length) }) : null;
-  const mastTag = tab === 'externos' ? 'IGDB · STEAM' : tab === 'rush' ? rushTag : t('games.tag', { n: fmtInt(totalAll) });
+  const mastTag = tab === 'externos' ? 'IGDB · STEAM' : tab === 'rush' ? rushTag : tab === 'export' ? t('games.tagExport') : t('games.tag', { n: fmtInt(totalAll) });
 
   return (
     <>
       <header className="masthead">
         <div>
-          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : tab === 'rush' ? t('rush.kicker') : t('games.kicker')}</div>
-          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : tab === 'rush' ? t('rush.title') : t('games.title')}</h1>
-          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : tab === 'rush' ? t('rush.sub') : t('games.sub')}</p>
+          <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : tab === 'rush' ? t('rush.kicker') : tab === 'export' ? t('export.kicker') : t('games.kicker')}</div>
+          <h1 className="mast-title">{tab === 'externos' ? t('games.titleExternal') : tab === 'rush' ? t('rush.title') : tab === 'export' ? t('export.title') : t('games.title')}</h1>
+          <p className="mast-sub">{tab === 'externos' ? t('games.subExternal') : tab === 'rush' ? t('rush.sub') : tab === 'export' ? t('export.sub') : t('games.sub')}</p>
         </div>
         <div className="mast-side">
           {mastTag && <span className="tag">{mastTag}</span>}
@@ -387,9 +388,14 @@ export default function GamesPage() {
           <NotebookPen size={14} /> <span>{t('games.tabRush')}</span>
           {myReviews.status === 'ready' && <span className="col-tab-count">{fmtInt(pendingGames.length)}</span>}
         </button>
+        <button type="button" role="tab" aria-selected={tab === 'export'} className={`col-tab ${tab === 'export' ? 'on' : ''}`} onClick={() => setTab('export')}>
+          <FileUp size={14} /> <span>{t('games.tabExport')}</span>
+        </button>
       </div>
 
-      {tab === 'rush' ? (
+      {tab === 'export' ? (
+        <ReviewImport onEntries={applyEntries} onApplied={() => { void loadMyReviews(); }} onLeave={() => setTab('mine')} />
+      ) : tab === 'rush' ? (
         myReviews.status === 'loading' ? (
           <div className="panel rush-state"><Loader text={t('common.loading')} /></div>
         ) : myReviews.status === 'unlinked' ? (

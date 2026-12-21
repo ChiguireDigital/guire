@@ -34,4 +34,4 @@ export const BASE_URL = process.env.BASE_URL || `http://${HOST || 'localhost'}:$
 export const WEB_DIST = process.env.GUIRE_WEB_DIST || path.join(ROOT, 'apps/web/dist');
 export const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'guire.db');
 export const TZ = 'America/Lima';
-export const APP_VERSION = '1.2.1-next.2';
+export const APP_VERSION = '1.2.1-next.3';
