@@ -26,7 +26,9 @@ export default function ExternalDetail() {
   const { t, lang } = useI18n();
   const { toast } = useApp();
   const basePath = `/api/collection/detail/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`;
-  const apiPath = `${basePath}?lang=${lang}`;
+  // lazy=1 returns the game dossier immediately with cached reviews (or none); reviews then load
+  // in a second lightweight request so the page never waits on the cloud to paint.
+  const apiPath = `${basePath}?lang=${lang}&lazy=1`;
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
   const [reviews, setReviews] = useState<any>(() => peekCache(apiPath)?.reviews || null);
@@ -35,15 +37,26 @@ export default function ExternalDetail() {
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const reviewDirty = useRef(false);
+  const reviewsSeq = useRef(0);
   const [collectionOpen, setCollectionOpen] = useState(false);
 
   function applyReviews(rev: any) {
     setReviews(rev || null);
+    if (rev) setD((prev: any) => (prev ? { ...prev, reviews: rev, reviewsPending: false } : prev));
     if (rev?.myReview) {
       setReviewRating(String(rev.myReview.rating));
       setReviewText(rev.myReview.text || '');
       reviewDirty.current = false;
     }
+  }
+
+  function fetchReviews() {
+    const id = ++reviewsSeq.current;
+    api(`${basePath}/reviews?lang=${lang}`).then((res: any) => {
+      if (id !== reviewsSeq.current || !res?.reviews) return;
+      if (reviewDirty.current) setReviews(res.reviews);
+      else applyReviews(res.reviews);
+    }).catch(() => { /* the dossier still works without reviews */ });
   }
 
   function load() {
@@ -53,11 +66,14 @@ export default function ExternalDetail() {
       if (res.reviews) {
         if (reviewDirty.current) setReviews(res.reviews);
         else applyReviews(res.reviews);
+      } else if (res.reviewsPending) {
+        fetchReviews();
       }
     }).catch((e: any) => setErr(e.message || t('common.error')));
   }
 
   useEffect(() => {
+    reviewsSeq.current += 1;
     const cached = peekCache(apiPath);
     setD(cached);
     setErr(null);
@@ -135,6 +151,7 @@ export default function ExternalDetail() {
   }
 
   const sourceLabel = t(entry.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
+  const revResolved = !!(reviews || d.reviews);
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
   const reviewAvg = rev.summary?.count > 0 ? Number(rev.summary.average) : null;
@@ -218,7 +235,9 @@ export default function ExternalDetail() {
             </div>
           </div>
           <div className="dossier-comp" title={t('reviews.title')}>
-            {reviewAvg != null ? (
+            {!revResolved ? (
+              <div className="no-comp"><Loader2 size={18} className="spin" /><small>{t('common.loading')}</small></div>
+            ) : reviewAvg != null ? (
               <Ring pct={reviewPct} size={104} stroke={7}>
                 <b>{fmtRating(reviewAvg)}</b>
                 <span>/ 10</span>
@@ -246,7 +265,9 @@ export default function ExternalDetail() {
               <span className="kicker">{myReview ? t('reviews.yourKickerEdit') : t('reviews.yourKicker')}</span>
               <b>{t('reviews.formTitle')}</b>
             </div>
-            {rev.linked === false ? (
+            {!revResolved ? (
+              <div className="reviews-note"><Loader2 size={14} className="spin" /><span>{t('common.loading')}</span></div>
+            ) : rev.linked === false ? (
               <div className="reviews-note"><Lock size={15} /><span>{t('reviews.unlinked')}</span></div>
             ) : (
               <>
@@ -291,7 +312,9 @@ export default function ExternalDetail() {
                 {rev.summary?.count > 0 ? t('reviews.summary', { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
               </span>
             </div>
-            {rev.items?.length ? (
+            {!revResolved ? (
+              <div className="inline-empty">{t('common.loading')}</div>
+            ) : rev.items?.length ? (
               <div className="reviews-list">
                 {rev.items.map((r: any) => (
                   <article className={`review-card ${r.isMe ? 'is-me' : ''}`} key={r.steamid}>

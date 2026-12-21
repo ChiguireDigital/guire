@@ -1713,6 +1713,23 @@ function sanitizeAssetUrl(value, max = 500) {
 
 // Manual clients cap public reviews at 4,000 chars; CSV imports may publish longer Backlog reviews as an exception (hard cap 50,000).
 const SOCIAL_REVIEW_MAX_CHARS = 50000;
+// ---- Own review keys (Worker 1.5.20) ----
+// Compact list of the signed-in user's reviewed targets (appid rows in `reviews` + game keys in
+// `game_reviews`) so Mis juegos / Notes Rush can compute pending reviews with ONE tiny call
+// instead of paging the whole feed 50 reviews at a time.
+async function handleSocialReviewKeys(request, env) {
+  if (request.method !== 'GET') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const [a, b] = await Promise.all([
+    env.DB.prepare('SELECT appid FROM reviews WHERE steamid = ? ORDER BY updated_at DESC').bind(me).all(),
+    env.DB.prepare('SELECT game_key FROM game_reviews WHERE steamid = ? ORDER BY updated_at DESC').bind(me).all(),
+  ]);
+  const appids = (a.results || []).map((r) => Number(r.appid)).filter((n) => Number.isInteger(n) && n > 0);
+  const gameKeys = (b.results || []).map((r) => String(r.game_key || '')).filter(Boolean);
+  return json({ ok: true, appids, gameKeys });
+}
+
 async function handleSocialReviews(request, env, url) {
   const me = await authUser(request, env);
   if (!me) return err('Unauthorized', 401);
@@ -2750,7 +2767,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.19' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.20' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);
@@ -2777,6 +2794,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/sync/sessions') return handleSyncSessions(request, env);
       if (path === '/sync/delete') return handleSyncDelete(request, env);
       if (path === '/social/reviews') return handleSocialReviews(request, env, url);
+      if (path === '/social/reviews/keys') return handleSocialReviewKeys(request, env);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
       if (path === '/social/profile/cover') return handleSocialProfileCover(request, env, url);
       if (path === '/social/favorites') return handleSocialFavorites(request, env);

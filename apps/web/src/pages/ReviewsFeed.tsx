@@ -35,12 +35,12 @@ export default function ReviewsFeed() {
   const [sort, setSort] = useState<'recent' | 'rating'>('recent');
   const reqId = useRef(0);
 
-  async function load(targetScope: Scope, opts: { fresh?: boolean } = {}) {
+  async function load(targetScope: Scope, opts: { fresh?: boolean; force?: boolean } = {}) {
     const id = ++reqId.current;
     setLoading(true);
     setErr(null);
     try {
-      const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}`, { fresh: opts.fresh });
+      const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}${opts.force ? '&refresh=1' : ''}`, { fresh: opts.fresh });
       if (id !== reqId.current) return;
       setReviews(res.reviews || []);
       setHasMore(!!res.hasMore);
@@ -146,7 +146,7 @@ export default function ReviewsFeed() {
           </select>
           <ChevronDown size={12} />
         </label>
-        <button type="button" className="icon-btn feed-refresh" onClick={() => load(scope, { fresh: true })} disabled={loading} title={t('feed.refresh')} aria-label={t('feed.refresh')}>
+        <button type="button" className="icon-btn feed-refresh" onClick={() => load(scope, { fresh: true, force: true })} disabled={loading} title={t('feed.refresh')} aria-label={t('feed.refresh')}>
           <RefreshCw size={13} className={loading ? 'spin' : ''} />
         </button>
       </div>
@@ -161,7 +161,7 @@ export default function ReviewsFeed() {
       {err && (
         <div className="panel feed-error" role="alert">
           <div><b>{t('feed.error')}</b><span>{err}</span></div>
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(scope, { fresh: true })}>{t('feed.retry')}</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => load(scope, { fresh: true, force: true })}>{t('feed.retry')}</button>
         </div>
       )}
 

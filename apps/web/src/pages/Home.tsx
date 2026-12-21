@@ -130,13 +130,13 @@ export default function HomePage() {
 
   function load(fresh = false, follow = false) {
     if (!follow) followUps.current = 0;
-    api('/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
+    api(fresh ? '/api/dashboard?fresh=1' : '/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
       setData(d); setErr(null);
       // Lightweight sync runs in the background: if it was active, refresh until it finishes.
-      if (d?.syncing && followUps.current < 3) {
+      if (d?.syncing && followUps.current < 4) {
         followUps.current += 1;
         if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
-        refreshTimer.current = window.setTimeout(() => { load(true, true); void refreshMe(); }, 1800);
+        refreshTimer.current = window.setTimeout(() => { load(true, true); void refreshMe(); }, 900);
       }
     }).catch((e) => setErr(e.message || t('home.errorTitle')));
   }

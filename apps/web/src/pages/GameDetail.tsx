@@ -50,7 +50,8 @@ export default function GameDetail() {
   const navigate = useNavigate();
   const { t, lang } = useI18n();
   const { toast } = useApp();
-  const apiPath = `/api/games/${appid}?lang=${lang}`;
+  const apiPath = `/api/games/${appid}?lang=${lang}&lazy=1`;
+  const baseRevewsPath = `/api/games/${appid}/reviews`;
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(false);
@@ -68,6 +69,7 @@ export default function GameDetail() {
   const [reviewSaving, setReviewSaving] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const reviewDirty = useRef(false);
+  const reviewsSeq = useRef(0);
   const [challengeOpen, setChallengeOpen] = useState(false);
   const [cards, setCards] = useState<any>(() => peekCache(apiPath)?.tradingCards || null);
   const [cardsLoading, setCardsLoading] = useState(false);
@@ -75,11 +77,21 @@ export default function GameDetail() {
 
   function applyReviews(rev: any) {
     setReviews(rev || null);
+    if (rev) setD((prev: any) => (prev ? { ...prev, reviews: rev, reviewsPending: false } : prev));
     if (rev?.myReview) {
       setReviewRating(String(rev.myReview.rating));
       setReviewText(rev.myReview.text || '');
       reviewDirty.current = false;
     }
+  }
+
+  function fetchReviews() {
+    const id = ++reviewsSeq.current;
+    api(baseRevewsPath).then((res: any) => {
+      if (id !== reviewsSeq.current || !res?.reviews) return;
+      if (reviewDirty.current) setReviews(res.reviews);
+      else applyReviews(res.reviews);
+    }).catch(() => { /* the dossier still works without reviews */ });
   }
 
   function load() {
@@ -90,10 +102,13 @@ export default function GameDetail() {
       if (res.reviews) {
         if (reviewDirty.current) setReviews(res.reviews);
         else applyReviews(res.reviews);
+      } else if (res.reviewsPending) {
+        fetchReviews();
       }
     }).catch((e) => setErr(e.message || t('common.error')));
   }
   useEffect(() => {
+    reviewsSeq.current += 1;
     const cached = peekCache(apiPath);
     setD(cached);
     setErr(null);
@@ -200,6 +215,7 @@ export default function GameDetail() {
   const groupLabel = (gr: any) => gr.id === 0 && !gr.isDlc ? t('detail.baseGame') : (gr.name || t('detail.dlcTag'));
   const tcards = cards;
   const cardsPct = tcards && tcards.total ? Math.round((tcards.owned / tcards.total) * 100) : 0;
+  const revResolved = !!(reviews || d.reviews);
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
   const cardsUrl = `https://steamcommunity.com/app/${g.appid}/tradingcards/`;
@@ -449,7 +465,9 @@ export default function GameDetail() {
               <span className="kicker">{myReview ? t('reviews.yourKickerEdit') : t('reviews.yourKicker')}</span>
               <b>{t('reviews.formTitle')}</b>
             </div>
-            {rev.linked === false ? (
+            {!revResolved ? (
+              <div className="reviews-note"><Loader2 size={14} className="spin" /><span>{t('common.loading')}</span></div>
+            ) : rev.linked === false ? (
               <div className="reviews-note"><Lock size={15} /><span>{t('reviews.unlinked')}</span></div>
             ) : (
               <>
@@ -494,7 +512,9 @@ export default function GameDetail() {
                 {rev.summary?.count > 0 ? t('reviews.summary', { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
               </span>
             </div>
-            {rev.items?.length ? (
+            {!revResolved ? (
+              <div className="inline-empty">{t('common.loading')}</div>
+            ) : rev.items?.length ? (
               <div className="reviews-list">
                 {rev.items.map((r: any) => (
                   <article className={`review-card ${r.isMe ? 'is-me' : ''}`} key={r.steamid}>

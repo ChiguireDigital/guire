@@ -1,6 +1,6 @@
-import { all, get, cacheGet, cacheSet, nowSec } from './db.ts';
+import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
 import {
-  getCloudProfile, getCloudReviewsFeed, saveCloudProfileCover,
+  getCloudProfile, getCloudReviewsFeed, getCloudReviewKeys, saveCloudProfileCover,
   hasCloudSync,
 } from './cloud.ts';
 import { getStoreItems, storeAssetUrl, getOwnedGames } from './steam.ts';
@@ -12,6 +12,61 @@ export class ProfileError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+// ---------- Social read cache: serve instantly, revalidate in the background ----------
+// Feeds, own profile pages and own review keys come from the Worker (~350-500 ms per call).
+// They are cached in SQLite (app_cache) so revisits and app restarts paint instantly; when a
+// cached page is older than SOCIAL_CACHE_TTL_MS one coalesced refresh updates it silently.
+const SOCIAL_CACHE_TTL_MS = 15000;
+const SOCIAL_CACHE_MAX_AGE_SEC = 7 * 86400;
+const socialEpoch = new Map<number, number>();
+const feedInflight = new Map<string, Promise<void>>();
+const profileInflight = new Map<string, Promise<void>>();
+const reviewKeysInflight = new Map<string, Promise<void>>();
+
+type CachedEnvelope<T> = { at: number; data: T };
+
+function readCached<T>(key: string): CachedEnvelope<T> | null {
+  try {
+    const hit = cacheGet(key, SOCIAL_CACHE_MAX_AGE_SEC) as CachedEnvelope<T> | null;
+    return hit && hit.data !== undefined ? hit : null;
+  } catch { return null; }
+}
+
+function writeCached<T>(key: string, data: T): void {
+  try { cacheSet(key, { at: Date.now(), data }); } catch { /* cache is best-effort */ }
+}
+
+/** Drops cached feeds, own-profile pages and review-key summaries after mutations on this device. */
+export function invalidateSocialCaches(userId: number, what: { feed?: boolean; profile?: boolean; keys?: boolean } = {}): void {
+  const feed = what.feed !== false;
+  const profile = what.profile !== false;
+  const keys = what.keys !== false;
+  socialEpoch.set(userId, (socialEpoch.get(userId) || 0) + 1);
+  const prefixes: string[] = [];
+  if (feed) prefixes.push(`feedcache:v2:${userId}:`);
+  if (profile) prefixes.push(`profilecache:v2:${userId}:`);
+  if (keys) prefixes.push(`revkeys:v1:${userId}`);
+  for (const prefix of prefixes) {
+    try { run('DELETE FROM app_cache WHERE key LIKE ?', `${prefix}%`); } catch { /* noop */ }
+    for (const map of [feedInflight, profileInflight, reviewKeysInflight]) {
+      for (const k of [...map.keys()]) if (k.startsWith(prefix)) map.delete(k);
+    }
+  }
+}
+
+function refreshInBackground<T>(key: string, inflight: Map<string, Promise<void>>, userId: number, fetchFn: () => Promise<T>): void {
+  if (inflight.has(key)) return;
+  const epoch = socialEpoch.get(userId) || 0;
+  const task = (async () => {
+    try {
+      const data = await fetchFn();
+      if ((socialEpoch.get(userId) || 0) === epoch) writeCached(key, data);
+    } catch { /* keep serving the cached copy */ }
+    finally { inflight.delete(key); }
+  })();
+  inflight.set(key, task);
 }
 
 const steamHeaderUrl = (appid: number) => `https://cdn.cloudflare.steamstatic.com/steam/apps/${appid}/header.jpg`;
@@ -83,33 +138,52 @@ export function extractSteamProfileBackground(html: string): string | null {
  * a short cache (15 min by default); profile page loads pass force=true so Steam background
  * changes appear as soon as the profile is opened again.
  */
+const profileBgInflight = new Map<string, Promise<string | null>>();
+
 export async function getSteamProfileBackground(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<string | null> {
   if (!validSteamId(steamid)) return null;
   const key = `profilebg:v2:${steamid}`;
   const maxAge = opts.maxAgeSec ?? 15 * 60;
   const cached = cacheGet(key, 30 * 86400);
   const age = cached ? nowSec() - Number(cached.fetchedAt || 0) : Infinity;
-  if (!opts.force && cached && age <= maxAge) {
-    if (cached.url) return String(cached.url);
+  const cachedUrl = cached?.url ? String(cached.url) : null;
+  const fetchNow = (): Promise<string | null> => {
+    const prev = profileBgInflight.get(steamid);
+    if (prev) return prev;
+    const task = (async () => {
+      let url: string | null = null;
+      let fetched = false;
+      try {
+        const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
+          headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
+          signal: AbortSignal.timeout(8000),
+        });
+        if (res.ok) {
+          fetched = true;
+          url = extractSteamProfileBackground(await res.text());
+        }
+      } catch { /* fall back to last known cover */ }
+      if (fetched) {
+        cacheSet(key, { url: url || '', fetchedAt: nowSec() });
+        return url;
+      }
+      return cachedUrl;
+    })().finally(() => profileBgInflight.delete(steamid));
+    profileBgInflight.set(steamid, task);
+    return task;
+  };
+  if (cached && !opts.force && age <= maxAge) {
+    if (cachedUrl) return cachedUrl;
     if (age <= 600) return null;
   }
-  let url: string | null = null;
-  let fetched = false;
-  try {
-    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
-      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      fetched = true;
-      url = extractSteamProfileBackground(await res.text());
-    }
-  } catch { /* fall back to last known cover */ }
-  if (fetched) {
-    cacheSet(key, { url: url || '', fetchedAt: nowSec() });
-    return url;
+  // Stale-while-revalidate: a cached background is returned instantly and refreshed in the background
+  // (opening the profile never waits on steamcommunity.com). Only the very first fetch awaits.
+  if (cachedUrl) {
+    void fetchNow().catch(() => null);
+    return cachedUrl;
   }
-  return cached?.url ? String(cached.url) : null;
+  if (cached && age <= 600) return null;
+  return await fetchNow();
 }
 
 type ReviewGameMeta = { name: string; headerImage: string; coverImage: string | null };
@@ -240,7 +314,7 @@ function cleanReadPaging(limitRaw: any, beforeRaw: any): { limit: number; before
   return { limit, before };
 }
 
-export async function getReviewsFeedData(user: any, opts: { scope?: string; limit?: any; before?: any }): Promise<any> {
+export async function getReviewsFeedData(user: any, opts: { scope?: string; limit?: any; before?: any; refresh?: boolean }): Promise<any> {
   const userId = Number(user.id);
   const scopeParam = String(opts.scope || 'all');
   const scope = ['all', 'mine', 'friends'].includes(scopeParam) ? scopeParam : 'all';
@@ -248,16 +322,68 @@ export async function getReviewsFeedData(user: any, opts: { scope?: string; limi
   if (!cloudOrUnlinked(userId)) {
     return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
   }
-  const res = await getCloudReviewsFeed(userId, { scope, limit, before });
-  if (res.unlinked) return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
-  if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
-  const data = res.data || {};
-  const reviews = await enrichReviews(data.reviews, userId, String(user.steamid64 || ''));
-  return {
-    ok: true, linked: true, scope: data.scope || scope,
-    reviews, hasMore: !!data.hasMore, nextBefore: data.nextBefore ?? null,
-    counts: data.counts || null,
+  const key = `feedcache:v2:${userId}:${scope}:${limit}:${before}`;
+  const fetchFresh = async (): Promise<any> => {
+    const res = await getCloudReviewsFeed(userId, { scope, limit, before });
+    if (res.unlinked) return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
+    if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+    const data = res.data || {};
+    const reviews = await enrichReviews(data.reviews, userId, String(user.steamid64 || ''));
+    return {
+      ok: true, linked: true, scope: data.scope || scope,
+      reviews, hasMore: !!data.hasMore, nextBefore: data.nextBefore ?? null,
+      counts: data.counts || null,
+    };
   };
+  const cached = readCached<any>(key);
+  if (!opts.refresh && cached) {
+    if (Date.now() - cached.at > SOCIAL_CACHE_TTL_MS) {
+      refreshInBackground(key, feedInflight, userId, async () => {
+        const out = await fetchFresh();
+        if (out.linked === false) throw new Error('unlinked');
+        return out;
+      });
+    }
+    return cached.data;
+  }
+  const out = await fetchFresh();
+  if (out.linked !== false) writeCached(key, out);
+  return out;
+}
+
+/** Own review targets (appid:* / gameKey:*) for Mis juegos / Notes Rush in one compact, cached call. */
+export async function getOwnReviewKeys(userId: number, opts: { refresh?: boolean } = {}): Promise<{ linked: boolean; keys: string[] }> {
+  if (!cloudOrUnlinked(userId)) return { linked: false, keys: [] };
+  const key = `revkeys:v1:${userId}`;
+  const fetchFresh = async (): Promise<{ linked: boolean; keys: string[] }> => {
+    const res = await getCloudReviewKeys(userId);
+    if (res.unlinked) return { linked: false, keys: [] };
+    if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+    const d = res.data || {};
+    const appids = Array.isArray(d.appids) ? d.appids : [];
+    const gameKeys = Array.isArray(d.gameKeys) ? d.gameKeys : [];
+    return {
+      linked: true,
+      keys: [
+        ...appids.map((id: any) => `appid:${Number(id)}`),
+        ...gameKeys.map((k: any) => `gameKey:${String(k)}`),
+      ],
+    };
+  };
+  const cached = readCached<{ linked: boolean; keys: string[] }>(key);
+  if (!opts.refresh && cached) {
+    if (Date.now() - cached.at > SOCIAL_CACHE_TTL_MS) {
+      refreshInBackground(key, reviewKeysInflight, userId, async () => {
+        const out = await fetchFresh();
+        if (!out.linked) throw new Error('unlinked');
+        return out;
+      });
+    }
+    return cached.data;
+  }
+  const out = await fetchFresh();
+  if (out.linked) writeCached(key, out);
+  return out;
 }
 
 function cloudOrUnlinked(userId: number): boolean {
@@ -273,23 +399,45 @@ function cloudErrorMessage(res: { status: number; error?: string }): string {
   return res.error || 'No se pudieron cargar las reseñas.';
 }
 
+type OwnCloudProfile = { cloud: any; cloudError: string | null };
+
+async function loadOwnCloudProfile(userId: number, steamid: string, limit: number, before: number): Promise<OwnCloudProfile> {
+  if (!hasCloudSync(userId)) {
+    return { cloud: { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null }, cloudError: null };
+  }
+  const key = `profilecache:v2:${userId}:${limit}:${before}`;
+  const fetchFresh = async (): Promise<OwnCloudProfile> => {
+    const res = await getCloudProfile(userId, steamid, { limit, before });
+    if (res.ok && res.data) return { cloud: { linked: true, ...res.data }, cloudError: null };
+    if (res.unlinked) {
+      return { cloud: { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null }, cloudError: null };
+    }
+    return {
+      cloud: { linked: true, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null },
+      cloudError: cloudErrorMessage(res),
+    };
+  };
+  const cached = readCached<OwnCloudProfile>(key);
+  if (cached) {
+    if (Date.now() - cached.at > SOCIAL_CACHE_TTL_MS) {
+      refreshInBackground(key, profileInflight, userId, async () => {
+        const out = await fetchFresh();
+        if (out.cloudError) throw new Error(out.cloudError);
+        return out;
+      });
+    }
+    return cached.data;
+  }
+  const out = await fetchFresh();
+  if (!out.cloudError && out.cloud.linked) writeCached(key, out);
+  return out;
+}
+
 export async function getOwnProfileData(user: any, opts: { limit?: any; before?: any } = {}): Promise<any> {
   const userId = Number(user.id);
   const steamid = String(user.steamid64 || '');
   const { limit, before } = cleanReadPaging(opts.limit ?? 20, opts.before);
-  let cloud: any = { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null };
-  let cloudError: string | null = null;
-  if (hasCloudSync(userId)) {
-    const res = await getCloudProfile(userId, steamid, { limit, before });
-    if (res.ok && res.data) {
-      cloud = { linked: true, ...res.data };
-    } else if (res.unlinked) {
-      cloud.linked = false;
-    } else {
-      cloud.linked = true;
-      cloudError = cloudErrorMessage(res);
-    }
-  }
+  const { cloud, cloudError } = await loadOwnCloudProfile(userId, steamid, limit, before);
   const steamBg = await getSteamProfileBackground(steamid, { force: !opts.before });
   if (cloud.cover?.url && steamBg && String(cloud.cover.url) !== steamBg) {
     // Steam background changed: keep the saved framing (zoom/x/y) and point the Cloud cover row at
@@ -299,7 +447,11 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
     const y = Math.round(clampNum(cloud.cover.y, -1, 1, 0) * 1000) / 1000;
     try {
       const updated = await saveCloudProfileCover(userId, { coverUrl: steamBg, zoom, x, y });
-      if (updated.ok && updated.data?.cover) cloud.cover = { ...cloud.cover, ...updated.data.cover };
+      if (updated.ok && updated.data?.cover) {
+        cloud.cover = { ...cloud.cover, ...updated.data.cover };
+        // Keep the cached cloud profile in sync with the new cover so the next read does not re-save it.
+        invalidateSocialCaches(userId, { feed: false, keys: false });
+      }
     } catch { /* display still uses the fresh background below */ }
   }
   const cover = effectiveCover(cloud.cover, steamBg);

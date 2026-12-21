@@ -504,6 +504,10 @@ export function pruneAppCache(): number {
     ['chaltarget:%', 14 * 86400],
     ['challengepct:%', 14 * 86400],
     ['revcache:%', 14 * 86400],
+    ['feedcache:%', 7 * 86400],
+    ['profilecache:%', 7 * 86400],
+    ['revkeys:%', 7 * 86400],
+    ['livecache:%', 7 * 86400],
   ];
   let removed = 0;
   for (const [pat, maxAge] of rules) {

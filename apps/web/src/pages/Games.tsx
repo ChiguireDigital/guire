@@ -63,24 +63,17 @@ export default function GamesPage() {
     const seq = ++reviewLoadSeq.current;
     setMyReviews({ status: 'loading', items: {} });
     try {
-      const items: Record<string, any> = {};
-      let before: number | null = null;
-      for (let page = 0; page < 50; page++) {
-        const qs = new URLSearchParams({ scope: 'mine', limit: '50' });
-        if (before != null) qs.set('before', String(before));
-        const res = await api(`/api/reviews/feed?${qs.toString()}`, { fresh: true });
-        if (res?.linked === false) {
-          if (seq === reviewLoadSeq.current) setMyReviews({ status: 'unlinked', items: {} });
-          return;
-        }
-        for (const r of res?.reviews || []) {
-          if (r?.kind === 'gameKey' || r?.gameKey) items[`gameKey:${r.gameKey}`] = r;
-          else if (r?.appid != null) items[`appid:${Number(r.appid)}`] = r;
-        }
-        if (!res?.hasMore || res?.nextBefore == null) break;
-        before = Number(res.nextBefore);
+      // One compact cached call returns every game I already reviewed (previously this paged the
+      // whole cloud feed 50 reviews at a time: 6 sequential Worker round-trips for a full library).
+      const res = await api<any>('/api/reviews/mine/keys', { fresh: true });
+      if (seq !== reviewLoadSeq.current) return;
+      if (res?.linked === false) {
+        setMyReviews({ status: 'unlinked', items: {} });
+        return;
       }
-      if (seq === reviewLoadSeq.current) setMyReviews({ status: 'ready', items });
+      const items: Record<string, any> = {};
+      for (const key of res?.keys || []) items[String(key)] = { key: String(key) };
+      setMyReviews({ status: 'ready', items });
     } catch {
       if (seq === reviewLoadSeq.current) setMyReviews({ status: 'error', items: {} });
     }
@@ -102,10 +95,31 @@ export default function GamesPage() {
   const scrollRef = useRef(Number(initialUi.current.scrollY || 0));
 
   useEffect(() => {
-    api('/api/games').then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
-    api('/api/collection')
-      .then((res) => { setCol(res); setColReady(true); })
-      .catch(() => { setCol((c: any) => c || { entries: [], externalCount: 0 }); setColReady(true); });
+    let alive = true;
+    let tries = 0;
+    let timer: number | undefined;
+    const load = () => {
+      // fresh=1 asks the server to revalidate with Güire Cloud in the background while still
+      // answering instantly from local SQLite. fresh:true bypasses the 15 s client-side cache.
+      const opts = { fresh: true };
+      const gamesReq = api('/api/games?fresh=1', opts)
+        .then((res) => { if (alive) { setData(res); setErr(null); } return res; })
+        .catch((e) => { if (alive) setErr(e.message || t('common.error')); return null; });
+      const colReq = api('/api/collection?fresh=1', opts)
+        .then((res) => { if (alive) { setCol(res); setColReady(true); } return res; })
+        .catch(() => { if (alive) { setCol((c: any) => c || { entries: [], externalCount: 0 }); setColReady(true); } return null; });
+      // Local-first responses carry syncing=true when a cloud refresh started in the background;
+      // revalidate shortly after (max 5 tries) so cross-device changes appear without a reload.
+      void Promise.all([gamesReq, colReq]).then(([g, c]) => {
+        if (!alive) return;
+        if ((g?.syncing || c?.syncing) && tries < 5) {
+          tries += 1;
+          timer = window.setTimeout(() => { if (alive) load(); }, 550);
+        }
+      });
+    };
+    load();
+    return () => { alive = false; if (timer) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

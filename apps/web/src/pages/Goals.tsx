@@ -115,7 +115,24 @@ export default function GoalsPage() {
   const [deleting, setDeleting] = useState<number | null>(null);
 
   useEffect(() => {
-    api('/api/goals', { fresh: true }).then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e?.message || t('common.error')));
+    let alive = true;
+    let tries = 0;
+    let timer: number | undefined;
+    // Local-first: the cached goal list paints immediately; if the server started a background
+    // cloud refresh (syncing), revalidate shortly after so changes from other devices appear on their own.
+    const load = () => {
+      api('/api/goals?fresh=1', { fresh: true }).then((res) => {
+        if (!alive) return;
+        setData(res);
+        setErr(null);
+        if (res?.syncing && tries < 5) {
+          tries += 1;
+          timer = window.setTimeout(load, 550);
+        }
+      }).catch((e) => { if (alive) setErr(e?.message || t('common.error')); });
+    };
+    load();
+    return () => { alive = false; if (timer) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 

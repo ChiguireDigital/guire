@@ -4,6 +4,7 @@
 // Usage: npm run build && node scripts/build-sidecar.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 
@@ -48,15 +49,26 @@ if (!fs.existsSync(path.join(WEB_DIST, 'index.html'))) {
 
 const embedded = {};
 let totalBytes = 0;
+let embeddedBytes = 0;
+const COMPRESSIBLE = /^(text\/|application\/json|image\/svg\+xml)/i;
 for (const rel of walk(WEB_DIST).sort()) {
   // Don't embed debug leftovers that may have been left in dist
   if (rel === 'worker-deploy.txt' || rel.endsWith('.map')) continue;
   const buf = fs.readFileSync(path.join(WEB_DIST, rel));
+  const type = MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream';
   totalBytes += buf.length;
-  embedded[rel] = {
-    t: MIME[path.extname(rel).toLowerCase()] || 'application/octet-stream',
-    b: buf.toString('base64'),
-  };
+  if (buf.length >= 1024 && COMPRESSIBLE.test(type)) {
+    // Store Brotli + gzip copies only; the server decompresses on demand for identity clients.
+    const br = zlib.brotliCompressSync(buf, {
+      params: { [zlib.constants.BROTLI_PARAM_QUALITY]: 6, [zlib.constants.BROTLI_PARAM_SIZE_HINT]: buf.length },
+    });
+    const gz = zlib.gzipSync(buf, { level: 7 });
+    embedded[rel] = { t: type, br: br.toString('base64'), gz: gz.toString('base64') };
+    embeddedBytes += Math.ceil((br.length + gz.length) * 4 / 3);
+  } else {
+    embedded[rel] = { t: type, b: buf.toString('base64') };
+    embeddedBytes += Math.ceil(buf.length * 4 / 3);
+  }
 }
 
 fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -91,6 +103,6 @@ if (fs.existsSync(nodeDst)) {
 if (copyNode) fs.copyFileSync(nodeSrc, nodeDst);
 
 const outStat = fs.statSync(OUT_FILE);
-console.log(`[sidecar] embedded UI: ${Object.keys(embedded).length} files (${(totalBytes / 1024).toFixed(0)} KB)`);
+console.log(`[sidecar] embedded UI: ${Object.keys(embedded).length} files (${(totalBytes / 1024).toFixed(0)} KB raw → ${(embeddedBytes / 1024).toFixed(0)} KB embedded, Brotli+gzip)`);
 console.log(`[sidecar] backend: ${path.relative(ROOT, OUT_FILE)} (${(outStat.size / 1024).toFixed(0)} KB)`);
 console.log(`[sidecar] node: ${path.relative(ROOT, nodeDst)}${copyNode ? ' (copied)' : ' (already present)'}`);

@@ -120,15 +120,13 @@ Steam does not write hours second by second: it updates playtime when you close 
 
 ### Cross-device sync (PC ↔ laptop)
 
-Güire syncs **hours by day and game** across all computers where you sign in with the same Steam account:
+Güire syncs across all computers where you sign in with the same Steam account:
 
-- The first time an account is linked, your current totals are stored as a baseline and past hours are not invented.
-- When you play on one device, the next sync sends the totals and a single positive increase per game and day is computed.
-- If two devices see the same increase, the increase is counted only once.
-- Local events are imported by the maximum per day/game, so retries and repeated syncs do not duplicate hours.
-- When syncing, Güire replaces its local history with the consolidated one, so both devices show the same hours.
+- **Hours by day and game:** the first time an account is linked, your current totals are stored as a baseline and past hours are not invented; positive increases are counted once, local events are merged by maximum per day/game, and both devices end up with the same consolidated history.
+- **Personal collection, Metas (goals, including progress from synced completion dates), recent completed play sessions, and your profile Top 5 + all-time favorite:** shared through Güire Cloud with last-write-wins and deletion tombstones where needed.
+- **Local-first screens:** reads answer instantly from your local database and refresh from Güire Cloud in the background. When you open **Metas**, **Mis juegos** or **Inicio**, any change made on another device is revalidated automatically within about a second, without making the screen wait on the network. Feeds, profiles and recent sessions are cached locally; opening a game or external detail paints the dossier first and loads reviews right after.
 
-Only aggregated hours by day and game are shared with the cloud. Library, achievements, friends, prices, and art are re-read from Steam on each device. In **Settings → Steam account** you'll see **Cloud sync: On** when linking is working.
+Only aggregated hours by day and game, your collection, goals, recent sessions and social data are shared with the cloud. The Steam library itself, achievements, friends, prices, and art are re-read from Steam on each device; app preferences (language, widget) and supporter status stay local per PC. In **Settings → Steam account** you'll see **Cloud sync: On** when linking is working.
 
 ### If there is no internet
 

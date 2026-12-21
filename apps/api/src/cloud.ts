@@ -1,5 +1,5 @@
 import { CLOUD_URL } from './env.ts';
-import { get, all, run, tx, nowSec, todayLima } from './db.ts';
+import { get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 
 /** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
 
@@ -230,6 +230,22 @@ ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET
 
 const collectionSyncStates = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
 const lastCollectionSyncAt = new Map<number, number>();
+const lastCollectionAttemptAt = new Map<number, number>();
+// Minimum gap between automatic (stale-while-revalidate) attempts after a failure, so offline devices
+// do not hammer the Worker on every page read.
+const SYNC_RETRY_BACKOFF_MS = 5000;
+// A forced revalidation (page opened with fresh=1) skips the normal TTL but will not re-hit the
+// cloud if this family synced successfully within the last few seconds (also stops retry loops).
+const FORCE_FRESH_MS = 3000;
+
+function markSynced(kind: 'coll' | 'goals' | 'sessions', userId: number): void {
+  try { cacheSet(`syncmark:v1:${kind}:${userId}`, 1); } catch { /* cache is best-effort */ }
+}
+
+/** True once this device has completed at least one cloud sync of that family (cached across restarts). */
+export function hasSyncMarker(kind: 'coll' | 'goals' | 'sessions', userId: number): boolean {
+  try { return !!cacheGet(`syncmark:v1:${kind}:${userId}`, 90 * 86400); } catch { return false; }
+}
 
 async function doSyncCloudCollection(userId: number): Promise<boolean> {
   const sync = getCloudSync(userId);
@@ -305,6 +321,7 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
       }
     });
     lastCollectionSyncAt.set(userId, Date.now());
+    markSynced('coll', userId);
     if (changed > 0) console.log(`[cloud] collection synced (${changed} local changes)`);
     return true;
   } catch (e: any) {
@@ -329,6 +346,7 @@ export async function syncCloudCollection(userId: number): Promise<boolean> {
     let ok = false;
     do {
       state.queued = false;
+      lastCollectionAttemptAt.set(userId, Date.now());
       ok = await doSyncCloudCollection(userId);
     } while (ok && state.queued);
     return ok;
@@ -345,28 +363,49 @@ export function kickCloudCollectionSync(userId: number): void {
   void syncCloudCollection(userId).catch(() => false);
 }
 
-/** Ensures the local collection is reasonably fresh before serving collection-dependent reads. */
-export async function ensureCloudCollectionFresh(userId: number, maxAgeSec = 10): Promise<void> {
-  if (!CLOUD_URL || !hasCloudSync(userId)) return;
+export type FreshEnsureResult = { pending: boolean };
+
+/**
+ * Local-first freshness for collection-dependent reads.
+ * - Fresh (within maxAgeSec): returns immediately, pending=false.
+ * - Stale: starts ONE coalesced background sync and returns immediately with pending=true, so the
+ *   screen paints from local SQLite right away; callers can revalidate once the sync finishes.
+ * - wait=true (new device / empty local data / explicit tests): awaits the sync and returns pending=false.
+ */
+export type EnsureOptions = { wait?: boolean; force?: boolean };
+
+export async function ensureCloudCollectionFresh(userId: number, maxAgeSec = 10, opts: EnsureOptions = {}): Promise<FreshEnsureResult> {
+  if (!CLOUD_URL || !hasCloudSync(userId)) return { pending: false };
   const existing = collectionSyncStates.get(userId);
   if (existing) {
-    await existing.promise.catch(() => false);
-    return;
+    if (opts.wait) { await existing.promise.catch(() => false); return { pending: false }; }
+    return { pending: true };
   }
-  if (Date.now() - (lastCollectionSyncAt.get(userId) || 0) < maxAgeSec * 1000) return;
-  await syncCloudCollection(userId).catch(() => false);
+  const sinceSync = Date.now() - (lastCollectionSyncAt.get(userId) || 0);
+  if (!opts.force) {
+    if (sinceSync < maxAgeSec * 1000) return { pending: false };
+  } else if (sinceSync < FORCE_FRESH_MS) {
+    return { pending: false };
+  }
+  const lastAttempt = lastCollectionAttemptAt.get(userId) || 0;
+  // Back off only when the previous attempt failed (no fresh lastCollectionSyncAt after it).
+  if (lastAttempt > (lastCollectionSyncAt.get(userId) || 0) && Date.now() - lastAttempt < SYNC_RETRY_BACKOFF_MS) return { pending: false };
+  const task = syncCloudCollection(userId).catch(() => false);
+  if (opts.wait) { await task; return { pending: false }; }
+  return { pending: true };
 }
 
 // ---------- Goals + recent desktop sessions sync (Worker 1.5.19) ----------
 type CloudSyncRunner = {
   sync: (userId: number) => Promise<boolean>;
   kick: (userId: number) => void;
-  ensure: (userId: number, maxAgeSec?: number) => Promise<void>;
+  ensure: (userId: number, maxAgeSec?: number, opts?: EnsureOptions) => Promise<FreshEnsureResult>;
 };
 
-function createCloudSyncRunner(doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
+function createCloudSyncRunner(kind: 'goals' | 'sessions', doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
   const states = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
   const lastAt = new Map<number, number>();
+  const lastAttemptAt = new Map<number, number>();
   async function sync(userId: number): Promise<boolean> {
     const existing = states.get(userId);
     if (existing) {
@@ -378,9 +417,13 @@ function createCloudSyncRunner(doSync: (userId: number) => Promise<boolean>): Cl
       let ok = false;
       do {
         state.queued = false;
+        lastAttemptAt.set(userId, Date.now());
         ok = await doSync(userId);
       } while (ok && state.queued);
-      if (ok) lastAt.set(userId, Date.now());
+      if (ok) {
+        lastAt.set(userId, Date.now());
+        markSynced(kind === 'goals' ? 'goals' : 'sessions', userId);
+      }
       return ok;
     })().finally(() => {
       if (states.get(userId) === state) states.delete(userId);
@@ -392,15 +435,25 @@ function createCloudSyncRunner(doSync: (userId: number) => Promise<boolean>): Cl
     if (!CLOUD_URL || !hasCloudSync(userId)) return;
     void sync(userId).catch(() => false);
   }
-  async function ensure(userId: number, maxAgeSec = 10): Promise<void> {
-    if (!CLOUD_URL || !hasCloudSync(userId)) return;
+  async function ensure(userId: number, maxAgeSec = 10, opts: EnsureOptions = {}): Promise<FreshEnsureResult> {
+    if (!CLOUD_URL || !hasCloudSync(userId)) return { pending: false };
     const existing = states.get(userId);
     if (existing) {
-      await existing.promise.catch(() => false);
-      return;
+      if (opts.wait) { await existing.promise.catch(() => false); return { pending: false }; }
+      return { pending: true };
     }
-    if (Date.now() - (lastAt.get(userId) || 0) < maxAgeSec * 1000) return;
-    await sync(userId).catch(() => false);
+    const lastSync = lastAt.get(userId) || 0;
+    const sinceSync = Date.now() - lastSync;
+    if (!opts.force) {
+      if (sinceSync < maxAgeSec * 1000) return { pending: false };
+    } else if (sinceSync < FORCE_FRESH_MS) {
+      return { pending: false };
+    }
+    const lastAttempt = lastAttemptAt.get(userId) || 0;
+    if (lastAttempt > lastSync && Date.now() - lastAttempt < SYNC_RETRY_BACKOFF_MS) return { pending: false };
+    const task = sync(userId).catch(() => false);
+    if (opts.wait) { await task; return { pending: false }; }
+    return { pending: true };
   }
   return { sync, kick, ensure };
 }
@@ -622,8 +675,8 @@ async function doSyncCloudSessions(userId: number): Promise<boolean> {
   }
 }
 
-const goalsSyncRunner = createCloudSyncRunner(doSyncCloudGoals);
-const sessionsSyncRunner = createCloudSyncRunner(doSyncCloudSessions);
+const goalsSyncRunner = createCloudSyncRunner('goals', doSyncCloudGoals);
+const sessionsSyncRunner = createCloudSyncRunner('sessions', doSyncCloudSessions);
 
 export const syncCloudGoals = goalsSyncRunner.sync;
 export const kickCloudGoalsSync = goalsSyncRunner.kick;
@@ -738,6 +791,11 @@ export function getCloudLive(userId: number): Promise<CloudResult> {
 
 export function getCloudReviews(userId: number, appid: number): Promise<CloudResult> {
   return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`);
+}
+
+/** Lightweight list of the signed-in user's own review targets (for Mis juegos / Notes Rush). */
+export function getCloudReviewKeys(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews/keys');
 }
 
 export function saveCloudReview(userId: number, payload: Record<string, any>): Promise<CloudResult> {

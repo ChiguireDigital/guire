@@ -10,7 +10,7 @@ import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet, pruneAppCache
 import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, refreshFriends } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
-import { hasEmbeddedWebDist, serveEmbeddedWeb } from './embedded.ts';
+import { hasEmbeddedWebDist, serveEmbeddedWeb, serveStaticAsset } from './embedded.ts';
 import {
   cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
@@ -19,6 +19,7 @@ import {
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
   ensureCloudCollectionFresh, kickCloudCollectionSync, ensureCloudGoalsFresh, kickCloudGoalsSync, ensureCloudSessionsFresh,
+  syncCloudCollection, syncCloudGoals, syncCloudSessions, hasSyncMarker,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -42,7 +43,8 @@ import { TransferError, buildCollectionCsv, buildExportJson, previewImport, appl
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
-  ProfileError, getReviewsFeedData, getOwnProfileData, getFriendProfileData, saveOwnProfileCover,
+  ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
+  invalidateSocialCaches,
 } from './profile.ts';
 
 const app = new Hono();
@@ -480,50 +482,115 @@ async function loadTradingCards(user: any, appid: number, categories: string[], 
   return { hasCards: true, cards: null };
 }
 
-/** Friends' reviews for one game + the current user's own review. */
+// Reviews cache v2: SQLite app_cache envelope { at, data } so game details paint instantly from the
+// last known reviews and revalidate in the background (a Worker round-trip is ~350-500 ms).
+const REVIEWS_CACHE_TTL_MS = 20000;
+const REVIEWS_CACHE_MAX_AGE_SEC = 7 * 86400;
+const reviewRefreshInflight = new Map<string, Promise<void>>();
+
+function readReviewCache(cacheKey: string): { at: number; data: any } | null {
+  try {
+    const hit = cacheGet(cacheKey, REVIEWS_CACHE_MAX_AGE_SEC) as { at: number; data: any } | null;
+    return hit && hit.data !== undefined ? hit : null;
+  } catch { return null; }
+}
+
+function writeReviewCache(cacheKey: string, data: any): void {
+  try { cacheSet(cacheKey, { at: Date.now(), data }); } catch { /* noop */ }
+}
+
+function refreshReviewsInBackground(cacheKey: string, fetchData: () => Promise<any>): void {
+  if (reviewRefreshInflight.has(cacheKey)) return;
+  const task = (async () => {
+    try {
+      const out = await fetchData();
+      if (out) writeReviewCache(cacheKey, out);
+    } catch { /* keep the cached reviews */ }
+    finally { reviewRefreshInflight.delete(cacheKey); }
+  })();
+  reviewRefreshInflight.set(cacheKey, task);
+}
+
+function reviewsUnlinked() {
+  return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+}
+
+/** Friends' reviews for one game + the current user's own review. `fresh` forces a cloud refresh (review mutations). */
 async function loadGameReviews(user: any, appid: number, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoReviews(user, appid) };
   const uid = Number(user.id);
-  if (!hasCloudSync(uid)) {
-    return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  if (!hasCloudSync(uid)) return reviewsUnlinked();
+  const cacheKey = `revcache:v2:${uid}:appid:${appid}`;
+  const fetchData = async () => {
+    const res = await getCloudReviews(uid, appid);
+    if (!res.ok) return { ok: false as const, res };
+    return { ok: true as const, out: { linked: true, demo: false, ...decorateCloudReviews(user, res.data) } };
+  };
+  const hit = readReviewCache(cacheKey);
+  if (!fresh && hit) {
+    if (Date.now() - hit.at > REVIEWS_CACHE_TTL_MS) {
+      refreshReviewsInBackground(cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
+    }
+    return hit.data;
   }
-  const cacheKey = `revcache:v1:${uid}:appid:${appid}`;
-  if (!fresh) {
-    const cached = cacheGet(cacheKey, 60);
-    if (cached) return cached;
+  const r = await fetchData();
+  if (r.ok) {
+    writeReviewCache(cacheKey, r.out);
+    return r.out;
   }
-  const res = await getCloudReviews(uid, appid);
-  if (res.ok) {
-    const out = { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
-    try { cacheSet(cacheKey, out); } catch { /* noop */ }
-    return out;
-  }
-  const stale = cacheGet(cacheKey, 7 * 86400);
-  if (stale) return { ...stale, stale: true };
-  return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  if (hit) return { ...hit.data, stale: true };
+  return { linked: !r.res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: r.res.error || 'cloud_error' };
 }
 
 /** Social reviews for an external catalog game without a Steam appid (key: igdb:<id> / steam:<id>). */
 async function loadCatalogReviews(user: any, gameKey: string, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoCatalogReviews(user, gameKey) };
   const uid = Number(user.id);
-  if (!hasCloudSync(uid)) {
-    return { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  if (!hasCloudSync(uid)) return reviewsUnlinked();
+  const cacheKey = `revcache:v2:${uid}:game:${gameKey}`;
+  const fetchData = async () => {
+    const res = await getCloudCatalogReviews(uid, gameKey);
+    if (!res.ok) return { ok: false as const, res };
+    return { ok: true as const, out: { linked: true, demo: false, ...decorateCloudReviews(user, res.data) } };
+  };
+  const hit = readReviewCache(cacheKey);
+  if (!fresh && hit) {
+    if (Date.now() - hit.at > REVIEWS_CACHE_TTL_MS) {
+      refreshReviewsInBackground(cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
+    }
+    return hit.data;
   }
-  const cacheKey = `revcache:v1:${uid}:game:${gameKey}`;
-  if (!fresh) {
-    const cached = cacheGet(cacheKey, 60);
-    if (cached) return cached;
+  const r = await fetchData();
+  if (r.ok) {
+    writeReviewCache(cacheKey, r.out);
+    return r.out;
   }
-  const res = await getCloudCatalogReviews(uid, gameKey);
-  if (res.ok) {
-    const out = { linked: true, demo: false, ...decorateCloudReviews(user, res.data) };
-    try { cacheSet(cacheKey, out); } catch { /* noop */ }
-    return out;
+  if (hit) return { ...hit.data, stale: true };
+  return { linked: !r.res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: r.res.error || 'cloud_error' };
+}
+
+/** Returns cached reviews without blocking (used by lazy detail loads); kicks a background refresh when stale. */
+function cachedReviewsFor(user: any, resolved: any): any | null {
+  if (user.is_demo) return null;
+  const uid = Number(user.id);
+  if (!hasCloudSync(uid)) return reviewsUnlinked();
+  let cacheKey: string;
+  if (resolved.steamAppid) cacheKey = `revcache:v2:${uid}:appid:${resolved.steamAppid}`;
+  else {
+    const gameKey = resolved.gameKey || (resolved.entry || resolved.game ? catalogKeyForEntry(resolved.entry || resolved.game) : '');
+    if (!gameKey) return null;
+    cacheKey = `revcache:v2:${uid}:game:${gameKey}`;
   }
-  const stale = cacheGet(cacheKey, 7 * 86400);
-  if (stale) return { ...stale, stale: true };
-  return { linked: !res.unlinked, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null, error: res.error || 'cloud_error' };
+  const hit = readReviewCache(cacheKey);
+  if (!hit) return null;
+  if (Date.now() - hit.at > REVIEWS_CACHE_TTL_MS) {
+    if (resolved.steamAppid) void loadGameReviews(user, resolved.steamAppid).catch(() => null);
+    else {
+      const gameKey = resolved.gameKey || catalogKeyForEntry(resolved.entry || resolved.game);
+      void loadCatalogReviews(user, gameKey).catch(() => null);
+    }
+  }
+  return hit.data;
 }
 
 /** External games with a Steam appid reuse the appid reviews table (visible from both pages); others use igdb:<id>. */
@@ -536,9 +603,26 @@ function catalogKeyForEntry(entry: any): string {
 // avoids blocking Home on a Worker round-trip every 4 s per tab.
 const liveCache = new Map<number, { at: number; data: any }>();
 const liveInflight = new Map<number, Promise<any>>();
-// Home polls /api/live every 4 s; refresh the cloud snapshot in the background at most every 10 s
+// Home polls /api/live every 4 s; refresh the cloud snapshot in the background at most every 12 s
 // (served from memory in between). Summary/counts reuse this same snapshot.
-const LIVE_REFRESH_MS = 10000;
+const LIVE_REFRESH_MS = 12000;
+
+function cachedLivePayload(userId: number): { at: number; data: any } | null {
+  let hit = liveCache.get(userId);
+  if (!hit) {
+    try {
+      const saved = cacheGet(`livecache:v2:${userId}`, 7 * 86400) as { at: number; data: any } | null;
+      if (saved?.data) { hit = saved; liveCache.set(userId, saved); }
+    } catch { /* noop */ }
+  }
+  return hit || null;
+}
+
+function saveLivePayload(userId: number, payload: any): void {
+  const entry = { at: Date.now(), data: payload };
+  liveCache.set(userId, entry);
+  try { cacheSet(`livecache:v2:${userId}`, entry); } catch { /* cache is best-effort */ }
+}
 
 async function refreshLivePayload(user: any): Promise<any | null> {
   const userId = Number(user.id);
@@ -554,12 +638,12 @@ async function refreshLivePayload(user: any): Promise<any | null> {
           friendSessions: { linked: true, demo: false, ...fsData },
           unread: res.data?.unread || { incoming: 0, replies: 0, total: 0 },
         };
-        liveCache.set(userId, { at: Date.now(), data: payload });
+        saveLivePayload(userId, payload);
         return payload;
       }
       if (res && res.unlinked) {
         const payload = { friendSessions: { linked: false, demo: false, active: [], recent: [] }, unread: { incoming: 0, replies: 0, total: 0 } };
-        liveCache.set(userId, { at: Date.now(), data: payload });
+        saveLivePayload(userId, payload);
         return payload;
       }
       return null;
@@ -572,29 +656,41 @@ async function refreshLivePayload(user: any): Promise<any | null> {
 }
 
 /**
- * Returns the shared live snapshot (friends' sessions + challenge unread). Serves cached data instantly and
- * refreshes in the background once it is older than LIVE_REFRESH_MS; blocks only on the very first call.
+ * Returns the shared live snapshot (friends' sessions + challenge unread). Serves cached data instantly
+ * (memory or last snapshot persisted in SQLite across app restarts) and refreshes in the background once
+ * it is older than LIVE_REFRESH_MS; blocks only when this device has never fetched it.
  */
 async function getLiveSnapshot(freshUser: any): Promise<any | null> {
   const userId = Number(freshUser.id);
   if (!hasCloudSync(userId)) return null;
-  const cached = liveCache.get(userId);
-  let payload: any = cached ? cached.data : null;
-  if (!payload) payload = await refreshLivePayload(freshUser).catch(() => null);
-  else if (Date.now() - cached!.at > LIVE_REFRESH_MS) void refreshLivePayload(freshUser).catch(() => {});
-  return payload;
+  const cached = cachedLivePayload(userId);
+  if (cached) {
+    if (Date.now() - cached.at > LIVE_REFRESH_MS) void refreshLivePayload(freshUser).catch(() => {});
+    return cached.data;
+  }
+  return await refreshLivePayload(freshUser).catch(() => null);
 }
 
-/** Friends' active + recent play sessions (cloud presence) for Home. */
+/** Non-blocking variant for first paint: returns the cached snapshot and kicks a refresh on a cold cache. */
+async function getLiveSnapshotLoose(freshUser: any): Promise<any | null> {
+  const userId = Number(freshUser.id);
+  if (!hasCloudSync(userId)) return null;
+  const cached = cachedLivePayload(userId);
+  if (cached) {
+    if (Date.now() - cached.at > LIVE_REFRESH_MS) void refreshLivePayload(freshUser).catch(() => {});
+    return cached.data;
+  }
+  void refreshLivePayload(freshUser).catch(() => {});
+  return null;
+}
+
+/** Friends' active + recent play sessions (cloud presence) for Home (never blocks the first paint). */
 async function loadFriendSessions(user: any) {
   const userId = Number(user.id);
   if (user.is_demo) return { linked: true, demo: true, ...getDemoFriendSessions(userId) };
   if (!hasCloudSync(userId)) return { linked: false, demo: false, active: [], recent: [] };
-  const cached = liveCache.get(userId);
-  if (cached && Date.now() - cached.at < 30000) return cached.data.friendSessions;
-  const payload = await refreshLivePayload(user).catch(() => null);
-  if (payload) return payload.friendSessions;
-  if (cached) return cached.data.friendSessions;
+  const payload = await getLiveSnapshotLoose(user);
+  if (payload?.friendSessions) return payload.friendSessions;
   return { linked: true, demo: false, active: [], recent: [] };
 }
 function getAchYearDetail(userId: number, year: number, lang: string) {
@@ -1078,7 +1174,11 @@ app.get('/api/auth/steam/callback', async (c) => {
       const r = run('INSERT INTO users (steamid64, created_at, sync_status, sync_progress, sync_message) VALUES (?, ?, ?, 0, ?)', steamid, nowSec(), 'running', 'Preparing your profile…');
       user = get('SELECT * FROM users WHERE id = ?', Number(r.lastInsertRowid));
     }
-    if (cloudToken) saveCloudLink(Number(user.id), steamid, cloudToken);
+    if (cloudToken) {
+      saveCloudLink(Number(user.id), steamid, cloudToken);
+      invalidateSocialCaches(Number(user.id));
+      liveCache.delete(Number(user.id));
+    }
     createSession(c, Number(user.id));
     if (!user.is_demo) startSync(Number(user.id));
     return c.redirect(user.sync_status === 'done' && user.last_sync_at ? '/' : '/onboarding');
@@ -1098,6 +1198,11 @@ app.post('/api/auth/logout', async (c) => {
     await revokeCloudToken(uid).catch(() => false);
     liveCache.delete(uid);
     liveInflight.delete(uid);
+    invalidateSocialCaches(uid);
+    try {
+      run('DELETE FROM app_cache WHERE key LIKE ?', `livecache:v2:${uid}%`);
+      run('DELETE FROM app_cache WHERE key LIKE ?', `revcache:%:${uid}:%`);
+    } catch { /* noop */ }
   }
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
   setActiveTrackerUser(null);
@@ -1158,7 +1263,17 @@ app.get('/api/dashboard', async (c) => {
   if (!user.is_demo) enqueueOwnedArt(userId);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
   tickSessionsNow();
-  await ensureCloudSessionsFresh(userId, 10).catch(() => {});
+  const hasLocalSessions = !!get('SELECT 1 AS x FROM desktop_sessions WHERE user_id = ? AND ended_at IS NOT NULL LIMIT 1', userId);
+  const dashboardForce = c.req.query('fresh') === '1';
+  let sessionsPending = false;
+  if (c.req.query('refresh') === '1') {
+    await syncCloudSessions(userId).catch(() => false);
+  } else {
+    const sessionsRes = await ensureCloudSessionsFresh(userId, 10, {
+      wait: !hasLocalSessions && !hasSyncMarker('sessions', userId), force: dashboardForce,
+    }).catch(() => ({ pending: false }));
+    sessionsPending = sessionsRes.pending;
+  }
   const kpis = getKpis(userId);
   const monthly = getMonthlySeries(userId);
   const byYear = getAchByYear(userId);
@@ -1172,7 +1287,7 @@ app.get('/api/dashboard', async (c) => {
     lastPlayed: getLastPlayedGame(userId), recentSessions: getRecentSessions(freshUser), friendSessions,
     year: currentYear(),
     trackedSince: freshUser.created_at,
-    syncing,
+    syncing: syncing || sessionsPending,
   });
 });
 
@@ -1183,7 +1298,8 @@ app.get('/api/live', async (c) => {
   const userId = Number(user.id);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
   tickSessionsNow();
-  await ensureCloudSessionsFresh(userId, 15).catch(() => {});
+  // Polled in the background by Home: refresh sessions here so the next poll paints the synced list.
+  await ensureCloudSessionsFresh(userId, 15, { wait: true }).catch(() => {});
   const recentSessions = getRecentSessions(freshUser);
   if (user.is_demo) {
     return c.json({
@@ -1213,7 +1329,16 @@ app.get('/api/games', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
-  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
+  const firstCollectionSync = !hasSyncMarker('coll', userId) && !get('SELECT 1 AS x FROM collection_entries WHERE user_id = ? LIMIT 1', userId);
+  let collPending = false;
+  if (c.req.query('refresh') === '1') {
+    await syncCloudCollection(userId).catch(() => false);
+  } else {
+    const collRes = await ensureCloudCollectionFresh(userId, 15, {
+      wait: firstCollectionSync, force: c.req.query('fresh') === '1',
+    }).catch(() => ({ pending: false }));
+    collPending = collRes.pending;
+  }
   const pricing = pricingOfUser(user);
   const pm = progressMap(userId);
   const rows = all(
@@ -1246,7 +1371,7 @@ app.get('/api/games', async (c) => {
   const familyCount = games.filter((g: any) => g.isFamily).length;
   const freeCount = games.filter((g: any) => g.isFree).length;
   const ownedCount = games.filter((g: any) => !g.isFree && !g.isFamily).length;
-  return c.json({ games, total: games.length, meta: { total: games.length, ownedCount, freeCount, familyCount } });
+  return c.json({ games, total: games.length, meta: { total: games.length, ownedCount, freeCount, familyCount }, syncing: collPending });
 });
 
 // Steam review summaries for the whole library (used by Mis juegos sorting).
@@ -1388,10 +1513,18 @@ app.get('/api/games/:appid', async (c) => {
     reviewSummary = await getAppReviewSummary(appid).catch(() => null);
     if (reviewSummary) cacheSet(`steamreviews:${appid}`, reviewSummary);
   }
-  const [cardsInfo, reviewsInfo] = await Promise.all([
-    loadTradingCards(user, appid, categories, uiLang, false).catch(() => ({ hasCards: hasTradingCards(categories), cards: null })),
-    loadGameReviews(user, appid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null })),
-  ]);
+  const lazyReviews = c.req.query('lazy') === '1';
+  const cardsInfo = await loadTradingCards(user, appid, categories, uiLang, false).catch(() => ({ hasCards: hasTradingCards(categories), cards: null }));
+  let reviewsInfo: any = null;
+  let reviewsPending = false;
+  if (lazyReviews) {
+    // Paint the game immediately: use cached reviews when available, otherwise the client requests
+    // /api/games/:appid/reviews right after the page is visible.
+    reviewsInfo = cachedReviewsFor(user, { steamAppid: appid });
+    if (!reviewsInfo) reviewsPending = true;
+  } else {
+    reviewsInfo = await loadGameReviews(user, appid).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  }
   return c.json({
     game: {
       appid, name: row.name, iconUrl: row.icon_url, coverImage: row.cover_image || null, cardImage: row.card_image || null, headerImage: row.header_image, heroImage: row.hero_image || null,
@@ -1403,6 +1536,7 @@ app.get('/api/games/:appid', async (c) => {
     reviewSummary: reviewSummary || null, language: uiLang,
     tradingCards: cardsInfo.hasCards ? cardsInfo.cards : null,
     reviews: reviewsInfo,
+    reviewsPending,
     userGame: {
       playtimeHours: Math.round((Number(row.playtime_forever) / 60) * 10) / 10,
       playtime2WeeksMinutes: Number(row.playtime_2weeks || 0),
@@ -1413,6 +1547,19 @@ app.get('/api/games/:appid', async (c) => {
     achievements, achievementGroups, plan, hasCatalog: achRows.length > 0,
     collectionEntry: getCollectionEntry(userId, 'steam', String(appid), false),
   });
+});
+
+// Reviews for an owned library game, loaded lazily after the detail page paints.
+app.get('/api/games/:appid/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const appid = Number(c.req.param('appid'));
+  if (!Number.isInteger(appid) || appid <= 0 || !get('SELECT 1 AS x FROM user_games WHERE user_id = ? AND appid = ?', user.id, appid)) {
+    return c.json({ error: 'Game not found in your library' }, 404);
+  }
+  const reviews = await loadGameReviews(user, appid)
+    .catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  return c.json({ ok: true, reviews });
 });
 
 // ---------- Steam trading cards (lazy endpoint for game detail) ----------
@@ -1434,9 +1581,20 @@ app.get('/api/goals', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
-  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
-  await ensureCloudGoalsFresh(userId, 0).catch(() => {});
-  return c.json({ ok: true, goals: listGoals(userId) });
+  // Local-first: existing goals paint instantly; a stale cache refreshes in the background and the
+  // screen revalidates once (syncing flag). A new device with no goals yet waits for the first pull.
+  const firstCollectionSync = !hasSyncMarker('coll', userId) && !get('SELECT 1 AS x FROM collection_entries WHERE user_id = ? LIMIT 1', userId);
+  const firstGoalsSync = !hasSyncMarker('goals', userId) && !get('SELECT 1 AS x FROM goals WHERE user_id = ? LIMIT 1', userId);
+  if (c.req.query('refresh') === '1') {
+    await Promise.all([syncCloudCollection(userId).catch(() => false), syncCloudGoals(userId).catch(() => false)]);
+    return c.json({ ok: true, goals: listGoals(userId), syncing: false });
+  }
+  const force = c.req.query('fresh') === '1';
+  const [collRes, goalsRes] = await Promise.all([
+    ensureCloudCollectionFresh(userId, 15, { wait: firstCollectionSync, force }).catch(() => ({ pending: false })),
+    ensureCloudGoalsFresh(userId, 15, { wait: firstGoalsSync, force }).catch(() => ({ pending: false })),
+  ]);
+  return c.json({ ok: true, goals: listGoals(userId), syncing: collRes.pending || goalsRes.pending });
 });
 
 app.post('/api/goals', async (c) => {
@@ -1488,9 +1646,18 @@ app.get('/api/collection', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const userId = Number(user.id);
-  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
+  const firstCollectionSync = !hasSyncMarker('coll', userId) && !get('SELECT 1 AS x FROM collection_entries WHERE user_id = ? LIMIT 1', userId);
+  let collPending = false;
+  if (c.req.query('refresh') === '1') {
+    await syncCloudCollection(userId).catch(() => false);
+  } else {
+    const collRes = await ensureCloudCollectionFresh(userId, 15, {
+      wait: firstCollectionSync, force: c.req.query('fresh') === '1',
+    }).catch(() => ({ pending: false }));
+    collPending = collRes.pending;
+  }
   const entries = listCollection(userId);
-  return c.json({ ok: true, entries, externalCount: entries.filter((e) => e.external).length });
+  return c.json({ ok: true, entries, externalCount: entries.filter((e) => e.external).length, syncing: collPending });
 });
 
 app.put('/api/collection/:source/:sourceId', async (c) => {
@@ -1554,12 +1721,11 @@ async function resolveDetailContext(c: any, user: any) {
   return { source, sourceId, lang, country, resolved: await resolveExternalGame(user, source, sourceId, lang, country) };
 }
 
-function detailReviewsReload(user: any, resolved: any) {
-  if (resolved.steamAppid) {
-    return loadGameReviews(user, resolved.steamAppid, true).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
-  }
+function detailReviews(user: any, resolved: any) {
+  const empty = { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
+  if (resolved.steamAppid) return loadGameReviews(user, resolved.steamAppid).catch(() => empty);
   const gameKey = resolved.gameKey || catalogKeyForEntry(resolved.entry || resolved.game);
-  return loadCatalogReviews(user, gameKey, true).catch(() => ({ linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null }));
+  return loadCatalogReviews(user, gameKey).catch(() => empty);
 }
 
 app.get('/api/collection/detail/:source/:sourceId', async (c) => {
@@ -1567,13 +1733,39 @@ app.get('/api/collection/detail/:source/:sourceId', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const { resolved } = await resolveDetailContext(c, user);
   if (!resolved.game) return c.json({ error: resolved.error || 'Game not found in the catalog' }, 404);
-  const reviews = await detailReviewsReload(user, resolved);
+  const lazy = c.req.query('lazy') === '1';
+  if (lazy) {
+    const cached = cachedReviewsFor(user, resolved);
+    if (cached) {
+      return c.json({
+        ok: true, owned: false, steamOwned: !!resolved.steamOwned, inCollection: resolved.inCollection,
+        entry: resolved.entry, game: resolved.game,
+        reviewMode: resolved.reviewMode, reviewAppid: resolved.steamAppid, gameKey: resolved.gameKey,
+        reviews: cached, reviewsPending: false,
+      });
+    }
+    return c.json({
+      ok: true, owned: false, steamOwned: !!resolved.steamOwned, inCollection: resolved.inCollection,
+      entry: resolved.entry, game: resolved.game,
+      reviewMode: resolved.reviewMode, reviewAppid: resolved.steamAppid, gameKey: resolved.gameKey,
+      reviews: null, reviewsPending: true,
+    });
+  }
+  const reviews = await detailReviews(user, resolved);
   return c.json({
     ok: true, owned: false, steamOwned: !!resolved.steamOwned, inCollection: resolved.inCollection,
     entry: resolved.entry, game: resolved.game,
     reviewMode: resolved.reviewMode, reviewAppid: resolved.steamAppid, gameKey: resolved.gameKey,
     reviews,
   });
+});
+
+app.get('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const { resolved } = await resolveDetailContext(c, user);
+  if (!resolved.game) return c.json({ error: resolved.error || 'Game not found in the catalog' }, 404);
+  return c.json({ ok: true, reviews: await detailReviews(user, resolved) });
 });
 
 app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
@@ -1596,7 +1788,9 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
       appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
     });
     if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
+    const reviews = await loadGameReviews(user, appid, true);
+    invalidateSocialCaches(Number(user.id));
+    return c.json({ ok: true, reviews });
   }
   const game = resolved.entry || resolved.game;
   const gameKey = resolved.gameKey || catalogKeyForEntry(game);
@@ -1610,7 +1804,9 @@ app.post('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
     authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey, true) });
+  const reviews = await loadCatalogReviews(user, gameKey, true);
+  invalidateSocialCaches(Number(user.id));
+  return c.json({ ok: true, reviews });
 });
 
 app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
@@ -1626,7 +1822,9 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
     if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
     const res = await deleteCloudReview(Number(user.id), appid);
     if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-    return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
+    const reviews = await loadGameReviews(user, appid, true);
+    invalidateSocialCaches(Number(user.id));
+    return c.json({ ok: true, reviews });
   }
   const game = resolved.entry || resolved.game;
   const gameKey = resolved.gameKey || catalogKeyForEntry(game);
@@ -1636,7 +1834,9 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await deleteCloudCatalogReview(Number(user.id), gameKey);
   if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadCatalogReviews(user, gameKey, true) });
+  const reviews = await loadCatalogReviews(user, gameKey, true);
+  invalidateSocialCaches(Number(user.id));
+  return c.json({ ok: true, reviews });
 });
 
 app.get('/api/catalog/search', async (c) => {
@@ -1677,7 +1877,9 @@ app.post('/api/games/:appid/reviews', async (c) => {
     appid, rating: rounded, text, authorName: user.persona_name || null, avatarUrl: user.avatar_url || null,
   });
   if (!res.ok) return c.json({ error: res.error || 'Could not save review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
+  const reviews = await loadGameReviews(user, appid, true);
+  invalidateSocialCaches(Number(user.id));
+  return c.json({ ok: true, reviews });
 });
 
 app.delete('/api/games/:appid/reviews', async (c) => {
@@ -1691,7 +1893,9 @@ app.delete('/api/games/:appid/reviews', async (c) => {
   if (!hasCloudSync(Number(user.id))) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.' }, 409);
   const res = await deleteCloudReview(Number(user.id), appid);
   if (!res.ok) return c.json({ error: res.error || 'Could not delete review' }, res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502));
-  return c.json({ ok: true, reviews: await loadGameReviews(user, appid, true) });
+  const reviews = await loadGameReviews(user, appid, true);
+  invalidateSocialCaches(Number(user.id));
+  return c.json({ ok: true, reviews });
 });
 
 // ---------- achievements / platinums ----------
@@ -1785,6 +1989,7 @@ app.get('/api/reviews/feed', async (c) => {
   try {
     const data = await getReviewsFeedData(user, {
       scope: c.req.query('scope'), limit: c.req.query('limit'), before: c.req.query('before'),
+      refresh: c.req.query('refresh') === '1',
     });
     return c.json(data);
   } catch (e: any) {
@@ -1792,11 +1997,24 @@ app.get('/api/reviews/feed', async (c) => {
   }
 });
 
+// Compact list of my own review targets (appid / gameKey) for Mis juegos and Notes Rush.
+app.get('/api/reviews/mine/keys', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const data = await getOwnReviewKeys(Number(user.id), { refresh: c.req.query('refresh') === '1' });
+    return c.json({ ok: true, ...data });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudieron cargar tus reseñas.');
+  }
+});
+
 app.get('/api/profile', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   try {
-    await ensureCloudGoalsFresh(Number(user.id), 15).catch(() => {});
+    // Background only: the profile paints immediately with its cached data.
+    void ensureCloudGoalsFresh(Number(user.id), 15).catch(() => {});
     const data = await getOwnProfileData(user, { limit: c.req.query('limit'), before: c.req.query('before') });
     return c.json(data);
   } catch (e: any) {
@@ -1809,7 +2027,9 @@ app.put('/api/profile/cover', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   try {
     const body = await c.req.json().catch(() => ({}));
-    return c.json(await saveOwnProfileCover(user, body));
+    const saved = await saveOwnProfileCover(user, body);
+    invalidateSocialCaches(Number(user.id), { feed: false, keys: false });
+    return c.json(saved);
   } catch (e: any) {
     return profileErrorResponse(c, e, 'No se pudo guardar la portada.');
   }
@@ -1832,7 +2052,9 @@ app.put('/api/favorites', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   try {
-    return c.json({ ok: true, ...(await updateFavorites(Number(user.id), body)) });
+    const saved = await updateFavorites(Number(user.id), body);
+    invalidateSocialCaches(Number(user.id), { feed: false, keys: false });
+    return c.json({ ok: true, ...saved });
   } catch (e: any) {
     if (e instanceof FavoritesError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -2292,6 +2514,7 @@ app.post('/api/review-import/apply', async (c) => {
   const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
   try {
     const result = await applyReviewImport(user, body, lang, country);
+    if (!user.is_demo) invalidateSocialCaches(uid);
     let cloudSynced: boolean | null = null;
     if (result.externalAdded > 0 && hasCloudSync(uid)) {
       // Imports must reach the cloud before reporting success, so switching devices keeps the full imported library.
@@ -2323,8 +2546,9 @@ app.get('*', (c) => {
   try { urlPath = decodeURIComponent(new URL(c.req.url).pathname); } catch { return c.text('Invalid request', 400); }
   if (urlPath.includes('\0')) return c.text('Invalid request', 400);
   if (urlPath.startsWith('/api/')) return c.json({ error: 'Not found' }, 404);
+  const acceptEncoding = c.req.header('accept-encoding') || '';
   if (hasEmbeddedWebDist()) {
-    const embedded = serveEmbeddedWeb(urlPath);
+    const embedded = serveEmbeddedWeb(urlPath, acceptEncoding);
     if (embedded) return embedded;
   }
   const distRoot = path.resolve(WEB_DIST);
@@ -2333,18 +2557,20 @@ app.get('*', (c) => {
     const fp = path.resolve(distRoot, rel);
     const inside = fp === distRoot || fp.startsWith(distRoot + path.sep);
     if (inside && fs.existsSync(fp) && fs.statSync(fp).isFile()) {
+      const stat = fs.statSync(fp);
       const ext = path.extname(fp).toLowerCase();
       const isAsset = fp.startsWith(path.join(distRoot, 'assets') + path.sep);
-      return new Response(fs.readFileSync(fp), {
-        headers: {
-          'Content-Type': MIME[ext] || 'application/octet-stream',
-          'Cache-Control': isAsset ? 'public, max-age=31536000, immutable' : 'no-cache',
-        },
-      });
+      const cacheControl = isAsset
+        ? 'public, max-age=31536000, immutable'
+        : (/\.(png|svg|ico|jpe?g|webp)$/i.test(fp) ? 'public, max-age=86400' : 'no-cache');
+      return serveStaticAsset(`${fp}:${stat.mtimeMs}`, new Uint8Array(fs.readFileSync(fp)), MIME[ext] || 'application/octet-stream', cacheControl, acceptEncoding);
     }
     if (/\.[a-z0-9]+$/i.test(urlPath)) return c.text('Not found', 404);
     const idx = path.join(distRoot, 'index.html');
-    if (fs.existsSync(idx)) return new Response(fs.readFileSync(idx), { headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' } });
+    if (fs.existsSync(idx)) {
+      const stat = fs.statSync(idx);
+      return serveStaticAsset(`${idx}:${stat.mtimeMs}`, new Uint8Array(fs.readFileSync(idx)), 'text/html; charset=utf-8', 'no-cache', acceptEncoding);
+    }
   }
   return c.text('Frontend not built. Run "npm run build" or "npm run dev".', 200);
 });
