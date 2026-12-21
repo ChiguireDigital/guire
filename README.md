@@ -71,14 +71,16 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.0
+## What's new in 1.2.1
 
-This update brings social reviews, profiles for you and your friends, and an easier way to save the games you play on other platforms.
+This update syncs your goals and recent sessions across devices, adds the Top 5 favorites showcase, brings CSV review imports and a faster, lighter app.
 
-- **Reviews:** new **Reseñas** section in the menu: browse yours and your friends', search by game or text, and sort by most recent or highest rated. Reviews of external games show the platform you played them on (or "Externo" if you didn't set one).
-- **Profiles:** new **friend profile** with Steam cover, public reviews, average score, common games, shared hours and a direct shortcut to compare libraries. New **Mi perfil** with your reviews, average, library, hours, most played games and active goal. Personalize your cover by moving and zooming the background image and saving the framing so your friends see it the same way.
-- **External copies:** if you own a game on Steam but played it on another platform, you can now add it as an **external copy** with its platform, hours, completion date and notes. It appears as a separate card in **Mis juegos**, without touching your Steam hours, achievements or notes.
-- **A little polish:** cleaner, more direct interface with fewer unnecessary texts on several screens.
+- **Metas and recent sessions in the cloud:** goals (with their progress from synced completion dates) and completed play sessions now sync between your computers; deleting a goal propagates too. The Home screen shows the same recent sessions everywhere.
+- **Top 5 favorite games:** your profile now has a **Top 5 juegos favoritos** showcase with an all-time favorite (golden border and star). Add or remove games from any detail page; it syncs across devices and your friends can see it.
+- **Exportar juegos (CSV import):** the fourth tab in **Mis juegos** reads generic game/review CSVs, matches Steam and external catalog games in batches, lets you publish public reviews and add external copies, and includes **Rush de notas** for pending reviews. Imported Backlog/CSV reviews longer than 4,000 characters are accepted up to 50,000 characters with **Leer más / Leer menos**.
+- **External catalog:** Steam store games you do not own appear alongside IGDB results (for example *Silver Pines*), and external/copy games can have custom hours.
+- **Until Dawn™ review fix:** opening a friend's Steam review for a game that is unavailable in your Steam store region no longer shows "Steam game not available".
+- **Faster and lighter:** screens paint from local data first and sync in the background, reviews and profiles are cached, game details load reviews right after painting, and the embedded UI is compressed with Brotli/gzip (about half the initial transfer).
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
