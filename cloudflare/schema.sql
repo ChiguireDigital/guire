@@ -223,3 +223,33 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   PRIMARY KEY (steamid, source, source_id, external)
 );
 CREATE INDEX IF NOT EXISTS idx_collection_steamid_updated ON collection_entries(steamid, updated_at);
+
+-- Goals sync (Worker 1.5.19): user goals with LWW timestamps and tombstones across devices.
+-- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale goals.
+CREATE TABLE IF NOT EXISTS goals (
+  steamid TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  target_count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_goals_steamid_updated ON goals(steamid, updated_at);
+
+-- Recent completed desktop play sessions sync (Worker 1.5.19): LWW by updated_at per (steamid, appid, started_at).
+CREATE TABLE IF NOT EXISTS recent_sessions (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  game_name TEXT NOT NULL DEFAULT '',
+  ended_at INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'desktop',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, appid, started_at)
+);
+CREATE INDEX IF NOT EXISTS idx_recent_sessions_steamid_started ON recent_sessions(steamid, started_at DESC);

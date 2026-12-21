@@ -1,6 +1,6 @@
 import { all, get, run, nowSec } from './db.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
-import { getCloudSync, pushCloudPresence } from './cloud.ts';
+import { getCloudSync, kickCloudSessionsSync, pushCloudPresence } from './cloud.ts';
 
 /**
  * Local play-session tracker. The desktop tray writes now-playing.json every 5 s; this poller
@@ -32,15 +32,17 @@ function reportEnded(userId: number, appid: number, gameName: string, startedAt:
 
 function closeOpenSessions(userId: number, now: number): any[] {
   const open = all(
-    'SELECT id, appid, game_name, started_at FROM desktop_sessions WHERE user_id = ? AND ended_at IS NULL',
+    'SELECT id, appid, game_name, started_at, updated_at FROM desktop_sessions WHERE user_id = ? AND ended_at IS NULL',
     userId
   );
   const closed: any[] = [];
   for (const s of open) {
     const mins = Math.max(1, Math.round((now - Number(s.started_at || now)) / 60));
-    run('UPDATE desktop_sessions SET ended_at = ?, minutes = ? WHERE id = ?', now, mins, Number(s.id));
-    closed.push({ ...s, minutes: mins, ended_at: now });
+    const updatedAt = Math.max(now, Number(s.started_at || now) + 1, Number(s.updated_at || 0) + 1);
+    run('UPDATE desktop_sessions SET ended_at = ?, minutes = ?, updated_at = ? WHERE id = ?', now, mins, updatedAt, Number(s.id));
+    closed.push({ ...s, minutes: mins, ended_at: now, updated_at: updatedAt });
   }
+  if (closed.length > 0) kickCloudSessionsSync(userId);
   return closed;
 }
 
@@ -79,17 +81,19 @@ function tick() {
       // is not counted in desktop_sessions, "playing now" minutes or cloud presence.
       if (reportedStart && reportedStart > effectiveStart) {
         effectiveStart = reportedStart;
-        run('UPDATE desktop_sessions SET started_at = ?, game_name = ? WHERE id = ?', effectiveStart, game.name, Number(open.id));
+        run('UPDATE desktop_sessions SET started_at = ?, game_name = ?, updated_at = MAX(updated_at, ?) WHERE id = ?', effectiveStart, game.name, effectiveStart, Number(open.id));
       } else if (open.game_name !== game.name) {
-        run('UPDATE desktop_sessions SET game_name = ? WHERE id = ?', game.name, Number(open.id));
+        run('UPDATE desktop_sessions SET game_name = ?, updated_at = MAX(updated_at, ?) WHERE id = ?', game.name, now, Number(open.id));
       }
       reportActive(userId, appid, game.name, effectiveStart);
       return;
     }
     if (open) {
       const mins = Math.max(1, Math.round((now - Number(open.started_at || now)) / 60));
-      run('UPDATE desktop_sessions SET ended_at = ?, minutes = ? WHERE id = ?', now, mins, Number(open.id));
+      const updatedAt = Math.max(now, Number(open.started_at || now) + 1, Number(open.updated_at || 0) + 1);
+      run('UPDATE desktop_sessions SET ended_at = ?, minutes = ?, updated_at = ? WHERE id = ?', now, mins, updatedAt, Number(open.id));
       reportEnded(userId, Number(open.appid), open.game_name || `App ${open.appid}`, Number(open.started_at || now), now, mins);
+      kickCloudSessionsSync(userId);
     }
     const existing = get(
       'SELECT id, started_at FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ?',
@@ -97,8 +101,8 @@ function tick() {
     );
     if (!existing) {
       run(
-        'INSERT INTO desktop_sessions (user_id, appid, game_name, started_at, ended_at, minutes, source) VALUES (?, ?, ?, ?, NULL, NULL, ?)',
-        userId, appid, game.name, startedAt, 'desktop'
+        'INSERT INTO desktop_sessions (user_id, appid, game_name, started_at, ended_at, minutes, source, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)',
+        userId, appid, game.name, startedAt, 'desktop', now
       );
     }
     reportActive(userId, appid, game.name, startedAt);
@@ -112,7 +116,9 @@ export function startSessionTracker(): void {
   started = true;
   // Close sessions left open by a previous crash/exit; keep them bounded to 1 minute.
   try {
-    run('UPDATE desktop_sessions SET ended_at = started_at + 60, minutes = 1 WHERE ended_at IS NULL');
+    const staleUsers = all('SELECT DISTINCT user_id FROM desktop_sessions WHERE ended_at IS NULL');
+    run('UPDATE desktop_sessions SET ended_at = started_at + 60, minutes = 1, updated_at = MAX(updated_at, started_at + 61) WHERE ended_at IS NULL');
+    for (const row of staleUsers) kickCloudSessionsSync(Number((row as any).user_id));
   } catch { /* noop */ }
   setInterval(tick, 2500);
 }

@@ -1060,6 +1060,202 @@ async function handleSyncCollection(request, env) {
   return json({ ok: true, steamid, entries, tombstones, updated: touched.size, ignored });
 }
 
+// ---- Goals sync (Worker 1.5.19) ----
+const SYNC_GOALS_MAX_ROWS = 300;
+const SYNC_GOAL_UID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+function cleanGoalUid(value) {
+  const s = String(value ?? '').trim();
+  return SYNC_GOAL_UID_RE.test(s) ? s : null;
+}
+function sanitizeGoal(raw, fallbackTime) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = cleanGoalUid(raw.uid ?? raw.syncId ?? raw.sync_id);
+  if (!uid) return null;
+  const title = collectionCleanText(raw.title, 120);
+  if (!title) return null;
+  const startDate = String(raw.startDate ?? raw.start_date ?? '').trim();
+  const endDate = String(raw.endDate ?? raw.end_date ?? '').trim();
+  const valid = (s) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+    const y = Number(s.slice(0, 4));
+    const d = new Date(s + 'T12:00:00Z');
+    return y >= 2000 && y <= 2100 && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
+  };
+  if (!valid(startDate) || !valid(endDate) || startDate > endDate) return null;
+  const targetCount = cleanInt(raw.targetCount ?? raw.target_count, 1, 100000);
+  if (!targetCount) return null;
+  const createdAt = cleanInt(raw.createdAt ?? raw.created_at, 0, 9999999999) ?? fallbackTime;
+  const updatedAt = cleanInt(raw.updatedAt ?? raw.updated_at, 1, 9999999999) ?? fallbackTime;
+  return {
+    uid, title, start_date: startDate, end_date: endDate, target_count: targetCount,
+    created_at: createdAt, updated_at: updatedAt, deleted: 0,
+  };
+}
+function sanitizeGoalTombstone(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = cleanGoalUid(raw.uid ?? raw.syncId ?? raw.sync_id);
+  const deletedAt = cleanInt(raw.deletedAt ?? raw.deleted_at ?? raw.updatedAt, 1, 9999999999);
+  if (!uid || !deletedAt) return null;
+  return { uid, deleted_at: deletedAt };
+}
+function goalRowSig(r) {
+  return JSON.stringify([
+    r.title || '', r.start_date || '', r.end_date || '', Number(r.target_count || 0), Number(r.created_at || 0),
+  ]);
+}
+function goalIncomingWins(incoming, existing) {
+  const a = Number(incoming.updated_at || 0);
+  const b = Number(existing.updated_at || 0);
+  if (a !== b) return a > b;
+  const di = Number(incoming.deleted || 0) ? 1 : 0;
+  const de = Number(existing.deleted || 0) ? 1 : 0;
+  if (di !== de) return di < de; // same timestamp: live goal wins over tombstone
+  if (di === 0) return goalRowSig(incoming) > goalRowSig(existing);
+  return false;
+}
+const GOAL_UPSERT_SQL = `INSERT INTO goals (
+  steamid, uid, title, start_date, end_date, target_count, created_at, updated_at, deleted
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(steamid, uid) DO UPDATE SET
+  title = excluded.title, start_date = excluded.start_date, end_date = excluded.end_date,
+  target_count = excluded.target_count, created_at = excluded.created_at,
+  updated_at = excluded.updated_at, deleted = excluded.deleted`;
+async function handleSyncGoals(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const steamid = await authUser(request, env);
+  if (!steamid) return err('Unauthorized', 401);
+  if (rateLimited(request, 'sync-goals', 600, 60 * 1000)) return err('Too many requests', 429);
+  const parsed = await readJsonLimited(request, 131072);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const rawGoals = Array.isArray(body.goals) ? body.goals.slice(0, SYNC_GOALS_MAX_ROWS) : [];
+  const rawTombstones = Array.isArray(body.tombstones) ? body.tombstones.slice(0, SYNC_GOALS_MAX_ROWS) : [];
+  const now = Math.floor(Date.now() / 1000);
+  const existingRes = await env.DB.prepare('SELECT * FROM goals WHERE steamid = ?').bind(steamid).all();
+  const map = new Map();
+  for (const row of existingRes.results || []) map.set(String(row.uid), row);
+  const touched = new Map();
+  let ignored = 0;
+  for (const raw of rawGoals) {
+    const row = sanitizeGoal(raw, now);
+    if (!row) { ignored++; continue; }
+    const cur = map.get(row.uid);
+    if (!cur || goalIncomingWins(row, cur)) {
+      map.set(row.uid, row);
+      touched.set(row.uid, row);
+    }
+  }
+  for (const raw of rawTombstones) {
+    const t = sanitizeGoalTombstone(raw);
+    if (!t) { ignored++; continue; }
+    const cur = map.get(t.uid);
+    const cand = cur
+      ? { ...cur, deleted: 1, updated_at: t.deleted_at }
+      : { uid: t.uid, title: '', start_date: '', end_date: '', target_count: 1, created_at: t.deleted_at, updated_at: t.deleted_at, deleted: 1 };
+    if (!cur || goalIncomingWins(cand, cur)) {
+      map.set(t.uid, cand);
+      touched.set(t.uid, cand);
+    }
+  }
+  const stmts = [...touched.values()].map((r) => env.DB.prepare(GOAL_UPSERT_SQL).bind(
+    steamid, String(r.uid), String(r.title || ''), String(r.start_date || ''), String(r.end_date || ''),
+    Number(r.target_count || 1), Number(r.created_at || 0), Number(r.updated_at || 0), Number(r.deleted) ? 1 : 0
+  ));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  const goals = [];
+  const tombstones = [];
+  for (const r of map.values()) {
+    if (Number(r.deleted || 0) === 1) {
+      tombstones.push({ uid: String(r.uid), deletedAt: Number(r.updated_at || 0) });
+    } else {
+      goals.push({
+        uid: String(r.uid), title: String(r.title || ''), startDate: String(r.start_date || ''),
+        endDate: String(r.end_date || ''), targetCount: Number(r.target_count || 1),
+        createdAt: Number(r.created_at || 0), updatedAt: Number(r.updated_at || 0),
+      });
+    }
+  }
+  goals.sort((a, b) => (b.createdAt - a.createdAt) || a.uid.localeCompare(b.uid));
+  tombstones.sort((a, b) => b.deletedAt - a.deletedAt);
+  return json({ ok: true, steamid, goals, tombstones, updated: touched.size, ignored });
+}
+
+// ---- Recent completed desktop sessions sync (Worker 1.5.19) ----
+const SYNC_SESSIONS_MAX_ROWS = 500;
+function sanitizeRecentSession(raw, fallbackTime) {
+  if (!raw || typeof raw !== 'object') return null;
+  const appid = cleanInt(raw.appid, 1, 899999999);
+  if (!appid) return null;
+  const startedAt = cleanInt(raw.startedAt ?? raw.started_at, 1, 9999999999);
+  const endedAt = cleanInt(raw.endedAt ?? raw.ended_at, 1, 9999999999);
+  if (!startedAt || !endedAt || endedAt < startedAt) return null;
+  const rawMinutes = Number(raw.minutes);
+  if (!Number.isFinite(rawMinutes) || rawMinutes < 1) return null;
+  const minutes = Math.min(100000, Math.max(1, Math.round(rawMinutes)));
+  const gameName = collectionCleanText(raw.gameName ?? raw.game_name, 200);
+  const source = collectionCleanText(raw.source || 'desktop', 20) || 'desktop';
+  const updatedAt = cleanInt(raw.updatedAt ?? raw.updated_at, 1, 9999999999) ?? endedAt;
+  return { appid, started_at: startedAt, game_name: gameName, ended_at: endedAt, minutes, source, updated_at: updatedAt };
+}
+function recentSessionKey(r) {
+  return `${Number(r.appid)}|${Number(r.started_at)}`;
+}
+function recentSessionSig(r) {
+  return JSON.stringify([r.game_name || '', Number(r.ended_at || 0), Number(r.minutes || 0), r.source || 'desktop']);
+}
+function recentSessionIncomingWins(incoming, existing) {
+  const a = Number(incoming.updated_at || 0);
+  const b = Number(existing.updated_at || 0);
+  if (a !== b) return a > b;
+  return recentSessionSig(incoming) > recentSessionSig(existing);
+}
+const RECENT_SESSION_UPSERT_SQL = `INSERT INTO recent_sessions (
+  steamid, appid, started_at, game_name, ended_at, minutes, source, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(steamid, appid, started_at) DO UPDATE SET
+  game_name = excluded.game_name, ended_at = excluded.ended_at, minutes = excluded.minutes,
+  source = excluded.source, updated_at = excluded.updated_at`;
+async function handleSyncSessions(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const steamid = await authUser(request, env);
+  if (!steamid) return err('Unauthorized', 401);
+  if (rateLimited(request, 'sync-sessions', 600, 60 * 1000)) return err('Too many requests', 429);
+  const parsed = await readJsonLimited(request, 400000);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const rawSessions = Array.isArray(body.sessions) ? body.sessions.slice(0, SYNC_SESSIONS_MAX_ROWS) : [];
+  const now = Math.floor(Date.now() / 1000);
+  const existingRes = await env.DB.prepare('SELECT * FROM recent_sessions WHERE steamid = ?').bind(steamid).all();
+  const map = new Map();
+  for (const row of existingRes.results || []) map.set(recentSessionKey(row), row);
+  const touched = new Map();
+  let ignored = 0;
+  for (const raw of rawSessions) {
+    const row = sanitizeRecentSession(raw, now);
+    if (!row) { ignored++; continue; }
+    const key = recentSessionKey(row);
+    const cur = map.get(key);
+    if (!cur || recentSessionIncomingWins(row, cur)) {
+      map.set(key, row);
+      touched.set(key, row);
+    }
+  }
+  const stmts = [...touched.values()].map((r) => env.DB.prepare(RECENT_SESSION_UPSERT_SQL).bind(
+    steamid, Number(r.appid), Number(r.started_at), String(r.game_name || ''), Number(r.ended_at || 0),
+    Number(r.minutes || 1), String(r.source || 'desktop'), Number(r.updated_at || 0)
+  ));
+  for (let i = 0; i < stmts.length; i += 50) await env.DB.batch(stmts.slice(i, i + 50));
+  const sessions = [...map.values()]
+    .sort((a, b) => (Number(b.started_at || 0) - Number(a.started_at || 0)) || (Number(b.ended_at || 0) - Number(a.ended_at || 0)))
+    .slice(0, SYNC_SESSIONS_MAX_ROWS)
+    .map((r) => ({
+      appid: Number(r.appid), gameName: String(r.game_name || ''), startedAt: Number(r.started_at || 0),
+      endedAt: Number(r.ended_at || 0), minutes: Number(r.minutes || 0), source: String(r.source || 'desktop'),
+      updatedAt: Number(r.updated_at || 0),
+    }));
+  return json({ ok: true, steamid, sessions, updated: touched.size, ignored });
+}
+
 async function handleSyncDelete(request, env) {
   if (request.method !== 'POST') return err('Method not allowed', 405);
   const steamid = await authUser(request, env);
@@ -1077,6 +1273,8 @@ async function handleSyncDelete(request, env) {
     env.DB.prepare('DELETE FROM game_reviews WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM profile_favorites WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM collection_entries WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM goals WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM recent_sessions WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM presence WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM social_sessions WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM tokens WHERE steamid = ?').bind(steamid),
@@ -2552,7 +2750,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.18' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.19' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);
@@ -2575,6 +2773,8 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/auth/revoke') return handleAuthRevoke(request, env);
       if (path === '/sync/playtime') return handleSyncPlaytime(request, env);
       if (path === '/sync/collection') return handleSyncCollection(request, env);
+      if (path === '/sync/goals') return handleSyncGoals(request, env);
+      if (path === '/sync/sessions') return handleSyncSessions(request, env);
       if (path === '/sync/delete') return handleSyncDelete(request, env);
       if (path === '/social/reviews') return handleSocialReviews(request, env, url);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);

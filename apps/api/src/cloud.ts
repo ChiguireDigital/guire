@@ -357,6 +357,281 @@ export async function ensureCloudCollectionFresh(userId: number, maxAgeSec = 10)
   await syncCloudCollection(userId).catch(() => false);
 }
 
+// ---------- Goals + recent desktop sessions sync (Worker 1.5.19) ----------
+type CloudSyncRunner = {
+  sync: (userId: number) => Promise<boolean>;
+  kick: (userId: number) => void;
+  ensure: (userId: number, maxAgeSec?: number) => Promise<void>;
+};
+
+function createCloudSyncRunner(doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
+  const states = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
+  const lastAt = new Map<number, number>();
+  async function sync(userId: number): Promise<boolean> {
+    const existing = states.get(userId);
+    if (existing) {
+      existing.queued = true;
+      return existing.promise;
+    }
+    const state: { queued: boolean; promise: Promise<boolean> } = { queued: false, promise: Promise.resolve(false) };
+    state.promise = (async () => {
+      let ok = false;
+      do {
+        state.queued = false;
+        ok = await doSync(userId);
+      } while (ok && state.queued);
+      if (ok) lastAt.set(userId, Date.now());
+      return ok;
+    })().finally(() => {
+      if (states.get(userId) === state) states.delete(userId);
+    });
+    states.set(userId, state);
+    return state.promise;
+  }
+  function kick(userId: number): void {
+    if (!CLOUD_URL || !hasCloudSync(userId)) return;
+    void sync(userId).catch(() => false);
+  }
+  async function ensure(userId: number, maxAgeSec = 10): Promise<void> {
+    if (!CLOUD_URL || !hasCloudSync(userId)) return;
+    const existing = states.get(userId);
+    if (existing) {
+      await existing.promise.catch(() => false);
+      return;
+    }
+    if (Date.now() - (lastAt.get(userId) || 0) < maxAgeSec * 1000) return;
+    await sync(userId).catch(() => false);
+  }
+  return { sync, kick, ensure };
+}
+
+const GOAL_SYNC_UID_RE = /^[A-Za-z0-9_-]{8,64}$/;
+
+function cloudGoalPayload(row: any) {
+  return {
+    uid: String(row.sync_id || ''),
+    title: String(row.title || ''),
+    startDate: String(row.start_date || ''),
+    endDate: String(row.end_date || ''),
+    targetCount: Number(row.target_count || 1),
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+  };
+}
+
+function normalizeCloudGoal(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = String(raw.uid ?? raw.syncId ?? '').trim();
+  if (!GOAL_SYNC_UID_RE.test(uid)) return null;
+  const title = String(raw.title ?? '').replace(/\u0000/g, '').trim().slice(0, 120);
+  if (!title) return null;
+  const startDate = String(raw.startDate ?? raw.start_date ?? '').trim();
+  const endDate = String(raw.endDate ?? raw.end_date ?? '').trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || startDate > endDate) return null;
+  const targetCount = Math.trunc(Number(raw.targetCount ?? raw.target_count));
+  if (!Number.isFinite(targetCount) || targetCount < 1 || targetCount > 100000) return null;
+  const createdAt = Math.max(0, Math.trunc(Number(raw.createdAt ?? raw.created_at ?? 0)));
+  const updatedAt = Math.max(1, Math.trunc(Number(raw.updatedAt ?? raw.updated_at ?? 0)));
+  return { uid, title, startDate, endDate, targetCount, createdAt, updatedAt };
+}
+
+function normalizeCloudGoalTombstone(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = String(raw.uid ?? raw.syncId ?? '').trim();
+  const deletedAt = Math.max(0, Math.trunc(Number(raw.deletedAt ?? raw.deleted_at ?? 0)));
+  if (!GOAL_SYNC_UID_RE.test(uid) || deletedAt < 1) return null;
+  return { uid, deletedAt };
+}
+
+async function doSyncCloudGoals(userId: number): Promise<boolean> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return false;
+  try {
+    run("UPDATE goals SET sync_id = lower(hex(randomblob(16))) WHERE user_id = ? AND (sync_id IS NULL OR sync_id = '')", userId);
+    const goals = all('SELECT * FROM goals WHERE user_id = ?', userId).map(cloudGoalPayload).filter((g) => GOAL_SYNC_UID_RE.test(g.uid));
+    const tombstones = all('SELECT * FROM goal_tombstones WHERE user_id = ?', userId).map((r: any) => ({
+      uid: String(r.sync_id), deletedAt: Number(r.deleted_at || 0),
+    })).filter((t) => GOAL_SYNC_UID_RE.test(t.uid) && t.deletedAt > 0);
+    const res = await fetch(CLOUD_URL + '/sync/goals', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      body: JSON.stringify({ goals, tombstones }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      console.warn('[cloud] token revoked; sign-in is required again');
+      return false;
+    }
+    if (!res.ok) {
+      console.warn('[cloud] goals sync failed:', res.status);
+      return false;
+    }
+    const j: any = await res.json().catch(() => null);
+    if (!j?.ok) return false;
+    const remoteGoals = Array.isArray(j.goals) ? j.goals : [];
+    const remoteTombstones = Array.isArray(j.tombstones) ? j.tombstones : [];
+    let changed = 0;
+    tx(() => {
+      for (const raw of remoteGoals) {
+        const g = normalizeCloudGoal(raw);
+        if (!g) continue;
+        const localRow: any = get('SELECT * FROM goals WHERE user_id = ? AND sync_id = ?', userId, g.uid);
+        const localTomb: any = get('SELECT deleted_at FROM goal_tombstones WHERE user_id = ? AND sync_id = ?', userId, g.uid);
+        if (localTomb && Number(localTomb.deleted_at || 0) > g.updatedAt) continue;
+        if (localRow && Number(localRow.updated_at || 0) > g.updatedAt) continue;
+        const createdAt = g.createdAt || Number(localRow?.created_at || 0) || nowSec();
+        if (localRow) {
+          const same = Number(localRow.updated_at || 0) === g.updatedAt && String(localRow.title || '') === g.title
+            && String(localRow.start_date || '') === g.startDate && String(localRow.end_date || '') === g.endDate
+            && Number(localRow.target_count || 1) === g.targetCount;
+          if (!same) {
+            run(
+              'UPDATE goals SET title = ?, start_date = ?, end_date = ?, target_count = ?, created_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+              g.title, g.startDate, g.endDate, g.targetCount, createdAt, g.updatedAt, Number(localRow.id), userId
+            );
+            changed++;
+          }
+        } else {
+          run(
+            'INSERT INTO goals (user_id, sync_id, title, start_date, end_date, target_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            userId, g.uid, g.title, g.startDate, g.endDate, g.targetCount, createdAt, g.updatedAt
+          );
+          changed++;
+        }
+        if (localTomb) run('DELETE FROM goal_tombstones WHERE user_id = ? AND sync_id = ? AND deleted_at <= ?', userId, g.uid, g.updatedAt);
+      }
+      for (const raw of remoteTombstones) {
+        const t = normalizeCloudGoalTombstone(raw);
+        if (!t) continue;
+        const localRow: any = get('SELECT id, updated_at FROM goals WHERE user_id = ? AND sync_id = ?', userId, t.uid);
+        if (localRow && Number(localRow.updated_at || 0) <= t.deletedAt) {
+          run('DELETE FROM goals WHERE id = ? AND user_id = ?', Number(localRow.id), userId);
+          changed++;
+        }
+        run(
+          `INSERT INTO goal_tombstones (user_id, sync_id, deleted_at) VALUES (?, ?, ?)
+           ON CONFLICT(user_id, sync_id) DO UPDATE SET deleted_at = MAX(goal_tombstones.deleted_at, excluded.deleted_at)`,
+          userId, t.uid, t.deletedAt
+        );
+      }
+    });
+    if (changed > 0) console.log(`[cloud] goals synced (${changed} local changes)`);
+    return true;
+  } catch (e: any) {
+    console.warn('[cloud] goals sync error:', e?.message || e);
+    return false;
+  }
+}
+
+function normalizeCloudRecentSession(raw: any) {
+  if (!raw || typeof raw !== 'object') return null;
+  const appid = Math.trunc(Number(raw.appid));
+  if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return null;
+  const startedAt = Math.max(0, Math.trunc(Number(raw.startedAt ?? raw.started_at ?? 0)));
+  const endedAt = Math.max(0, Math.trunc(Number(raw.endedAt ?? raw.ended_at ?? 0)));
+  if (startedAt < 1 || endedAt < startedAt) return null;
+  const minutesRaw = Math.trunc(Number(raw.minutes ?? 0));
+  if (!Number.isFinite(minutesRaw) || minutesRaw < 1) return null;
+  const minutes = Math.min(100000, minutesRaw);
+  const gameName = String(raw.gameName ?? raw.game_name ?? '').replace(/\u0000/g, '').trim().slice(0, 200);
+  const source = String(raw.source ?? 'desktop').replace(/\u0000/g, '').trim().slice(0, 20) || 'desktop';
+  const updatedAt = Math.max(1, Math.trunc(Number(raw.updatedAt ?? raw.updated_at ?? endedAt)));
+  return { appid, startedAt, endedAt, minutes, gameName, source, updatedAt };
+}
+
+async function doSyncCloudSessions(userId: number): Promise<boolean> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return false;
+  try {
+    const rows = all(
+      'SELECT appid, game_name, started_at, ended_at, minutes, source, updated_at FROM desktop_sessions WHERE user_id = ? AND ended_at IS NOT NULL ORDER BY started_at DESC LIMIT 500',
+      userId
+    );
+    const byKey = new Map<string, any>();
+    for (const r of rows) {
+      const appid = Math.trunc(Number((r as any).appid || 0));
+      const startedAt = Math.trunc(Number((r as any).started_at || 0));
+      const endedAt = Math.trunc(Number((r as any).ended_at || 0));
+      if (appid <= 0 || appid >= 900000000 || startedAt < 1 || endedAt < startedAt) continue;
+      const minutes = Math.max(1, Math.min(100000, Math.round(Number((r as any).minutes || 1))));
+      const updatedAt = Math.max(1, Math.trunc(Number((r as any).updated_at || endedAt || startedAt)));
+      const key = `${appid}|${startedAt}`;
+      const item = {
+        appid, gameName: String((r as any).game_name || '').slice(0, 200), startedAt, endedAt, minutes,
+        source: String((r as any).source || 'desktop').slice(0, 20), updatedAt,
+      };
+      const prev = byKey.get(key);
+      if (!prev || item.updatedAt > prev.updatedAt) byKey.set(key, item);
+    }
+    const sessions = [...byKey.values()];
+    const res = await fetch(CLOUD_URL + '/sync/sessions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      body: JSON.stringify({ sessions }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      console.warn('[cloud] token revoked; sign-in is required again');
+      return false;
+    }
+    if (!res.ok) {
+      console.warn('[cloud] sessions sync failed:', res.status);
+      return false;
+    }
+    const j: any = await res.json().catch(() => null);
+    if (!j?.ok) return false;
+    const remoteSessions = Array.isArray(j.sessions) ? j.sessions : [];
+    let changed = 0;
+    tx(() => {
+      for (const raw of remoteSessions) {
+        const s = normalizeCloudRecentSession(raw);
+        if (!s) continue;
+        const localRow: any = get(
+          'SELECT * FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ? AND ended_at IS NOT NULL ORDER BY id LIMIT 1',
+          userId, s.appid, s.startedAt
+        );
+        if (localRow) {
+          if (Number(localRow.updated_at || 0) > s.updatedAt) continue;
+          const same = String(localRow.game_name || '') === s.gameName && Number(localRow.ended_at || 0) === s.endedAt
+            && Number(localRow.minutes || 0) === s.minutes && (String(localRow.source || 'desktop') === s.source);
+          if (!same) {
+            run(
+              'UPDATE desktop_sessions SET game_name = ?, ended_at = ?, minutes = ?, source = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+              s.gameName, s.endedAt, s.minutes, s.source, s.updatedAt, Number(localRow.id), userId
+            );
+            changed++;
+          }
+        } else {
+          const openRow: any = get('SELECT id FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ? AND ended_at IS NULL LIMIT 1', userId, s.appid, s.startedAt);
+          if (openRow) continue;
+          run(
+            'INSERT INTO desktop_sessions (user_id, appid, game_name, started_at, ended_at, minutes, source, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            userId, s.appid, s.gameName, s.startedAt, s.endedAt, s.minutes, s.source, s.updatedAt
+          );
+          changed++;
+        }
+      }
+    });
+    if (changed > 0) console.log(`[cloud] recent sessions synced (${changed} local changes)`);
+    return true;
+  } catch (e: any) {
+    console.warn('[cloud] sessions sync error:', e?.message || e);
+    return false;
+  }
+}
+
+const goalsSyncRunner = createCloudSyncRunner(doSyncCloudGoals);
+const sessionsSyncRunner = createCloudSyncRunner(doSyncCloudSessions);
+
+export const syncCloudGoals = goalsSyncRunner.sync;
+export const kickCloudGoalsSync = goalsSyncRunner.kick;
+export const ensureCloudGoalsFresh = goalsSyncRunner.ensure;
+export const syncCloudSessions = sessionsSyncRunner.sync;
+export const kickCloudSessionsSync = sessionsSyncRunner.kick;
+export const ensureCloudSessionsFresh = sessionsSyncRunner.ensure;
+
 /** Revokes this device's cloud token (on local sign-out). Removes the local link if the cloud confirms or the token is already invalid. */
 export async function revokeCloudToken(userId: number): Promise<boolean> {
   const sync = getCloudSync(userId);

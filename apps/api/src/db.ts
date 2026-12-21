@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 6;
+const SCHEMA_VERSION = 7;
 
 function backupBeforeUpgrade(): void {
   try {
@@ -245,7 +245,8 @@ CREATE TABLE IF NOT EXISTS desktop_sessions (
   started_at INTEGER NOT NULL,
   ended_at INTEGER,
   minutes INTEGER,
-  source TEXT DEFAULT 'desktop'
+  source TEXT DEFAULT 'desktop',
+  updated_at INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS app_cache (
   key TEXT PRIMARY KEY,
@@ -308,9 +309,16 @@ CREATE TABLE IF NOT EXISTS profile_favorites (
   favorite_key TEXT,
   updated_at INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS goal_tombstones (
+  user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sync_id TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, sync_id)
+);
 CREATE TABLE IF NOT EXISTS goals (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  sync_id TEXT,
   title TEXT NOT NULL,
   start_date TEXT NOT NULL,
   end_date TEXT NOT NULL,
@@ -405,6 +413,24 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
   const achCols = (db.prepare('PRAGMA table_info(achievements_catalog)').all() as any[]).map((r) => r.name);
   if (!achCols.includes('group_id')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN group_id INTEGER NOT NULL DEFAULT 0');
   if (!achCols.includes('archived')) db.exec('ALTER TABLE achievements_catalog ADD COLUMN archived INTEGER NOT NULL DEFAULT 0');
+
+  // Schema v7: goals and recent desktop sessions sync across devices (LWW + goal tombstones).
+  {
+    const goalCols = (db.prepare('PRAGMA table_info(goals)').all() as any[]).map((r) => r.name);
+    if (!goalCols.includes('sync_id')) db.exec('ALTER TABLE goals ADD COLUMN sync_id TEXT');
+    db.exec("UPDATE goals SET sync_id = lower(hex(randomblob(16))) WHERE sync_id IS NULL OR sync_id = ''");
+    db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_goals_user_sync ON goals(user_id, sync_id)');
+    db.exec(`CREATE TABLE IF NOT EXISTS goal_tombstones (
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      sync_id TEXT NOT NULL,
+      deleted_at INTEGER NOT NULL,
+      PRIMARY KEY (user_id, sync_id)
+    )`);
+    const dsCols = (db.prepare('PRAGMA table_info(desktop_sessions)').all() as any[]).map((r) => r.name);
+    if (!dsCols.includes('updated_at')) db.exec('ALTER TABLE desktop_sessions ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0');
+    db.exec('UPDATE desktop_sessions SET updated_at = COALESCE(ended_at, started_at, 0) WHERE updated_at = 0');
+    db.exec('CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user_started ON desktop_sessions(user_id, started_at DESC)');
+  }
 
   // Per-country/store prices in their own table. Old prices (always cc=pe) are preserved for PE/PEN.
   db.exec(`

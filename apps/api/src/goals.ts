@@ -1,4 +1,9 @@
-import { all, get, run, nowSec, todayLima } from './db.ts';
+import { randomBytes } from 'node:crypto';
+import { all, get, run, tx, nowSec, todayLima } from './db.ts';
+
+function newGoalSyncId(): string {
+  return randomBytes(16).toString('hex');
+}
 
 export class GoalError extends Error {
   status: number;
@@ -101,10 +106,14 @@ export function createGoal(userId: number, payload: any) {
   const range = parseRange(payload);
   const targetCount = parseTarget(payload?.targetCount);
   const now = nowSec();
-  run(
-    'INSERT INTO goals (user_id, title, start_date, end_date, target_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-    userId, title, range.startDate, range.endDate, targetCount, now, now
-  );
+  const syncId = newGoalSyncId();
+  tx(() => {
+    run(
+      'INSERT INTO goals (user_id, sync_id, title, start_date, end_date, target_count, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      userId, syncId, title, range.startDate, range.endDate, targetCount, now, now
+    );
+    run('DELETE FROM goal_tombstones WHERE user_id = ? AND sync_id = ?', userId, syncId);
+  });
   const id = Number((get('SELECT last_insert_rowid() AS id') as any)?.id || 0);
   return listGoals(userId).find((g: any) => g.id === id) || null;
 }
@@ -118,14 +127,36 @@ export function updateGoal(userId: number, id: number, payload: any) {
     endMonth: payload?.endMonth ?? payload?.endDate ?? String(existing.end_date || '').slice(0, 7),
   });
   const targetCount = parseTarget(payload?.targetCount ?? existing.target_count);
-  run(
-    'UPDATE goals SET title = ?, start_date = ?, end_date = ?, target_count = ?, updated_at = ? WHERE id = ? AND user_id = ?',
-    title, range.startDate, range.endDate, targetCount, nowSec(), id, userId
-  );
+  const syncId = String(existing.sync_id || newGoalSyncId());
+  const tomb: any = get('SELECT deleted_at FROM goal_tombstones WHERE user_id = ? AND sync_id = ?', userId, syncId);
+  const updatedAt = Math.max(nowSec(), Number(existing.updated_at || 0) + 1, Number(tomb?.deleted_at || 0) + 1);
+  tx(() => {
+    run(
+      'UPDATE goals SET sync_id = ?, title = ?, start_date = ?, end_date = ?, target_count = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      syncId, title, range.startDate, range.endDate, targetCount, updatedAt, id, userId
+    );
+    run('DELETE FROM goal_tombstones WHERE user_id = ? AND sync_id = ? AND deleted_at <= ?', userId, syncId, updatedAt);
+  });
   return listGoals(userId).find((g: any) => g.id === id) || null;
 }
 
 export function deleteGoal(userId: number, id: number): boolean {
-  const res: any = run('DELETE FROM goals WHERE id = ? AND user_id = ?', id, userId);
-  return Number(res?.changes || 0) > 0;
+  const existing: any = get('SELECT * FROM goals WHERE id = ? AND user_id = ?', id, userId);
+  if (!existing) return false;
+  const syncId = String(existing.sync_id || newGoalSyncId());
+  const tomb: any = get('SELECT deleted_at FROM goal_tombstones WHERE user_id = ? AND sync_id = ?', userId, syncId);
+  const deletedAt = Math.max(nowSec(), Number(existing.updated_at || 0) + 1, Number(tomb?.deleted_at || 0) + 1);
+  let deleted = false;
+  tx(() => {
+    const res: any = run('DELETE FROM goals WHERE id = ? AND user_id = ?', id, userId);
+    deleted = Number(res?.changes || 0) > 0;
+    if (deleted) {
+      run(
+        `INSERT INTO goal_tombstones (user_id, sync_id, deleted_at) VALUES (?, ?, ?)
+         ON CONFLICT(user_id, sync_id) DO UPDATE SET deleted_at = MAX(goal_tombstones.deleted_at, excluded.deleted_at)`,
+        userId, syncId, deletedAt
+      );
+    }
+  });
+  return deleted;
 }

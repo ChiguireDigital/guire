@@ -18,7 +18,7 @@ import {
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
-  ensureCloudCollectionFresh, kickCloudCollectionSync, syncCloudCollection,
+  ensureCloudCollectionFresh, kickCloudCollectionSync, ensureCloudGoalsFresh, kickCloudGoalsSync, ensureCloudSessionsFresh,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -1158,6 +1158,7 @@ app.get('/api/dashboard', async (c) => {
   if (!user.is_demo) enqueueOwnedArt(userId);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
   tickSessionsNow();
+  await ensureCloudSessionsFresh(userId, 10).catch(() => {});
   const kpis = getKpis(userId);
   const monthly = getMonthlySeries(userId);
   const byYear = getAchByYear(userId);
@@ -1182,6 +1183,7 @@ app.get('/api/live', async (c) => {
   const userId = Number(user.id);
   const freshUser = get('SELECT * FROM users WHERE id = ?', userId) || user;
   tickSessionsNow();
+  await ensureCloudSessionsFresh(userId, 15).catch(() => {});
   const recentSessions = getRecentSessions(freshUser);
   if (user.is_demo) {
     return c.json({
@@ -1431,8 +1433,10 @@ app.get('/api/games/:appid/cards', async (c) => {
 app.get('/api/goals', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
-  await ensureCloudCollectionFresh(Number(user.id), 0).catch(() => {});
-  return c.json({ ok: true, goals: listGoals(Number(user.id)) });
+  const userId = Number(user.id);
+  await ensureCloudCollectionFresh(userId, 0).catch(() => {});
+  await ensureCloudGoalsFresh(userId, 0).catch(() => {});
+  return c.json({ ok: true, goals: listGoals(userId) });
 });
 
 app.post('/api/goals', async (c) => {
@@ -1440,8 +1444,10 @@ app.post('/api/goals', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const goal = createGoal(Number(user.id), body);
-    return c.json({ ok: true, goal, goals: listGoals(Number(user.id)) });
+    const userId = Number(user.id);
+    const goal = createGoal(userId, body);
+    kickCloudGoalsSync(userId);
+    return c.json({ ok: true, goal, goals: listGoals(userId) });
   } catch (e: any) {
     if (e instanceof GoalError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -1455,8 +1461,10 @@ app.put('/api/goals/:id', async (c) => {
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Goal not found' }, 404);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const goal = updateGoal(Number(user.id), id, body);
-    return c.json({ ok: true, goal, goals: listGoals(Number(user.id)) });
+    const userId = Number(user.id);
+    const goal = updateGoal(userId, id, body);
+    kickCloudGoalsSync(userId);
+    return c.json({ ok: true, goal, goals: listGoals(userId) });
   } catch (e: any) {
     if (e instanceof GoalError) return c.json({ error: e.message }, e.status as any);
     throw e;
@@ -1468,9 +1476,11 @@ app.delete('/api/goals/:id', (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const id = Number(c.req.param('id'));
   if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'Goal not found' }, 404);
-  const deleted = deleteGoal(Number(user.id), id);
+  const userId = Number(user.id);
+  const deleted = deleteGoal(userId, id);
   if (!deleted) return c.json({ error: 'Goal not found' }, 404);
-  return c.json({ ok: true, deleted: true, goals: listGoals(Number(user.id)) });
+  kickCloudGoalsSync(userId);
+  return c.json({ ok: true, deleted: true, goals: listGoals(userId) });
 });
 
 // ---------- personal collection + global catalog (0.14.0) ----------
@@ -1786,6 +1796,7 @@ app.get('/api/profile', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   try {
+    await ensureCloudGoalsFresh(Number(user.id), 15).catch(() => {});
     const data = await getOwnProfileData(user, { limit: c.req.query('limit'), before: c.req.query('before') });
     return c.json(data);
   } catch (e: any) {
@@ -2232,6 +2243,7 @@ app.post('/api/import/apply', async (c) => {
   try {
     const result = applyImport(uid, body);
     if (result.imported > 0) kickCloudCollectionSync(uid);
+    if (result.goalsCreated > 0) kickCloudGoalsSync(uid);
     return c.json({ ...result, entries: listCollection(uid), goals: listGoals(uid) });
   } catch (e: any) {
     if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);

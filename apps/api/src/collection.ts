@@ -637,20 +637,37 @@ async function steamAppDetails(id: number, country: string, lang: string): Promi
   const key = `steamapp:v2:${country}:${lang}:${id}`;
   const cached = cacheGet(key, 24 * 3600);
   if (cached) return cached;
-  const u = new URL('https://store.steampowered.com/api/appdetails');
-  u.searchParams.set('appids', String(id));
-  u.searchParams.set('cc', country);
-  u.searchParams.set('l', steamStoreLang(lang));
-  const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.16)' }, signal: AbortSignal.timeout(8000) });
-  if (!res.ok) throw new Error(`Steam appdetails HTTP ${res.status}`);
-  const data: any = await res.json();
-  const row = data?.[String(id)];
-  if (!row?.success || !row.data) return null;
-  const d = row.data;
+  const primaryCc = /^[A-Za-z]{2}$/.test(String(country || '')) ? String(country).toUpperCase() : 'US';
+  const primaryLang = steamStoreLang(lang);
+  const fetchDetails = async (cc: string, storeLang: string): Promise<any | null> => {
+    const u = new URL('https://store.steampowered.com/api/appdetails');
+    u.searchParams.set('appids', String(id));
+    u.searchParams.set('cc', cc);
+    u.searchParams.set('l', storeLang);
+    const res = await fetch(u.toString(), { headers: { 'user-agent': 'Mozilla/5.0 (compatible; Guire/0.16)' }, signal: AbortSignal.timeout(8000) });
+    if (!res.ok) throw new Error(`Steam appdetails HTTP ${res.status}`);
+    const data: any = await res.json();
+    const row = data?.[String(id)];
+    return row?.success && row.data ? row.data : null;
+  };
+  let d: any = null;
+  let storeCountry = primaryCc;
+  let storeLang = primaryLang;
+  try { d = await fetchDetails(primaryCc, primaryLang); } catch (e) { if (primaryCc === 'US') throw e; }
+  if (!d && primaryCc !== 'US') {
+    // Region-restricted or unlisted store pages (for example Until Dawn in some countries) still have metadata in the US store.
+    d = await fetchDetails('US', 'english');
+    if (d) { storeCountry = 'US'; storeLang = 'english'; }
+  }
+  if (!d) return null;
   let sb: any = null;
   try {
-    const map = await getStoreItems([id], { country, language: steamStoreLang(lang), assets: true, basic: true });
+    const map = await getStoreItems([id], { country: storeCountry, language: storeLang, assets: true, basic: true });
     sb = map?.get(id) || null;
+    if (!sb && storeCountry !== 'US') {
+      const usMap = await getStoreItems([id], { country: 'US', language: 'english', assets: true, basic: true });
+      sb = usMap?.get(id) || null;
+    }
   } catch { /* fall back to appdetails data */ }
   const yearMatch = String(d.release_date?.date || '').match(/\b(19|20)\d{2}\b/);
   const sbCover = sb ? (storeAssetUrl(sb, 'library_capsule') || storeAssetUrl(sb, 'library_capsule_2x')) : null;
@@ -749,6 +766,20 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
           genres: parseJson<string[]>(b.genres, []),
           platforms: ['PC'],
           summary: safeText(b.short_description, 2000),
+          sourceUrl: `https://store.steampowered.com/app/${id}/`,
+        };
+      }
+    }
+    if (!game) {
+      // Reviews shared by friends already carry the game's name/artwork (feed metadata cache), so their
+      // "View review" link keeps working even when Steam appdetails is unavailable in this region.
+      const reviewMeta: any = cacheGet(`reviewgame:v1:${id}`, 30 * 86400);
+      if (reviewMeta?.name) {
+        game = {
+          source: 'steam', sourceId: String(id), steamAppid: id, igdbId: null, name: String(reviewMeta.name),
+          coverImage: safeAssetUrl(reviewMeta.coverImage) || null,
+          headerImage: safeAssetUrl(reviewMeta.headerImage) || steamHeader(id),
+          iconUrl: null, releaseYear: null, genres: [], platforms: ['PC'], summary: '', communityRating: null,
           sourceUrl: `https://store.steampowered.com/app/${id}/`,
         };
       }

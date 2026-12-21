@@ -85,7 +85,7 @@ Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https
 
 - **Sign-in:** Steam OpenID. Güire never sees or stores your password.
 - **Local data:** library, achievements, session, and settings are stored in `%LOCALAPPDATA%\Guire\data`, on your computer.
-- **Sync:** hours by day and game plus your personal collection (Steam completion data, external games, platform, hours, completion dates, notes and legacy fields) are shared between your devices through Güire Cloud, along with your profile Top 5 and all-time favorite and the social features you choose to use (friends' sessions, reviews, challenges). The Steam library itself, achievements, and friends are read from Steam on each device.
+- **Sync:** hours by day and game plus your personal collection (Steam completion data, external games, platform, hours, completion dates, notes and legacy fields), **Metas** (goals, including progress computed from synced completion dates), **recent play sessions**, and your profile Top 5 and all-time favorite are shared between your devices through Güire Cloud, along with the social features you choose to use (friends' sessions, reviews, challenges). The Steam library itself, achievements, and friends are read from Steam on each device; app preferences (language, widget) and supporter status stay local per PC.
 - **Delete account:** **Settings → 06 Session** deletes local and sync data.
 - **Steam:** Güire is not affiliated with Valve or Steam. Steam is a trademark of Valve Corporation. Data and images are displayed per the Steam Web API and the Steam store.
 

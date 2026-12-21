@@ -1,5 +1,5 @@
 import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
-import { syncCloudPlaytime, syncCloudCollection, hasCloudSync } from './cloud.ts';
+import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudSessions, hasCloudSync } from './cloud.ts';
 import { recordCollectionTombstone } from './collection.ts';
 import { getLocalSteamContext } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
@@ -810,6 +810,8 @@ async function runSync(userId: number) {
   setSync(userId, 'running', 97, 'Syncing with the cloud…');
   await syncPlaytimeToCloud(userId, steamid, merge);
   await syncCloudCollection(userId).catch(() => false);
+  await syncCloudGoals(userId).catch(() => false);
+  await syncCloudSessions(userId).catch(() => false);
   await sleep(50);
 }
 
@@ -911,9 +913,11 @@ export async function lightSync(userId: number): Promise<boolean> {
        ON CONFLICT(user_id, date) DO UPDATE SET total_minutes = excluded.total_minutes, game_count = excluded.game_count, achievements_unlocked = excluded.achievements_unlocked, library_value_cents = excluded.library_value_cents`,
       userId, today, Number(totals.minutes || 0), Number(totals.games || 0), Number(achCount?.c || 0), Number(valueRow?.v || 0)
     );
-    // Cloud: merges playtime deltas and the personal collection with other devices.
+    // Cloud: merges playtime deltas, personal collection, goals and recent sessions with other devices.
     await syncPlaytimeToCloud(userId, steamid, merge);
     await syncCloudCollection(userId).catch(() => false);
+    await syncCloudGoals(userId).catch(() => false);
+    await syncCloudSessions(userId).catch(() => false);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
     // Quietly refresh legacy Spanish metadata rows to English (background, does not block this sync).
     queueStaleDetailRefresh(userId);
