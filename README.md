@@ -71,11 +71,14 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.2
+## What's new in 1.2.3
 
-This patch fixes play sessions being cut to 1 minute when Güire restarts or updates while a game is still running.
+This update brings animated Steam profile backgrounds, fixes missing Steam Trading Cards on games whose store page omits the category, and filters out sub-5-minute card-farming sessions from recent activity.
 
-- **Sessions survive restarts and updates:** if Güire closes, restarts or updates while you are playing, the session stays open and keeps counting until you close the game; it is then saved with its real duration and synced across devices. Sessions already capped to 1 minute while the game kept running are resumed automatically, and crash-left sessions with no running game are still bounded to 1 minute.
+- **Animated profile backgrounds:** your Steam animated background (and your friends’) now plays as a muted looping video in Güire, with the static poster as fallback and reduced-motion support.
+- **Steam Trading Cards fixed:** games like METAL GEAR SOLID 3: Snake Eater - Master Collection Version now show their full card set even when Steam’s store categories omit “Steam Trading Cards”.
+- **Recent sessions minimum 5 minutes:** completed sessions under 5 minutes no longer appear in your recent sessions or your friends’ recent sessions; the game you are currently playing still shows as “Jugando ahora”.
+- **Session recovery from 1.2.2 included:** restarting or updating Güire while playing no longer cuts the session to 1 minute.
 
 It also includes all the 1.2.1 features: cloud sync for goals and recent sessions, Top 5 favorites, CSV review imports and the faster, lighter app.
 
