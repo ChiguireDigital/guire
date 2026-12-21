@@ -18,7 +18,7 @@ import {
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
-  ensureCloudCollectionFresh, kickCloudCollectionSync,
+  ensureCloudCollectionFresh, kickCloudCollectionSync, syncCloudCollection,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -2255,8 +2255,13 @@ app.post('/api/review-import/apply', async (c) => {
   const country = String(pricingOfUser(user).country || user.pricing_country || 'PE').toUpperCase();
   try {
     const result = await applyReviewImport(user, body, lang, country);
-    if (result.externalAdded > 0) kickCloudCollectionSync(uid);
-    return c.json(result);
+    let cloudSynced: boolean | null = null;
+    if (result.externalAdded > 0 && hasCloudSync(uid)) {
+      // Imports must reach the cloud before reporting success, so switching devices keeps the full imported library.
+      cloudSynced = await syncCloudCollection(uid).catch(() => false);
+      if (!cloudSynced) cloudSynced = await syncCloudCollection(uid).catch(() => false);
+    }
+    return c.json({ ...result, cloudSynced });
   } catch (e: any) {
     if (e instanceof TransferError) return c.json({ error: e.message }, e.status as any);
     throw e;

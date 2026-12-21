@@ -55,6 +55,7 @@ export default function GamesPage() {
   const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : rawTab === 'export' ? 'export' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
+  const [colReady, setColReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [myReviews, setMyReviews] = useState<MyReviewsState>({ status: 'loading', items: {} });
   const reviewLoadSeq = useRef(0);
@@ -102,7 +103,9 @@ export default function GamesPage() {
 
   useEffect(() => {
     api('/api/games').then((res) => { setData(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
-    api('/api/collection').then((res) => setCol(res)).catch(() => { setCol((c: any) => c || { entries: [], externalCount: 0 }); });
+    api('/api/collection')
+      .then((res) => { setCol(res); setColReady(true); })
+      .catch(() => { setCol((c: any) => c || { entries: [], externalCount: 0 }); setColReady(true); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -407,7 +410,7 @@ export default function GamesPage() {
       {tab === 'export' ? (
         <ReviewImport onEntries={applyEntries} onApplied={() => { void loadMyReviews(); }} onLeave={() => setTab('mine')} />
       ) : tab === 'rush' ? (
-        myReviews.status === 'loading' ? (
+        myReviews.status === 'loading' || !colReady ? (
           <div className="panel rush-state"><Loader text={t('common.loading')} /></div>
         ) : myReviews.status === 'unlinked' ? (
           <div className="panel rush-state"><div className="reviews-note"><Lock size={15} /><span>{t('reviews.unlinked')}</span></div></div>

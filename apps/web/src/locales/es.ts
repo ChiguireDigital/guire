@@ -1064,6 +1064,8 @@ const es: Record<string, string> = {
   'collection.hoursModeCustom': 'Horas personalizadas',
   'collection.customHoursLabel': 'Horas totales',
   'collection.hoursModeHint': 'Usa las horas que cuenta Steam o introduce unas horas personalizadas; se mostrarán como en los juegos externos.',
+  'export.cloudSyncedNote': 'Guardado en la nube: tu importación se sincroniza entre tus dispositivos.',
+  'export.cloudSyncWarning': 'La importación se guardó en este equipo, pero no se pudo sincronizar con la nube. Se reintentará en la próxima sincronización.',
   'profile.viewGame': 'Ver juego',
   'profile.openFriend': 'Abrir el perfil de {name}',
   'profile.openOwn': 'Abrir mi perfil',

@@ -968,3 +968,7 @@ select.entry-input { padding-right: 6px; }
 .entry-hours-option.is-on { border-color: rgba(217, 179, 108, .55); background: rgba(217, 179, 108, .08); color: var(--text); }
 .entry-hours-hint { margin: 0; font-size: 11px; line-height: 1.4; color: var(--faint); }
 @media (max-width: 560px) { .entry-hours-mode.is-custom { grid-template-columns: 1fr; } }
+
+/* 1.2.1-next.6: cloud sync confirmation on import result */
+.export-done-cloud { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--gold-2); }
+.export-cloud-warn { margin-top: 12px; align-items: flex-start; text-align: left; }

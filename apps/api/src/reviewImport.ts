@@ -393,7 +393,25 @@ function targetFromSteamCopy(appid: number, fallbackRaw: RawCatalogGame): Review
   opt.kind = 'external';
   opt.key = optionKey('external', 'steam', String(appid));
   if (!opt.igdbId && fallbackRaw.igdbId) opt.igdbId = fallbackRaw.igdbId;
+  if (opt.releaseYear == null && fallbackRaw.releaseYear != null) opt.releaseYear = fallbackRaw.releaseYear;
   return opt;
+}
+
+function importOptionRank(title: string, opt: ReviewImportTarget): number {
+  if (opt.kind === 'owned' || opt.kind === 'existing') return 0;
+  // Unowned Steam copies are the most likely choice when both Steam copy and IGDB copy exist, so they lead the
+  // option list (and become the default) when their name matches the CSV title; IGDB candidates come next.
+  if (opt.kind === 'external' && opt.source === 'steam' && catalogTitleScore(title, opt.name) >= 60) return 1;
+  if (opt.kind === 'external' && opt.source === 'igdb') return 2;
+  return 3;
+}
+
+/** Stable ordering: owned/existing matches, matching Steam copies, IGDB candidates, other Steam copies. */
+function prioritizeOptions(title: string, options: ReviewImportTarget[]): ReviewImportTarget[] {
+  return options
+    .map((opt, idx) => ({ opt, idx }))
+    .sort((a, b) => (importOptionRank(title, a.opt) - importOptionRank(title, b.opt)) || (a.idx - b.idx))
+    .map((x) => x.opt);
 }
 
 /** Appends catalog candidates for a title (already scored IGDB/Steam store results), mapping hits back to the Steam library or existing external entries. */
@@ -407,7 +425,11 @@ function appendCatalogOptions(ctx: MatchContext, scored: ScoredCatalog, add: (op
       add(targetFromLibrary(ctx.libraryById.get(appid)));
     }
     const addSteamCopy = () => {
-      if (appid && !owned && raw.source === 'igdb') add(targetFromSteamCopy(appid, raw));
+      if (!appid || owned || raw.source !== 'igdb') return;
+      // Existing Steam copies are matched by appid even when the Steam store/localized name differs from the CSV title.
+      const existingSteam = ctx.existingByKey.get(`steam:${appid}:1`);
+      if (existingSteam) add(targetFromEntry(existingSteam));
+      else add(targetFromSteamCopy(appid, raw));
     };
     const exKey = `${raw.source}:${raw.sourceId}:1`;
     const ex = ctx.existingByKey.get(exKey);
@@ -463,12 +485,13 @@ export async function previewReviewImport(user: any, payload: any, lang: string,
         if (queryKey && !pendingMap.has(queryKey)) pendingMap.set(queryKey, row.title);
       }
     }
-    const summary = matchSummaryFor(options, pending);
+    const ordered = prioritizeOptions(row.title, options);
+    const summary = matchSummaryFor(ordered, pending);
     return {
       index: row.index, title: row.title, stars: row.stars, rating: row.rating, review: row.review,
       reviewLength: row.review.length,
       invalidRating: !!row.invalidRating,
-      options, ...summary, queryKey,
+      options: ordered, ...summary, queryKey,
     };
   });
 
@@ -521,7 +544,7 @@ export async function searchReviewImportCatalog(user: any, payload: any, lang: s
     const scored = resolveCatalogMatches(it.title, primary.results, fallbackResults);
     const { options, add } = makeOptions();
     appendCatalogOptions(ctx, scored, add);
-    return { key: it.key, targets: options, incomplete };
+    return { key: it.key, targets: prioritizeOptions(it.title, options), incomplete };
   });
   const results: Record<string, { targets: ReviewImportTarget[]; incomplete: boolean }> = {};
   for (const r of searched) if (r) results[r.key] = { targets: r.targets, incomplete: !!r.incomplete };

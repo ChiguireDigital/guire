@@ -243,7 +243,8 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
       body: JSON.stringify({ entries, tombstones }),
-      signal: AbortSignal.timeout(8000),
+      // Large imports can carry hundreds of entries; give the Worker enough time to persist and merge them.
+      signal: AbortSignal.timeout(25000),
     });
     if (res.status === 401) {
       run('DELETE FROM cloud_sync WHERE user_id = ?', userId);

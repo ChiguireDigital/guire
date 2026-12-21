@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { AlertCircle, Check, FileUp, Loader2, RefreshCw, Star } from 'lucide-react';
+import { AlertCircle, Check, Cloud, FileUp, Loader2, RefreshCw, Star } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { fmtRating } from '../format';
@@ -300,6 +300,14 @@ export default function ReviewImport({ onEntries, onApplied, onLeave }: {
         />
         {Number(result.unchanged || 0) > 0 && <p className="export-done-note">{t('export.doneUnchanged', { n: Number(result.unchanged) })}</p>}
         {Number(result.duplicates || 0) > 0 && <p className="export-done-note export-done-dupes">{t('export.doneDuplicates', { n: Number(result.duplicates) })}</p>}
+        {result.cloudSynced === true && (
+          <p className="export-done-note export-done-cloud"><Cloud size={12} /> {t('export.cloudSyncedNote')}</p>
+        )}
+        {result.cloudSynced === false && (
+          <div className="alert warn export-cloud-warn" role="alert">
+            <AlertCircle size={14} /><span>{t('export.cloudSyncWarning')}</span>
+          </div>
+        )}
         {errors.length > 0 && (
           <div className="alert warn export-done-errors" role="alert">
             <AlertCircle size={14} />
