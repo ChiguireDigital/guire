@@ -413,6 +413,8 @@ function getRecentSessions(user: any) {
       };
     });
   }
+  // Recent sessions only list completed plays of at least 5 minutes (filters out card-farming
+  // 1-minute bursts); the currently active session stays visible for the "playing now" card.
   const rows = all(
     `SELECT ds.id, ds.appid, ds.game_name, ds.started_at, ds.ended_at, ds.minutes,
             g.name AS g_name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image,
@@ -420,7 +422,9 @@ function getRecentSessions(user: any) {
      FROM desktop_sessions ds
      LEFT JOIN games g ON g.appid = ds.appid
      LEFT JOIN user_games ug ON ug.user_id = ds.user_id AND ug.appid = ds.appid
-     WHERE ds.user_id = ? ORDER BY ds.started_at DESC LIMIT 8`, userId
+     WHERE ds.user_id = ?
+       AND (ds.ended_at IS NULL OR COALESCE(ds.minutes, (ds.ended_at - ds.started_at) / 60.0) >= 5)
+     ORDER BY ds.started_at DESC LIMIT 8`, userId
   );
   return rows.map((r: any) => {
     const active = r.ended_at == null;
@@ -443,18 +447,31 @@ const STEAM_LANG: Record<string, string> = { es: 'spanish', en: 'english', pt: '
 
 /** Steam Trading Cards section for game detail (owned + missing cards with images). */
 const cardFetches = new Map<string, Promise<any>>();
+const TRADING_CARDS_TTL = 6 * 3600;
+
+function tradingCardsCacheKeys(user: any, appid: number, uiLang: string) {
+  const steamLang = STEAM_LANG[uiLang] || 'english';
+  const cacheKey = `steamcards:${user.steamid64}:${appid}:${steamLang}`;
+  return { cacheKey, noneKey: `${cacheKey}:none` };
+}
 
 function fetchTradingCards(user: any, appid: number, uiLang: string): Promise<any> {
   const steamLang = STEAM_LANG[uiLang] || 'english';
   const inflightKey = `${user.steamid64}:${appid}:${steamLang}`;
   const prev = cardFetches.get(inflightKey);
   if (prev) return prev;
-  const cacheKey = `steamcards:${inflightKey}`;
+  const { cacheKey, noneKey } = tradingCardsCacheKeys(user, appid, uiLang);
   const task = (async () => {
-    let cards: any = cacheGet(cacheKey, 6 * 3600);
-    if (!cards) {
-      cards = await getTradingCards(String(user.steamid64), appid, steamLang).catch(() => null);
-      if (cards) cacheSet(cacheKey, cards);
+    let cards: any = cacheGet(cacheKey, TRADING_CARDS_TTL);
+    if (cards) return cards;
+    if (cacheGet(noneKey, TRADING_CARDS_TTL)) return null;
+    cards = await getTradingCards(String(user.steamid64), appid, steamLang).catch(() => null);
+    if (cards) {
+      cacheSet(cacheKey, cards);
+      try { run('DELETE FROM app_cache WHERE key = ?', noneKey); } catch { /* noop */ }
+    } else {
+      // Remember games without a card set briefly so detail pages do not re-query Steam on every open.
+      cacheSet(noneKey, { none: true });
     }
     return cards || null;
   })().finally(() => { cardFetches.delete(inflightKey); });
@@ -464,20 +481,27 @@ function fetchTradingCards(user: any, appid: number, uiLang: string): Promise<an
 
 /**
  * Steam Trading Cards section for game detail (owned + missing cards with images).
- * When `wait` is false (default) only the 6 h cache is used and a miss is fetched in the background,
- * so opening a game never blocks on the Steam Community page; /api/games/:appid/cards awaits it.
+ * The Steam store does not always list the "Steam Trading Cards" category even when the game has a
+ * card set (for example appid 2131650), so a missing category is not treated as "no cards":
+ * /api/games/:appid/cards always probes the Steam Community gamecards page (cached positive and
+ * negative results) and the detail page asks for it lazily after painting.
+ * When `wait` is false (default) only the cache is used; known card games warm it in the background.
  */
 async function loadTradingCards(user: any, appid: number, categories: string[], uiLang: string, wait = false) {
   if (user.is_demo) {
     const cards = getDemoTradingCards(appid);
     return { hasCards: !!cards, cards: cards || null };
   }
-  if (!hasTradingCards(categories)) return { hasCards: false, cards: null };
-  const steamLang = STEAM_LANG[uiLang] || 'english';
-  const cacheKey = `steamcards:${user.steamid64}:${appid}:${steamLang}`;
-  const cached: any = cacheGet(cacheKey, 6 * 3600);
+  const { cacheKey, noneKey } = tradingCardsCacheKeys(user, appid, uiLang);
+  const cached: any = cacheGet(cacheKey, TRADING_CARDS_TTL);
   if (cached) return { hasCards: true, cards: cached };
-  if (wait) return { hasCards: true, cards: await fetchTradingCards(user, appid, uiLang) };
+  if (cacheGet(noneKey, TRADING_CARDS_TTL)) return { hasCards: false, cards: null };
+  const hint = hasTradingCards(categories);
+  if (wait) {
+    const cards = await fetchTradingCards(user, appid, uiLang);
+    return { hasCards: !!cards, cards: cards || null };
+  }
+  if (!hint) return { hasCards: false, cards: null };
   void fetchTradingCards(user, appid, uiLang);
   return { hasCards: true, cards: null };
 }

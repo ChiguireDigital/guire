@@ -79,7 +79,9 @@ function enrichSession(userId: number, row: any, art: any | null) {
 /** Adds friend names/avatars and official game art (local + StoreBrowse) to a friends-sessions payload. */
 export async function enrichFriendSessions(userId: number, data: any, lang = 'es'): Promise<{ active: any[]; recent: any[] }> {
   const activeRows = Array.isArray(data?.active) ? data.active : [];
-  const recentRows = Array.isArray(data?.recent) ? data.recent : [];
+  // Friends' recent sessions also use the 5-minute minimum (the Worker filters them too; this keeps
+  // older cached payloads from showing 1-minute card-farming sessions).
+  const recentRows = (Array.isArray(data?.recent) ? data.recent : []).filter((r: any) => Number(r?.minutes || 0) >= 5);
   const appids = [...new Set([...activeRows, ...recentRows].map((r) => Number(r.appid)).filter((id) => Number.isFinite(id) && id > 0))];
   const artMap = new Map<number, any>();
   await Promise.all(appids.map(async (id) => { artMap.set(id, await resolveGameArt(id, lang).catch(() => null)); }));

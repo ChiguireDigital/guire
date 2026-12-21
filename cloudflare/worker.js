@@ -2365,6 +2365,9 @@ async function handleSocialChallengeScreenshot(request, env, challengeId, replyI
 }
 
 // ---- Presence & friends' recent sessions ----
+// Recent sessions (own and friends) only show completed plays of at least 5 minutes.
+const MIN_RECENT_SESSION_MINUTES = 5;
+
 async function handleSocialPresence(request, env) {
   if (request.method !== 'POST') return err('Method not allowed', 405);
   const me = await authUser(request, env);
@@ -2399,17 +2402,20 @@ async function handleSocialPresence(request, env) {
     const start = Math.min(startedAt, endedAt);
     const mins = cleanInt(body.minutes, 1, 1440) || Math.max(1, Math.round((endedAt - start) / 60));
     const gameName = String(body.gameName || prev?.game_name || `App ${appid}`).trim().slice(0, 200) || `App ${appid}`;
-    await env.DB.batch([
-      env.DB.prepare(
+    const stmts = [];
+    // Recent sessions only keep completed plays of at least 5 minutes (no 1-minute card-farming bursts).
+    if (mins >= MIN_RECENT_SESSION_MINUTES) {
+      stmts.push(env.DB.prepare(
         `INSERT INTO social_sessions (steamid, appid, started_at, game_name, ended_at, minutes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(steamid, appid, started_at) DO UPDATE SET game_name = excluded.game_name, ended_at = excluded.ended_at,
            minutes = excluded.minutes, updated_at = excluded.updated_at`
-      ).bind(me, appid, start, gameName, endedAt, mins, now),
-      env.DB.prepare(
-        `INSERT INTO presence (steamid, active, appid, game_name, started_at, updated_at) VALUES (?, 0, ?, ?, ?, ?)
-         ON CONFLICT(steamid) DO UPDATE SET active = 0, updated_at = excluded.updated_at`
-      ).bind(me, appid, gameName, start, now),
-    ]);
+      ).bind(me, appid, start, gameName, endedAt, mins, now));
+    }
+    stmts.push(env.DB.prepare(
+      `INSERT INTO presence (steamid, active, appid, game_name, started_at, updated_at) VALUES (?, 0, ?, ?, ?, ?)
+       ON CONFLICT(steamid) DO UPDATE SET active = 0, updated_at = excluded.updated_at`
+    ).bind(me, appid, gameName, start, now));
+    await env.DB.batch(stmts);
     return json({ ok: true });
   }
   await env.DB.prepare(
@@ -2434,9 +2440,9 @@ async function collectFriendsSessions(env, me) {
     ).bind(now - 150, friendJson).all(),
     env.DB.prepare(
       `SELECT steamid, appid, game_name, started_at, ended_at, minutes FROM social_sessions
-       WHERE ended_at >= ? AND steamid IN (SELECT value FROM json_each(?))
+       WHERE ended_at >= ? AND minutes >= ? AND steamid IN (SELECT value FROM json_each(?))
        ORDER BY ended_at DESC LIMIT 80`
-    ).bind(now - 7 * 86400, friendJson).all(),
+    ).bind(now - 7 * 86400, MIN_RECENT_SESSION_MINUTES, friendJson).all(),
   ]);
   const activeRows = activeRes.results || [];
   const recentRows = recentRes.results || [];
@@ -2767,7 +2773,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.20' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.21' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);

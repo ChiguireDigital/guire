@@ -130,14 +130,16 @@ export default function GameDetail() {
   }, [appid, lang]);
 
   // Trading cards are not awaited when opening the page (the Steam Community page can take seconds);
-  // they load in a second lightweight request once the detail is already visible.
+  // they load in a second lightweight request once the detail is already visible. The request also
+  // runs when the Steam store omits the "Steam Trading Cards" category, because some games still
+  // have a card set; the server caches both positive and negative results.
   useEffect(() => {
-    if (!d?.game?.hasTradingCards || cards) return;
+    if (!d?.game || cards) return;
     const key = `${appid}:${lang}`;
     if (cardsTried.current === key) return;
     cardsTried.current = key;
     let alive = true;
-    setCardsLoading(true);
+    if (d.game.hasTradingCards) setCardsLoading(true);
     api(`/api/games/${appid}/cards?lang=${lang}`, { fresh: true })
       .then((res: any) => { if (alive && res?.cards) setCards(res.cards); })
       .catch(() => { /* keep the unavailable state */ })
@@ -243,7 +245,7 @@ export default function GameDetail() {
               )}
               {(g.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
               {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
-              {g.hasTradingCards && (
+              {(g.hasTradingCards || tcards) && (
                 <a className="tag gold trading-tag" href={`https://steamcommunity.com/app/${g.appid}/tradingcards/`} target="_blank" rel="noreferrer" onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/tradingcards/`, e)}>
                   {t('detail.tradingCards')} <ExternalLink size={10} />
                 </a>
@@ -405,7 +407,7 @@ export default function GameDetail() {
       </div>
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
-      {g.hasTradingCards && (
+      {(g.hasTradingCards || tcards) && (
         <section className="panel cards-panel">
           <div className="panel-head cards-head">
             <div>
