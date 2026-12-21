@@ -7,6 +7,17 @@ All notable changes to Güire are documented in this file. The format follows [K
 ### Planned (not implemented yet)
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
+## [1.2.4] - 2026-12-21
+
+Patch release: clearer and safer CSV review imports, and Ko-fi as the only support method.
+
+### Fixed
+
+- **Review CSV through Settings → Import CSV / JSON redirected to Mis juegos → Importar reseñas (`transfer.ts`, `ImportModal.tsx`, `Games.tsx`, locales es/en/pt/fr/de):** pure review-format CSVs (`juego, estrellas, reseña, url`, no collection columns, not a Güire export) now return `reviewCsv: true` from `/api/import/preview` without catalog searches or writes; the import modal shows a notice, hides the apply button and offers **Ir a Importar reseñas** (opens `/juegos?tab=import`). Mixed collection CSVs that also carry stars/review keep importing collection data and show a notice that stars/reviews are not published from there. `estrellas` and `valoracion` are accepted as rating aliases in `transfer.ts` (stars × 2, 4.5★ → 9).
+- **“Exportar juegos” renamed to “Importar reseñas” (`Games.tsx`, locales es/en/pt/fr/de, README, docs/GUIA.md):** the fourth tab of Mis juegos is an importer that publishes public reviews; `?tab=import` is accepted as an alias and `?tab=export` still works.
+- **Support modal is Ko-fi only (`index.ts`, `store.tsx`, `Settings.tsx`, `worker.js`, `.dev.vars.example`, `cloudflare/README.md`, `docs/GUIA.md`, `docs/MVP.md`, `scripts/smoke-09.mjs`, `scripts/shots.mjs`):** removed the legacy Yape/Plin/PayPal code paths and docs; `/api/support/info` and Worker `/config` return only `name`, `kofi`, `configured`. Production D1 already had only Ko-fi configured.
+- **Verification:** `npm run build` clean; `import-settings-fix-test.mjs` **15/15** (API + Playwright UI: review CSV detected and redirected with no rows, mixed CSV parses `estrellas` → 9 + review, Güire CSV export and JSON backup still preview normally, tab renamed, `?tab=import`/`?tab=export` aliases, 0 console errors).
+
 ## [1.2.3] - 2026-12-21
 
 Minor release: animated Steam profile backgrounds, Steam Trading Cards shown even when the store omits the category, and a 5-minute minimum for recent sessions (yours and friends’).

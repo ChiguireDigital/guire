@@ -2770,7 +2770,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.21' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.22' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);

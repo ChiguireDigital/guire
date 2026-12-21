@@ -71,14 +71,15 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.3
+## What's new in 1.2.4
 
-This update brings animated Steam profile backgrounds, fixes missing Steam Trading Cards on games whose store page omits the category, and filters out sub-5-minute card-farming sessions from recent activity.
+This patch fixes CSV review imports, makes both importers clear about what they do, and leaves Ko-fi as the only support method.
 
-- **Animated profile backgrounds:** your Steam animated background (and your friends’) now plays as a muted looping video in Güire, with the static poster as fallback and reduced-motion support.
-- **Steam Trading Cards fixed:** games like METAL GEAR SOLID 3: Snake Eater - Master Collection Version now show their full card set even when Steam’s store categories omit “Steam Trading Cards”.
-- **Recent sessions minimum 5 minutes:** completed sessions under 5 minutes no longer appear in your recent sessions or your friends’ recent sessions; the game you are currently playing still shows as “Jugando ahora”.
-- **Session recovery from 1.2.2 included:** restarting or updating Güire while playing no longer cuts the session to 1 minute.
+- **Importar reseñas (antes “Exportar juegos”):** the fourth tab in **Mis juegos** is now called **Importar reseñas** — it imports and publishes your reviews (stars × 2 → 1–10: 5★ → 10, 4.5★ → 9) on your Steam library games or as external games. Old links keep working.
+- **Settings → Import CSV / JSON no longer loses stars or reviews:** uploading a review CSV (`juego, estrellas, reseña, url`) there now shows a notice and an **Ir a Importar reseñas** button that takes you to **Mis juegos → Importar reseñas**; nothing is stored in hidden fields. Mixed collection CSVs still import and warn that stars/reviews are not published from there. Güire JSON backups and CSV exports restore as before, and `estrellas` is accepted as a rating column.
+- **Support: Ko-fi only:** legacy Yape/Plin/PayPal leftovers were removed; the support modal shows only Ko-fi.
+
+It also includes everything from 1.2.3: animated Steam profile backgrounds, the Steam Trading Cards fix, the 5-minute minimum for recent sessions and the 1.2.2 session recovery fix.
 
 It also includes all the 1.2.1 features: cloud sync for goals and recent sessions, Top 5 favorites, CSV review imports and the faster, lighter app.
 
