@@ -3,7 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Check, Image as ImageIcon, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 
-export type CoverValue = { url: string; zoom: number; x: number; y: number };
+export type CoverValue = { url: string; zoom: number; x: number; y: number; video?: string | null };
 export type HeroKpi = { key?: string; k: string; value: ReactNode; sub?: ReactNode };
 
 function clamp(v: number, min: number, max: number): number {
@@ -36,11 +36,23 @@ export default function ProfileHero({
   const [box, setBox] = useState({ w: 0, h: 0 });
   const [nat, setNat] = useState({ w: 0, h: 0 });
   const [imgErr, setImgErr] = useState(false);
+  const [videoErr, setVideoErr] = useState(false);
+  const [reduceMotion, setReduceMotion] = useState(false);
 
-  const saved: CoverValue | null = cover?.url ? { url: cover.url, zoom: Number(cover.zoom) || 1, x: Number(cover.x) || 0, y: Number(cover.y) || 0 } : null;
+  const saved: CoverValue | null = cover?.url
+    ? { url: cover.url, zoom: Number(cover.zoom) || 1, x: Number(cover.x) || 0, y: Number(cover.y) || 0, video: cover.video ?? null }
+    : null;
   const view = editing && draft ? draft : saved;
 
-  useEffect(() => { setImgErr(false); setNat({ w: 0, h: 0 }); }, [view?.url]);
+  useEffect(() => { setImgErr(false); setVideoErr(false); setNat({ w: 0, h: 0 }); }, [view?.url, view?.video]);
+  useEffect(() => {
+    const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+    if (!mq) return;
+    const apply = () => setReduceMotion(!!mq.matches);
+    apply();
+    try { mq.addEventListener('change', apply); return () => mq.removeEventListener('change', apply); }
+    catch { return; }
+  }, []);
   useEffect(() => {
     const el = coverRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -140,6 +152,9 @@ export default function ProfileHero({
   }
 
   const initial = String(profile.name || '?').trim().slice(0, 1).toUpperCase() || '?';
+  // Animated Steam backgrounds play as a muted looping video with the same pan/zoom framing as the
+  // poster image; reduced-motion users and video errors fall back to the static poster.
+  const showVideo = !!view?.video && !reduceMotion && !videoErr;
   return (
     <>
       <section className={`prof-hero${editing ? ' is-editing' : ''}`}>
@@ -153,15 +168,39 @@ export default function ProfileHero({
           onPointerCancel={onPointerUp}
         >
           {view?.url && !imgErr ? (
-            <img
-              className="prof-cover-img"
-              src={view.url}
-              alt=""
-              draggable={false}
-              onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
-              onError={() => setImgErr(true)}
-              style={layout ? { left: `${layout.left}px`, top: `${layout.top}px`, width: `${layout.width}px`, height: `${layout.height}px` } : undefined}
-            />
+            showVideo ? (
+              <video
+                key={view.video || 'video'}
+                ref={(el) => { if (el) el.muted = true; }}
+                className="prof-cover-img prof-cover-video"
+                src={view.video || undefined}
+                poster={view.url}
+                autoPlay
+                muted
+                loop
+                playsInline
+                preload="metadata"
+                disablePictureInPicture
+                aria-hidden="true"
+                draggable={false}
+                onLoadedMetadata={(e) => {
+                  const v = e.currentTarget;
+                  if (v.videoWidth > 0 && v.videoHeight > 0) setNat({ w: v.videoWidth, h: v.videoHeight });
+                }}
+                onError={() => setVideoErr(true)}
+                style={layout ? { left: `${layout.left}px`, top: `${layout.top}px`, width: `${layout.width}px`, height: `${layout.height}px` } : undefined}
+              />
+            ) : (
+              <img
+                className="prof-cover-img"
+                src={view.url}
+                alt=""
+                draggable={false}
+                onLoad={(e) => setNat({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
+                onError={() => setImgErr(true)}
+                style={layout ? { left: `${layout.left}px`, top: `${layout.top}px`, width: `${layout.width}px`, height: `${layout.height}px` } : undefined}
+              />
+            )
           ) : (
             <div className="prof-cover-fallback" aria-hidden="true" />
           )}

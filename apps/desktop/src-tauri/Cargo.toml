@@ -1,6 +1,6 @@
 [package]
 name = "guire"
-version = "1.2.3-next.1"
+version = "1.2.3-next.2"
 description = "Güire — Steam playtime, achievements and library"
 authors = ["Chigüire"]
 license = "GPL-3.0-only"

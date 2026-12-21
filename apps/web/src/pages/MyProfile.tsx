@@ -87,7 +87,7 @@ export default function MyProfile() {
     try {
       const res = await api<any>('/api/profile/cover', { method: 'PUT', body: { coverUrl: cover.url, zoom: cover.zoom, x: cover.x, y: cover.y } });
       const saved = { ...cover, ...(res?.cover || {}) };
-      setData((d: any) => (d ? { ...d, cover: { url: saved.url, zoom: saved.zoom, x: saved.x, y: saved.y, saved: true } } : d));
+      setData((d: any) => (d ? { ...d, cover: { url: saved.url, video: d.cover?.video ?? null, zoom: saved.zoom, x: saved.x, y: saved.y, saved: true } } : d));
       toast(t('profile.coverSaved'), 'ok');
     } catch (e: any) {
       toast(e?.message || t('profile.coverError'), 'err');

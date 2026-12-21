@@ -100,18 +100,9 @@ export function sanitizeSteamAssetUrl(value: any): string | null {
   }
 }
 
-/** Extracts the public Steam profile background (animated poster or static profile background image). */
-export function extractSteamProfileBackground(html: string): string | null {
-  const source = String(html || '');
-  const clean = (raw: any): string | null => {
-    const s = String(raw || '').replace(/&amp;/g, '&').replace(/\\\//g, '/').trim().replace(/^['"]|['"]$/g, '');
-    return sanitizeSteamAssetUrl(s);
-  };
-  const animated = source.match(/<div[^>]*class="[^"]*\bprofile_animated_background\b[^"]*"[^>]*>[\s\S]{0,1200}?<video[^>]*\bposter="([^"]+)"/i);
-  if (animated) {
-    const u = clean(animated[1]);
-    if (u) return u;
-  }
+export type SteamProfileBackground = { url: string | null; video: string | null };
+
+function extractStaticSteamBackground(source: string, clean: (raw: any) => string | null): string | null {
   const inlineUrls: string[] = [];
   for (const m of source.matchAll(/background-image\s*:\s*url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi)) inlineUrls.push(m[2]);
   for (const raw of inlineUrls) {
@@ -134,24 +125,73 @@ export function extractSteamProfileBackground(html: string): string | null {
 }
 
 /**
- * Public Steam profile background URL with local cache. v2 invalidates old 12 h entries and keeps
- * a short cache (15 min by default); profile page loads pass force=true so Steam background
- * changes appear as soon as the profile is opened again.
+ * Extracts the public Steam profile background: static image URL + optional animated background
+ * video (WebM/MP4 from the profile_animated_background <video>). The poster image stays as the
+ * immediate/fallback image.
  */
-const profileBgInflight = new Map<string, Promise<string | null>>();
+export function extractSteamProfileBackgroundInfo(html: string): SteamProfileBackground {
+  const source = String(html || '');
+  const clean = (raw: any): string | null => {
+    const s = String(raw || '').replace(/&amp;/g, '&').replace(/\\\//g, '/').trim().replace(/^['"]|['"]$/g, '');
+    return sanitizeSteamAssetUrl(s);
+  };
+  const pickVideo = (urls: string[]): string | null => {
+    const valid = urls.map((u) => clean(u)).filter((u): u is string => !!u);
+    return valid.find((u) => /\.webm(\?|#|$)/i.test(u)) || valid.find((u) => /\.mp4(\?|#|$)/i.test(u)) || valid[0] || null;
+  };
+  const animIdx = source.search(/<div[^>]*class="[^"]*\bprofile_animated_background\b[^"]*"[^>]*>/i);
+  if (animIdx >= 0) {
+    const block = source.slice(animIdx, animIdx + 6000);
+    const videoMatch = block.match(/<video\b[^>]*>[\s\S]*?<\/video>/i);
+    if (videoMatch) {
+      const tag = videoMatch[0];
+      const posterMatch = tag.match(/\bposter="([^"]+)"/i);
+      const poster = posterMatch ? clean(posterMatch[1]) : null;
+      const sources: string[] = [];
+      for (const m of tag.matchAll(/<source\b[^>]*\bsrc="([^"]+)"/gi)) sources.push(m[1]);
+      const direct = tag.match(/<video\b[^>]*\bsrc="([^"]+)"/i);
+      if (direct) sources.push(direct[1]);
+      const video = pickVideo(sources);
+      if (poster || video) {
+        return { url: poster || extractStaticSteamBackground(source, clean), video };
+      }
+    }
+  }
+  return { url: extractStaticSteamBackground(source, clean), video: null };
+}
 
-export async function getSteamProfileBackground(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<string | null> {
-  if (!validSteamId(steamid)) return null;
-  const key = `profilebg:v2:${steamid}`;
+/** Backwards-compatible helper: returns only the image URL (poster for animated backgrounds). */
+export function extractSteamProfileBackground(html: string): string | null {
+  return extractSteamProfileBackgroundInfo(html).url;
+}
+
+/**
+ * Public Steam profile background (image + optional animated video) with local cache. v3 stores the
+ * video URL too; a short cache (15 min by default) is used and profile page loads pass force=true so
+ * background changes appear as soon as the profile is opened again.
+ */
+const profileBgInflight = new Map<string, Promise<SteamProfileBackground>>();
+const EMPTY_PROFILE_BG: SteamProfileBackground = { url: null, video: null };
+
+function profileBgFromCache(cached: any): SteamProfileBackground {
+  return {
+    url: cached?.url ? String(cached.url) : null,
+    video: cached?.video ? String(cached.video) : null,
+  };
+}
+
+export async function getSteamProfileBackgroundInfo(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<SteamProfileBackground> {
+  if (!validSteamId(steamid)) return EMPTY_PROFILE_BG;
+  const key = `profilebg:v3:${steamid}`;
   const maxAge = opts.maxAgeSec ?? 15 * 60;
   const cached = cacheGet(key, 30 * 86400);
   const age = cached ? nowSec() - Number(cached.fetchedAt || 0) : Infinity;
-  const cachedUrl = cached?.url ? String(cached.url) : null;
-  const fetchNow = (): Promise<string | null> => {
+  const cachedBg = profileBgFromCache(cached);
+  const fetchNow = (): Promise<SteamProfileBackground> => {
     const prev = profileBgInflight.get(steamid);
     if (prev) return prev;
     const task = (async () => {
-      let url: string | null = null;
+      let info: SteamProfileBackground = EMPTY_PROFILE_BG;
       let fetched = false;
       try {
         const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
@@ -160,30 +200,34 @@ export async function getSteamProfileBackground(steamid: string, opts: { force?:
         });
         if (res.ok) {
           fetched = true;
-          url = extractSteamProfileBackground(await res.text());
+          info = extractSteamProfileBackgroundInfo(await res.text());
         }
       } catch { /* fall back to last known cover */ }
       if (fetched) {
-        cacheSet(key, { url: url || '', fetchedAt: nowSec() });
-        return url;
+        cacheSet(key, { url: info.url || '', video: info.video || '', fetchedAt: nowSec() });
+        return info;
       }
-      return cachedUrl;
+      return cachedBg;
     })().finally(() => profileBgInflight.delete(steamid));
     profileBgInflight.set(steamid, task);
     return task;
   };
   if (cached && !opts.force && age <= maxAge) {
-    if (cachedUrl) return cachedUrl;
-    if (age <= 600) return null;
+    if (cachedBg.url || cachedBg.video) return cachedBg;
+    if (age <= 600) return EMPTY_PROFILE_BG;
   }
   // Stale-while-revalidate: a cached background is returned instantly and refreshed in the background
   // (opening the profile never waits on steamcommunity.com). Only the very first fetch awaits.
-  if (cachedUrl) {
+  if (cachedBg.url || cachedBg.video) {
     void fetchNow().catch(() => null);
-    return cachedUrl;
+    return cachedBg;
   }
-  if (cached && age <= 600) return null;
+  if (cached && age <= 600) return EMPTY_PROFILE_BG;
   return await fetchNow();
+}
+
+export async function getSteamProfileBackground(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<string | null> {
+  return (await getSteamProfileBackgroundInfo(steamid, opts)).url;
 }
 
 type ReviewGameMeta = { name: string; headerImage: string; coverImage: string | null };
@@ -288,22 +332,24 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
   });
 }
 
-function effectiveCover(saved: any, steamBackground: string | null): any | null {
+function effectiveCover(saved: any, steamBackground: string | null, steamVideo: string | null = null): any | null {
   // The saved Cloud row stores the user's framing (zoom/pan) and the last cover URL. Prefer the
   // fresh Steam background URL so a changed Steam background is shown immediately, while keeping
   // the saved framing on top of it. Fall back to the saved URL only if no current background is known.
   const url = steamBackground || (saved?.url ? String(saved.url) : null);
   if (!url) return null;
+  // Animated background video from the current Steam profile (only when the live Steam background is known).
+  const video = steamBackground ? (steamVideo || null) : null;
   if (saved?.url) {
     return {
-      url,
+      url, video,
       zoom: Math.round(clampNum(saved.zoom, 1, 2.5, 1) * 1000) / 1000,
       x: Math.round(clampNum(saved.x, -1, 1, 0) * 1000) / 1000,
       y: Math.round(clampNum(saved.y, -1, 1, 0) * 1000) / 1000,
       saved: true,
     };
   }
-  return { url, zoom: 1, x: 0, y: 0, saved: false };
+  return { url, video, zoom: 1, x: 0, y: 0, saved: false };
 }
 
 function cleanReadPaging(limitRaw: any, beforeRaw: any): { limit: number; before: number } {
@@ -438,7 +484,8 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
   const steamid = String(user.steamid64 || '');
   const { limit, before } = cleanReadPaging(opts.limit ?? 20, opts.before);
   const { cloud, cloudError } = await loadOwnCloudProfile(userId, steamid, limit, before);
-  const steamBg = await getSteamProfileBackground(steamid, { force: !opts.before });
+  const steamBgInfo = await getSteamProfileBackgroundInfo(steamid, { force: !opts.before });
+  const steamBg = steamBgInfo.url;
   if (cloud.cover?.url && steamBg && String(cloud.cover.url) !== steamBg) {
     // Steam background changed: keep the saved framing (zoom/x/y) and point the Cloud cover row at
     // the new background so friends get it too without waiting for a manual re-save.
@@ -454,7 +501,7 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
       }
     } catch { /* display still uses the fresh background below */ }
   }
-  const cover = effectiveCover(cloud.cover, steamBg);
+  const cover = effectiveCover(cloud.cover, steamBg, steamBgInfo.video);
   const cloudFavorites = cloud.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : null;
   const favorites = cloudFavorites ? (applyCloudFavorites(userId, cloudFavorites) || loadLocalFavorites(userId)) : loadLocalFavorites(userId);
   const [reviews, lib, topRows, goal] = await Promise.all([
@@ -582,17 +629,17 @@ export async function getFriendProfileData(user: any, friendSteamid: string, opt
       return { linked: true, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null, error: cloudErrorMessage(res), status: res.status };
     })
     : Promise.resolve(cloud);
-  const [cloudRes, common, steamBg] = await Promise.all([
+  const [cloudRes, common, steamBgInfo] = await Promise.all([
     cloudPromise,
     loadFriendCommon(userId, friendSteamid).catch(() => ({ private: true, count: null, hours: null, games: [], fetchedAt: nowSec() } as FriendCommon)),
-    getSteamProfileBackground(friendSteamid, { force: !opts.before }),
+    getSteamProfileBackgroundInfo(friendSteamid, { force: !opts.before }),
   ]);
   cloud = cloudRes;
   if (cloud.error) {
     cloudError = cloud.error;
     if (cloud.status === 403 || cloud.status === 401) throw new ProfileError(cloud.error, cloud.status);
   }
-  const cover = effectiveCover(cloud.cover, steamBg);
+  const cover = effectiveCover(cloud.cover, steamBgInfo.url, steamBgInfo.video);
   const reviews = await enrichReviews(cloud.reviews, userId, mySteamid);
   const cp = cloud.profile || {};
   return {

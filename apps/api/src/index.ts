@@ -58,7 +58,7 @@ const CSP = [
   "img-src 'self' data: blob: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net https://images.igdb.com https://flagcdn.com",
   "font-src 'self' data:",
   "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
-  "media-src 'none'",
+  "media-src https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net",
   "object-src 'none'",
   "frame-src 'none'",
   "frame-ancestors 'none'",
