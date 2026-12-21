@@ -2360,13 +2360,10 @@ app.get('/api/challenges/:id/replies/:replyId/screenshot', async (c) => {
   return c.body(shot.bytes as any);
 });
 
-// ---------- creator support (donations) ----------
+// ---------- creator support (Ko-fi) ----------
 app.get('/api/support/info', async (c) => {
   const envInfo = {
     name: process.env.DONATE_NAME || '',
-    yape: process.env.DONATE_YAPE || '',
-    plin: process.env.DONATE_PLIN || '',
-    paypal: process.env.DONATE_PAYPAL_URL || '',
     kofi: process.env.DONATE_KOFI_URL || '',
   };
   let raw = { ...envInfo };
@@ -2378,23 +2375,16 @@ app.get('/api/support/info', async (c) => {
         const d = j?.donations || {};
         raw = {
           name: String(d.name || envInfo.name || ''),
-          yape: String(d.yape || envInfo.yape || ''),
-          plin: String(d.plin || envInfo.plin || ''),
-          paypal: String(d.paypal || envInfo.paypal || ''),
           kofi: String(d.kofi || envInfo.kofi || ''),
         };
       }
     } catch { /* use local config if the cloud does not respond */ }
   }
-  const phone = (v: any) => { const s = String(v || '').trim(); return /^[0-9+\s()-]{6,20}$/.test(s) ? s : ''; };
   const info = {
     name: String(raw.name || '').trim().slice(0, 80),
-    yape: phone(raw.yape),
-    plin: phone(raw.plin),
-    paypal: safeExternalUrl(raw.paypal) || '',
     kofi: safeExternalUrl(raw.kofi) || '',
   };
-  return c.json({ ...info, configured: !!(info.yape || info.plin || info.paypal || info.kofi) });
+  return c.json({ ...info, configured: !!info.kofi });
 });
 
 app.post('/api/support/thanks', async (c) => {
@@ -2402,7 +2392,7 @@ app.post('/api/support/thanks', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   const body = await c.req.json().catch(() => ({}));
   const amount = Math.max(0, Math.min(100000, Math.round(Number(body.amountCents || 0))));
-  const method = ['yape', 'plin', 'paypal', 'kofi', 'simulado'].includes(body.method) ? body.method : 'simulado';
+  const method = ['kofi', 'simulado'].includes(body.method) ? body.method : 'simulado';
   tx(() => {
     run('INSERT INTO supports (user_id, amount_cents, method, created_at) VALUES (?, ?, ?, ?)', user.id, amount, method, nowSec());
     run('UPDATE users SET supporter = 1 WHERE id = ?', user.id);

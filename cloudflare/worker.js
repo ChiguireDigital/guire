@@ -337,7 +337,7 @@ async function handleUsage(request, env) {
   return json(await buildUsageSummary(env));
 }
 
-// ---------- public configuration (support methods) ----------
+// ---------- public configuration (Ko-fi support link) ----------
 async function handleConfig(request, env) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
   let stored = {};
@@ -350,12 +350,9 @@ async function handleConfig(request, env) {
   const pick = (a, b) => String(stored?.[a] || b || '').trim();
   const donations = {
     name: pick('name', env.DONATE_NAME),
-    yape: pick('yape', env.DONATE_YAPE),
-    plin: pick('plin', env.DONATE_PLIN),
-    paypal: pick('paypal', env.DONATE_PAYPAL_URL),
     kofi: pick('kofi', env.DONATE_KOFI_URL),
   };
-  donations.configured = !!(donations.yape || donations.plin || donations.paypal || donations.kofi);
+  donations.configured = !!donations.kofi;
   return json({ ok: true, donations });
 }
 

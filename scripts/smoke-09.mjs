@@ -344,14 +344,14 @@ await page.unroute('**/api/feedback');
 await page.waitForTimeout(300);
 
 // ---------- SUPPORT (simulated media to test the interface) ----------
-await page.route('**/api/support/info', (route) => route.fulfill({ json: { name: 'Chigüire', yape: '999888777', plin: '999888777', paypal: 'https://paypal.me/ejemplo', kofi: 'https://ko-fi.com/ejemplo', configured: true } }));
+await page.route('**/api/support/info', (route) => route.fulfill({ json: { name: 'Chigüire', kofi: 'https://ko-fi.com/ejemplo', configured: true } }));
 await page.goto(BASE + '/', { waitUntil: 'networkidle' });
 await page.waitForSelector('text=Tiempo jugado', { timeout: 15000 });
 await page.locator('.side-support').getByRole('button', { name: /Apoyar/i }).click();
 await page.waitForSelector('text=Apoyar a Güire', { timeout: 6000 });
 await page.waitForSelector('.support-methods .support-method-row', { timeout: 6000 });
 const supportModalText = await page.locator('.support-modal').innerText();
-ok('Support: modal lists payment methods (Yape, Plin, PayPal, Ko-fi) without support registration', (await page.locator('.support-method-row').count()) === 4 && /Yape/i.test(supportModalText) && /Plin/i.test(supportModalText) && /PayPal/i.test(supportModalText) && /Ko-fi/i.test(supportModalText) && !/registrar|Ya apoyé|monto de referencia/i.test(supportModalText) && (await page.locator('.support-modal .btn-gold, .support-modal .support-amounts, .support-modal .thanks-box').count()) === 0 && !/sin candados|para siempre/i.test(supportModalText), supportModalText.replace(/\n+/g, ' | ').slice(0, 140));
+ok('Support: modal lists only the Ko-fi link without support registration', (await page.locator('.support-method-row').count()) === 1 && /Ko-fi/i.test(supportModalText) && !/Yape|Plin|PayPal/i.test(supportModalText) && !/registrar|Ya apoyé|monto de referencia/i.test(supportModalText) && (await page.locator('.support-modal .btn-gold, .support-modal .support-amounts, .support-modal .thanks-box').count()) === 0 && !/sin candados|para siempre/i.test(supportModalText), supportModalText.replace(/\n+/g, ' | ').slice(0, 140));
 const supportLink = page.locator('.support-method-row a').last();
 const supportHref = await supportLink.getAttribute('href');
 const popupPromise = ctx.waitForEvent('page', { timeout: 8000 }).catch(() => null);

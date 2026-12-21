@@ -133,21 +133,18 @@ curl.exe -X POST https://guire-cloud.chiguiredigital.workers.dev/admin/set-passw
 
 The endpoint stores the hash, creates `admin_session_secret`, and deletes the bootstrap token. The password can be changed later from the panel itself.
 
-## Configure support methods
+## Configure the Ko-fi support link
 
-Support methods are read from the D1 `config` table and can be changed without rebuilding the app. Run in D1:
+The support link is read from the D1 `config` table and can be changed without rebuilding the app. Run in D1:
 
 ```sql
 INSERT INTO config (k, v) VALUES ('donations', '{
   "name": "Chigüire",
-  "yape": "999999999",
-  "plin": "999999999",
-  "paypal": "https://paypal.me/yourusername",
   "kofi": "https://ko-fi.com/yourusername"
 }') ON CONFLICT(k) DO UPDATE SET v = excluded.v;
 ```
 
-Leave empty any methods you don't use; the app modal shows only those with a value.
+Leave `kofi` empty to hide the support button; the app modal only shows Ko-fi.
 
 ## Read reports via SQL (alternative to the panel)
 
@@ -203,7 +200,7 @@ npx wrangler secret put IGDB_CLIENT_SECRET --config cloudflare/wrangler.jsonc
 | GET | `/social/friends-sessions` | Bearer token - active + recent sessions of Steam friends who use Güire |
 | GET | `/social/live` | Bearer token - `{ friendsSessions: { active, recent }, unread: { incoming, replies, total } }` in one request (live Home polling) |
 | GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
-| GET | `/config` | Public configuration: `{ donations: { name, yape, plin, paypal, kofi, configured } }` |
+| GET | `/config` | Public configuration: `{ donations: { name, kofi, configured } }` |
 | GET | `/updates/latest.json` | Updater manifest mirror (GitHub first, D1 cache on failure; installer URL points to this Worker) |
 | GET | `/updates/download/:version` | Streams `Guire_<version>_x64-setup.exe` from GitHub Releases |
 | POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → stores the report |

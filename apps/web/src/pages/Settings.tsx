@@ -123,9 +123,7 @@ export default function SettingsPage() {
 
   const supportTotal = Number(me.supportTotalCents || 0);
   const cloudLabel = user.isDemo ? '—' : cloud.linked ? t('settings.cloudActive') : cloud.enabled ? t('settings.cloudUnlinked') : t('settings.cloudUnavailable');
-  const supportMethods = supportInfo ? [
-    supportInfo.yape && 'Yape', supportInfo.plin && 'Plin', supportInfo.paypal && 'PayPal', supportInfo.kofi && 'Ko-fi',
-  ].filter(Boolean) as string[] : [];
+  const supportMethods = supportInfo?.kofi ? ['Ko-fi'] : [];
   const supportConfigured = supportMethods.length > 0;
 
   const updateIcon = updatePhase === 'checking' || updatePhase === 'downloading'

@@ -14,9 +14,6 @@ STEAM_API_KEY=your_steam_key_here
 # change it only if you deploy your own Worker (cloudflare/README.md).
 # GUIRE_CLOUD_URL=https://guire-cloud.chiguiredigital.workers.dev
 
-# Optional: donation methods shown in the "Support Güire" modal.
-# DONATE_NAME=Diego Mayora
-# DONATE_YAPE=999999999
-# DONATE_PLIN=999999999
-# DONATE_PAYPAL_URL=https://paypal.me/yourusername
+# Optional: Ko-fi support link shown in the "Support Güire" modal.
+# DONATE_NAME=Chigüire
 # DONATE_KOFI_URL=https://ko-fi.com/yourusername

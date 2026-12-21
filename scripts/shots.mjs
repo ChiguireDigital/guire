@@ -115,7 +115,7 @@ await page.waitForFunction(() => {
   const panel = document.querySelector('.support-panel');
   const btn = panel && panel.querySelector('button');
   if (!btn) return false;
-  return btn.disabled || !!panel.querySelector('.support-chip') || panel.innerText.includes('Yape');
+  return btn.disabled || !!panel.querySelector('.support-chip') || panel.innerText.includes('Ko-fi');
 }, { timeout: 20000 }).catch(() => {});
 await page.waitForTimeout(900);
 await shot('14-ajustes', { fullPage: true });
