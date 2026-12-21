@@ -1513,6 +1513,8 @@ function sanitizeAssetUrl(value, max = 500) {
   } catch { return null; }
 }
 
+// Manual clients cap public reviews at 4,000 chars; CSV imports may publish longer Backlog reviews as an exception (hard cap 50,000).
+const SOCIAL_REVIEW_MAX_CHARS = 50000;
 async function handleSocialReviews(request, env, url) {
   const me = await authUser(request, env);
   if (!me) return err('Unauthorized', 401);
@@ -1587,13 +1589,13 @@ async function handleSocialReviews(request, env, url) {
   }
   if (request.method === 'POST') {
     if (rateLimited(request, 'review', 600, 60 * 1000)) return err('Too many requests', 429);
-    const parsed = await readJsonLimited(request, 32768);
+    const parsed = await readJsonLimited(request, 262144);
     if (parsed.error) return parsed.error;
     const body = parsed.data || {};
     const rating = Number(body.rating);
     if (!Number.isFinite(rating) || rating < 1 || rating > 10) return err('Rating must be between 1 and 10', 400);
     const rounded = Math.round(rating * 10) / 10;
-    const text = String(body.text || '').trim().slice(0, 4000);
+    const text = String(body.text || '').trim().slice(0, SOCIAL_REVIEW_MAX_CHARS);
     const authorName = String(body.authorName || '').trim().slice(0, 80) || null;
     const authorAvatar = sanitizeHttpUrl(body.avatarUrl);
     const now = Math.floor(Date.now() / 1000);
@@ -2550,7 +2552,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.17' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.18' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1]);

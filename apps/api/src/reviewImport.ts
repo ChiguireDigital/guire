@@ -17,7 +17,8 @@ import { mapLimit } from './steam.ts';
  * Backloggd or any third-party profile site: only the CSV content uploaded by the user is parsed.
  */
 
-export const REVIEW_IMPORT_MAX_CHARS = 4000;
+/** Manual reviews keep the 4,000-char limit (UI/API); CSV/Backlog imports accept longer reviews as an exception (up to 50,000). */
+export const REVIEW_IMPORT_MAX_CHARS = 50000;
 
 type TargetKind = 'owned' | 'existing' | 'external';
 
