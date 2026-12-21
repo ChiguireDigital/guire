@@ -193,10 +193,8 @@ a.fr-name:hover, .fr-avatar-link:hover + .fr-info .fr-name { color:var(--gold-2)
 
 /* ---------- Top 5 favorite games (profile showcase + detail toggle) ---------- */
 .pf-top5 { padding:0; overflow:visible; position:relative; border-radius:14px; }
-.pf-top5-head { display:flex; align-items:flex-start; justify-content:space-between; gap:14px; flex-wrap:wrap; padding:18px 22px 15px; border-bottom:1px solid var(--line); }
-.pf-top5-head .panel-title { font-size:24px; margin-top:4px; overflow-wrap:anywhere; }
-.pf-top5-head .panel-sub { margin-top:4px; }
-.pf-top5-head-side { display:flex; align-items:center; gap:8px; flex-shrink:0; padding-top:2px; }
+.pf-top5-head { display:flex; align-items:center; justify-content:space-between; gap:14px; padding:17px 22px 15px; border-bottom:1px solid var(--line); }
+.pf-top5-head .panel-title { font-size:24px; margin-top:0; overflow-wrap:anywhere; }
 .pf-top5-grid { display:grid; grid-template-columns:repeat(5, minmax(0, 1fr)); gap:14px; padding:22px 22px 22px; align-items:stretch; }
 .pf-top5-card { position:relative; display:flex; flex-direction:column; min-width:0; background:linear-gradient(180deg, rgba(26,13,18,.84), rgba(15,8,11,.97)); border:1px solid var(--line); border-radius:10px; padding:8px 8px 9px; transition:border-color .18s ease, box-shadow .18s ease, transform .18s ease; }
 .pf-top5-card:hover { border-color:rgba(217,179,108,.42); transform:translateY(-2px); }
@@ -207,11 +205,8 @@ a.fr-name:hover, .fr-avatar-link:hover + .fr-info .fr-name { color:var(--gold-2)
 .pf-top5-art { position:relative; display:block; width:100%; aspect-ratio:2 / 3; border-radius:6px; overflow:hidden; background:#1a0d12; border:1px solid var(--line-2); }
 .pf-top5-cover { width:100% !important; height:100% !important; aspect-ratio:auto !important; border-radius:0 !important; border:0 !important; display:block !important; }
 .pf-top5-card.is-favorite .pf-top5-art { border-color:rgba(217,179,108,.55); }
-.pf-top5-rank { position:absolute; top:7px; left:7px; z-index:1; font-family:var(--font-mono); font-size:9px; font-weight:700; letter-spacing:.08em; color:var(--gold-2); background:rgba(9,4,5,.74); border:1px solid rgba(217,179,108,.28); padding:3px 5px; border-radius:4px; backdrop-filter:blur(6px); }
-.pf-top5-badge { position:absolute; left:7px; right:7px; bottom:7px; z-index:1; display:block; font-family:var(--font-mono); font-size:8px; font-weight:700; line-height:1.2; letter-spacing:.09em; text-transform:uppercase; text-align:center; color:#200b11; background:linear-gradient(135deg, #F7E3B5, #D9B36C); padding:4px 5px; border-radius:4px; box-shadow:0 6px 16px rgba(0,0,0,.4); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .pf-top5-name { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-height:2.32em; font-family:var(--font-display); font-size:15px; line-height:1.16; font-weight:650; letter-spacing:-.2px; color:var(--text); overflow-wrap:anywhere; }
 .pf-top5-card:hover .pf-top5-name { color:var(--gold-2); }
-.pf-top5-source { display:block; margin-top:auto; font-family:var(--font-mono); font-size:8.5px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:var(--faint); }
 .pf-top5-actions { display:flex; align-items:center; gap:6px; margin-top:8px; padding-top:8px; border-top:1px solid var(--line); }
 .pf-top5-fav-btn { flex:1; min-width:0; height:28px; padding:0 6px; display:inline-flex; align-items:center; justify-content:center; gap:5px; border-radius:6px; border:1px solid var(--line-2); background:rgba(243,234,226,.03); color:var(--muted); font-size:10px; font-weight:650; white-space:nowrap; overflow:hidden; cursor:pointer; transition:border-color .15s ease, color .15s ease, background .15s ease; }
 .pf-top5-fav-btn span { overflow:hidden; text-overflow:ellipsis; }

@@ -152,7 +152,7 @@ export default function FriendProfile() {
         cover={data.cover}
       />
 
-      <TopFiveShowcase favorites={data.favorites} ownerName={p.personaName || t('shell.steamUser')} />
+      <TopFiveShowcase favorites={data.favorites} />
 
       <div className="pf-layout">
         <section className="panel pf-panel">

@@ -58,14 +58,12 @@ function normalizeState(raw: any): TopFiveState {
 export function TopFiveShowcase({
   favorites,
   editable = false,
-  ownerName,
   busyKey = null,
   onRemove,
   onSetFavorite,
 }: {
   favorites: TopFiveState | null | undefined;
   editable?: boolean;
-  ownerName?: string;
   busyKey?: string | null;
   onRemove?: (item: TopFiveItem) => void | Promise<void>;
   onSetFavorite?: (item: TopFiveItem, nextFavoriteKey: string | null) => void | Promise<void>;
@@ -81,22 +79,11 @@ export function TopFiveShowcase({
   return (
     <section className={`panel pf-top5 ${editable ? 'is-editable' : 'is-readonly'}`} data-testid="top5-showcase">
       <div className="pf-top5-head">
-        <div>
-          <div className="kicker gold">{t('favorites.kicker')}</div>
-          <h2 className="panel-title">{t('favorites.title')}</h2>
-          <p className="panel-sub">
-            {editable ? t('favorites.ownSub') : t('favorites.friendSub', { name: ownerName || t('shell.steamUser') })}
-          </p>
-        </div>
-        <div className="pf-top5-head-side">
-          <span className={`tag ${favoriteKey ? 'gold' : ''}`} data-testid="top5-count">
-            {t('favorites.countTag', { n: items.length, max: TOP_FIVE_MAX })}
-          </span>
-        </div>
+        <h2 className="panel-title">{t('favorites.title')}</h2>
       </div>
 
       <div className="pf-top5-grid" role="list" aria-label={t('favorites.title')}>
-        {items.map((item, index) => {
+        {items.map((item) => {
           const key = item.key || topFiveKey(item);
           const isFav = !!favoriteKey && (favoriteKey === item.key || favoriteKey === key);
           const itemBusy = busyKey === key;
@@ -123,13 +110,8 @@ export function TopFiveShowcase({
                     iconUrl={item.iconUrl}
                     className="pf-top5-cover"
                   />
-                  <span className="pf-top5-rank">{String(index + 1).padStart(2, '0')}</span>
-                  {isFav && <span className="pf-top5-badge">{t('favorites.allTimeBadge')}</span>}
                 </span>
                 <span className="pf-top5-name">{item.name}</span>
-                <span className="pf-top5-source">
-                  {item.owned ? 'Steam' : t(item.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam')}
-                </span>
               </Link>
               {editable && (
                 <div className="pf-top5-actions">
