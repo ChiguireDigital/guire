@@ -71,9 +71,13 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.1
+## What's new in 1.2.2
 
-This update syncs your goals and recent sessions across devices, adds the Top 5 favorites showcase, brings CSV review imports and a faster, lighter app.
+This patch fixes play sessions being cut to 1 minute when Güire restarts or updates while a game is still running.
+
+- **Sessions survive restarts and updates:** if Güire closes, restarts or updates while you are playing, the session stays open and keeps counting until you close the game; it is then saved with its real duration and synced across devices. Sessions already capped to 1 minute while the game kept running are resumed automatically, and crash-left sessions with no running game are still bounded to 1 minute.
+
+It also includes all the 1.2.1 features: cloud sync for goals and recent sessions, Top 5 favorites, CSV review imports and the faster, lighter app.
 
 - **Metas and recent sessions in the cloud:** goals (with their progress from synced completion dates) and completed play sessions now sync between your computers; deleting a goal propagates too. The Home screen shows the same recent sessions everywhere.
 - **Top 5 favorite games:** your profile now has a **Top 5 juegos favoritos** showcase with an all-time favorite (golden border and star). Add or remove games from any detail page; it syncs across devices and your friends can see it.

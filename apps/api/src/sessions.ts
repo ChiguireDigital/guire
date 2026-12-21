@@ -95,14 +95,23 @@ function tick() {
       reportEnded(userId, Number(open.appid), open.game_name || `App ${open.appid}`, Number(open.started_at || now), now, mins);
       kickCloudSessionsSync(userId);
     }
-    const existing = get(
-      'SELECT id, started_at FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ?',
+    const existing: any = get(
+      'SELECT id, started_at, ended_at, updated_at FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ? ORDER BY id LIMIT 1',
       userId, appid, startedAt
     );
     if (!existing) {
       run(
         'INSERT INTO desktop_sessions (user_id, appid, game_name, started_at, ended_at, minutes, source, updated_at) VALUES (?, ?, ?, ?, NULL, NULL, ?, ?)',
         userId, appid, game.name, startedAt, 'desktop', now
+      );
+    } else if (existing.ended_at != null) {
+      // The same run (appid + start time) already exists closed — for example when an older build or a
+      // restart capped the open session to 1 minute while the game kept running. Reopen that row and
+      // keep tracking the live session instead of silently ignoring the rest of the game session.
+      const updatedAt = Math.max(now, Number(existing.updated_at || 0) + 1);
+      run(
+        'UPDATE desktop_sessions SET ended_at = NULL, minutes = NULL, game_name = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+        game.name, updatedAt, Number(existing.id), userId
       );
     }
     reportActive(userId, appid, game.name, startedAt);
@@ -114,11 +123,38 @@ function tick() {
 export function startSessionTracker(): void {
   if (started) return;
   started = true;
-  // Close sessions left open by a previous crash/exit; keep them bounded to 1 minute.
   try {
-    const staleUsers = all('SELECT DISTINCT user_id FROM desktop_sessions WHERE ended_at IS NULL');
-    run('UPDATE desktop_sessions SET ended_at = started_at + 60, minutes = 1, updated_at = MAX(updated_at, started_at + 61) WHERE ended_at IS NULL');
-    for (const row of staleUsers) kickCloudSessionsSync(Number((row as any).user_id));
+    const now = nowSec();
+    // If the app restarted while the same game kept running, the desktop shell preserves the
+    // original session start in now-playing.json. Resume that open session instead of cutting it
+    // to 1 minute (which used to lose the rest of the play session after an update/restart).
+    const current: any = getNowPlayingInfo();
+    const runningStart = Number(current?.startedAt || 0) > 0 && Number(current.startedAt) <= now + 5
+      ? Math.floor(Number(current.startedAt))
+      : 0;
+    const openRows = all('SELECT id, user_id, appid, game_name, started_at FROM desktop_sessions WHERE ended_at IS NULL');
+    const kicked = new Set<number>();
+    for (const s of openRows as any[]) {
+      const userId = Number(s.user_id);
+      const appid = Number(s.appid || 0);
+      const startedAt = Number(s.started_at || now);
+      if (current && runningStart > 0 && appid === Number(current.appid) && runningStart >= startedAt - 5) {
+        // Same running game: keep it open (apply a pending sleep shift if the shell moved the start).
+        const effectiveStart = Math.max(startedAt, runningStart);
+        run(
+          'UPDATE desktop_sessions SET started_at = ?, game_name = ?, updated_at = MAX(COALESCE(updated_at, 0), ?) WHERE id = ? AND ended_at IS NULL',
+          effectiveStart, String(current.name || s.game_name || `App ${appid}`), Math.max(now, effectiveStart), Number(s.id)
+        );
+        continue;
+      }
+      // Stale open session left by a crash/exit with no matching running game: keep it bounded to 1 minute.
+      run(
+        'UPDATE desktop_sessions SET ended_at = started_at + 60, minutes = 1, updated_at = MAX(COALESCE(updated_at, 0), started_at + 61) WHERE id = ? AND ended_at IS NULL',
+        Number(s.id)
+      );
+      kicked.add(userId);
+    }
+    for (const uid of kicked) kickCloudSessionsSync(uid);
   } catch { /* noop */ }
   setInterval(tick, 2500);
 }
