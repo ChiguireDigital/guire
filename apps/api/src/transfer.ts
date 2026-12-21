@@ -81,7 +81,7 @@ export function parseCsvRows(text: string): string[][] {
 
 const HEADER_ALIASES: Record<string, string[]> = {
   title: ['title', 'name', 'game', 'gametitle', 'juego', 'titulo', 'nombre'],
-  rating: ['rating', 'score', 'puntuacion', 'nota', 'stars', 'calificacion', 'nota10'],
+  rating: ['rating', 'score', 'puntuacion', 'nota', 'stars', 'calificacion', 'nota10', 'estrellas', 'valoracion'],
   status: ['status', 'estado', 'shelf', 'estanteria', 'state'],
   platform: ['platform', 'platforms', 'plataforma', 'plataformas'],
   hours: ['hours', 'hoursplayed', 'playtime', 'playtimehours', 'tiempo', 'horas', 'horasjugadas'],
@@ -308,7 +308,15 @@ function titleScore(a: string, b: string): number {
 }
 
 /** Parses a Backloggd-style CSV into normalized rows (header mapping + value parsing). */
-function parseCsvImport(text: string): { rows: { title: string; fields: ImportFields }[]; isGuireExport: boolean; skipped: number } {
+function parseCsvImport(text: string): {
+  rows: { title: string; fields: ImportFields }[];
+  isGuireExport: boolean;
+  skipped: number;
+  /** Pure review CSV (title + stars/review only, e.g. juego,estrellas,reseña,url): belongs to Mis juegos -> Import reviews. */
+  reviewCsv: boolean;
+  /** Non-Güire CSV that mixes collection columns with stars/review columns. */
+  legacyReviewColumns: boolean;
+} {
   const table = parseCsvRows(text);
   if (table.length < 2) throw new TransferError('The CSV has no data rows.');
   const headerIdx = table.findIndex((r) => r.length > 1 && r.some((c) => normHeader(c) === 'title' || normHeader(c) === 'name' || normHeader(c) === 'game' || normHeader(c) === 'juego'));
@@ -316,6 +324,13 @@ function parseCsvImport(text: string): { rows: { title: string; fields: ImportFi
   const header = table[headerIdx];
   const { map, known, isGuireExport } = mapHeaders(header);
   if (!known.has('title')) throw new TransferError('No title column found. Expected a header like title, name or game.');
+  // A CSV with only title + stars/review (for example juego,estrellas,reseña,url) is the review-import format:
+  // Settings -> Import CSV / JSON must not swallow its stars into the hidden legacy fields.
+  const reviewImportFields = ['rating', 'review'];
+  const hasReviewImportCols = reviewImportFields.some((f) => known.has(f));
+  const hasCollectionCols = [...known].some((f) => f !== 'title' && f !== 'notes' && !reviewImportFields.includes(f));
+  const reviewCsv = !isGuireExport && hasReviewImportCols && !hasCollectionCols;
+  const legacyReviewColumns = !isGuireExport && hasReviewImportCols && hasCollectionCols;
   const out: { title: string; fields: ImportFields }[] = [];
   let skipped = 0;
   for (let r = headerIdx + 1; r < table.length; r++) {
@@ -357,7 +372,7 @@ function parseCsvImport(text: string): { rows: { title: string; fields: ImportFi
     else if (rec.external === '0' || rec.external === 'false') fields._externalHint = false;
     out.push({ title, fields });
   }
-  return { rows: out, isGuireExport, skipped };
+  return { rows: out, isGuireExport, skipped, reviewCsv, legacyReviewColumns };
 }
 
 function ownedMaps(userId: number) {
@@ -487,6 +502,7 @@ export async function previewImport(user: any, payload: any, lang: string, count
     });
     return {
       ok: true, kind: 'guire-json', format: parsed?.guireBackup ? 'guire-backup' : 'json', rows, goals,
+      reviewCsv: false, legacyReviewColumns: false,
       summary: {
         total: rows.length,
         create: rows.filter((r) => r.action === 'create').length,
@@ -499,6 +515,15 @@ export async function previewImport(user: any, payload: any, lang: string, count
 
   // CSV (flexible / Backloggd-style)
   const parsed = parseCsvImport(content);
+  if (parsed.reviewCsv) {
+    // Review-format CSV (stars + optional review, no collection columns): redirect to Mis juegos -> Import reviews.
+    // No catalog searches or writes happen here; stars are never stored in the hidden legacy collection fields.
+    const total = parsed.rows.length + parsed.skipped;
+    return {
+      ok: true, kind: 'csv', format: 'review-csv', reviewCsv: true, legacyReviewColumns: false, rows: [], goals: [],
+      summary: { total, create: 0, update: 0, skip: total, goalsCreate: 0 },
+    };
+  }
   const owned = ownedMaps(userId);
   const entries = listCollection(userId);
   const entriesByTitle = new Map<string, CollectionEntry>();
@@ -639,6 +664,7 @@ export async function previewImport(user: any, payload: any, lang: string, count
   }
   return {
     ok: true, kind: 'csv', format: parsed.isGuireExport ? 'guire-csv' : 'csv', rows, goals: [],
+    reviewCsv: false, legacyReviewColumns: parsed.legacyReviewColumns,
     summary: {
       total: parsed.rows.length + parsed.skipped,
       create: rows.filter((r) => r.action === 'create').length,

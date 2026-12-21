@@ -52,7 +52,7 @@ export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
-  const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : rawTab === 'export' ? 'export' : 'mine';
+  const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : (rawTab === 'export' || rawTab === 'import') ? 'export' : 'mine';
   const [data, setData] = useState<any>(() => peekCache('/api/games'));
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [colReady, setColReady] = useState(false);

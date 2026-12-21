@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, FileUp, Loader2, RotateCcw, X } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
@@ -22,6 +23,10 @@ type Preview = {
   rows: PreviewRow[];
   goals: { index: number; title: string; action: string }[];
   summary: { total: number; create: number; update: number; skip: number; goalsCreate: number };
+  /** Pure review-format CSV (stars + optional review, no collection columns): must be imported from Mis juegos -> Import reviews. */
+  reviewCsv?: boolean;
+  /** Non-Güire CSV mixing collection columns with stars/review columns. */
+  legacyReviewColumns?: boolean;
 };
 
 const MAX_FILE_CHARS = 1_500_000;
@@ -29,6 +34,7 @@ const MAX_FILE_CHARS = 1_500_000;
 export default function ImportModal({ onClose, onImported }: { onClose: () => void; onImported?: (res: any) => void }) {
   const { t, lang } = useI18n();
   const { toast } = useApp();
+  const navigate = useNavigate();
   const [fileName, setFileName] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
   const [busy, setBusy] = useState<'read' | 'apply' | null>(null);
@@ -100,8 +106,15 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
     return `${t(kindKey)} · ${row.target.name}`;
   }
 
-  const toImport = preview ? preview.summary.create + preview.summary.update : 0;
-  const goalsToImport = preview ? preview.summary.goalsCreate : 0;
+  function goReviewImport() {
+    onClose();
+    navigate('/juegos?tab=import');
+  }
+
+  const isReviewCsv = !!preview?.reviewCsv;
+  const showLegacyReviewNote = !!preview?.legacyReviewColumns;
+  const toImport = preview && !isReviewCsv ? preview.summary.create + preview.summary.update : 0;
+  const goalsToImport = preview && !isReviewCsv ? preview.summary.goalsCreate : 0;
   const applyLabel = !preview || (toImport === 0 && goalsToImport === 0)
     ? t('import.applyNone')
     : goalsToImport > 0
@@ -145,41 +158,59 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
             )}
 
             {preview && (
-              <>
-                <div className="import-summary">
-                  <span className="tag">{t('import.typeHint', { kind: preview.format === 'guire-backup' ? t('import.kindBackup') : preview.format === 'guire-csv' ? t('import.kindCsv') : preview.format === 'json' ? t('import.kindJson') : t('import.kindCsv') })}</span>
-                  <span className="import-summary-text">{t('import.summary', { create: preview.summary.create, update: preview.summary.update, skip: preview.summary.skip })}</span>
+              isReviewCsv ? (
+                <div className="alert warn import-review-csv" role="alert">
+                  <AlertCircle size={14} />
+                  <span>{t('import.reviewCsvNotice')}</span>
                 </div>
-                {goalsToImport > 0 && <div className="import-goals-line">{t('import.goalsSummary', { n: goalsToImport })}</div>}
-
-                {preview.rows.length > 0 && (
-                  <div className="import-table" role="table" aria-label={t('import.previewTitle')}>
-                    <div className="import-row import-head" role="row">
-                      <span role="columnheader">{t('import.colTitle')}</span>
-                      <span role="columnheader">{t('import.colTarget')}</span>
-                      <span role="columnheader">{t('import.colAction')}</span>
-                    </div>
-                    <div className="import-body">
-                      {preview.rows.map((row) => (
-                        <div key={row.index} className={`import-row action-${row.action}`} role="row">
-                          <span className="import-title" role="cell" title={row.title}>{row.title}</span>
-                          <span className="import-target" role="cell" title={targetLabel(row)}>{targetLabel(row)}</span>
-                          <span className="import-action" role="cell">
-                            <b>{t(row.action === 'create' ? 'import.actionCreate' : row.action === 'update' ? 'import.actionUpdate' : 'import.actionSkip')}</b>
-                            {row.action === 'skip' && row.reason && <small title={reasonLabel(row.reason)}>{reasonLabel(row.reason)}</small>}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
+              ) : (
+                <>
+                  <div className="import-summary">
+                    <span className="tag">{t('import.typeHint', { kind: preview.format === 'guire-backup' ? t('import.kindBackup') : preview.format === 'guire-csv' ? t('import.kindCsv') : preview.format === 'json' ? t('import.kindJson') : t('import.kindCsv') })}</span>
+                    <span className="import-summary-text">{t('import.summary', { create: preview.summary.create, update: preview.summary.update, skip: preview.summary.skip })}</span>
                   </div>
-                )}
-              </>
+                  {goalsToImport > 0 && <div className="import-goals-line">{t('import.goalsSummary', { n: goalsToImport })}</div>}
+                  {showLegacyReviewNote && (
+                    <div className="alert warn import-legacy-review" role="alert">
+                      <AlertCircle size={14} />
+                      <span>{t('import.legacyReviewNotice')}</span>
+                    </div>
+                  )}
+
+                  {preview.rows.length > 0 && (
+                    <div className="import-table" role="table" aria-label={t('import.previewTitle')}>
+                      <div className="import-row import-head" role="row">
+                        <span role="columnheader">{t('import.colTitle')}</span>
+                        <span role="columnheader">{t('import.colTarget')}</span>
+                        <span role="columnheader">{t('import.colAction')}</span>
+                      </div>
+                      <div className="import-body">
+                        {preview.rows.map((row) => (
+                          <div key={row.index} className={`import-row action-${row.action}`} role="row">
+                            <span className="import-title" role="cell" title={row.title}>{row.title}</span>
+                            <span className="import-target" role="cell" title={targetLabel(row)}>{targetLabel(row)}</span>
+                            <span className="import-action" role="cell">
+                              <b>{t(row.action === 'create' ? 'import.actionCreate' : row.action === 'update' ? 'import.actionUpdate' : 'import.actionSkip')}</b>
+                              {row.action === 'skip' && row.reason && <small title={reasonLabel(row.reason)}>{reasonLabel(row.reason)}</small>}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )
             )}
 
             <div className="entry-actions import-actions">
               <div className="entry-actions-right">
                 <button type="button" className="btn btn-ghost" onClick={onClose} disabled={!!busy}>{t('import.close')}</button>
-                {preview && (
+                {preview && isReviewCsv && (
+                  <button type="button" className="btn btn-accent" onClick={goReviewImport}>
+                    <FileUp size={14} /> {t('import.reviewCsvGo')}
+                  </button>
+                )}
+                {preview && !isReviewCsv && (
                   <button type="button" className="btn btn-accent" onClick={applyImport} disabled={!!busy || (toImport === 0 && goalsToImport === 0)}>
                     {busy === 'apply' ? <Loader2 size={14} className="spin" /> : <RotateCcw size={13} style={{ transform: 'rotate(90deg)' }} />}
                     {busy === 'apply' ? t('import.applying') : applyLabel}
