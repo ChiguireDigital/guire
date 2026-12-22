@@ -10,7 +10,7 @@ type Props = {
 };
 
 /**
- * "Banda sonora" panel (test build 1.2.8-next.1: only 5 games).
+ * "Banda sonora" panel (5 curated games).
  * Option 1: search buttons for Spotify, Apple Music and YouTube Music (no APIs, no playback).
  */
 export default function GameOstPanel({ steamAppid, igdbId, title }: Props) {

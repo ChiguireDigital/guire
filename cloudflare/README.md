@@ -1,3 +1,5 @@
+#> **Worker 1.5.23 (deployed 2026-12-22 20:30 UTC, Güire 1.2.8):** **Growing custom hours (`hours_offset`).** `POST /sync/collection` now stores and returns `hoursOffset` (D1 `collection_entries.hours_offset REAL`, added additively with `ALTER TABLE ... ADD COLUMN`; backup of 555 rows saved before the migration). Owned Steam entries with custom hours send `hoursOffset` = extra hours added to current Steam playtime; external entries are sanitized to `hours_offset = NULL`. Same-timestamp tie-break keeps an existing offset against legacy/old-client payloads (which omit `hoursOffset`) and adopts an incoming offset on a legacy row, so older builds never wipe it; a newer edit from an older build clears it back to fixed legacy hours until the next Steam sync on 1.2.8 migrates it again. D1 counts unchanged (60 owned / 9 with hours, 494 external / 62 with hours; 0 offsets until clients update). Production verified: `/health` 1.5.23, `/config` Ko-fi only, updater mirror still serves 1.2.7 from GitHub (`x-guire-update-source: github`, download HEAD 200 28,188,638 bytes). Tests: `worker-01523-hours-test.mjs` **13/13**, `worker-regression-01523.mjs` **97/97** (full prior suite), `custom-hours-growth-test.mjs` **48/48** (API + DB migration + UI + local Worker).
+>
 #> **Worker 1.5.22 (deployed 2026-12-21 22:19 UTC, Güire 1.2.4):** **Ko-fi only `/config`.** `handleConfig` returns only `{ name, kofi, configured }` from D1 `config['donations']` / `DONATE_NAME` + `DONATE_KOFI_URL`; legacy Yape/Plin/PayPal fields and env vars removed. Production verified: `/health` 1.5.22 and `/config` → `{ name: "Chigüire", kofi: "https://ko-fi.com/chiguirefeo", configured: true }`. Updater mirror verified serving GitHub latest `1.2.4` (`x-guire-update-source: github`) with `/updates/download/1.2.4` HEAD 200 (28,149,775 bytes). No D1 schema changes.
 >
 #> **Worker 1.5.21 (deployed 2026-12-21 19:07 UTC, Güire 1.2.3):** **5-minute minimum for friends’ recent sessions.** `collectFriendsSessions` only returns `social_sessions` rows with `minutes >= 5` (SQL `AND minutes >= 5`), and `POST /social/presence` no longer inserts ended sessions under 5 minutes into `social_sessions` (presence is still marked inactive). Existing 1-minute rows remain in D1 but are hidden from `/social/friends-sessions` and `/social/live` for every client. No schema changes; production `/health` verified `1.5.21`; existing data untouched. Tests: `worker-01519-test.mjs` **97/97** (1-min friend session filtered from live, presence 1-min not stored, 5-min stored). Updater mirror verified serving GitHub latest `1.2.3` (`x-guire-update-source: github`) with `/updates/download/1.2.3` HEAD 200 after the release.
@@ -69,6 +71,14 @@ node --check cloudflare/worker.js
 ```
 
 Then upload `cloudflare/worker.js` to the `guire-cloud` Worker with the D1 binding `DB` → database `guire-sync` and `compatibility_date` `2026-12-18`.
+
+**Worker 1.5.23 D1 migration (applied to production `guire-sync` 2026-12-22):**
+
+```sql
+ALTER TABLE collection_entries ADD COLUMN hours_offset REAL;
+```
+
+Additive: existing rows keep `hours_offset = NULL`; 1.2.8 clients convert their owned custom-hours entries and push the offsets on the next sync. A backup of all 555 `collection_entries` rows was saved before applying it.
 
 **Worker 1.5.8 D1 migration (already applied to production `guire-sync`):** existing databases need the three metric columns before deploying 1.5.8, because the sampled usage flush writes them:
 

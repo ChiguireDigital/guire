@@ -1066,7 +1066,7 @@ const fr: Record<string, string> = {
   'collection.hoursModeSteam': 'Utiliser les heures Steam',
   'collection.hoursModeCustom': 'Heures personnalisées',
   'collection.customHoursLabel': 'Heures totales',
-  'collection.hoursModeHint': 'Utilisez les heures comptées par Steam ou saisissez des heures personnalisées ; elles s’afficheront comme pour les jeux externes.',
+  'collection.hoursModeHint': 'Utilisez les heures comptées par Steam ou saisissez des heures personnalisées : les heures supplémentaires sont conservées et continuent d’augmenter avec les nouvelles heures Steam ; elles s’affichent comme pour les jeux externes.',
   'export.cloudSyncedNote': 'Enregistré dans le cloud : votre importation se synchronise entre vos appareils.',
   'export.cloudSyncWarning': 'L’importation a été enregistrée sur cet appareil mais n’a pas pu être synchronisée avec le cloud. Une nouvelle tentative aura lieu à la prochaine synchronisation.',
   'profile.viewGame': 'Voir le jeu',

@@ -256,7 +256,7 @@ export default function ExternalDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
-      {/* Soundtrack search links (1.2.8-next.1 test build: 5 games only) */}
+      {/* Soundtrack search links (5 curated games) */}
       <GameOstPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
       {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}

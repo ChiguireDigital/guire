@@ -48,6 +48,15 @@ function isUnplayedGame(g: any): boolean {
   return Number(g.playtimeHours || 0) <= 0;
 }
 
+/** Owned Steam custom hours = current Steam hours + saved extra hours (offset); external/legacy entries stay fixed. */
+function effectiveCustomHours(entry: any, steamHours: number): number | null {
+  if (!entry) return null;
+  if (!entry.external && entry.hoursOffset != null) {
+    return Math.max(0, Math.round((Number(steamHours || 0) + Number(entry.hoursOffset)) * 10) / 10);
+  }
+  return entry.hours != null ? Number(entry.hours) : null;
+}
+
 export default function GamesPage() {
   const { t, lang } = useI18n();
   const [params, setParams] = useSearchParams();
@@ -233,9 +242,9 @@ export default function GamesPage() {
 
   const steamGames = useMemo(() => (data?.games || []).map((g: any) => {
     const entry = steamEntryByAppid.get(Number(g.appid)) || g.entry || null;
-    // Owned Steam games use Steam hours by default; entry.hours != null is an explicit custom-hours override.
-    const customHours = entry && entry.hours != null ? Number(entry.hours) : null;
+    // Owned Steam games use Steam hours by default; custom hours store extra hours that grow with Steam.
     const steamHours = Number(g.playtimeHours || 0);
+    const customHours = effectiveCustomHours(entry, steamHours);
     return {
       ...g,
       source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid),
@@ -342,6 +351,8 @@ export default function GamesPage() {
 
   function openSteamEditor(g: any) {
     const entry = g.entry || null;
+    // Show the current effective custom hours (Steam + extra) in the editor, not the stored snapshot.
+    const editorEntry = entry && g.customHours != null ? { ...entry, hours: g.customHours } : entry;
     setEditor({
       initial: {
         source: 'steam', sourceId: String(g.appid), steamAppid: Number(g.appid), igdbId: entry?.igdbId || null,
@@ -349,7 +360,7 @@ export default function GamesPage() {
         releaseYear: entry?.releaseYear ?? null, genres: g.genres || [], platforms: entry?.platforms || [],
         summary: entry?.summary || '', sourceUrl: entry?.sourceUrl || `https://store.steampowered.com/app/${g.appid}/`, owned: true,
       },
-      entry,
+      entry: editorEntry,
     });
   }
 

@@ -162,6 +162,7 @@ function cloudCollectionPayload(row: any): any {
     notes: String(row.notes || ''),
     platform: String(row.platform || ''),
     hours: row.hours != null ? Number(row.hours) : null,
+    hoursOffset: !Number(row.external) && row.hours_offset != null ? Number(row.hours_offset) : null,
     completedDate: row.completed_date || null,
     completedMonthOnly: !!Number(row.completed_month_only),
     createdAt: Number(row.created_at || 0),
@@ -178,9 +179,11 @@ function normalizeCloudCollectionEntry(raw: any): any | null {
   const updatedAt = Math.trunc(Number(raw.updatedAt || 0));
   if (!Number.isFinite(updatedAt) || updatedAt < 1) return null;
   const numOrNull = (v: any) => (v != null && Number.isFinite(Number(v)) ? Number(v) : null);
+  const external = !!raw.external;
+  const hoursOffset = numOrNull(raw.hoursOffset ?? raw.hours_offset);
   return {
     source, sourceId,
-    external: !!raw.external,
+    external,
     steamAppid: numOrNull(raw.steamAppid),
     igdbId: numOrNull(raw.igdbId),
     name,
@@ -198,6 +201,7 @@ function normalizeCloudCollectionEntry(raw: any): any | null {
     notes: String(raw.notes || ''),
     platform: String(raw.platform || ''),
     hours: numOrNull(raw.hours),
+    hoursOffset: external ? null : (hoursOffset != null ? Math.round(hoursOffset * 10) / 10 : null),
     completedDate: raw.completedDate ? String(raw.completedDate) : null,
     completedMonthOnly: !!raw.completedMonthOnly,
     createdAt: Math.max(0, Math.trunc(Number(raw.createdAt || 0))),
@@ -217,15 +221,16 @@ function normalizeCloudCollectionTombstone(raw: any): any | null {
 const LOCAL_COLLECTION_UPSERT = `INSERT INTO collection_entries (
   user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
   release_year, genres, platforms, summary, source_url, external, status, rating, review, notes, platform, hours,
-  completed_date, completed_month_only, created_at, updated_at
-) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  hours_offset, completed_date, completed_month_only, created_at, updated_at
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET
   steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
   cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
   release_year = excluded.release_year, genres = excluded.genres, platforms = excluded.platforms,
   summary = excluded.summary, source_url = excluded.source_url, status = excluded.status,
   rating = excluded.rating, review = excluded.review, notes = excluded.notes, platform = excluded.platform,
-  hours = excluded.hours, completed_date = excluded.completed_date, completed_month_only = excluded.completed_month_only,
+  hours = excluded.hours, hours_offset = excluded.hours_offset,
+  completed_date = excluded.completed_date, completed_month_only = excluded.completed_month_only,
   created_at = excluded.created_at, updated_at = excluded.updated_at`;
 
 const collectionSyncStates = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
@@ -286,14 +291,23 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
         if (localTomb && Number(localTomb.deleted_at || 0) > e.updatedAt) continue;
         if (localRow && Number(localRow.updated_at || 0) > e.updatedAt) continue;
         if (!e.createdAt) e.createdAt = Number(localRow?.created_at || 0) || nowSec();
-        const same = !!localRow && cloudCollectionPayload(localRow).updatedAt === e.updatedAt
-          && JSON.stringify(cloudCollectionPayload(localRow)) === JSON.stringify(e);
-        if (!same) {
+        const localPayload = localRow ? cloudCollectionPayload(localRow) : null;
+        const same = !!localPayload && localPayload.updatedAt === e.updatedAt
+          && JSON.stringify(localPayload) === JSON.stringify(e);
+        // Keep a locally migrated growing-hours offset when the cloud still has the same version without it
+        // (for example, another device running an older build pushed the legacy snapshot first).
+        let keepLocalOffset = false;
+        if (!same && localPayload && localPayload.updatedAt === e.updatedAt && localRow.hours_offset != null && e.hoursOffset == null) {
+          const { hoursOffset: _localOffset, ...localRest } = localPayload;
+          const { hoursOffset: _remoteOffset, ...remoteRest } = e;
+          keepLocalOffset = JSON.stringify(localRest) === JSON.stringify(remoteRest);
+        }
+        if (!same && !keepLocalOffset) {
           run(
             LOCAL_COLLECTION_UPSERT,
             userId, e.source, e.sourceId, e.steamAppid, e.igdbId, e.name, e.coverImage, e.headerImage, e.iconUrl,
             e.releaseYear, JSON.stringify(e.genres), JSON.stringify(e.platforms), e.summary, e.sourceUrl,
-            ext, e.status, e.rating, e.review, e.notes, e.platform, e.hours,
+            ext, e.status, e.rating, e.review, e.notes, e.platform, e.hours, e.hoursOffset,
             e.completedDate, e.completedMonthOnly ? 1 : 0, e.createdAt, e.updatedAt
           );
           changed++;

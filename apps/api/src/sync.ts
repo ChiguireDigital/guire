@@ -1,6 +1,6 @@
 import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
 import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudSessions, hasCloudSync } from './cloud.ts';
-import { recordCollectionTombstone } from './collection.ts';
+import { recordCollectionTombstone, migrateLegacyOwnedCustomHours } from './collection.ts';
 import { getLocalSteamContext } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
@@ -282,7 +282,7 @@ function resolvePaidIds(userId: number, steamid: string, freshPaid: any[] | null
  * keeps any personal note/review/rating as an external collection entry so nothing is lost.
  */
 function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set<number>, familyComplete: boolean): void {
-  const rows = all('SELECT appid, is_family FROM user_games WHERE user_id = ?', userId);
+  const rows = all('SELECT appid, is_family, playtime_forever FROM user_games WHERE user_id = ?', userId);
   for (const r of rows) {
     const appid = Number(r.appid);
     if (ownedIds.has(appid)) continue;
@@ -299,8 +299,16 @@ function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set
     if (ownedRow) {
       const copyRow = get("SELECT * FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1", userId, sid) as any;
       const tombstoneAt = Math.max(nowSec(), Number(ownedRow.updated_at || 0) + 1);
+      // The external copy keeps a fixed total: freeze any growing custom hours at today's value and clear the offset.
+      const steamHours = Math.round((Number(r.playtime_forever || 0) / 60) * 10) / 10;
+      const ownedHours = ownedRow.hours_offset != null
+        ? Math.max(0, Math.round((steamHours + Number(ownedRow.hours_offset)) * 10) / 10)
+        : (ownedRow.hours != null ? Number(ownedRow.hours) : null);
       if (!copyRow) {
-        run("UPDATE collection_entries SET external = 1, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", tombstoneAt, userId, sid);
+        run(
+          "UPDATE collection_entries SET external = 1, hours = ?, hours_offset = NULL, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0",
+          ownedHours, tombstoneAt, userId, sid
+        );
         recordCollectionTombstone(userId, 'steam', sid, false, tombstoneAt);
       } else {
         const notes = [copyRow.notes, ownedRow.notes].map((x) => String(x || '').trim()).filter(Boolean)
@@ -312,8 +320,8 @@ function pruneRemovedGames(userId: number, ownedIds: Set<number>, familyIds: Set
         const completedMonthOnly = copyRow.completed_date ? copyRow.completed_month_only : (ownedRow.completed_date ? ownedRow.completed_month_only : 0);
         const copyStamp = Math.max(tombstoneAt, Number(copyRow.updated_at || 0) + 1);
         run(
-          "UPDATE collection_entries SET notes = ?, review = ?, rating = ?, status = ?, completed_date = ?, completed_month_only = ?, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1",
-          notes, review || '', rating, status, completedDate, completedMonthOnly ? 1 : 0, copyStamp, userId, sid
+          "UPDATE collection_entries SET notes = ?, review = ?, rating = ?, status = ?, completed_date = ?, completed_month_only = ?, hours = COALESCE(hours, ?), hours_offset = NULL, updated_at = MAX(updated_at, ?) WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 1",
+          notes, review || '', rating, status, completedDate, completedMonthOnly ? 1 : 0, ownedHours, copyStamp, userId, sid
         );
         run("DELETE FROM collection_entries WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0", userId, sid);
         recordCollectionTombstone(userId, 'steam', sid, false, copyStamp);
@@ -740,6 +748,7 @@ async function runSync(userId: number) {
       built.familyComplete
     );
   });
+  migrateLegacyOwnedCustomHours(userId);
 
   // 3. Recent (2-week window): API and, if Steam hides hours, localconfig.vdf fallback
   try {
@@ -930,6 +939,7 @@ export async function lightSync(userId: number): Promise<boolean> {
         built.familyComplete
       );
     });
+    migrateLegacyOwnedCustomHours(userId);
     run(
       'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
       merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
@@ -1020,6 +1030,7 @@ export async function quickSync(userId: number) {
       );
     }
   });
+  migrateLegacyOwnedCustomHours(userId);
   run(
     'UPDATE users SET playtime_hidden = ?, playtime_baseline_pending = ?, playtime_zero_baseline = ? WHERE id = ?',
     merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId

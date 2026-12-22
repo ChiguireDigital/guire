@@ -29,6 +29,8 @@ export type CollectionEntry = {
   notes: string;
   platform: string;
   hours: number | null;
+  /** Extra hours added to current Steam playtime for owned Steam games with custom hours (null = not custom). */
+  hoursOffset: number | null;
   completedDate: string | null;
   completedMonthOnly: boolean;
   createdAt: number;
@@ -112,6 +114,16 @@ function normalizeHours(value: any): number | null {
   return Math.round(n * 10) / 10;
 }
 
+function round1(n: number): number {
+  return Math.round(n * 10) / 10;
+}
+
+/** Current Steam hours (one decimal) for an owned game, or 0 when it is not in the local library. */
+function steamHoursFor(userId: number, appid: number): number {
+  const row: any = get('SELECT playtime_forever FROM user_games WHERE user_id = ? AND appid = ?', userId, appid);
+  return round1(Number(row?.playtime_forever || 0) / 60);
+}
+
 function normalizeYear(value: any): number | null {
   if (value === null || value === undefined || value === '') return null;
   const n = Math.trunc(Number(value));
@@ -182,6 +194,7 @@ export function mapCollectionRow(row: any): CollectionEntry {
     notes: row.notes || '',
     platform: row.platform || '',
     hours: row.hours != null ? Number(row.hours) : null,
+    hoursOffset: row.hours_offset != null ? Number(row.hours_offset) : null,
     completedDate: row.completed_date || null,
     completedMonthOnly: !!row.completed_month_only,
     createdAt: Number(row.created_at || 0),
@@ -283,7 +296,17 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
   const review = payload?.review !== undefined ? safeText(payload.review, 4000) : (existing?.review || '');
   const notes = payload?.notes !== undefined ? safeText(payload.notes, 2000) : (existing?.notes || '');
   const platform = payload?.platform !== undefined ? safeText(payload.platform, 60) : (existing?.platform || '');
-  const hours = payload?.hours !== undefined ? normalizeHours(payload.hours) : (existing?.hours ?? null);
+  let hours: number | null;
+  let hoursOffset: number | null;
+  if (payload?.hours !== undefined) {
+    hours = normalizeHours(payload.hours);
+    // Owned Steam games store extra hours (custom total − current Steam hours) so custom hours keep
+    // growing with new Steam playtime. External entries keep their fixed manual hours.
+    hoursOffset = external === 0 && hours != null ? round1(hours - steamHoursFor(userId, Number(sourceId))) : null;
+  } else {
+    hours = existing?.hours ?? null;
+    hoursOffset = external === 0 ? (existing?.hoursOffset ?? null) : null;
+  }
   let completedDate = existing?.completedDate ?? null;
   let completedMonthOnly = existing?.completedMonthOnly ?? false;
   if (payload?.completedDate !== undefined) {
@@ -299,24 +322,57 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     `INSERT INTO collection_entries (
        user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url,
        release_year, genres, platforms, summary, source_url, external, status, rating, review, notes,
-       platform, hours, completed_date, completed_month_only, created_at, updated_at
-     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       platform, hours, hours_offset, completed_date, completed_month_only, created_at, updated_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, source, source_id, external) DO UPDATE SET
        steam_appid = excluded.steam_appid, igdb_id = excluded.igdb_id, name = excluded.name,
        cover_url = excluded.cover_url, header_url = excluded.header_url, icon_url = excluded.icon_url,
        release_year = excluded.release_year, genres = excluded.genres, platforms = excluded.platforms,
        summary = excluded.summary, source_url = excluded.source_url, external = excluded.external,
        status = excluded.status, rating = excluded.rating, review = excluded.review, notes = excluded.notes,
-       platform = excluded.platform, hours = excluded.hours, completed_date = excluded.completed_date,
+       platform = excluded.platform, hours = excluded.hours, hours_offset = excluded.hours_offset,
+       completed_date = excluded.completed_date,
        completed_month_only = excluded.completed_month_only, updated_at = excluded.updated_at`,
     userId, source, sourceId, steamAppid, igdbId, name, coverImage, headerImage, iconUrl,
     releaseYear, JSON.stringify(genres), JSON.stringify(platforms), summary, sourceUrl, external,
-    status, rating, review, notes, platform, hours, completedDate, completedMonthOnly ? 1 : 0, now, now
+    status, rating, review, notes, platform, hours, hoursOffset, completedDate, completedMonthOnly ? 1 : 0, now, now
   );
   if (tombstoneRow) {
     run('DELETE FROM collection_tombstones WHERE user_id = ? AND source = ? AND source_id = ? AND external = ?', userId, source, sourceId, external);
   }
   return getCollectionEntry(userId, source, sourceId, !!external)!;
+}
+
+/**
+ * Converts legacy fixed custom hours on owned Steam entries (hours != null, hours_offset == null)
+ * into growing offsets using the current local Steam playtime. Called after Steam syncs (and on
+ * fresh devices once the library exists) so entries pulled from the cloud also start growing.
+ * Does not bump updated_at: cloud sync adopts the offset at the same version via its tie-break.
+ */
+export function migrateLegacyOwnedCustomHours(userId: number): number {
+  const rows = all(
+    `SELECT ce.source_id, ce.hours, COALESCE(ug.playtime_forever, 0) AS steam_minutes
+     FROM collection_entries ce
+     LEFT JOIN user_games ug ON ug.user_id = ce.user_id AND ug.appid = CAST(ce.source_id AS INTEGER)
+     WHERE ce.user_id = ? AND ce.source = 'steam' AND ce.external = 0
+       AND ce.hours IS NOT NULL AND ce.hours_offset IS NULL`,
+    userId
+  );
+  if (!rows.length) return 0;
+  let count = 0;
+  tx(() => {
+    for (const r of rows) {
+      const steamHours = round1(Number(r.steam_minutes || 0) / 60);
+      const offset = round1(Number(r.hours) - steamHours);
+      if (!Number.isFinite(offset)) continue;
+      run(
+        "UPDATE collection_entries SET hours_offset = ? WHERE user_id = ? AND source = 'steam' AND source_id = ? AND external = 0 AND hours_offset IS NULL",
+        offset, userId, String(r.source_id)
+      );
+      count++;
+    }
+  });
+  return count;
 }
 
 /** Records a local deletion/removal so Güire Cloud can propagate it to the user's other devices. */

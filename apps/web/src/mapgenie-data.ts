@@ -1,4 +1,4 @@
-// AUTO-GENERATED Map Genie catalog for Güire (test build 1.2.7-next.3).
+// AUTO-GENERATED Map Genie catalog for Güire (279 games / 849 maps).
 // Source: public sitemap of mapgenie.io (2026-12-22: 279 games / 849 maps) + Güire catalog ids.
 // Tuple: [slug, displayName, steamAppid, igdbId, mapSlugs, extraSteamAppids?, extraIgdbIds?, aliases?]
 export type MapGenieRawGame = [string, string, number | null, number | null, string[], number[]?, number[]?, string[]?];

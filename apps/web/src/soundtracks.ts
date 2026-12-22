@@ -1,5 +1,5 @@
 /**
- * Soundtrack search links (test build 1.2.8-next.1: only 5 games).
+ * Soundtrack search links (5 curated games).
  *
  * First version of the OST feature: no APIs or keys, just ready-made search links for
  * Spotify, Apple Music and YouTube Music. Only the games listed here show the panel.

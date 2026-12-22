@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 7;
+const SCHEMA_VERSION = 8;
 
 function backupBeforeUpgrade(): void {
   try {
@@ -288,6 +288,7 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   notes TEXT NOT NULL DEFAULT '',
   platform TEXT,
   hours REAL,
+  hours_offset REAL,
   completed_date TEXT,
   completed_month_only INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
@@ -357,6 +358,13 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
     // Before 0.16.0 the UI stored month-only dates as day 01 and showed them as month/year.
     db.exec("UPDATE collection_entries SET completed_month_only = 1 WHERE completed_date IS NOT NULL AND completed_date != '' AND substr(completed_date, 9, 2) = '01'");
   }
+  // Schema v8: extra hours for owned Steam games with custom hours (custom total = Steam hours + offset),
+  // so custom hours keep growing with new Steam playtime instead of staying fixed.
+  let addedHoursOffset = false;
+  if (!colCols.includes('hours_offset')) {
+    db.exec('ALTER TABLE collection_entries ADD COLUMN hours_offset REAL');
+    addedHoursOffset = true;
+  }
   db.exec('CREATE INDEX IF NOT EXISTS idx_collection_user_completed ON collection_entries(user_id, completed_date)');
   // Schema v4: an external copy of a Steam-owned game (external = 1) can coexist with its
   // personal Steam entry (external = 0). Rebuild the table so the primary key includes external.
@@ -388,6 +396,7 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
           notes TEXT NOT NULL DEFAULT '',
           platform TEXT,
           hours REAL,
+          hours_offset REAL,
           completed_date TEXT,
           completed_month_only INTEGER NOT NULL DEFAULT 0,
           created_at INTEGER NOT NULL,
@@ -395,7 +404,7 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
           PRIMARY KEY (user_id, source, source_id, external)
         )
       `);
-      const cols = 'user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, release_year, genres, platforms, summary, source_url, external, status, rating, review, notes, platform, hours, completed_date, completed_month_only, created_at, updated_at';
+      const cols = 'user_id, source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, release_year, genres, platforms, summary, source_url, external, status, rating, review, notes, platform, hours, hours_offset, completed_date, completed_month_only, created_at, updated_at';
       db.exec(`INSERT INTO collection_entries_v4 (${cols}) SELECT ${cols} FROM collection_entries`);
       db.exec('DROP TABLE collection_entries');
       db.exec('ALTER TABLE collection_entries_v4 RENAME TO collection_entries');
@@ -408,6 +417,22 @@ CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, a
       throw e;
     } finally {
       db.exec('PRAGMA foreign_keys = ON');
+    }
+  }
+  if (addedHoursOffset) {
+    // Existing devices convert legacy fixed custom hours into an offset using their last known Steam
+    // playtime, so the displayed total stays the same today and grows with future Steam playtime.
+    // Users without any Steam library yet (fresh device) are left untouched; their legacy rows are
+    // converted after the first Steam sync (migrateLegacyOwnedCustomHours), when playtime is available.
+    const migrated = db.prepare(`UPDATE collection_entries
+      SET hours_offset = ROUND(hours - COALESCE((
+        SELECT ROUND(playtime_forever / 60.0, 1) FROM user_games ug
+        WHERE ug.user_id = collection_entries.user_id AND ug.appid = CAST(collection_entries.source_id AS INTEGER)
+      ), 0), 1)
+      WHERE source = 'steam' AND external = 0 AND hours IS NOT NULL AND hours_offset IS NULL
+        AND EXISTS (SELECT 1 FROM user_games ug2 WHERE ug2.user_id = collection_entries.user_id)`).run();
+    if (Number((migrated as any)?.changes || 0) > 0) {
+      console.log(`[db] migrated ${Number((migrated as any).changes)} legacy custom-hours row(s) to growing offsets`);
     }
   }
   const achCols = (db.prepare('PRAGMA table_info(achievements_catalog)').all() as any[]).map((r) => r.name);

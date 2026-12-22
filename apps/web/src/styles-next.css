@@ -23,7 +23,7 @@
 /* Settings: start with Windows panel (desktop app only) */
 .startup-panel { grid-column: 1 / -1; }
 
-/* Soundtrack search panel (1.2.8-next.1 test build: 5 games, search links only) */
+/* Soundtrack search panel (5 games, search links only) */
 .ost-panel { margin-top: 20px; }
 .ost-head { align-items: center; margin-bottom: 0; }
 .ost-head .panel-title { margin-top: 0; }

@@ -193,6 +193,8 @@ CREATE TABLE IF NOT EXISTS profile_favorites (
 
 -- Personal collection sync (Worker 1.5.11): personal library and external games across devices.
 -- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale entries.
+-- hours_offset (Worker 1.5.23): extra hours added to current Steam playtime for owned Steam games
+-- with custom hours (null = not custom or external entry with fixed hours).
 CREATE TABLE IF NOT EXISTS collection_entries (
   steamid TEXT NOT NULL,
   source TEXT NOT NULL,
@@ -215,6 +217,7 @@ CREATE TABLE IF NOT EXISTS collection_entries (
   notes TEXT NOT NULL DEFAULT '',
   platform TEXT,
   hours REAL,
+  hours_offset REAL,
   completed_date TEXT,
   completed_month_only INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,

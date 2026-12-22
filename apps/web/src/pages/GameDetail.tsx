@@ -198,7 +198,11 @@ export default function GameDetail() {
 
   const g = d.game;
   const ug = d.userGame;
-  const customHours = d.collectionEntry?.hours != null ? Number(d.collectionEntry.hours) : null;
+  const entry = d.collectionEntry;
+  // Owned Steam custom hours = current Steam hours + saved extra hours (offset); legacy/external stay fixed.
+  const customHours = entry && entry.hoursOffset != null
+    ? Math.max(0, Math.round((Number(ug.playtimeHours || 0) + Number(entry.hoursOffset)) * 10) / 10)
+    : (entry?.hours != null ? Number(entry.hours) : null);
   const comp = d.completion;
   const ach = d.achievements || [];
   const groups: any[] = (d.achievementGroups || []).filter((gr: any) => Number(gr.total || 0) > 0);
@@ -411,7 +415,7 @@ export default function GameDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} />
 
-      {/* Soundtrack search links (1.2.8-next.1 test build: 5 games only) */}
+      {/* Soundtrack search links (5 curated games) */}
       <GameOstPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}

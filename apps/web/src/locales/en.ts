@@ -1066,7 +1066,7 @@ const en: Record<string, string> = {
   'collection.hoursModeSteam': 'Use Steam hours',
   'collection.hoursModeCustom': 'Custom hours',
   'collection.customHoursLabel': 'Total hours',
-  'collection.hoursModeHint': 'Use the hours Steam reports or enter custom hours; they will be shown like hours on external games.',
+  'collection.hoursModeHint': 'Use the hours Steam reports or enter custom hours: extra hours are kept and keep growing with new Steam playtime; they are shown like hours on external games.',
   'export.cloudSyncedNote': 'Saved to the cloud: your import syncs across your devices.',
   'export.cloudSyncWarning': 'The import was saved on this device but could not be synced to the cloud. It will retry on the next sync.',
   'profile.viewGame': 'View game',

@@ -1,5 +1,5 @@
 /**
- * Curated Map Genie maps (1.2.7-next.3: full catalog — 279 games / 849 maps).
+ * Curated Map Genie maps (full catalog — 279 games / 849 maps).
  *
  * Each entry links a game in Güire (by Steam appid(s) and/or IGDB id(s), with a unique title/alias
  * fallback) to one or more maps on mapgenie.io. The interactive map is embedded with Map Genie's

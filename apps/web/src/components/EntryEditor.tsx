@@ -43,7 +43,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const fid = useId();
   const [platform, setPlatform] = useState<string>(entry?.platform || '');
   const [hours, setHours] = useState<string>(entry?.hours != null ? String(entry.hours) : '');
-  const [hoursMode, setHoursMode] = useState<'steam' | 'custom'>(entry && !entry.external && entry.hours != null ? 'custom' : 'steam');
+  const [hoursMode, setHoursMode] = useState<'steam' | 'custom'>(entry && !entry.external && (entry.hours != null || entry.hoursOffset != null) ? 'custom' : 'steam');
   const completedInit = entry?.completedDate ? String(entry.completedDate) : '';
   const [completedMonth, setCompletedMonth] = useState<string>(completedInit ? completedInit.slice(0, 7) : '');
   const [completedDay, setCompletedDay] = useState<string>(completedInit && !entry?.completedMonthOnly ? String(Number(completedInit.slice(8, 10))) : '');

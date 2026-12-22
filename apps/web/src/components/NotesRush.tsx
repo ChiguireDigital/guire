@@ -188,7 +188,9 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     ...((current.genres || []).slice(0, 2) as string[]),
     ...((current.platforms || []).slice(0, current.genres?.length ? 0 : 1) as string[]),
   ].filter(Boolean);
-  const ownedCustomHours = !isExternal && current.entry?.hours != null ? Number(current.entry.hours) : null;
+  const ownedCustomHours = !isExternal
+    ? (current.customHours != null ? Number(current.customHours) : (current.entry?.hours != null ? Number(current.entry.hours) : null))
+    : null;
   const hoursLabel = isExternal
     ? (current.hours != null ? fmtPlaytime(current.hours) : '')
     : (ownedCustomHours != null ? fmtPlaytime(ownedCustomHours) : (current.playtimeHours != null ? fmtPlaytime(current.playtimeHours) : ''));
