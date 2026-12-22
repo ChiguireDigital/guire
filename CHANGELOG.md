@@ -7,14 +7,18 @@ All notable changes to Güire are documented in this file. The format follows [K
 ### Planned (not implemented yet)
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
-## [1.2.6] - 2026-12-21
+## [1.2.6] - 2026-12-22
 
 Patch release: the game widget no longer takes foreground focus from games.
 
 ### Fixed
 
 - **Game widget no longer steals focus (`apps/desktop/src-tauri/src/lib.rs`):** `create_widget_window` now sets `.focusable(false)` (tao sets `WS_EX_NOACTIVATE` on Windows) and the widget is shown with `ShowWindow(SW_SHOWNOACTIVATE)` through `show_widget_noactivate` instead of `WebviewWindow::show()` (`SW_SHOW`). Showing/hiding the widget with Alt+A or clicking it no longer activates the widget window, so games that mute on focus loss (for example STAR WARS: Galactic Racer, Unreal Engine 5 `UnfocusedVolumeMultiplier = 0`, PCGamingWiki "Mute on focus lost: always on") keep playing audio. `cargo check` clean.
-- **Verification:** installed 1.2.6 widget window has `WS_EX_NOACTIVATE` and showing it does not change the foreground window; full installed verification recorded in `docs/MVP.md`.
+- **Verification:** installed 1.2.6 over 1.2.5 (exit 0); `verify-installed-126.cjs` **20/20** (previous features and data intact: 211 entries/1 tombstone, goal, favorites 5+MGS2, 1,414 sessions, recent sessions filters, MGS3 13 cards incl. EVA, Roy animated WebM, own cover contract, Importar reseñas tab, Settings review-CSV notice + redirect, Ko-fi-only API/modal, 0 console/page errors). Runtime widget focus check with a focus-sensitive game pending with the user's friend (STAR WARS: Galactic Racer).
+
+### Changed
+
+- **Release 1.2.6 published and verified:** GitHub release `v1.2.6` published 2026-12-22T06:35:04Z as latest (non-draft, non-prerelease) with 5 assets: `Guire_1.2.6_x64-setup.exe` (28,157,793 bytes, SHA-256 `0CD50C3A1D584D247BE26BEAE4049F808255131580576640C798C069ECA6383F`), `.sig` (436 bytes), `Guire_x64-setup.exe` (stable alias), `.sig` and `latest.json` (1,996 bytes); tag `v1.2.6` on commit `6788efa` (`main` and `next`). Worker unchanged at **1.5.22**. Güire Cloud updater mirror `/updates/latest.json` serves `1.2.6` from GitHub (`x-guire-update-source: github`) and `/updates/download/1.2.6` HEAD 200 (28,157,793 bytes); direct latest download 200 (28,157,793 bytes). Signed installer installed silently (exit 0) over `1.2.5`; running `guire.exe` pid 38596, sidecar node pid 8088, port 51020; `/api/health` `1.2.6` cloud true; `verify-installed-126.cjs` **20/20**; local data intact (211 entries/1 tombstone, goal, favorites 5+MGS2, 1,414 desktop sessions, recent sessions filter, MGS3 13 cards, Roy animated WebM, own cover, Importar reseñas, Settings review-CSV redirect, Ko-fi only, 0 errors). Production cloud data untouched (no Worker or D1 changes). Tags `v1.2.5`, `v1.2.4` and `v1.2.3` remain published.
 
 ## [1.2.5] - 2026-12-21
 
