@@ -9,19 +9,25 @@ import { fmtDate, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
+import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
+import type { ReviewSortMode } from '../components/ProfileReviewSort';
 import TopFiveShowcase from '../components/TopFive';
 
 const PAGE_SIZE = 20;
 
 export default function FriendProfile() {
   const { t } = useI18n();
-  const { me } = useApp();
+  const { me, toast } = useApp();
   const { steamid = '' } = useParams();
-  const apiPath = `/api/friends/${encodeURIComponent(steamid)}/profile?limit=${PAGE_SIZE}`;
+  const basePath = `/api/friends/${encodeURIComponent(steamid)}/profile`;
+  const apiPath = `${basePath}?limit=${PAGE_SIZE}`;
   const [data, setData] = useState<any>(() => peekCache(apiPath));
   const [reviews, setReviews] = useState<any[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
+  const [sortMode, setSortMode] = useState<ReviewSortMode>('recent');
+  const [sortLoading, setSortLoading] = useState(false);
+  const allLoadedRef = useRef<boolean>(false);
   const [loading, setLoading] = useState(!data);
   const [loadingMore, setLoadingMore] = useState(false);
   const [err, setErr] = useState<{ message: string; status?: number } | null>(null);
@@ -32,6 +38,7 @@ export default function FriendProfile() {
     setReviews(res.reviews || []);
     setHasMore(!!res.hasMore);
     setNextBefore(res.nextBefore ?? null);
+    allLoadedRef.current = !res.hasMore;
   }
 
   async function load(fresh = false) {
@@ -51,6 +58,9 @@ export default function FriendProfile() {
   }
 
   useEffect(() => {
+    setSortMode('recent');
+    setSortLoading(false);
+    allLoadedRef.current = false;
     const cached = peekCache<any>(apiPath);
     if (cached) applyData(cached); else { setData(null); setReviews([]); setHasMore(false); setNextBefore(null); }
     load(true);
@@ -61,17 +71,57 @@ export default function FriendProfile() {
     if (loadingMore || !hasMore || nextBefore == null) return;
     setLoadingMore(true);
     try {
-      const res = await api<any>(`${apiPath}&before=${nextBefore}`);
+      const res = await api<any>(`${basePath}?limit=${PAGE_SIZE}&before=${nextBefore}`);
       setReviews((prev) => {
         const seen = new Set(prev.map((r) => r.key));
         return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
       });
       setHasMore(!!res.hasMore);
       setNextBefore(res.nextBefore ?? null);
+      if (!res.hasMore) allLoadedRef.current = true;
     } catch {
       /* keep current list; user can retry */
     } finally {
       setLoadingMore(false);
+    }
+  }
+
+  /** Positive / negative sort needs every review; load the remaining pages once (50 per request). */
+  async function chooseSort(next: ReviewSortMode) {
+    if (sortLoading) return;
+    const target: ReviewSortMode = next === sortMode ? 'recent' : next;
+    if (target === 'recent' || !hasMore || allLoadedRef.current) {
+      setSortMode(target);
+      return;
+    }
+    setSortMode(target);
+    setSortLoading(true);
+    try {
+      const acc = reviews.slice();
+      const seen = new Set(acc.map((r) => r.key));
+      let before = nextBefore;
+      let more: boolean = hasMore;
+      let guard = 0;
+      while (more && before != null && guard < 40) {
+        guard += 1;
+        const res = await api<any>(`${basePath}?limit=50&before=${before}`);
+        const batch = res.reviews || [];
+        for (const r of batch) {
+          if (!seen.has(r.key)) { seen.add(r.key); acc.push(r); }
+        }
+        more = !!res.hasMore;
+        before = res.nextBefore ?? null;
+        if (!batch.length) break;
+      }
+      allLoadedRef.current = !more;
+      setReviews(acc);
+      setHasMore(more);
+      setNextBefore(before);
+    } catch (e: any) {
+      setSortMode('recent');
+      toast(e?.message || t('common.error'), 'err');
+    } finally {
+      setSortLoading(false);
     }
   }
 
@@ -100,6 +150,7 @@ export default function FriendProfile() {
 
   const p = data.profile || {};
   const stats = data.reviewStats || { count: 0, average: 0 };
+  const shownReviews = sortProfileReviews(reviews, sortMode);
   const common = data.common || { private: true, count: null, hours: null, games: [] };
   const hasCommon = common && !common.private && common.count != null;
   const friendSinceLabel = p.friendSince ? fmtDate(p.friendSince, { month: 'long', year: 'numeric' }) : null;
@@ -162,8 +213,9 @@ export default function FriendProfile() {
               <h2 className="panel-title">{t('profile.friendReviewsTitle', { name: p.personaName || t('shell.steamUser') })}</h2>
               <p className="panel-sub">{t('profile.friendReviewsSub')}</p>
             </div>
-            <div className="pf-panel-head-side">
+            <div className="pf-panel-head-side pf-head-actions">
               <span className="tag gold">{t('feed.tag', { n: stats.count })}</span>
+              {stats.count > 1 && <ReviewSortButtons mode={sortMode} loading={sortLoading} onSelect={chooseSort} />}
             </div>
           </div>
 
@@ -176,7 +228,7 @@ export default function FriendProfile() {
 
           {reviews.length > 0 ? (
             <>
-              {reviews.map((r) => <ProfileReviewRow key={r.key} review={r} />)}
+              {shownReviews.map((r) => <ProfileReviewRow key={r.key} review={r} />)}
               {hasMore && (
                 <button type="button" className="pf-panel-more" onClick={loadMore} disabled={loadingMore}>
                   {loadingMore ? t('feed.loadingMore') : t('profile.loadMoreReviews')} {!loadingMore && <ArrowRight size={12} />}

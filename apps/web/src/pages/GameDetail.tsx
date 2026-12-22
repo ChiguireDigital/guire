@@ -407,7 +407,7 @@ export default function GameDetail() {
         </section>
       </div>
 
-      {/* Map Genie interactive map (1.2.7-next.2 test build: ELDEN RING + GTA VI + Silksong only) */}
+      {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}

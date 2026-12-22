@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Power, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -23,6 +24,8 @@ export default function SettingsPage() {
   const [supportInfo, setSupportInfo] = useState<any>(null);
   const [widgetEnabled, setWidgetEnabled] = useState(true);
   const [widgetSaving, setWidgetSaving] = useState(false);
+  const [autostartEnabled, setAutostartEnabled] = useState(true);
+  const [autostartSaving, setAutostartSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
   const tauri = isTauriApp();
@@ -41,6 +44,15 @@ export default function SettingsPage() {
     return () => { alive = false; };
   }, []);
 
+  useEffect(() => {
+    if (!tauri) return;
+    let alive = true;
+    invoke<boolean>('get_autostart')
+      .then((v) => { if (alive) setAutostartEnabled(!!v); })
+      .catch(() => { /* keep the default (enabled) */ });
+    return () => { alive = false; };
+  }, [tauri]);
+
   async function toggleWidget() {
     if (widgetSaving) return;
     const next = !widgetEnabled;
@@ -54,6 +66,22 @@ export default function SettingsPage() {
       toast(e.message || t('common.error'), 'err');
     } finally {
       setWidgetSaving(false);
+    }
+  }
+
+  async function toggleAutostart() {
+    if (autostartSaving) return;
+    const next = !autostartEnabled;
+    setAutostartEnabled(next);
+    setAutostartSaving(true);
+    try {
+      const res = await invoke<boolean>('set_autostart', { enabled: next });
+      setAutostartEnabled(!!res);
+    } catch {
+      setAutostartEnabled(!next);
+      toast(t('settings.startupError'), 'err');
+    } finally {
+      setAutostartSaving(false);
     }
   }
 
@@ -203,6 +231,36 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+
+        {tauri && (
+          <section className="panel set-panel startup-panel">
+            <div className="panel-head">
+              <div>
+                <div className="kicker">{t('settings.startupKicker')}</div>
+                <h2 className="panel-title">{t('settings.startupTitle')}</h2>
+              </div>
+              <span className="tag gold"><Power size={12} /> Windows</span>
+            </div>
+            <div className="lang-row">
+              <div className="lang-current">
+                <b>{t('settings.startupLabel')}</b>
+                <span>{t('settings.startupHint')}</span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autostartEnabled}
+                aria-label={t('settings.startupLabel')}
+                className={`pref-switch ${autostartEnabled ? 'on' : ''}`}
+                onClick={toggleAutostart}
+                disabled={autostartSaving}
+              >
+                <span className="pref-switch-knob" aria-hidden="true" />
+                <span>{autostartEnabled ? t('settings.startupOn') : t('settings.startupOff')}</span>
+              </button>
+            </div>
+          </section>
+        )}
 
         <section className="panel set-panel">
           <div className="panel-head">

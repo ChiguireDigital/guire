@@ -1,0 +1,24 @@
+/* =====================================================================
+   Güire 1.2.7-next.3 — profile review sorting + Windows startup setting
+   ===================================================================== */
+
+/* Profile reviews: two small sort buttons under the review count tag */
+.pf-head-actions { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.pf-sort-btns { display: flex; flex-direction: column; align-items: stretch; gap: 4px; width: 100%; }
+.pf-sort-btn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 25px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 5px;
+  background: var(--shell, #0E0709); color: var(--muted); font-family: var(--font-mono);
+  font-size: 9.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.pf-sort-btn:hover:not(:disabled) { color: var(--text); border-color: rgba(243, 234, 226, .3); }
+.pf-sort-btn:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.pf-sort-btn:disabled { opacity: .65; cursor: default; }
+.pf-sort-btn.pos.on { color: var(--gold-2); border-color: var(--line-gold); background: rgba(217, 179, 108, .1); }
+.pf-sort-btn.neg.on { color: #F3B7BE; border-color: rgba(224, 108, 117, .5); background: rgba(224, 108, 117, .1); }
+.pf-sort-btn svg { flex-shrink: 0; }
+
+/* Settings: start with Windows panel (desktop app only) */
+.startup-panel { grid-column: 1 / -1; }

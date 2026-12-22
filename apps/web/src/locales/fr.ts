@@ -1102,5 +1102,17 @@ const fr: Record<string, string> = {
   'map.loading': 'Chargement de la carte Map Genie…',
   'map.note': 'Carte intégrée depuis mapgenie.io avec son iframe officiel. Elle peut afficher des publicités si vous n’avez pas MapGenie+.',
   'map.footRight': 'Vous pouvez aussi l’ouvrir dans votre navigateur',
+  'profile.sortAria': 'Trier les avis',
+  'profile.sortPositive': 'Positifs',
+  'profile.sortNegative': 'Négatifs',
+  'profile.sortPositiveTitle': 'Trier du meilleur au pire (positifs d’abord)',
+  'profile.sortNegativeTitle': 'Trier du pire au meilleur (négatifs d’abord)',
+  'settings.startupKicker': 'Système · Démarrage',
+  'settings.startupTitle': 'Démarrage avec Windows',
+  'settings.startupLabel': 'Ouvrir Güire au démarrage de Windows',
+  'settings.startupHint': 'Démarre en arrière-plan pour compter vos heures. Désactivez-le si vous préférez l’ouvrir vous-même.',
+  'settings.startupOn': 'Activé',
+  'settings.startupOff': 'Désactivé',
+  'settings.startupError': 'Impossible de modifier le démarrage automatique.',
 };
 export default fr;

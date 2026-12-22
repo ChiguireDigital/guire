@@ -1139,6 +1139,26 @@ fn open_data_folder(app: AppHandle) -> Result<(), String> {
     }
 }
 
+#[tauri::command]
+fn get_autostart(app: AppHandle) -> bool {
+    app.autolaunch().is_enabled().unwrap_or(false)
+}
+
+/// Enables or disables Windows startup (default is enabled). Writes the same preference file
+/// used by the tray checkbox so the next launch respects the choice.
+#[tauri::command]
+fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
+    let al = app.autolaunch();
+    if enabled {
+        al.enable().map_err(|e| e.to_string())?;
+        set_autostart_disabled_by_user(&app, false);
+    } else {
+        al.disable().map_err(|e| e.to_string())?;
+        set_autostart_disabled_by_user(&app, true);
+    }
+    Ok(al.is_enabled().unwrap_or(enabled))
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1321,6 +1341,7 @@ pub fn run() {
             let runtime_thread = widget_runtime.clone();
             // If Güire restarts while a game is already running, reuse the session start saved in now-playing.json once.
             let mut saved_session = read_saved_session(&now_playing_path);
+            let mut last_autostart = auto_on;
             std::thread::spawn(move || {
                 let mut last = String::new();
                 let mut last_lang = String::new();
@@ -1365,6 +1386,12 @@ pub fn run() {
                     if runtime_thread.enabled.load(Ordering::SeqCst) != file_enabled {
                         runtime_thread.enabled.store(file_enabled, Ordering::SeqCst);
                         let _ = widget_item_thread.set_checked(file_enabled);
+                    }
+                    // Settings can toggle startup with Windows; keep the tray checkbox in sync.
+                    let autostart_now = tray_app.autolaunch().is_enabled().unwrap_or(false);
+                    if autostart_now != last_autostart {
+                        last_autostart = autostart_now;
+                        let _ = autostart_item_thread.set_checked(autostart_now);
                     }
                     if running_appid != current_appid {
                         current_appid = running_appid;
@@ -1430,7 +1457,9 @@ pub fn run() {
             get_steam_status,
             open_external,
             open_data_folder,
-            set_widget_logged_in
+            set_widget_logged_in,
+            get_autostart,
+            set_autostart
         ])
         .build(tauri::generate_context!())
         .expect("failed to run Güire")

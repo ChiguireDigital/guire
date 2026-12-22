@@ -1102,5 +1102,17 @@ const pt: Record<string, string> = {
   'map.loading': 'Carregando mapa do Map Genie…',
   'map.note': 'Mapa incorporado do mapgenie.io com seu iframe oficial. Pode mostrar anúncios se você não tiver MapGenie+.',
   'map.footRight': 'Você também pode abri-lo no seu navegador',
+  'profile.sortAria': 'Ordenar resenhas',
+  'profile.sortPositive': 'Positivas',
+  'profile.sortNegative': 'Negativas',
+  'profile.sortPositiveTitle': 'Ordenar das melhores para as piores (positivas primeiro)',
+  'profile.sortNegativeTitle': 'Ordenar das piores para as melhores (negativas primeiro)',
+  'settings.startupKicker': 'Sistema · Início',
+  'settings.startupTitle': 'Iniciar com o Windows',
+  'settings.startupLabel': 'Abrir o Güire ao iniciar o Windows',
+  'settings.startupHint': 'Inicia em segundo plano para contar suas horas. Desative se preferir abri-lo você mesmo.',
+  'settings.startupOn': 'Ativado',
+  'settings.startupOff': 'Desativado',
+  'settings.startupError': 'Não foi possível alterar a inicialização automática.',
 };
 export default pt;

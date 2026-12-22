@@ -1102,5 +1102,17 @@ const en: Record<string, string> = {
   'map.loading': 'Loading Map Genie map…',
   'map.note': 'Map embedded from mapgenie.io with its official iframe. It may show ads if you do not have MapGenie+.',
   'map.footRight': 'You can also open it in your browser',
+  'profile.sortAria': 'Sort reviews',
+  'profile.sortPositive': 'Positive',
+  'profile.sortNegative': 'Negative',
+  'profile.sortPositiveTitle': 'Sort best first (positive reviews first)',
+  'profile.sortNegativeTitle': 'Sort worst first (negative reviews first)',
+  'settings.startupKicker': 'System · Startup',
+  'settings.startupTitle': 'Start with Windows',
+  'settings.startupLabel': 'Open Güire when Windows starts',
+  'settings.startupHint': 'Starts in the background to track your playtime. Turn it off if you prefer to open it yourself.',
+  'settings.startupOn': 'Enabled',
+  'settings.startupOff': 'Disabled',
+  'settings.startupError': 'Could not change the startup setting.',
 };
 export default en;

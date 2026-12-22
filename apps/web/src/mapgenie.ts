@@ -1,10 +1,12 @@
 /**
- * Curated Map Genie maps (test build 1.2.7-next.2: ELDEN RING, GTA VI and Hollow Knight: Silksong).
+ * Curated Map Genie maps (1.2.7-next.3: full catalog — 279 games / 849 maps).
  *
- * Each entry links a game in Güire (by Steam appid and/or IGDB id, with a unique title fallback)
- * to one or more maps on mapgenie.io. The interactive map is embedded with Map Genie's official
- * iframe (`?embed=light`). No scraping happens at runtime: this table is the source of truth.
+ * Each entry links a game in Güire (by Steam appid(s) and/or IGDB id(s), with a unique title/alias
+ * fallback) to one or more maps on mapgenie.io. The interactive map is embedded with Map Genie's
+ * official iframe (`?embed=light`). No scraping happens at runtime: mapgenie-data.ts is the source
+ * of truth, generated from Map Genie's public sitemap + Güire catalog ids.
  */
+import { MAPGENIE_MAP_OVERRIDES, MAPGENIE_RAW } from './mapgenie-data';
 
 export type MapGenieMap = {
   /** Map slug in https://mapgenie.io/<gameSlug>/maps/<slug> */
@@ -23,41 +25,49 @@ export type MapGenieGame = {
   slug: string;
   steamAppid?: number;
   igdbId?: number;
+  /** Extra Steam appids for remasters/editions that share the same maps */
+  steamAppids?: number[];
+  /** Extra IGDB ids for remasters/editions that share the same maps */
+  igdbIds?: number[];
   aliases?: string[];
   maps: MapGenieMap[];
 };
 
-export const MAPGENIE_GAMES: MapGenieGame[] = [
-  {
-    key: 'elden-ring',
-    name: 'ELDEN RING',
-    slug: 'elden-ring',
-    steamAppid: 1245620,
-    igdbId: 119133,
-    aliases: ['elden ring'],
-    maps: [
-      { slug: 'the-lands-between', name: 'The Lands Between' },
-      { slug: 'the-shadow-realm', name: 'Realm of Shadow', dlc: 'Shadow of the Erdtree' },
-    ],
-  },
-  {
-    key: 'grand-theft-auto-6',
-    name: 'Grand Theft Auto VI',
-    slug: 'grand-theft-auto-6',
-    igdbId: 52189,
-    aliases: ['grand theft auto vi', 'grand theft auto 6', 'gta vi', 'gta 6'],
-    maps: [{ slug: 'leonida', name: 'Leonida' }],
-  },
-  {
-    key: 'hollow-knight-silksong',
-    name: 'Hollow Knight: Silksong',
-    slug: 'hollow-knight-silksong',
-    steamAppid: 1030300,
-    igdbId: 115289,
-    aliases: ['hollow knight silksong', 'silksong'],
-    maps: [{ slug: 'pharloom', name: 'Pharloom' }],
-  },
-];
+const SMALL_WORDS = new Set(['of', 'the', 'and', 'in', 'to', 'on', 'for', 'at', 'by', 'or', 'with', 'from']);
+const ACRONYMS: Record<string, string> = {
+  dmz: 'DMZ', pvp: 'PvP', pve: 'PvE', hd: 'HD', dlc: 'DLC', '2d': '2D', '3d': '3D', wow: 'WoW', ff: 'FF',
+  cod: 'CoD', gta: 'GTA', nfs: 'NFS', re: 'RE', mgs: 'MGS', ac: 'AC', fc: 'FC', tps: 'TPS', rng: 'RNG',
+  ii: 'II', iii: 'III', iv: 'IV', vi: 'VI', vii: 'VII', viii: 'VIII', ix: 'IX', xi: 'XI', xii: 'XII',
+  xiii: 'XIII', xiv: 'XIV', xv: 'XV', xvi: 'XVI', xvii: 'XVII', xviii: 'XVIII', xix: 'XIX', xx: 'XX',
+};
+
+/** Humanizes a Map Genie map slug: "zombies-liberty-falls" -> "Zombies Liberty Falls". */
+export function prettyMapName(slug: string): string {
+  const parts = String(slug || '').split('-').filter(Boolean);
+  return parts.map((raw, i) => {
+    const w = raw.toLowerCase();
+    if (ACRONYMS[w]) return ACRONYMS[w];
+    if (i > 0 && w.length > 1 && SMALL_WORDS.has(w)) return w;
+    return w.charAt(0).toUpperCase() + w.slice(1);
+  }).join(' ');
+}
+
+export const MAPGENIE_GAMES: MapGenieGame[] = MAPGENIE_RAW.map(([slug, name, steamAppid, igdbId, mapSlugs, extraSteam, extraIgdb, aliases]) => ({
+  key: slug,
+  name,
+  slug,
+  steamAppid: steamAppid ?? undefined,
+  igdbId: igdbId ?? undefined,
+  steamAppids: extraSteam,
+  igdbIds: extraIgdb,
+  aliases,
+  maps: mapSlugs.map((mapSlug) => {
+    const ov = MAPGENIE_MAP_OVERRIDES[`${slug}/${mapSlug}`];
+    const map: MapGenieMap = { slug: mapSlug, name: ov?.name || prettyMapName(mapSlug) };
+    if (ov?.dlc) map.dlc = ov.dlc;
+    return map;
+  }),
+}));
 
 export type MapGenieLookup = {
   steamAppid?: number | string | null;
@@ -71,9 +81,31 @@ export function normalizeGameTitle(value: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[\u2122\u00ae\u00a9]/g, '')
+    .replace(/\./g, '')
+    .replace(/['\u2019]/g, '')
+    .replace(/&/g, ' and ')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
     .replace(/\s+/g, ' ');
+}
+
+const byAppid = new Map<number, MapGenieGame>();
+const byIgdb = new Map<number, MapGenieGame>();
+const byTitle = new Map<string, MapGenieGame | null>();
+
+for (const game of MAPGENIE_GAMES) {
+  for (const id of [game.steamAppid, ...(game.steamAppids || [])]) {
+    if (id) byAppid.set(Number(id), game);
+  }
+  for (const id of [game.igdbId, ...(game.igdbIds || [])]) {
+    if (id) byIgdb.set(Number(id), game);
+  }
+  for (const title of [game.name, game.slug.replace(/-/g, ' '), ...(game.aliases || [])]) {
+    const key = normalizeGameTitle(title);
+    if (!key) continue;
+    if (byTitle.has(key) && byTitle.get(key) !== game) byTitle.set(key, null);
+    else byTitle.set(key, game);
+  }
 }
 
 /** Resolves a game to its curated Map Genie entry: Steam appid -> IGDB id -> unique title/alias. */
@@ -81,19 +113,16 @@ export function resolveMapGenieGame(lookup: MapGenieLookup): MapGenieGame | null
   const appid = Number(lookup.steamAppid) || 0;
   const igdbId = Number(lookup.igdbId) || 0;
   if (appid) {
-    const byAppid = MAPGENIE_GAMES.find((g) => g.steamAppid === appid);
-    if (byAppid) return byAppid;
+    const hit = byAppid.get(appid);
+    if (hit) return hit;
   }
   if (igdbId) {
-    const byIgdb = MAPGENIE_GAMES.find((g) => g.igdbId === igdbId);
-    if (byIgdb) return byIgdb;
+    const hit = byIgdb.get(igdbId);
+    if (hit) return hit;
   }
   const title = normalizeGameTitle(lookup.title || '');
   if (!title) return null;
-  const byTitle = MAPGENIE_GAMES.filter(
-    (g) => normalizeGameTitle(g.name) === title || (g.aliases || []).some((a) => normalizeGameTitle(a) === title),
-  );
-  return byTitle.length === 1 ? byTitle[0] : null;
+  return byTitle.get(title) || null;
 }
 
 export function mapGenieEmbedUrl(game: MapGenieGame, map: MapGenieMap): string {
