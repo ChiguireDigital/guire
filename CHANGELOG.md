@@ -7,6 +7,15 @@ All notable changes to Güire are documented in this file. The format follows [K
 ### Planned (not implemented yet)
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
+## [1.2.9] - 2026-12-22
+
+Patch release: removes the unconfirmed **Banda sonora** panel from the stable release.
+
+### Removed
+
+- **"Banda sonora" search links removed from stable (`soundtracks.ts`, `GameOstPanel.tsx`, `styles-next.css`, `GameDetail.tsx`, `ExternalDetail.tsx`, locales es/en/pt/fr/de):** the 5-game soundtrack panel (Spotify / Apple Music / YouTube Music search links) included in 1.2.8 from the 1.2.8-next.1 test build was not confirmed for release and is removed from game details; the 6 `ost.*` keys and panel styles are removed from all 5 locales. The Map Genie interactive map panel remains in place. Growing custom hours from 1.2.8 and all earlier features remain. No Worker/D1/schema changes (Worker stays **1.5.23**).
+- **Verification (pre-release):** `soundtracks.ts` and `GameOstPanel.tsx` deleted; no `GameOstPanel`/`soundtracks`/`ost.*`/`ost-panel` references remain in app code, styles, locales or README; `npm run build` and `tsc --noEmit` clean; `custom-hours-growth-test.mjs` **48/48**, `custom-hours-fresh-device-test.mjs` **7/7**, `worker-01523-hours-test.mjs` **13/13**.
+
 ## [1.2.8] - 2026-12-22
 
 Minor release: custom hours on owned Steam games now keep growing with new Steam playtime, and the first version of the **Banda sonora** panel adds search links for 5 games.

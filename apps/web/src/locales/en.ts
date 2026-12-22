@@ -1112,11 +1112,5 @@ const en: Record<string, string> = {
   'settings.startupOn': 'Enabled',
   'settings.startupOff': 'Disabled',
   'settings.startupError': 'Could not change the startup setting.',
-  'ost.title': 'Soundtrack',
-  'ost.sub': 'Search for the original soundtrack on your favorite platform.',
-  'ost.spotify': 'Spotify',
-  'ost.appleMusic': 'Apple Music',
-  'ost.youtubeMusic': 'YouTube Music',
-  'ost.searchTitle': 'Search the soundtrack on {platform} (opens in your browser)',
 };
 export default en;

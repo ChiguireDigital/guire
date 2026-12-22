@@ -1112,11 +1112,5 @@ const pt: Record<string, string> = {
   'settings.startupOn': 'Ativado',
   'settings.startupOff': 'Desativado',
   'settings.startupError': 'Não foi possível alterar a inicialização automática.',
-  'ost.title': 'Trilha sonora',
-  'ost.sub': 'Busque a trilha sonora original na sua plataforma favorita.',
-  'ost.spotify': 'Spotify',
-  'ost.appleMusic': 'Apple Music',
-  'ost.youtubeMusic': 'YouTube Music',
-  'ost.searchTitle': 'Buscar a trilha sonora no {platform} (abre no seu navegador)',
 };
 export default pt;

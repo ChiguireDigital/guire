@@ -22,12 +22,3 @@
 
 /* Settings: start with Windows panel (desktop app only) */
 .startup-panel { grid-column: 1 / -1; }
-
-/* Soundtrack search panel (5 games, search links only) */
-.ost-panel { margin-top: 20px; }
-.ost-head { align-items: center; margin-bottom: 0; }
-.ost-head .panel-title { margin-top: 0; }
-.ost-head .panel-sub { margin-top: 4px; }
-.ost-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.ost-btn { text-decoration: none; }
-.ost-btn:hover { color: var(--gold-2); border-color: var(--line-gold); }
