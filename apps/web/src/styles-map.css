@@ -1,10 +1,13 @@
 /* =====================================================================
-   Güire 1.2.7-next.3 — Map Genie interactive map (Option 3: inline iframe)
+   Güire 1.2.7-next.5 — Map Genie interactive map (Option 3: inline iframe)
    Full catalog: 279 games / 849 maps (mapgenie-data.ts).
    ===================================================================== */
 
 .map-panel { margin-top: 20px; }
+.map-head { align-items: center; }
+.map-head .panel-title { margin-top: 0; }
 .map-head-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.map-legend-btn.on { color: var(--gold-2); border-color: var(--line-gold); background: rgba(217, 179, 108, .08); }
 
 .map-tabs {
   display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden;
@@ -47,17 +50,6 @@
 }
 .map-placeholder svg { color: var(--gold); }
 
-.map-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px;
-  flex-wrap: wrap; margin-top: 10px;
-}
-.map-foot .note { margin-top: 0; }
-.map-foot-right {
-  display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono);
-  font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--faint);
-}
-
 /* Fullscreen overlay inside Güire (Esc or the header button closes it) */
 .map-panel.is-fullscreen {
   position: fixed; inset: 0; z-index: 600; margin: 0;
@@ -67,9 +59,7 @@
 .map-panel.is-fullscreen .map-head { flex-shrink: 0; }
 .map-panel.is-fullscreen .map-tabs { flex-shrink: 0; }
 .map-panel.is-fullscreen .map-frame { flex: 1 1 auto; height: auto; min-height: 0; }
-.map-panel.is-fullscreen .map-foot { display: none; }
 
 @media (max-width: 760px) {
   .map-frame { height: 420px; }
-  .map-foot-right { display: none; }
 }

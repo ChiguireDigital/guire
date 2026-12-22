@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, Loader2, Map as MapIcon, Maximize2, Minimize2 } from 'lucide-react';
+import { ExternalLink, ListFilter, Loader2, Map as MapIcon, Maximize2, Minimize2 } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openExternal } from '../external';
 import { mapGenieEmbedUrl, mapGenieMapUrl, resolveMapGenieGame } from '../mapgenie';
@@ -30,6 +30,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  const [legendMode, setLegendMode] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
 
   const map = maps.find((m) => m.slug === selected) || maps[0] || null;
@@ -37,6 +38,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
   // Reset state when navigating to another game and restore the last map picked for this game.
   useEffect(() => {
     setFullscreen(false);
+    setLegendMode(false);
     setVisible(false);
     setLoaded(false);
     if (!game) {
@@ -78,7 +80,11 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreen(false);
+      if (e.key === 'Escape') {
+        setFullscreen(false);
+        setLegendMode(false);
+        setLoaded(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -98,21 +104,55 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
 
   const embedUrl = mapGenieEmbedUrl(game, map);
   const externalUrl = mapGenieMapUrl(game, map);
+  const iframeSrc = legendMode ? externalUrl : embedUrl;
+  // The full Map Genie page keeps loading ads/analytics after its content is usable, so in legend mode
+  // the iframe is shown immediately instead of waiting for the load event.
+  const showFrame = loaded || legendMode;
+
+  function closeFullscreen() {
+    setFullscreen(false);
+    if (legendMode) { setLegendMode(false); setLoaded(false); }
+  }
+
+  function toggleFullscreen() {
+    if (fullscreen) closeFullscreen();
+    else setFullscreen(true);
+  }
+
+  /** Legend/filter mode loads the full Map Genie page (sidebar with categories, search, show/hide all) in fullscreen. */
+  function toggleLegend() {
+    if (legendMode) {
+      setLegendMode(false);
+      setFullscreen(false);
+    } else {
+      setLegendMode(true);
+      setFullscreen(true);
+    }
+    setLoaded(false);
+  }
 
   return (
     <section className={`panel map-panel ${fullscreen ? 'is-fullscreen' : ''}`} id="mapa" aria-label={t('map.title')}>
       <div className="panel-head map-head">
         <div>
-          <div className="kicker">{t('map.kicker')}</div>
           <h2 className="panel-title">{t('map.title')}</h2>
-          <p className="panel-sub">{t('map.sub', { map: map.name, game: game.name })}</p>
         </div>
         <div className="map-head-side">
           <span className="tag gold">MAP GENIE</span>
           <button
             type="button"
+            className={`btn btn-ghost btn-sm map-legend-btn ${legendMode ? 'on' : ''}`}
+            onClick={toggleLegend}
+            aria-pressed={legendMode}
+            title={t('map.legendTitle')}
+          >
+            <ListFilter size={12} />
+            {t('map.legend')}
+          </button>
+          <button
+            type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => setFullscreen((v) => !v)}
+            onClick={toggleFullscreen}
             aria-pressed={fullscreen}
           >
             {fullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
@@ -147,27 +187,22 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
         </div>
       )}
 
-      <div className={`map-frame ${loaded ? 'is-loaded' : ''}`} ref={frameRef} aria-busy={!loaded}>
+      <div className={`map-frame ${showFrame ? 'is-loaded' : ''}`} ref={frameRef} aria-busy={!showFrame}>
         {visible ? (
           <iframe
-            key={`${game.key}:${map.slug}`}
-            src={embedUrl}
+            key={`${game.key}:${map.slug}:${legendMode ? 'full' : 'embed'}`}
+            src={iframeSrc}
             title={t('map.iframeTitle', { game: game.name, map: map.name })}
             allowFullScreen
             onLoad={() => setLoaded(true)}
           />
         ) : null}
-        {!loaded && (
+        {!showFrame && (
           <div className="map-placeholder">
             {visible ? <Loader2 size={18} className="spin" /> : <MapIcon size={22} />}
             <span>{t('map.loading')}</span>
           </div>
         )}
-      </div>
-
-      <div className="map-foot">
-        <p className="note">{t('map.note')}</p>
-        <span className="map-foot-right"><ExternalLink size={11} /> {t('map.footRight')}</span>
       </div>
     </section>
   );
