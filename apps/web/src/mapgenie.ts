@@ -1,5 +1,5 @@
 /**
- * Curated Map Genie maps (test build 1.2.7-next.1: only ELDEN RING and GTA VI).
+ * Curated Map Genie maps (test build 1.2.7-next.2: ELDEN RING, GTA VI and Hollow Knight: Silksong).
  *
  * Each entry links a game in Güire (by Steam appid and/or IGDB id, with a unique title fallback)
  * to one or more maps on mapgenie.io. The interactive map is embedded with Map Genie's official
@@ -47,6 +47,15 @@ export const MAPGENIE_GAMES: MapGenieGame[] = [
     igdbId: 52189,
     aliases: ['grand theft auto vi', 'grand theft auto 6', 'gta vi', 'gta 6'],
     maps: [{ slug: 'leonida', name: 'Leonida' }],
+  },
+  {
+    key: 'hollow-knight-silksong',
+    name: 'Hollow Knight: Silksong',
+    slug: 'hollow-knight-silksong',
+    steamAppid: 1030300,
+    igdbId: 115289,
+    aliases: ['hollow knight silksong', 'silksong'],
+    maps: [{ slug: 'pharloom', name: 'Pharloom' }],
   },
 ];
 

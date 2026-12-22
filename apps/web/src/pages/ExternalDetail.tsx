@@ -252,7 +252,7 @@ export default function ExternalDetail() {
         </div>
       </section>
 
-      {/* Map Genie interactive map (1.2.7-next.1 test build: ELDEN RING + GTA VI only) */}
+      {/* Map Genie interactive map (1.2.7-next.2 test build: ELDEN RING + GTA VI + Silksong only) */}
       <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
       {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}
