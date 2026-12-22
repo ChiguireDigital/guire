@@ -71,15 +71,14 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.5
+## What's new in 1.2.6
 
-This patch makes achievements update on their own when you close a game (and when there are new hours), without pressing "Sincronizar ahora".
+This patch stops the game widget from taking focus away from your game, so games that mute when they lose focus (like STAR WARS: Galactic Racer™) no longer go silent when the widget appears.
 
-- **Achievements refresh on game close:** when a game closes (or you switch to another), Güire immediately refreshes that game's unlocks with one Steam call. New achievements show up right away in the game page, **Logros** and the daily snapshot.
-- **New hours also refresh achievements:** the automatic light sync refreshes achievements for games with new playtime (for example if Steam saved the hours a moment later or you played on another PC), still one call per affected game and without duplicating a refresh already done at close.
-- **Everything from 1.2.4 included:** Importar reseñas rename, the Settings review-CSV redirect and Ko-fi-only support.
+- **Widget no longer steals focus:** the hours widget (cover + live timer) is now a non-activating window (shown without activation on Windows), so it appears above the game without taking keyboard or mouse focus. Showing or hiding it with Alt+A no longer mutes games that silence on focus loss, and clicking it does not take focus either.
+- **Everything from 1.2.5 included:** achievements refresh on game close and on new hours.
 
-It also includes everything from 1.2.3: animated Steam profile backgrounds, the Steam Trading Cards fix, the 5-minute minimum for recent sessions and the 1.2.2 session recovery fix.
+It also includes everything from 1.2.4 and 1.2.3: Importar reseñas, the Settings review-CSV redirect, Ko-fi-only support, animated Steam profile backgrounds, the Steam Trading Cards fix and the 5-minute minimum for recent sessions.
 
 It also includes all the 1.2.1 features: cloud sync for goals and recent sessions, Top 5 favorites, CSV review imports and the faster, lighter app.
 

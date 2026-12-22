@@ -7,6 +7,15 @@ All notable changes to Güire are documented in this file. The format follows [K
 ### Planned (not implemented yet)
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
+## [1.2.6] - 2026-12-21
+
+Patch release: the game widget no longer takes foreground focus from games.
+
+### Fixed
+
+- **Game widget no longer steals focus (`apps/desktop/src-tauri/src/lib.rs`):** `create_widget_window` now sets `.focusable(false)` (tao sets `WS_EX_NOACTIVATE` on Windows) and the widget is shown with `ShowWindow(SW_SHOWNOACTIVATE)` through `show_widget_noactivate` instead of `WebviewWindow::show()` (`SW_SHOW`). Showing/hiding the widget with Alt+A or clicking it no longer activates the widget window, so games that mute on focus loss (for example STAR WARS: Galactic Racer, Unreal Engine 5 `UnfocusedVolumeMultiplier = 0`, PCGamingWiki "Mute on focus lost: always on") keep playing audio. `cargo check` clean.
+- **Verification:** installed 1.2.6 widget window has `WS_EX_NOACTIVATE` and showing it does not change the foreground window; full installed verification recorded in `docs/MVP.md`.
+
 ## [1.2.5] - 2026-12-21
 
 Patch release: achievements now refresh on their own when a game closes or gets new hours.

@@ -546,11 +546,30 @@ fn create_widget_window(app: &AppHandle) -> Result<(), String> {
         .skip_taskbar(true)
         .always_on_top(true)
         .focused(false)
+        // Non-activating window (WS_EX_NOACTIVATE on Windows): showing or clicking the widget must never
+        // take foreground focus away from the game (Unreal games like Star Wars: Galactic Racer mute on focus loss).
+        .focusable(false)
         .visible(false)
         .on_navigation(local_navigation_allowed)
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Shows the widget without activating it (belt-and-braces for `focusable(false)`).
+#[cfg(windows)]
+fn show_widget_noactivate(widget: &tauri::WebviewWindow) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{ShowWindow, SW_SHOWNOACTIVATE};
+    let hwnd = widget.hwnd().map_err(|e| e.to_string())?;
+    unsafe {
+        ShowWindow(hwnd.0 as *mut core::ffi::c_void, SW_SHOWNOACTIVATE);
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn show_widget_noactivate(widget: &tauri::WebviewWindow) -> Result<(), String> {
+    widget.show().map_err(|e| e.to_string())
 }
 
 /// Creates the widget webview only while it is actually needed (game running + signed in + enabled)
@@ -580,7 +599,7 @@ fn sync_widget_window(app: &AppHandle, runtime: &std::sync::Arc<WidgetRuntime>) 
             }
             if let Some(w) = app.get_webview_window("widget") {
                 position_widget(&w);
-                if let Err(e) = w.show() {
+                if let Err(e) = show_widget_noactivate(&w) {
                     append_log(&log_file, &format!("[widget] show failed: {e}"));
                 }
             }
