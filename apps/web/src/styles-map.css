@@ -1,0 +1,75 @@
+/* =====================================================================
+   Güire 1.2.7-next.1 — Map Genie interactive map (Option 3: inline iframe)
+   Test build: curated maps only (ELDEN RING + GTA VI).
+   ===================================================================== */
+
+.map-panel { margin-top: 20px; }
+.map-head-side { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.map-tabs {
+  display: flex; align-items: center; gap: 6px; overflow-x: auto; overflow-y: hidden;
+  margin: 0 0 12px; padding: 0 0 7px; border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.map-tab {
+  appearance: none; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
+  height: 29px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px;
+  background: var(--shell, #0E0709); color: var(--muted); font-family: var(--font-mono);
+  font-size: 10px; font-weight: 500; letter-spacing: .03em; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.map-tab:hover { color: var(--text); border-color: var(--line-2); }
+.map-tab.on { color: var(--text); border-color: var(--line-gold); background: rgba(217, 179, 108, .08); }
+.map-tab:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.map-tab .agt-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
+.map-tab .agt-dlc {
+  display: inline-flex; align-items: center; height: 15px; padding: 0 4px;
+  border: 1px solid var(--line-2); border-radius: 2px; color: var(--muted);
+  font-size: 8px; font-weight: 600; letter-spacing: .06em;
+}
+.map-tab.on .agt-dlc { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
+
+.map-frame {
+  position: relative; margin-top: 2px; height: 560px;
+  border: 1px solid var(--line-2); background: #0b0607; overflow: hidden;
+}
+.map-frame iframe {
+  position: absolute; inset: 0; width: 100%; height: 100%; border: 0; display: block;
+  background: #0b0607; opacity: 0; transition: opacity .25s var(--ease);
+}
+.map-frame.is-loaded iframe { opacity: 1; }
+.map-placeholder {
+  position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 9px; color: var(--muted); font-size: 12px;
+  background:
+    radial-gradient(600px 300px at 50% 40%, rgba(110, 20, 40, .18), transparent 70%),
+    #0b0607;
+}
+.map-placeholder svg { color: var(--gold); }
+
+.map-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px 16px;
+  flex-wrap: wrap; margin-top: 10px;
+}
+.map-foot .note { margin-top: 0; }
+.map-foot-right {
+  display: inline-flex; align-items: center; gap: 6px; font-family: var(--font-mono);
+  font-size: 10px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--faint);
+}
+
+/* Fullscreen overlay inside Güire (Esc or the header button closes it) */
+.map-panel.is-fullscreen {
+  position: fixed; inset: 0; z-index: 600; margin: 0;
+  display: flex; flex-direction: column; padding: 16px 22px 16px;
+  background: var(--bg); border: 0; overflow: hidden;
+}
+.map-panel.is-fullscreen .map-head { flex-shrink: 0; }
+.map-panel.is-fullscreen .map-tabs { flex-shrink: 0; }
+.map-panel.is-fullscreen .map-frame { flex: 1 1 auto; height: auto; min-height: 0; }
+.map-panel.is-fullscreen .map-foot { display: none; }
+
+@media (max-width: 760px) {
+  .map-frame { height: 420px; }
+  .map-foot-right { display: none; }
+}

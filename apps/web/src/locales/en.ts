@@ -1090,5 +1090,17 @@ const en: Record<string, string> = {
   'favorites.errorToast': 'Could not update your Top 5.',
   'favorites.emptySlot': 'Empty',
   'favorites.emptySlotHint': 'Add a game from its page',
+  'map.kicker': 'Visual guide',
+  'map.title': 'Interactive map',
+  'map.sub': '{map} · {game} — bosses, items, dungeons and secrets on the Map Genie map.',
+  'map.fullscreen': 'Full screen',
+  'map.exitFullscreen': 'Exit full screen',
+  'map.openMapGenie': 'Open on Map Genie',
+  'map.dlc': 'DLC',
+  'map.tabsAria': 'Maps for {game}',
+  'map.iframeTitle': 'Interactive map of {game} — {map} (Map Genie)',
+  'map.loading': 'Loading Map Genie map…',
+  'map.note': 'Map embedded from mapgenie.io with its official iframe. It may show ads if you do not have MapGenie+.',
+  'map.footRight': 'You can also open it in your browser',
 };
 export default en;

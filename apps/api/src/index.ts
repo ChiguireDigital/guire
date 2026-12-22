@@ -60,7 +60,7 @@ const CSP = [
   "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
   "media-src https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net",
   "object-src 'none'",
-  "frame-src 'none'",
+  "frame-src https://mapgenie.io",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

@@ -12,6 +12,7 @@ import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../co
 import ChallengeModal from '../components/ChallengeModal';
 import ReviewText from '../components/ReviewText';
 import { TopFiveButton } from '../components/TopFive';
+import GameMapPanel from '../components/GameMapPanel';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -405,6 +406,9 @@ export default function GameDetail() {
           )}
         </section>
       </div>
+
+      {/* Map Genie interactive map (1.2.7-next.1 test build: ELDEN RING + GTA VI only) */}
+      <GameMapPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (

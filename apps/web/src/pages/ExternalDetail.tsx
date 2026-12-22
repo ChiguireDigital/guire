@@ -11,6 +11,7 @@ import ReviewText from '../components/ReviewText';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
+import GameMapPanel from '../components/GameMapPanel';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -158,6 +159,8 @@ export default function ExternalDetail() {
   const reviewPct = reviewAvg != null ? Math.max(0, Math.min(100, Math.round(reviewAvg * 10))) : 0;
   const hasPlatforms = !inCollection && Array.isArray(entry.platforms) && entry.platforms.length > 0;
   const hasHours = inCollection;
+  const igdbId = entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null);
+  const mapAppid = steamAppid || (entry.source === 'steam' ? entry.sourceId : null);
 
   return (
     <>
@@ -248,6 +251,9 @@ export default function ExternalDetail() {
           </div>
         </div>
       </section>
+
+      {/* Map Genie interactive map (1.2.7-next.1 test build: ELDEN RING + GTA VI only) */}
+      <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
       {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}
       <section className="panel reviews-panel">

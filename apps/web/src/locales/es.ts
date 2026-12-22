@@ -1090,5 +1090,17 @@ const es: Record<string, string> = {
   'favorites.errorToast': 'No se pudo actualizar tu Top 5.',
   'favorites.emptySlot': 'Libre',
   'favorites.emptySlotHint': 'Añade un juego desde su ficha',
+  'map.kicker': 'Guía visual',
+  'map.title': 'Mapa interactivo',
+  'map.sub': '{map} · {game} — jefes, objetos, mazmorras y secretos sobre el mapa de Map Genie.',
+  'map.fullscreen': 'Pantalla completa',
+  'map.exitFullscreen': 'Salir de pantalla completa',
+  'map.openMapGenie': 'Abrir en Map Genie',
+  'map.dlc': 'DLC',
+  'map.tabsAria': 'Mapas de {game}',
+  'map.iframeTitle': 'Mapa interactivo de {game} — {map} (Map Genie)',
+  'map.loading': 'Cargando mapa de Map Genie…',
+  'map.note': 'Mapa incrustado desde mapgenie.io con su iframe oficial. Puede mostrar anuncios si no tienes MapGenie+.',
+  'map.footRight': 'También puedes abrirlo en tu navegador',
 };
 export default es;

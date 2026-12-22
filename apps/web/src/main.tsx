@@ -15,6 +15,7 @@ import './styles-091.css';
 import './styles-095.css';
 import './styles-100.css';
 import './styles-social.css';
+import './styles-map.css';
 import App from './App';
 import GameWidget from './pages/Widget';
 import { AppProvider } from './store';
