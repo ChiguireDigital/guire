@@ -1112,5 +1112,11 @@ const fr: Record<string, string> = {
   'settings.startupOn': 'Activé',
   'settings.startupOff': 'Désactivé',
   'settings.startupError': 'Impossible de modifier le démarrage automatique.',
+  'ost.title': 'Bande originale',
+  'ost.sub': 'Recherchez la bande originale sur votre plateforme préférée.',
+  'ost.spotify': 'Spotify',
+  'ost.appleMusic': 'Apple Music',
+  'ost.youtubeMusic': 'YouTube Music',
+  'ost.searchTitle': 'Rechercher la bande originale sur {platform} (s’ouvre dans votre navigateur)',
 };
 export default fr;

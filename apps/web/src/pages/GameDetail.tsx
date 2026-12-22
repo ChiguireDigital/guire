@@ -13,6 +13,7 @@ import ChallengeModal from '../components/ChallengeModal';
 import ReviewText from '../components/ReviewText';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import GameOstPanel from '../components/GameOstPanel';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || e?.message || '');
@@ -409,6 +410,9 @@ export default function GameDetail() {
 
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} />
+
+      {/* Soundtrack search links (1.2.8-next.1 test build: 5 games only) */}
+      <GameOstPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (

@@ -1112,5 +1112,11 @@ const de: Record<string, string> = {
   'settings.startupOn': 'Aktiviert',
   'settings.startupOff': 'Deaktiviert',
   'settings.startupError': 'Der Autostart konnte nicht geändert werden.',
+  'ost.title': 'Soundtrack',
+  'ost.sub': 'Suche den Original-Soundtrack auf deiner Lieblingsplattform.',
+  'ost.spotify': 'Spotify',
+  'ost.appleMusic': 'Apple Music',
+  'ost.youtubeMusic': 'YouTube Music',
+  'ost.searchTitle': 'Soundtrack auf {platform} suchen (öffnet im Browser)',
 };
 export default de;
