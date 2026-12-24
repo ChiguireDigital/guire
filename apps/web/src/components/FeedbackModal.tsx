@@ -1,7 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { AlertCircle, ImagePlus, Send, Trash2, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { useI18n } from '../i18n';
+import Modal from './Modal';
 
 const MAX_FILE_MB = 12;
 const MAX_DATA_URL_CHARS = 850000;
@@ -58,13 +60,6 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
   const [done, setDone] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    textRef.current?.focus();
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !busy) onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, busy]);
-
   async function pickFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -98,15 +93,21 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
       });
       setDone(true);
     } catch (e: any) {
-      setError(e.message || t('feedback.sendError'));
+      setError(errorText(e, t, 'feedback.sendError'));
     } finally {
       setBusy(false);
     }
   }
 
   return (
-    <div className="overlay" onClick={() => { if (!busy) onClose(); }}>
-      <div className="modal feedback-modal" role="dialog" aria-modal="true" aria-labelledby="fb-title" onClick={(e) => e.stopPropagation()}>
+    <Modal
+      className="feedback-modal"
+      labelledBy="fb-title"
+      onClose={busy ? undefined : onClose}
+      closeOnOverlay={!busy}
+      closeOnEscape={!busy}
+      initialFocusRef={done ? undefined : textRef}
+    >
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')} disabled={busy}><X size={17} /></button>
         {done ? (
           <div className="thanks-box">
@@ -155,7 +156,7 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
               </div>
             )}
 
-            {error && <div className="alert err fb-error"><AlertCircle size={14} /> <span>{error}</span></div>}
+            {error && <div className="alert err fb-error" role="alert"><AlertCircle size={14} aria-hidden="true" /> <span>{error}</span></div>}
 
             <button type="button" className="btn btn-accent btn-block fb-submit" onClick={submit} disabled={busy || processing || message.trim().length < 10}>
               <Send size={13} /> {busy ? t('feedback.sending') : t('feedback.send')}
@@ -177,7 +178,6 @@ export default function FeedbackModal({ onClose }: { onClose: () => void }) {
             )}
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

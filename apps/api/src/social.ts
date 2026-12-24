@@ -1,5 +1,6 @@
+import zlib from 'node:zlib';
 import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
-import { getStoreItems, storeAssetUrl, getSchemaForGame, getGlobalAchievementPercentages } from './steam.ts';
+import { getStoreItems, storeAssetUrl, getSchemaForGame, getGlobalAchievementPercentages, mapLimit } from './steam.ts';
 
 /**
  * Local helpers for the social layer: decorating cloud data (reviews, challenges, friends'
@@ -28,37 +29,89 @@ function gameArt(appid: number): any | null {
   return g || null;
 }
 
+function buildGameArt(id: number, local: any | null, item: any | null): any | null {
+  if (!item) return local || null;
+  return {
+    appid: id,
+    name: item.name || local?.name || `App ${id}`,
+    icon_url: local?.icon_url || null,
+    cover_image: local?.cover_image || storeAssetUrl(item, 'library_capsule') || storeAssetUrl(item, 'library_capsule_2x') || null,
+    card_image: local?.card_image || storeAssetUrl(item, 'header_2x') || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'library_hero') || null,
+    header_image: local?.header_image || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'header_2x') || null,
+    hero_image: local?.hero_image || storeAssetUrl(item, 'library_hero') || storeAssetUrl(item, 'library_hero_2x') || null,
+  };
+}
+
 /**
- * Resolves official game art even for games outside the viewer's library (challenges received
- * from friends, friends' sessions): first the local games table, then StoreBrowse hashed assets
- * (needed by new titles whose classic Steam CDN URLs return 404), cached for 7 days.
+ * Resolves official game art for many games at once (challenges received from friends, friends'
+ * sessions): local games table, then the per-appid cache, then StoreBrowse in batches of 50 ids
+ * with at most 4 requests in flight. Avoids the previous N+1 fan-out (one StoreBrowse call per appid).
+ */
+export async function resolveGameArtBatch(appids: number[], lang = 'es'): Promise<Map<number, any>> {
+  const ids = [...new Set(appids.map(Number).filter((id) => Number.isInteger(id) && id > 0 && id < 900000000))];
+  const out = new Map<number, any>();
+  if (!ids.length) return out;
+  const locals = new Map<number, any>();
+  try {
+    for (let i = 0; i < ids.length; i += 400) {
+      const chunk = ids.slice(i, i + 400);
+      const rows = all(
+        `SELECT appid, name, icon_url, cover_image, card_image, header_image, hero_image FROM games WHERE appid IN (${chunk.map(() => '?').join(',')})`,
+        ...chunk
+      );
+      for (const row of rows) locals.set(Number(row.appid), row);
+    }
+  } catch { /* fall back to cache + StoreBrowse */ }
+  const missing: number[] = [];
+  for (const id of ids) {
+    const local = locals.get(id) || null;
+    if (local && (local.cover_image || local.header_image || local.hero_image || local.card_image)) {
+      out.set(id, local);
+      continue;
+    }
+    const cached = cacheGet(`gameart:${id}`, 7 * 86400);
+    if (cached) {
+      out.set(id, { ...(local || {}), ...cached });
+      continue;
+    }
+    missing.push(id);
+  }
+  if (missing.length) {
+    const chunks: number[][] = [];
+    for (let i = 0; i < missing.length; i += 50) chunks.push(missing.slice(i, i + 50));
+    await mapLimit(chunks, 4, async (chunk) => {
+      let map: Map<number, any> | null = null;
+      try {
+        map = await getStoreItems(chunk, { assets: true, basic: true, country: 'pe', language: STEAM_LANG[lang] || 'spanish' });
+      } catch { map = null; }
+      for (const id of chunk) {
+        const local = locals.get(id) || null;
+        const item = map?.get(id) || null;
+        const art = buildGameArt(id, local, item);
+        if (!art) continue;
+        if (item && (art.cover_image || art.header_image || art.hero_image || art.card_image)) cacheSet(`gameart:${id}`, art);
+        out.set(id, art);
+      }
+    });
+  }
+  for (const id of ids) {
+    if (out.has(id)) continue;
+    const local = locals.get(id) || null;
+    if (local) out.set(id, local);
+  }
+  return out;
+}
+
+/**
+ * Resolves official game art even for games outside the viewer's library: first the local games
+ * table, then StoreBrowse hashed assets (needed by new titles whose classic Steam CDN URLs return
+ * 404), cached for 7 days.
  */
 export async function resolveGameArt(appid: number, lang = 'es'): Promise<any | null> {
   const id = Number(appid);
   if (!Number.isFinite(id) || id <= 0 || id >= 900000000) return null;
-  const local = gameArt(id);
-  if (local && (local.cover_image || local.header_image || local.hero_image || local.card_image)) return local;
-  const cacheKey = `gameart:${id}`;
-  const cached = cacheGet(cacheKey, 7 * 86400);
-  if (cached) return { ...(local || {}), ...cached };
-  try {
-    const map = await getStoreItems([id], { assets: true, basic: true, country: 'pe', language: STEAM_LANG[lang] || 'spanish' });
-    const item = map?.get(id);
-    if (!item) return local || null;
-    const art = {
-      appid: id,
-      name: item.name || local?.name || `App ${id}`,
-      icon_url: local?.icon_url || null,
-      cover_image: local?.cover_image || storeAssetUrl(item, 'library_capsule') || storeAssetUrl(item, 'library_capsule_2x') || null,
-      card_image: local?.card_image || storeAssetUrl(item, 'header_2x') || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'library_hero') || null,
-      header_image: local?.header_image || storeAssetUrl(item, 'header') || storeAssetUrl(item, 'header_2x') || null,
-      hero_image: local?.hero_image || storeAssetUrl(item, 'library_hero') || storeAssetUrl(item, 'library_hero_2x') || null,
-    };
-    if (art.cover_image || art.header_image || art.hero_image || art.card_image) cacheSet(cacheKey, art);
-    return art;
-  } catch {
-    return local || null;
-  }
+  const map = await resolveGameArtBatch([id], lang);
+  return map.get(id) || null;
 }
 
 function enrichSession(userId: number, row: any, art: any | null) {
@@ -83,8 +136,7 @@ export async function enrichFriendSessions(userId: number, data: any, lang = 'es
   // older cached payloads from showing 1-minute card-farming sessions).
   const recentRows = (Array.isArray(data?.recent) ? data.recent : []).filter((r: any) => Number(r?.minutes || 0) >= 5);
   const appids = [...new Set([...activeRows, ...recentRows].map((r) => Number(r.appid)).filter((id) => Number.isFinite(id) && id > 0))];
-  const artMap = new Map<number, any>();
-  await Promise.all(appids.map(async (id) => { artMap.set(id, await resolveGameArt(id, lang).catch(() => null)); }));
+  const artMap = await resolveGameArtBatch(appids, lang).catch(() => new Map<number, any>());
   const fmap = new Map<string, any>();
   for (const f of friendRows(userId)) fmap.set(String(f.friend_steamid), f);
   const dec = (r: any) => {
@@ -326,8 +378,7 @@ export function deleteDemoCatalogReview(user: any, gameKey: string) {
 }
 
 // ---------- Challenge enrichment (art, trophy description, rarity) ----------
-async function challengeTargetInfo(appid: number, apiname: string, lang: string) {
-  let localInfo: any = null;
+function localChallengeTargetInfo(appid: number, apiname: string, lang: string): any | null {
   try {
     const row: any = get(
       `SELECT ac.display_name, ac.description, ac.global_percent, ac.icon_url, ac.hidden,
@@ -338,7 +389,7 @@ async function challengeTargetInfo(appid: number, apiname: string, lang: string)
        WHERE ac.appid = ? AND ac.apiname = ?`, lang, appid, apiname
     );
     if (row) {
-      localInfo = {
+      return {
         name: row.loc_name || row.display_name || null,
         description: row.loc_desc || '',
         globalPercent: row.global_percent != null ? Number(row.global_percent) : null,
@@ -347,44 +398,93 @@ async function challengeTargetInfo(appid: number, apiname: string, lang: string)
       };
     }
   } catch { /* noop */ }
-  if (localInfo && localInfo.description && localInfo.globalPercent != null) return localInfo;
-  const cacheKey = `chaltarget:${appid}:${apiname}:${lang}`;
-  const cached = cacheGet(cacheKey, 7 * 86400);
-  if (cached) {
-    return {
-      name: cached.name || localInfo?.name || null,
-      description: cached.description || localInfo?.description || '',
-      globalPercent: cached.globalPercent != null ? cached.globalPercent : (localInfo?.globalPercent ?? null),
-      icon: cached.icon || localInfo?.icon || null,
-      hidden: cached.hidden ?? localInfo?.hidden ?? false,
-    };
-  }
-  try {
-    let pctMap: any = cacheGet(`challengepct:${appid}`, 7 * 86400);
-    if (!pctMap) {
-      pctMap = await getGlobalAchievementPercentages(appid).catch(() => ({}));
-      if (pctMap && Object.keys(pctMap).length) cacheSet(`challengepct:${appid}`, pctMap);
+  return null;
+}
+
+function mergeTargetInfo(primary: any, fallback: any): any {
+  return {
+    name: primary?.name || fallback?.name || null,
+    description: primary?.description || fallback?.description || '',
+    globalPercent: primary?.globalPercent != null ? primary.globalPercent : (fallback?.globalPercent ?? null),
+    icon: primary?.icon || fallback?.icon || null,
+    hidden: primary?.hidden ?? fallback?.hidden ?? false,
+  };
+}
+
+/**
+ * Resolves trophy descriptions, icons and global rarity for many challenges with at most one
+ * schema and one global-percentage request per game (bounded concurrency), instead of one schema
+ * request per achievement target.
+ */
+async function challengeTargetInfoBatch(entries: { appid: number; apiname: string }[], lang: string): Promise<Map<string, any | null>> {
+  const out = new Map<string, any | null>();
+  const localMap = new Map<string, any | null>();
+  const byApp = new Map<number, Set<string>>();
+  for (const { appid, apiname } of entries) {
+    const key = `${appid}|${apiname}`;
+    if (localMap.has(key)) continue;
+    const localInfo = localChallengeTargetInfo(appid, apiname, lang);
+    localMap.set(key, localInfo);
+    if (localInfo && localInfo.description && localInfo.globalPercent != null) {
+      out.set(key, localInfo);
+      continue;
     }
-    const schema = await getSchemaForGame(appid, STEAM_LANG[lang] || 'english').catch(() => []);
-    const a: any = Array.isArray(schema) ? schema.find((x: any) => String(x.name) === apiname) : null;
-    const info = {
-      name: a?.displayName || null,
-      description: String(a?.description || '').slice(0, 600),
-      globalPercent: pctMap && pctMap[apiname] != null ? Number(pctMap[apiname]) : null,
-      icon: a?.icon || null,
-      hidden: !!(a && Number(a.hidden) === 1),
-    };
-    if (info.description || info.globalPercent != null || info.name) cacheSet(cacheKey, info);
-    return {
-      name: info.name || localInfo?.name || null,
-      description: info.description || localInfo?.description || '',
-      globalPercent: info.globalPercent != null ? info.globalPercent : (localInfo?.globalPercent ?? null),
-      icon: info.icon || localInfo?.icon || null,
-      hidden: info.hidden || localInfo?.hidden || false,
-    };
-  } catch {
-    return localInfo;
+    const cached = cacheGet(`chaltarget:${appid}:${apiname}:${lang}`, 7 * 86400);
+    if (cached) {
+      out.set(key, mergeTargetInfo({
+        name: cached.name || null,
+        description: cached.description || '',
+        globalPercent: cached.globalPercent ?? null,
+        icon: cached.icon || null,
+        hidden: cached.hidden ?? false,
+      }, localInfo));
+      continue;
+    }
+    let set = byApp.get(appid);
+    if (!set) { set = new Set(); byApp.set(appid, set); }
+    set.add(apiname);
   }
+  const appids = [...byApp.keys()];
+  await mapLimit(appids, 4, async (appid) => {
+    try {
+      let pctMap: any = cacheGet(`challengepct:${appid}`, 7 * 86400);
+      if (!pctMap) {
+        pctMap = await getGlobalAchievementPercentages(appid).catch(() => ({}));
+        if (pctMap && Object.keys(pctMap).length) cacheSet(`challengepct:${appid}`, pctMap);
+      }
+      const schemaKey = `chalschema:v1:${appid}:${lang}`;
+      let schema: any = cacheGet(schemaKey, 7 * 86400);
+      if (!Array.isArray(schema)) {
+        schema = await getSchemaForGame(appid, STEAM_LANG[lang] || 'english').catch(() => []);
+        if (Array.isArray(schema) && schema.length) cacheSet(schemaKey, schema);
+      }
+      const list = Array.isArray(schema) ? schema : [];
+      for (const apiname of byApp.get(appid) || []) {
+        const key = `${appid}|${apiname}`;
+        const localInfo = localMap.get(key) || null;
+        const a: any = list.find((x: any) => String(x.name) === apiname) || null;
+        const info = {
+          name: a?.displayName || null,
+          description: String(a?.description || '').slice(0, 600),
+          globalPercent: pctMap && pctMap[apiname] != null ? Number(pctMap[apiname]) : null,
+          icon: a?.icon || null,
+          hidden: !!(a && Number(a.hidden) === 1),
+        };
+        if (info.description || info.globalPercent != null || info.name) cacheSet(`chaltarget:${appid}:${apiname}:${lang}`, info);
+        out.set(key, mergeTargetInfo(info, localInfo));
+      }
+    } catch {
+      for (const apiname of byApp.get(appid) || []) {
+        const key = `${appid}|${apiname}`;
+        if (!out.has(key)) out.set(key, localMap.get(key) ?? null);
+      }
+    }
+  });
+  for (const { appid, apiname } of entries) {
+    const key = `${appid}|${apiname}`;
+    if (!out.has(key)) out.set(key, localMap.get(key) ?? null);
+  }
+  return out;
 }
 
 /** Adds official game art + trophy description/rarity to received/sent challenges. */
@@ -394,14 +494,10 @@ export async function enrichChallenges(user: any, data: any, lang = 'es') {
   const outgoing = Array.isArray(data?.outgoing) ? data.outgoing : [];
   const all = [...incoming, ...outgoing];
   const appids = [...new Set(all.map((c: any) => Number(c.appid)).filter((id: number) => Number.isFinite(id) && id > 0))];
-  const artMap = new Map<number, any>();
-  await Promise.all(appids.map(async (id: number) => { artMap.set(id, await resolveGameArt(id, lang).catch(() => null)); }));
-  const infoMap = new Map<string, any>();
+  const artMap = await resolveGameArtBatch(appids, lang).catch(() => new Map<number, any>());
   const keys = [...new Set(all.filter((c: any) => c.targetType === 'achievement' && c.targetApiname).map((c: any) => `${Number(c.appid)}|${String(c.targetApiname)}`))] as string[];
-  await Promise.all(keys.map(async (key) => {
-    const [a, ap] = key.split('|');
-    infoMap.set(key, await challengeTargetInfo(Number(a), ap, lang).catch(() => null));
-  }));
+  const entries = keys.map((key) => { const [a, ap] = key.split('|'); return { appid: Number(a), apiname: ap }; });
+  const infoMap = await challengeTargetInfoBatch(entries, lang).catch(() => new Map<string, any | null>());
   const dec = (c: any) => {
     const appid = Number(c.appid);
     const art = artMap.get(appid) || null;
@@ -440,20 +536,62 @@ export async function enrichChallenges(user: any, data: any, lang = 'es') {
 }
 
 // ---------- Challenges (demo dataset with the same shape as the Worker payload) ----------
-function demoTinyScreenshot(label: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540">
-  <defs>
-    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2A0E17"/><stop offset="0.55" stop-color="#12070A"/><stop offset="1" stop-color="#6E1428"/></linearGradient>
-    <radialGradient id="r" cx="0.5" cy="0.42" r="0.55"><stop offset="0" stop-color="#F0D49A" stop-opacity="0.35"/><stop offset="1" stop-color="#F0D49A" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect width="960" height="540" fill="url(#g)"/><rect width="960" height="540" fill="url(#r)"/>
-  <rect x="26" y="26" width="908" height="488" rx="18" fill="none" stroke="#D9B36C" stroke-opacity="0.45" stroke-width="2"/>
-  <circle cx="480" cy="218" r="72" fill="#1B0C11" stroke="#F0D49A" stroke-width="4"/>
-  <text x="480" y="242" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="82" fill="#F0D49A">★</text>
-  <text x="480" y="342" text-anchor="middle" font-family="Segoe UI, sans-serif" font-size="38" font-weight="700" fill="#F3EAE2">${label}</text>
-  <text x="480" y="386" text-anchor="middle" font-family="Consolas, monospace" font-size="16" letter-spacing="3" fill="#D9B36C">GÜIRE · CAPTURA DE EJEMPLO</text>
-</svg>`;
-  return 'data:image/svg+xml;base64,' + Buffer.from(svg, 'utf8').toString('base64');
+let demoScreenshotPngCache: string | null = null;
+
+function crc32(buf: Buffer): number {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) {
+    c ^= buf[i];
+    for (let k = 0; k < 8; k++) c = (c >>> 1) ^ (0xedb88320 & -(c & 1));
+  }
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length, 0);
+  const t = Buffer.from(type, 'ascii');
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([t, data])), 0);
+  return Buffer.concat([len, t, data, crc]);
+}
+
+/** Demo screenshot as a real PNG: demo mode accepts the same JPEG/PNG/WebP family the Worker validates (no SVG). */
+function demoTinyScreenshot(): string {
+  if (demoScreenshotPngCache) return demoScreenshotPngCache;
+  const w = 320;
+  const h = 180;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) {
+    const row = y * (w * 3 + 1);
+    raw[row] = 0;
+    for (let x = 0; x < w; x++) {
+      const border = x < 4 || y < 4 || x >= w - 4 || y >= h - 4;
+      const inner = x > w * 0.28 && x < w * 0.72 && y > h * 0.2 && y < h * 0.8;
+      const gold = border || inner;
+      const p = row + 1 + x * 3;
+      if (gold) {
+        raw[p] = 0xd9; raw[p + 1] = 0xb3; raw[p + 2] = 0x6c;
+      } else {
+        const ty = y / h;
+        raw[p] = Math.round(42 * (1 - ty) + 18 * ty);
+        raw[p + 1] = Math.round(14 * (1 - ty) + 7 * ty);
+        raw[p + 2] = Math.round(23 * (1 - ty) + 10 * ty);
+      }
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; ihdr[9] = 2; ihdr[10] = 0; ihdr[11] = 0; ihdr[12] = 0;
+  const png = Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', zlib.deflateSync(raw, { level: 9 })),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+  demoScreenshotPngCache = 'data:image/png;base64,' + png.toString('base64');
+  return demoScreenshotPngCache;
 }
 
 function demoChallengesState(user: any): { nextId: number; items: any[] } {
@@ -495,7 +633,7 @@ function demoChallengesState(user: any): { nextId: number; items: any[] } {
         replies: [{
           id: 1, fromSteamid: b.friend_steamid, fromName: b.persona_name, fromAvatar: b.avatar_url,
           message: 'Hecho. Ahí va la captura, sin summons y con el nivel bajo.', createdAt: now - 20 * 3600,
-          screenshotDataUrl: demoTinyScreenshot('Derrota a Radahn'),
+          screenshotDataUrl: demoTinyScreenshot(),
         }],
       },
       {
@@ -620,7 +758,7 @@ export function getDemoChallengeScreenshot(user: any, challengeId: number, reply
   const r = (c.replies || []).find((x: any) => Number(x.id) === Number(replyId));
   const dataUrl = r?.screenshotDataUrl;
   if (typeof dataUrl !== 'string') return null;
-  const m = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(dataUrl);
+  const m = /^data:(image\/(?:png|jpeg|webp));base64,(.+)$/i.exec(dataUrl);
   if (!m) return null;
   return { contentType: m[1], bytes: Buffer.from(m[2], 'base64') };
 }

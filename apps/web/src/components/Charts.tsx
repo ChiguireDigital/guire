@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
-import { fmtDate } from '../format';
+import { fmtDate, currentYearInFormatTz } from '../format';
 import { useI18n } from '../i18n';
 import { Cover } from './Bits';
 
@@ -65,7 +65,7 @@ export function YearBars({ data, big = false, currentYear }: { data: YearDatum[]
   const max = Math.max(...data.map((d) => d.count), 1);
   const maxH = big ? 190 : 142;
   const heroIdx = data.reduce((best, d, i) => (d.count > data[best].count ? i : best), 0);
-  const nowYear = currentYear || new Date().getFullYear();
+  const nowYear = currentYear || currentYearInFormatTz();
 
   function showPop(e: { currentTarget: EventTarget | null }, d: YearDatum) {
     const games = d.platinumGames || [];

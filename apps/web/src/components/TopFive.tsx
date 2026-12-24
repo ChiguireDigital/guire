@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Loader2, Plus, Star, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { Cover } from './Bits';
@@ -203,7 +204,7 @@ export function TopFiveButton({ item }: { item: TopFiveDraft }) {
       setState(normalizeState(res));
       return true;
     } catch (e: any) {
-      toast(e?.message || t('favorites.errorToast'), 'err');
+      toast(errorText(e, t, 'favorites.errorToast'), 'err');
       // Re-sync in case another device filled the list in the meantime.
       try {
         const fresh = await api<TopFiveState>('/api/favorites', { fresh: true });

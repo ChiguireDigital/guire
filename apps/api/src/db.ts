@@ -200,8 +200,144 @@ export function runAutoBackup(): string | null {
   return runAutoBackupOn(db);
 }
 
-const database = openDatabase();
-export const db = database;
+// ---------- named backups, listing and guided restore (issue #39) ----------
+const NAMED_BACKUPS_KEPT = 5;
+const BACKUP_NAME_RE = /^guire-(auto-\d{4}-\d{2}-\d{2}|pre-v\d+-[A-Za-z0-9-]+|pre-import-[A-Za-z0-9-]+|pre-restore-[A-Za-z0-9-]+|manual-[A-Za-z0-9-]+)\.db$/;
+
+export type BackupKind = 'auto' | 'pre-upgrade' | 'pre-import' | 'pre-restore' | 'manual';
+export type BackupInfo = {
+  name: string;
+  kind: BackupKind;
+  date: string | null;
+  size: number;
+  modifiedAt: number;
+};
+
+function backupKindOf(name: string): BackupKind {
+  if (name.startsWith('guire-auto-')) return 'auto';
+  if (name.startsWith('guire-pre-v')) return 'pre-upgrade';
+  if (name.startsWith('guire-pre-import-')) return 'pre-import';
+  if (name.startsWith('guire-pre-restore-')) return 'pre-restore';
+  return 'manual';
+}
+
+/** Creates a consistent copy of the open database (VACUUM INTO) and rotates older copies of that purpose. */
+function createNamedBackupOn(database: DatabaseSync, purpose: 'pre-import' | 'pre-restore'): string | null {
+  try {
+    if (!fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size === 0) return null;
+    if (userTableCount(database) === 0) return null;
+    const dir = backupDir();
+    const dest = path.join(dir, `guire-${purpose}-${backupStamp()}.db`);
+    const tmp = `${dest}.tmp`;
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* noop */ }
+    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    database.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    fs.renameSync(tmp, dest);
+    const pattern = new RegExp(`^guire-${purpose}-[A-Za-z0-9-]+\\.db$`);
+    const copies = fs.readdirSync(dir).filter((f) => pattern.test(f)).sort();
+    while (copies.length > NAMED_BACKUPS_KEPT) {
+      const old = copies.shift();
+      if (old) { try { fs.unlinkSync(path.join(dir, old)); } catch { /* noop */ } }
+    }
+    return dest;
+  } catch (e) {
+    console.warn(`[db] ${purpose} backup failed`, e);
+    return null;
+  }
+}
+
+/** Backup taken before applying an import or restoring another backup (kept 5 per purpose). */
+export function createBackup(purpose: 'pre-import' | 'pre-restore'): string | null {
+  return createNamedBackupOn(db, purpose);
+}
+
+export function backupsDirectory(): string {
+  return BACKUP_DIR;
+}
+
+/** Automatic and safety backups available for a guided restore, newest first. */
+export function listBackups(): BackupInfo[] {
+  const dir = backupDir();
+  const out: BackupInfo[] = [];
+  let names: string[] = [];
+  try { names = fs.readdirSync(dir).filter((f) => BACKUP_NAME_RE.test(f)); } catch { return out; }
+  for (const name of names) {
+    try {
+      const stat = fs.statSync(path.join(dir, name));
+      if (!stat.isFile()) continue;
+      const kind = backupKindOf(name);
+      const auto = /^guire-auto-(\d{4}-\d{2}-\d{2})\.db$/.exec(name);
+      out.push({
+        name, kind,
+        date: auto ? auto[1] : stat.mtime.toISOString().slice(0, 10),
+        size: stat.size,
+        modifiedAt: Math.floor(stat.mtimeMs / 1000),
+      });
+    } catch { /* skip unreadable file */ }
+  }
+  return out.sort((a, b) => b.modifiedAt - a.modifiedAt || b.name.localeCompare(a.name));
+}
+
+/** Validates a backup file name + contents before it is offered for restore. */
+export function validateBackup(name: string): { ok: boolean; error?: string } {
+  const clean = String(name || '');
+  if (!BACKUP_NAME_RE.test(clean) || !/^[A-Za-z0-9._-]+$/.test(clean)) return { ok: false, error: 'invalid_name' };
+  const file = path.join(BACKUP_DIR, clean);
+  if (!fs.existsSync(file)) return { ok: false, error: 'not_found' };
+  if (!isValidBackupFile(file)) return { ok: false, error: 'invalid_backup' };
+  return { ok: true };
+}
+
+/**
+ * Restores the local database from a validated backup. A safety copy of the current database is
+ * written first (guire-pre-restore-*.db); the backup is copied to a temporary file, verified again,
+ * swapped in while SQLite is closed and then reopened + migrated if it is an older schema.
+ */
+export function restoreBackup(name: string): { ok: boolean; error?: string; safetyBackup?: string; restored?: string } {
+  const check = validateBackup(name);
+  if (!check.ok) return check;
+  const src = path.join(BACKUP_DIR, String(name));
+  const safety = createNamedBackupOn(db, 'pre-restore');
+  if (!safety) return { ok: false, error: 'safety_backup_failed' };
+  const safetyName = path.basename(safety);
+  const tmp = `${DB_PATH}.restore-${Date.now()}.tmp`;
+  try {
+    try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* noop */ }
+    try { db.close(); } catch { /* noop */ }
+    fs.copyFileSync(src, tmp);
+    if (!isValidBackupFile(tmp)) {
+      try { fs.unlinkSync(tmp); } catch { /* noop */ }
+      db = new DatabaseSync(DB_PATH);
+      configureDatabase(db);
+      return { ok: false, error: 'invalid_backup', safetyBackup: safetyName };
+    }
+    removeSidecars(DB_PATH);
+    try {
+      fs.renameSync(tmp, DB_PATH);
+    } catch {
+      try { fs.unlinkSync(DB_PATH); } catch { /* noop */ }
+      fs.renameSync(tmp, DB_PATH);
+    }
+    removeSidecars(DB_PATH);
+    db = new DatabaseSync(DB_PATH);
+    let restoredVersion = 0;
+    try { restoredVersion = Number((db.prepare('PRAGMA user_version').get() as any)?.user_version || 0); } catch { /* noop */ }
+    configureDatabase(db);
+    if (restoredVersion < SCHEMA_VERSION) migrateDatabase(db, restoredVersion);
+    console.log(`[db] restored local database from ${name} (safety copy: ${safetyName})`);
+    return { ok: true, safetyBackup: safetyName, restored: String(name) };
+  } catch (e) {
+    console.error('[db] restore failed', e);
+    try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
+    try {
+      db = new DatabaseSync(DB_PATH);
+      configureDatabase(db);
+    } catch { /* keep the error response; startup recovery handles a damaged file */ }
+    return { ok: false, error: 'restore_failed', safetyBackup: safetyName };
+  }
+}
+
+export let db: DatabaseSync = openDatabase();
 
 function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
   // All schema creation and migrations run in one transaction: an interrupted upgrade rolls back
@@ -672,9 +808,83 @@ export function nowSec(): number {
   return Math.floor(Date.now() / 1000);
 }
 
-/** YYYY-MM-DD in Lima time */
+export const FALLBACK_TZ = TZ;
+
+export function isValidTimeZone(tz: unknown): tz is string {
+  const s = String(tz ?? '').trim();
+  if (!s || s.length > 64 || !/^[A-Za-z0-9_+\-./]+$/.test(s)) return false;
+  try {
+    new Intl.DateTimeFormat('en-US', { timeZone: s }).format(new Date());
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+let cachedSystemTz: string | null = null;
+
+/** Time zone reported by the operating system, falling back to America/Lima. */
+export function systemTimeZone(): string {
+  if (cachedSystemTz) return cachedSystemTz;
+  let tz = '';
+  try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch { /* noop */ }
+  cachedSystemTz = isValidTimeZone(tz) ? tz : FALLBACK_TZ;
+  return cachedSystemTz;
+}
+
+/** YYYY-MM-DD for a timestamp/date in an explicit IANA time zone (invalid zones fall back to America/Lima). */
+export function dateInTz(tz: string | null | undefined, d: Date = new Date()): string {
+  const zone = isValidTimeZone(tz) ? tz : FALLBACK_TZ;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+
+/** YYYY-MM-DD "today" in an explicit IANA time zone. */
+export function todayInTz(tz: string | null | undefined, d: Date = new Date()): string {
+  return dateInTz(tz, d);
+}
+
+/** Calendar year of a unix timestamp (seconds) in an explicit IANA time zone. */
+export function yearInTz(tz: string | null | undefined, tsSec: number): number {
+  return Number(dateInTz(tz, new Date(Math.max(0, Number(tsSec) || 0) * 1000)).slice(0, 4));
+}
+
+const TZ_PREF_KEY = 'ui_tz:v1';
+
+/** Saved time zone preference (null when the user has never chosen one). */
+export function timezonePreference(): string | null {
+  try {
+    const cached = cacheGet(TZ_PREF_KEY, 20 * 365 * 86400);
+    if (cached && isValidTimeZone(cached.timezone)) return String(cached.timezone);
+  } catch { /* noop */ }
+  return null;
+}
+
+export function setTimezonePreference(tz: string): boolean {
+  if (!isValidTimeZone(tz)) return false;
+  cacheSet(TZ_PREF_KEY, { timezone: tz });
+  return true;
+}
+
+export function clearTimezonePreference(): void {
+  try { run('DELETE FROM app_cache WHERE key = ?', TZ_PREF_KEY); } catch { /* noop */ }
+}
+
+/** Effective user time zone: saved preference, else the OS zone (default on first launch), else America/Lima. */
+export function effectiveTz(): string {
+  return timezonePreference() || systemTimeZone() || FALLBACK_TZ;
+}
+
+/** YYYY-MM-DD today in the effective user time zone. */
+export function todayUser(d: Date = new Date()): string {
+  return dateInTz(effectiveTz(), d);
+}
+
+/**
+ * Legacy name kept for compatibility: now "today" in the effective user time zone (which defaults
+ * to the system zone, with America/Lima as fallback).
+ */
 export function todayLima(d: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  return todayUser(d);
 }
 
 export function cacheGet(key: string, maxAgeSec = 86400): any | null {
@@ -693,6 +903,8 @@ export function cacheSet(key: string, value: any) {
 /** Removes old rows from the shared cache so it does not grow forever (keeps user-independent API caches bounded). */
 export function pruneAppCache(): number {
   const now = nowSec();
+  // Every expiring app_cache prefix must be listed here (persistent keys such as ui_lang or
+  // playtimeCursor are intentionally omitted). Kept slightly above the TTL used by cacheGet().
   const rules: [string, number][] = [
     ['cataloggame:%', 30 * 86400],
     ['steamsearch:%', 7 * 86400],
@@ -702,12 +914,29 @@ export function pruneAppCache(): number {
     ['gameart:%', 14 * 86400],
     ['steamreviews:%', 14 * 86400],
     ['chaltarget:%', 14 * 86400],
+    ['chalschema:%', 14 * 86400],
     ['challengepct:%', 14 * 86400],
     ['revcache:%', 14 * 86400],
     ['feedcache:%', 7 * 86400],
     ['profilecache:%', 7 * 86400],
     ['revkeys:%', 7 * 86400],
     ['livecache:%', 7 * 86400],
+    ['reviewgame:%', 30 * 86400],
+    ['revsearch:%', 7 * 86400],
+    ['profilebg:%', 30 * 86400],
+    ['steamcards:%', 30 * 86400],
+    ['paidids:%', 30 * 86400],
+    ['achloc:%', 30 * 86400],
+    ['achgrp:%', 30 * 86400],
+    ['achgrpcanon:%', 365 * 86400],
+    ['friendsSync:%', 7 * 86400],
+    ['friendsSyncFail:%', 86400],
+    ['friendverify:%', 86400],
+    ['friendcommon:%', 7 * 86400],
+    ['syncmark:%', 90 * 86400],
+    ['pricecur:%', 30 * 86400],
+    ['pricefail:%', 7 * 86400],
+    ['igdbstatus:%', 86400],
   ];
   let removed = 0;
   for (const [pat, maxAge] of rules) {

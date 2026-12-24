@@ -1,12 +1,15 @@
-import { useEffect, useId, useState } from 'react';
+import { useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { AlertCircle, Check, Cloud, ExternalLink, Loader2, Trash2, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { openExternal } from '../external';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { localizeGenre } from '../format';
 import { Cover } from './Bits';
+import Modal from './Modal';
+import ConfirmDialog from './ConfirmDialog';
 
 export type EntryInitial = {
   source: 'steam' | 'igdb';
@@ -50,24 +53,13 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = saving || deleting;
   const isOwned = !!(entry ? !entry.external : initial.owned);
   const showPlatformHours = !isOwned;
   const source = entry ? entry.source : initial.source;
   const sourceId = entry ? entry.sourceId : initial.sourceId;
   const coverAppid = initial.steamAppid || (initial.source === 'steam' ? initial.sourceId : 0);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !busy) onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, busy]);
-
-  useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
-  }, []);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -131,16 +123,14 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       toast(t('collection.savedToast'), 'ok');
       onSaved(res.entry, res.entries || [res.entry]);
     } catch (err: any) {
-      setError(err?.message || t('collection.errorSave'));
+      setError(errorText(err, t, 'collection.errorSave'));
     } finally {
       setSaving(false);
     }
   }
 
   async function remove() {
-    const isExternalEntry = !!entry?.external;
-    const confirmMsg = t(isExternalEntry ? 'collection.confirmDelete' : 'collection.confirmDeleteNote', { name: entry?.name || initial.name });
-    if (!window.confirm(confirmMsg)) return;
+    setConfirmDelete(false);
     setError(null);
     setDeleting(true);
     try {
@@ -148,11 +138,13 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
       toast(t(entry?.external ? 'collection.deletedToast' : 'collection.deletedNoteToast'), 'ok');
       onDeleted?.(res.entries || []);
     } catch (err: any) {
-      setError(err?.message || t('collection.errorDelete'));
+      setError(errorText(err, t, 'collection.errorDelete'));
     } finally {
       setDeleting(false);
     }
   }
+
+  const confirmMsg = t(entry?.external ? 'collection.confirmDelete' : 'collection.confirmDeleteNote', { name: entry?.name || initial.name });
 
   const metaBits = [
     initial.releaseYear ? String(initial.releaseYear) : '',
@@ -161,8 +153,15 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
   ].filter(Boolean);
 
   return (
-    <div className="overlay entry-overlay" onClick={() => { if (!busy) onClose(); }}>
-      <div className="modal entry-modal" role="dialog" aria-modal="true" aria-labelledby="entry-modal-title" onClick={(e) => e.stopPropagation()}>
+    <>
+    <Modal
+      className="entry-modal"
+      overlayClassName="entry-overlay"
+      labelledBy="entry-modal-title"
+      onClose={busy ? undefined : onClose}
+      closeOnOverlay={!busy}
+      closeOnEscape={!busy}
+    >
         <button type="button" className="icon-btn modal-close" onClick={onClose} disabled={busy} aria-label={t('common.close')}><X size={17} /></button>
 
         <div className="entry-head">
@@ -258,7 +257,7 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
 
           <div className="entry-actions">
             {entry && (
-              <button type="button" className="btn btn-danger entry-delete" onClick={remove} disabled={busy}>
+              <button type="button" className="btn btn-danger entry-delete" onClick={() => setConfirmDelete(true)} disabled={busy}>
                 <Trash2 size={13} /> {entry.external ? t('collection.delete') : t('collection.deleteNote')}
               </button>
             )}
@@ -271,7 +270,18 @@ export default function EntryEditor({ initial, entry, onClose, onSaved, onDelete
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
+    {confirmDelete && (
+      <ConfirmDialog
+        title={t('collection.delete')}
+        message={confirmMsg}
+        confirmLabel={t('collection.delete')}
+        danger
+        busy={deleting}
+        onConfirm={remove}
+        onCancel={() => setConfirmDelete(false)}
+      />
+    )}
+    </>
   );
 }

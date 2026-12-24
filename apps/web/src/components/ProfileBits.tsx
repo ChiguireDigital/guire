@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Check, Image as ImageIcon, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { errorText } from '../errors';
 
 export type CoverValue = { url: string; zoom: number; x: number; y: number; video?: string | null };
 export type HeroKpi = { key?: string; k: string; value: ReactNode; sub?: ReactNode };
@@ -121,7 +122,7 @@ export default function ProfileHero({
       setEditing(false);
       setDraft(null);
     } catch (e: any) {
-      setError(e?.message || t('profile.coverError'));
+      setError(errorText(e, t, 'profile.coverError'));
     } finally {
       setSaving(false);
     }

@@ -1,24 +1,8 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
-  "identifier": "default",
-  "description": "Permissions for Güire's main window (updater, process, and borderless window controls) for the UI served by the local engine at 127.0.0.1",
+  "identifier": "local-diagnostics",
+  "description": "The local diagnostics page needs no IPC permissions. The permissions for the remote UI are granted at runtime only to the exact loopback origin (scheme, host and port) of the nonce-verified local engine.",
   "windows": ["main"],
-  "local": false,
-  "remote": {
-    "urls": ["http://127.0.0.1:*"]
-  },
-  "permissions": [
-    "core:default",
-    "updater:default",
-    "process:default",
-    "core:window:allow-minimize",
-    "core:window:allow-toggle-maximize",
-    "core:window:allow-close",
-    "core:window:allow-start-dragging",
-    "allow-open-external",
-    "allow-open-data-folder",
-    "allow-set-widget-logged-in",
-    "allow-get-autostart",
-    "allow-set-autostart"
-  ]
+  "local": true,
+  "permissions": []
 }

@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ExternalLink, ListFilter, Loader2, Map as MapIcon, Maximize2, Minimize2 } from 'lucide-react';
+import { ExternalLink, ListFilter, Loader2, Map as MapIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openExternal } from '../external';
 import { mapGenieEmbedUrl, mapGenieMapUrl, resolveMapGenieGame } from '../mapgenie';
+import { useDialogA11y } from './Modal';
 
 type Props = {
   steamAppid?: number | string | null;
@@ -32,6 +33,14 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
   const [fullscreen, setFullscreen] = useState(false);
   const [legendMode, setLegendMode] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
+  const fullscreenDialogRef = useDialogA11y<HTMLElement>({
+    active: fullscreen,
+    onClose: () => closeFullscreen(),
+    // The overlay is rendered inside #root, so #root itself must stay focusable; the focus trap +
+    // aria-modal keep keyboard and screen-reader focus inside the map controls instead.
+    inertRoot: false,
+    includeIframes: false,
+  });
 
   const map = maps.find((m) => m.slug === selected) || maps[0] || null;
 
@@ -74,23 +83,13 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
     return () => io.disconnect();
   }, [game, visible]);
 
-  // Fullscreen overlay: lock page scroll and close with Escape.
+  // Fullscreen overlay: lock page scroll. Focus trap, initial focus and Escape are handled by
+  // useDialogA11y; a floating close button stays clickable even while focus is inside the iframe.
   useEffect(() => {
     if (!fullscreen) return;
     const prev = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setFullscreen(false);
-        setLegendMode(false);
-        setLoaded(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      document.body.style.overflow = prev;
-      window.removeEventListener('keydown', onKey);
-    };
+    return () => { document.body.style.overflow = prev; };
   }, [fullscreen]);
 
   if (!game || !map) return null;
@@ -131,8 +130,41 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
     setLoaded(false);
   }
 
+  function onTabKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    const idx = maps.findIndex((m) => m.slug === map?.slug);
+    let next = -1;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') next = (idx + 1) % maps.length;
+    else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') next = (idx - 1 + maps.length) % maps.length;
+    else if (e.key === 'Home') next = 0;
+    else if (e.key === 'End') next = maps.length - 1;
+    if (next < 0 || !maps[next]) return;
+    e.preventDefault();
+    const target = maps[next];
+    selectMap(target.slug);
+    document.getElementById(`map-tab-${target.slug}`)?.focus();
+  }
+
   return (
-    <section className={`panel map-panel ${fullscreen ? 'is-fullscreen' : ''}`} id="mapa" aria-label={t('map.title')}>
+    <section
+      ref={fullscreenDialogRef}
+      className={`panel map-panel ${fullscreen ? 'is-fullscreen' : ''}`}
+      id="mapa"
+      aria-label={fullscreen ? t('map.title') : t('map.title')}
+      {...(fullscreen ? { role: 'dialog', 'aria-modal': true, tabIndex: -1 } : {})}
+    >
+      {fullscreen && (
+        <button
+          type="button"
+          className="icon-btn map-close-float"
+          onClick={closeFullscreen}
+          aria-label={t('map.exitFullscreen')}
+          title={t('map.exitFullscreen')}
+          data-autofocus
+        >
+          <X size={18} />
+        </button>
+      )}
+      {fullscreen && <p className="fineprint map-fs-hint">{t('map.fullscreenHint')}</p>}
       <div className="panel-head map-head">
         <div>
           <h2 className="panel-title">{t('map.title')}</h2>
@@ -169,13 +201,16 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
       </div>
 
       {maps.length > 1 && (
-        <div className="map-tabs" role="tablist" aria-label={t('map.tabsAria', { game: game.name })}>
+        <div className="map-tabs" role="tablist" aria-label={t('map.tabsAria', { game: game.name })} onKeyDown={onTabKeyDown}>
           {maps.map((m) => (
             <button
               key={m.slug}
+              id={`map-tab-${m.slug}`}
               type="button"
               role="tab"
               aria-selected={m.slug === map.slug}
+              aria-controls="map-tabpanel"
+              tabIndex={m.slug === map.slug ? 0 : -1}
               className={`map-tab ${m.slug === map.slug ? 'on' : ''}`}
               title={m.dlc ? `${m.name} · ${m.dlc}` : m.name}
               onClick={() => selectMap(m.slug)}
@@ -187,12 +222,18 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
         </div>
       )}
 
-      <div className={`map-frame ${showFrame ? 'is-loaded' : ''}`} ref={frameRef} aria-busy={!showFrame}>
+      <div
+        className={`map-frame ${showFrame ? 'is-loaded' : ''}`}
+        ref={frameRef}
+        aria-busy={!showFrame}
+        {...(maps.length > 1 ? { role: 'tabpanel', id: 'map-tabpanel', 'aria-labelledby': `map-tab-${map.slug}` } : {})}
+      >
         {visible ? (
           <iframe
             key={`${game.key}:${map.slug}:${legendMode ? 'full' : 'embed'}`}
             src={iframeSrc}
             title={t('map.iframeTitle', { game: game.name, map: map.name })}
+            tabIndex={fullscreen ? -1 : undefined}
             allowFullScreen
             referrerPolicy="no-referrer"
             // Map Genie needs scripts, same-origin storage (login/PRO progress) and popups for its Steam

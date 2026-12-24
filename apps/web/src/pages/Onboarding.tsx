@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Check, RefreshCw, ShieldCheck } from 'lucide-react';
 import { api } from '../api';
+import { errorText as apiErrorText } from '../errors';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { Logo } from '../components/Bits';
@@ -74,7 +75,7 @@ export default function Onboarding() {
         setRetrying(false);
       }, 600);
     } catch (e: any) {
-      toast(e.message || t('onboarding.retryError'), 'err');
+      toast(apiErrorText(e, t, 'onboarding.retryError'), 'err');
       setRetrying(false);
     }
   }
@@ -84,7 +85,7 @@ export default function Onboarding() {
   const pct = isError ? 0 : Math.min(100, progress);
   const currentStep = [...STEPS].reverse().find((s) => progress >= s.at) || STEPS[0];
   const serverError = String(status.error || '');
-  const isPrivateError = /privad|private/i.test(serverError) || status.message === 'Perfil privado';
+  const isPrivateError = status.errorCode === 'private_profile' || /privad|private/i.test(serverError);
   // The server reports sync errors in English; show the localized explanation instead of the raw message.
   const errorText = isPrivateError ? t('errors.privateProfile') : t('onboarding.errorDefault');
 

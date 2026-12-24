@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, ArrowUpRight, Check, Info, Library, Pencil, Plus, Search, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { useI18n } from '../i18n';
 import { fmtInt, localizeGenre } from '../format';
 import { Cover, Empty, Loader } from './Bits';
@@ -43,7 +44,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
   lang: string;
   onEdit: (initial: EntryInitial, entry: any | null) => void;
 }) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const [query, setQuery] = useState<string>(() => { try { return sessionStorage.getItem('guire_catalog_q_v1') || ''; } catch { return ''; } });
   const [sourceFilter, setSourceFilter] = useState<'all' | 'igdb' | 'steam'>('all');
   const [data, setData] = useState<any>(null);
@@ -61,7 +62,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
       setData(res);
     } catch (e: any) {
       if (seq.current !== mySeq) return;
-      setErr(e?.message || t('catalog.error'));
+      setErr(errorText(e, t, 'catalog.error'));
     } finally {
       if (seq.current === mySeq) setLoading(false);
     }
@@ -91,7 +92,7 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
   const countLabel = loading && !data
     ? t('catalog.loading')
     : data
-      ? `${data.query ? t('catalog.resultsFor', { q: data.query }) : t('catalog.popular')} · ${t('catalog.results', { n: fmtInt(results.length) })}`
+      ? `${data.query ? t('catalog.resultsFor', { q: data.query }) : t('catalog.popular')} · ${tp('catalog.results', results.length, { n: fmtInt(results.length) })}`
       : t('catalog.loading');
 
   return (
@@ -103,7 +104,6 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
           onChange={(e) => setQuery(e.target.value)}
           placeholder={t('catalog.searchPlaceholder')}
           aria-label={t('catalog.searchAria')}
-          autoFocus
           spellCheck={false}
         />
         {query && <button type="button" className="icon-clear" onClick={() => setQuery('')} aria-label={t('common.clearSearch')}><X size={14} /></button>}
@@ -128,9 +128,9 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
         </div>
       )}
       {data && allResults.length > 0 && (
-        <div className="catalog-filters" role="tablist" aria-label={t('catalog.filterAria')}>
+        <div className="catalog-filters" role="group" aria-label={t('catalog.filterAria')}>
           {(['all', 'igdb', 'steam'] as const).map((k) => (
-            <button key={k} type="button" role="tab" aria-selected={sourceFilter === k} className={sourceFilter === k ? 'on' : ''} onClick={() => setSourceFilter(k)}>
+            <button key={k} type="button" aria-pressed={sourceFilter === k} className={sourceFilter === k ? 'on' : ''} onClick={() => setSourceFilter(k)}>
               {t(k === 'all' ? 'catalog.filterAll' : k === 'igdb' ? 'catalog.filterIgdb' : 'catalog.filterSteam')}
             </button>
           ))}

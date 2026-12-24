@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Check, Copy, ExternalLink, Share2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { openExternal } from '../external';
+import Modal from './Modal';
 
 export const DOWNLOAD_URL = 'https://github.com/ChiguireDigital/guire/releases/latest/download/Guire_x64-setup.exe';
 export const REPO_URL = 'https://github.com/ChiguireDigital/guire';
@@ -11,12 +12,6 @@ export default function InviteModal({ onClose }: { onClose: () => void }) {
   const { t } = useI18n();
   const { toast } = useApp();
   const [copied, setCopied] = useState<string | null>(null);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
 
   async function copy(text: string, key: string) {
     try {
@@ -36,8 +31,7 @@ export default function InviteModal({ onClose }: { onClose: () => void }) {
   ];
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal invite-modal" role="dialog" aria-modal="true" aria-labelledby="invite-title" onClick={(e) => e.stopPropagation()}>
+    <Modal className="invite-modal" labelledBy="invite-title" onClose={onClose}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         <div className="kicker gold">{t('invite.kicker')}</div>
         <h2 id="invite-title" className="modal-title">{t('invite.title')}</h2>
@@ -67,7 +61,6 @@ export default function InviteModal({ onClose }: { onClose: () => void }) {
           </div>
         </div>
         <p className="fineprint">{t('invite.fineprint', { url: REPO_URL })}</p>
-      </div>
-    </div>
+    </Modal>
   );
 }

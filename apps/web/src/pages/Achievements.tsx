@@ -5,18 +5,19 @@ import { api, peekCache } from '../api';
 import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtInt, fmtPlaytime, pctLabel } from '../format';
+import { fmtDate, fmtInt, fmtPlaytime, pctLabel, currentYearInFormatTz } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 
 export default function AchievementsPage() {
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const [d, setD] = useState<any>(() => peekCache('/api/achievements'));
   const [err, setErr] = useState<string | null>(null);
   const [openYear, setOpenYear] = useState<number | null>(null);
   const [openGames, setOpenGames] = useState<Record<string, boolean>>({});
   const [yearDetails, setYearDetails] = useState<Record<number, any>>({});
   const [yearLoading, setYearLoading] = useState<number | null>(null);
+  const [yearLimits, setYearLimits] = useState<Record<number, number>>({});
 
   function load() {
     api('/api/achievements')
@@ -76,7 +77,7 @@ export default function AchievementsPage() {
           <p className="mast-sub">{t('ach.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{t('ach.tagGames', { n: fmtInt(totals.gamesWithAchievements) })}</span>
+          <span className="tag">{tp('ach.tagGames', totals.gamesWithAchievements, { n: fmtInt(totals.gamesWithAchievements) })}</span>
         </div>
       </header>
 
@@ -84,7 +85,7 @@ export default function AchievementsPage() {
         <div className="led-cell">
           <span className="k">{t('ach.kpiUnlocked')}</span>
           <span className="v">{fmtInt(totals.unlocked)}</span>
-          <span className="s">{t('ach.kpiUnlockedSub', { n: fmtInt(totals.gamesWithAchievements) })}</span>
+          <span className="s">{tp('ach.kpiUnlockedSub', totals.gamesWithAchievements, { n: fmtInt(totals.gamesWithAchievements) })}</span>
         </div>
         <div className="led-cell">
           <span className="k">{t('ach.kpiPerfect')}</span>
@@ -104,7 +105,7 @@ export default function AchievementsPage() {
             <div>
               <h2 className="panel-title">{t('ach.nearTitle')}</h2>
             </div>
-            <span className="mono-dim">{t('ach.nearCount', { n: d.nearComplete.length })}</span>
+            <span className="mono-dim">{tp('ach.nearCount', d.nearComplete.length, { n: d.nearComplete.length })}</span>
           </div>
           {d.nearComplete.length === 0 ? (
             <Empty title={t('ach.nearEmptyTitle')} text={t('ach.nearEmptyText')} />
@@ -172,13 +173,13 @@ export default function AchievementsPage() {
         </div>
         <div className="years-layout">
           <div className="years-chart">
-            <YearBars data={byYear} currentYear={new Date().getFullYear()} big />
+            <YearBars data={byYear} currentYear={currentYearInFormatTz()} big />
           </div>
           <aside className="years-side">
             <div className="ys-item">
               <span className="k">{t('ach.bestYear')}</span>
               <span className="v">{bestYear ? bestYear.year : '—'}</span>
-              <span className="s">{bestYear ? t('ach.bestYearSub', { n: fmtInt(bestYear.count) }) : t('ach.noData')}</span>
+              <span className="s">{bestYear ? tp('ach.bestYearSub', bestYear.count, { n: fmtInt(bestYear.count) }) : t('ach.noData')}</span>
             </div>
             <div className="ys-item">
               <span className="k">{t('ach.platsLabel')}</span>
@@ -205,7 +206,7 @@ export default function AchievementsPage() {
               <div className={`year-item ${isOpen ? 'open' : ''}`} key={y.year}>
                 <button type="button" className="year-toggle" onClick={() => toggleYear(y.year)} aria-expanded={isOpen}>
                   <span className="year-num">{y.year}</span>
-                  <span className="year-sum">{t('ach.yearSummary', { n: fmtInt(y.count), plats: fmtInt(y.platinums || 0) })}</span>
+                  <span className="year-sum">{tp('ach.yearSummary', y.count, { n: fmtInt(y.count), plats: fmtInt(y.platinums || 0) })}</span>
                   <ChevronDown size={15} className={`year-chev ${isOpen ? 'rot' : ''}`} />
                 </button>
                 {isOpen && (
@@ -218,7 +219,7 @@ export default function AchievementsPage() {
                       <div className="inline-empty">{t('ach.yearEmpty')}</div>
                     ) : (
                       <div className="year-games">
-                        {yd.games.map((g: any) => {
+                        {yd.games.slice(0, yearLimits[y.year] || 30).map((g: any) => {
                           const gameKey = `${y.year}:${g.appid}`;
                           const gameOpen = !!openGames[gameKey];
                           const hasAch = (g.achievements?.length || 0) > 0;
@@ -238,7 +239,7 @@ export default function AchievementsPage() {
                                   <span className="year-game-info">
                                     <span className="year-game-name">{g.name}</span>
                                     <span className="year-game-meta">
-                                      {t('ach.yearGameMeta', { n: fmtInt(g.unlocked || 0) })}
+                                      {tp('ach.yearGameMeta', g.unlocked || 0, { n: fmtInt(g.unlocked || 0) })}
                                       {g.minutes > 0 ? ` · ${fmtPlaytime(Number(g.minutes) / 60)}` : ''}
                                     </span>
                                   </span>
@@ -260,6 +261,13 @@ export default function AchievementsPage() {
                             </div>
                           );
                         })}
+                        {yd.games.length > (yearLimits[y.year] || 30) && (
+                          <div className="load-more-row">
+                            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setYearLimits((prev) => ({ ...prev, [y.year]: (prev[y.year] || 30) + 30 }))}>
+                              {t('common.loadMore')} ({fmtInt(yd.games.length - (yearLimits[y.year] || 30))})
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>

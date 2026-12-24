@@ -14,10 +14,12 @@ const PLATFORM_SUGGESTIONS = [
 ];
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string, isExternal: boolean): string {
-  const code = String(e?.code || e?.message || '');
-  if (/cloud account not linked/i.test(code)) return t('reviews.errCloud');
-  if (/rating must be between/i.test(code)) return t('reviews.errRating');
-  if (/game not found/i.test(code) || /no longer in your collection/i.test(code)) {
+  const code = String(e?.code || '');
+  const raw = String(e?.message || '');
+  const both = `${code} ${raw}`;
+  if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('reviews.errCloud');
+  if (/rating must be between/i.test(both)) return t('reviews.errRating');
+  if (code === 'not_found' || /game not found|no longer in your collection/i.test(both)) {
     return t(isExternal ? 'reviews.errNotFoundCollection' : 'reviews.errNotFound');
   }
   return t('rush.errorSave');
@@ -35,7 +37,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
   onReviewSaved: (reviewKey: string, review: { rating: number; text: string }) => void;
   onLeave: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { toast } = useApp();
   const fid = useId();
   const formRef = useRef<HTMLFormElement>(null);
@@ -201,7 +203,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
       <div className="rush-top">
         <span className="rush-progress-text">{t('rush.progress', { current: currentNum, total })}</span>
         <div className="rush-bar"><i style={{ width: `${Math.max(3, pct)}%` }} /></div>
-        <span className="rush-left">{t('rush.left', { n: Math.max(0, total - currentNum) })}</span>
+        <span className="rush-left">{tp('rush.left', Math.max(0, total - currentNum), { n: Math.max(0, total - currentNum) })}</span>
         <button type="button" className="btn btn-ghost btn-sm" onClick={onLeave}>{t('rush.leave')}</button>
       </div>
 

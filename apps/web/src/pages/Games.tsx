@@ -10,6 +10,7 @@ import { Cover, Empty, Loader } from '../components/Bits';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
 import NotesRush from '../components/NotesRush';
+import { tabKeyNav } from '../components/Tabs';
 import ReviewImport from '../components/ReviewImport';
 import type { EntryInitial } from '../components/EntryEditor';
 
@@ -60,7 +61,7 @@ function effectiveCustomHours(entry: any, steamHours: number): number | null {
 }
 
 export default function GamesPage() {
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
   const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : (rawTab === 'export' || rawTab === 'import') ? 'export' : 'mine';
@@ -99,6 +100,8 @@ export default function GamesPage() {
   const [q, setQ] = useState(params.get('q') || initialUi.current.q || '');
   const [filter, setFilter] = useState(initialUi.current.filter || 'all');
   const [sort, setSort] = useState(SORTS.includes(initialUi.current.sort) ? initialUi.current.sort : 'hours');
+  const [visibleCount, setVisibleCount] = useState(60);
+  useEffect(() => { setVisibleCount(60); }, [tab, q, filter, sort, lang]);
   const [reviews, setReviews] = useState<Record<string, SteamReviewSummary> | null>(null);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [reviewsError, setReviewsError] = useState(false);
@@ -409,8 +412,8 @@ export default function GamesPage() {
   const unplayedCount = allGames.filter(isUnplayedGame).length;
   const meta = data.meta || { total: steamGames.length, ownedCount: steamGames.length, freeCount: 0, familyCount: 0 };
   const totalAll = allGames.length;
-  const rushTag = tab === 'rush' && myReviews.status === 'ready' ? t('rush.left', { n: fmtInt(pendingGames.length) }) : null;
-  const mastTag = tab === 'externos' ? 'IGDB · STEAM' : tab === 'rush' ? rushTag : tab === 'export' ? t('games.tagExport') : t('games.tag', { n: fmtInt(totalAll) });
+  const rushTag = tab === 'rush' && myReviews.status === 'ready' ? tp('rush.left', pendingGames.length, { n: fmtInt(pendingGames.length) }) : null;
+  const mastTag = tab === 'externos' ? 'IGDB · STEAM' : tab === 'rush' ? rushTag : tab === 'export' ? t('games.tagExport') : tp('games.tag', totalAll, { n: fmtInt(totalAll) });
 
   return (
     <>
@@ -426,23 +429,24 @@ export default function GamesPage() {
         </div>
       </header>
 
-      <div className="collection-tabs" role="tablist" aria-label={t('games.tabsAria')}>
-        <button type="button" role="tab" aria-selected={tab === 'mine'} className={`col-tab ${tab === 'mine' ? 'on' : ''}`} onClick={() => setTab('mine')}>
+      <div className="collection-tabs" role="tablist" aria-label={t('games.tabsAria')} onKeyDown={tabKeyNav(['mine', 'externos', 'rush', 'export'] as const, tab, setTab)}>
+        <button type="button" role="tab" id="games-tab-mine" data-tab-id="mine" aria-selected={tab === 'mine'} aria-controls="games-tabpanel" tabIndex={tab === 'mine' ? 0 : -1} className={`col-tab ${tab === 'mine' ? 'on' : ''}`} onClick={() => setTab('mine')}>
           <Library size={14} /> <span>{t('games.tabMine')}</span>
           <span className="col-tab-count">{fmtInt(totalAll)}</span>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'externos'} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
+        <button type="button" role="tab" id="games-tab-externos" data-tab-id="externos" aria-selected={tab === 'externos'} aria-controls="games-tabpanel" tabIndex={tab === 'externos' ? 0 : -1} className={`col-tab ${tab === 'externos' ? 'on' : ''}`} onClick={() => setTab('externos')}>
           <Globe2 size={14} /> <span>{t('games.tabExternal')}</span>
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'rush'} className={`col-tab ${tab === 'rush' ? 'on' : ''}`} onClick={() => setTab('rush')}>
+        <button type="button" role="tab" id="games-tab-rush" data-tab-id="rush" aria-selected={tab === 'rush'} aria-controls="games-tabpanel" tabIndex={tab === 'rush' ? 0 : -1} className={`col-tab ${tab === 'rush' ? 'on' : ''}`} onClick={() => setTab('rush')}>
           <NotebookPen size={14} /> <span>{t('games.tabRush')}</span>
           {myReviews.status === 'ready' && <span className="col-tab-count">{fmtInt(pendingGames.length)}</span>}
         </button>
-        <button type="button" role="tab" aria-selected={tab === 'export'} className={`col-tab ${tab === 'export' ? 'on' : ''}`} onClick={() => setTab('export')}>
+        <button type="button" role="tab" id="games-tab-export" data-tab-id="export" aria-selected={tab === 'export'} aria-controls="games-tabpanel" tabIndex={tab === 'export' ? 0 : -1} className={`col-tab ${tab === 'export' ? 'on' : ''}`} onClick={() => setTab('export')}>
           <FileUp size={14} /> <span>{t('games.tabExport')}</span>
         </button>
       </div>
 
+      <div id="games-tabpanel" role="tabpanel" aria-labelledby={`games-tab-${tab}`}>
       {tab === 'export' ? (
         <ReviewImport onEntries={applyEntries} onApplied={() => { void loadMyReviews(); }} onLeave={() => setTab('mine')} />
       ) : tab === 'rush' ? (
@@ -485,9 +489,9 @@ export default function GamesPage() {
               />
               {q && <button type="button" className="icon-clear" onClick={() => updateQuery('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
             </div>
-            <div className="filter-tabs" role="tablist" aria-label={t('games.filterAria')}>
+            <div className="filter-tabs" role="group" aria-label={t('games.filterAria')}>
               {FILTERS.map((f) => (
-                <button type="button" key={f.id} role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
+                <button type="button" key={f.id} aria-pressed={filter === f.id} className={filter === f.id ? 'on' : ''} onClick={() => setFilter(f.id)}>
                   {t(f.key)}
                 </button>
               ))}
@@ -537,7 +541,7 @@ export default function GamesPage() {
             </div>
           ) : (
             <div className="game-grid">
-              {filtered.map((g: any, i: number) => g.isExternal ? (
+              {filtered.slice(0, visibleCount).map((g: any, i: number) => g.isExternal ? (
                 <div key={`e-${g.source}-${g.sourceId}`} className={`gcell gcell-ext ${i === 0 ? 'active' : ''}`}>
                   <Link to={`/juegos/ext/${encodeURIComponent(g.source)}/${encodeURIComponent(g.sourceId)}`} className="gcell-link" onClick={() => persistUi(window.scrollY)}>
                     <div className="gcover-wrap">
@@ -607,8 +611,16 @@ export default function GamesPage() {
               ))}
             </div>
           )}
+          {filtered.length > visibleCount && (
+            <div className="load-more-row">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVisibleCount((n) => n + 60)}>
+                {t('common.loadMore')} ({fmtInt(filtered.length - visibleCount)})
+              </button>
+            </div>
+          )}
         </>
       )}
+      </div>
 
       {editor && (
         <EntryEditor

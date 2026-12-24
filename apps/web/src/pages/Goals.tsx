@@ -7,8 +7,10 @@ import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
-import { fmtCompletedDate, fmtInt, getFormatLocale } from '../format';
+import { fmtCompletedDate, fmtInt, getFormatLocale, monthInFormatTz } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
+import Modal from '../components/Modal';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 function fmtMonth(month: string): string {
   if (!/^\d{4}-\d{2}$/.test(month || '')) return month || '';
@@ -25,8 +27,8 @@ function addMonths(month: string, delta: number): string {
 }
 
 function currentMonth(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  // Same effective time zone as the API and fmtDate(), not the browser's local zone.
+  return monthInFormatTz();
 }
 
 function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () => void; onSaved: (goals: any[]) => void }) {
@@ -39,12 +41,6 @@ function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () 
   const [targetCount, setTargetCount] = useState(goal?.targetCount != null ? String(goal.targetCount) : '12');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !saving) onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, saving]);
 
   async function save(e: FormEvent) {
     e.preventDefault();
@@ -67,8 +63,13 @@ function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () 
   }
 
   return (
-    <div className="overlay" onClick={() => { if (!saving) onClose(); }}>
-      <div className="modal goal-modal" role="dialog" aria-modal="true" aria-labelledby="goal-modal-title" onClick={(e) => e.stopPropagation()}>
+    <Modal
+      className="goal-modal"
+      labelledBy="goal-modal-title"
+      onClose={saving ? undefined : onClose}
+      closeOnOverlay={!saving}
+      closeOnEscape={!saving}
+    >
         <button type="button" className="icon-btn modal-close" onClick={onClose} disabled={saving} aria-label={t('common.close')}><X size={17} /></button>
         <div className="kicker gold">{goal ? t('goals.formKickerEdit') : t('goals.formKickerNew')}</div>
         <h2 id="goal-modal-title" className="modal-title">{goal ? t('goals.formTitleEdit') : t('goals.formTitleNew')}</h2>
@@ -76,7 +77,7 @@ function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () 
         <form className="goal-form" onSubmit={save}>
           <label className="entry-field" htmlFor={`${fid}-name`}>
             <span>{t('goals.nameLabel')}</span>
-            <input id={`${fid}-name`} className="entry-input" type="text" maxLength={120} placeholder={t('goals.namePlaceholder')} value={title} onChange={(e) => setTitle(e.target.value)} disabled={saving} autoFocus />
+            <input id={`${fid}-name`} className="entry-input" type="text" maxLength={120} placeholder={t('goals.namePlaceholder')} value={title} onChange={(e) => setTitle(e.target.value)} disabled={saving} data-autofocus />
           </label>
           <div className="goal-grid-2">
             <label className="entry-field" htmlFor={`${fid}-start`}>
@@ -103,17 +104,17 @@ function GoalModal({ goal, onClose, onSaved }: { goal?: any | null; onClose: () 
             </div>
           </div>
         </form>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
 export default function GoalsPage() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { toast } = useApp();
   const [data, setData] = useState<any>(() => peekCache('/api/goals'));
   const [err, setErr] = useState<string | null>(null);
   const [modal, setModal] = useState<{ goal: any | null } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
   const reload = () => setReloadTick((n) => n + 1);
@@ -141,10 +142,10 @@ export default function GoalsPage() {
   }, [reloadTick]);
 
   async function removeGoal(goal: any) {
-    if (!window.confirm(t('goals.confirmDelete', { title: goal.title }))) return;
     setDeleting(goal.id);
     try {
       const res = await api(`/api/goals/${goal.id}`, { method: 'DELETE' });
+      setDeleteTarget(null);
       setData({ goals: res.goals || [] });
       toast(t('goals.deletedToast'), 'ok');
     } catch { toast(t('goals.errorDelete'), 'err'); }
@@ -170,7 +171,7 @@ export default function GoalsPage() {
           <p className="mast-sub">{t('goals.sub')}</p>
         </div>
         <div className="mast-side goals-mast-side">
-          <span className="tag">{t('goals.tag', { n: fmtInt(goals.length) })}</span>
+          <span className="tag">{tp('goals.tag', goals.length, { n: fmtInt(goals.length) })}</span>
           <button type="button" className="btn btn-accent btn-sm" onClick={() => setModal({ goal: null })}>
             <Plus size={13} /> {t('goals.new')}
           </button>
@@ -199,7 +200,7 @@ export default function GoalsPage() {
                   </div>
                   <div className="goal-actions">
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setModal({ goal: g })} title={t('goals.edit')}><Edit3 size={12} /> {t('goals.edit')}</button>
-                    <button type="button" className="btn btn-danger btn-sm" onClick={() => removeGoal(g)} disabled={deleting === g.id} title={t('goals.delete')}><Trash2 size={12} /> {t('goals.delete')}</button>
+                    <button type="button" className="btn btn-danger btn-sm" onClick={() => setDeleteTarget(g)} disabled={deleting === g.id} title={t('goals.delete')}><Trash2 size={12} /> {t('goals.delete')}</button>
                   </div>
                 </div>
 
@@ -251,6 +252,17 @@ export default function GoalsPage() {
           goal={modal.goal}
           onClose={() => setModal(null)}
           onSaved={(goals) => { setData({ goals }); setModal(null); }}
+        />
+      )}
+      {deleteTarget && (
+        <ConfirmDialog
+          title={t('goals.delete')}
+          message={t('goals.confirmDelete', { title: deleteTarget.title })}
+          confirmLabel={t('goals.delete')}
+          danger
+          busy={deleting === deleteTarget.id}
+          onConfirm={() => removeGoal(deleteTarget)}
+          onCancel={() => setDeleteTarget(null)}
         />
       )}
     </>

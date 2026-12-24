@@ -176,8 +176,8 @@ export function Empty({ icon, title, text, action }: { icon?: ReactNode; title: 
 
 export function Loader({ text = 'Loading…' }: { text?: string }) {
   return (
-    <div className="loader">
-      <span className="spinner" />
+    <div className="loader" role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
       <span>{text}</span>
     </div>
   );

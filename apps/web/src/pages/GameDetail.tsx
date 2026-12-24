@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, Send, Star, Swords, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -15,13 +15,17 @@ import ChallengeModal from '../components/ChallengeModal';
 import ReviewText from '../components/ReviewText';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import ConfirmDialog from '../components/ConfirmDialog';
+import { tabKeyNav } from '../components/Tabs';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
-  const code = String(e?.code || e?.message || '');
-  if (/cloud account not linked/i.test(code)) return t('reviews.errCloud');
-  if (/rating must be between/i.test(code)) return t('reviews.errRating');
-  if (/game not found/i.test(code)) return t('reviews.errNotFound');
-  return code || t('reviews.errSave');
+  const code = String(e?.code || '');
+  const raw = String(e?.message || '');
+  const both = `${code} ${raw}`;
+  if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('reviews.errCloud');
+  if (/rating must be between/i.test(both)) return t('reviews.errRating');
+  if (code === 'not_found' || /game not found/i.test(both)) return t('reviews.errNotFound');
+  return errorText(e, t, 'reviews.errSave');
 }
 
 function TradingCardTile({ card, t }: { card: any; t: (key: string, vars?: Record<string, string | number>) => string }) {
@@ -51,7 +55,7 @@ export default function GameDetail() {
   const { appid } = useParams();
   const [params] = useSearchParams();
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const { toast } = useApp();
   const apiPath = `/api/games/${appid}?lang=${lang}&lazy=1`;
   const baseRevewsPath = `/api/games/${appid}/reviews`;
@@ -72,6 +76,7 @@ export default function GameDetail() {
   const [reviewRating, setReviewRating] = useState<string>('8.5');
   const [reviewText, setReviewText] = useState('');
   const [reviewSaving, setReviewSaving] = useState(false);
+  const [confirmDeleteReview, setConfirmDeleteReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const reviewDirty = useRef(false);
   const reviewsSeq = useRef(0);
@@ -171,7 +176,7 @@ export default function GameDetail() {
   }
 
   async function removeReview() {
-    if (!window.confirm(t('reviews.confirmDelete'))) return;
+    setConfirmDeleteReview(false);
     setReviewSaving(true);
     setReviewError(null);
     try {
@@ -311,7 +316,7 @@ export default function GameDetail() {
               <div>
                 <h2 className="panel-title">{t('detail.planTitle')}</h2>
               </div>
-              <span className="tag gold">{t('detail.planLeft', { n: plan.length })}</span>
+              <span className="tag gold">{tp('detail.planLeft', plan.length, { n: plan.length })}</span>
             </div>
             <p className="panel-sub">{t('detail.planSub')}</p>
             <div className={`plan-list ${plan.length > 8 ? 'scroll' : ''}`}>
@@ -356,11 +361,20 @@ export default function GameDetail() {
           </div>
 
           {isGrouped && (
-            <div className="ach-group-tabs" role="tablist" aria-label={t('detail.achGroupsAria')}>
+            <div
+              className="ach-group-tabs"
+              role="tablist"
+              aria-label={t('detail.achGroupsAria')}
+              onKeyDown={tabKeyNav(['all', ...groups.map((gr: any) => String(gr.id))], activeGroupKey, (key) => { setAchGroupSel(key); setExpanded(false); })}
+            >
               <button
                 type="button"
                 role="tab"
+                id="ach-group-tab-all"
+                data-tab-id="all"
                 aria-selected={activeGroupKey === 'all'}
+                aria-controls="ach-group-panel"
+                tabIndex={activeGroupKey === 'all' ? 0 : -1}
                 className={`ach-group-tab ${activeGroupKey === 'all' ? 'on' : ''}`}
                 title={`${t('detail.allGroups')} · ${fmtInt(ach.length)}`}
                 onClick={() => { setAchGroupSel('all'); setExpanded(false); }}
@@ -376,7 +390,11 @@ export default function GameDetail() {
                   <button
                     type="button"
                     role="tab"
+                    id={`ach-group-tab-${key}`}
+                    data-tab-id={key}
                     aria-selected={on}
+                    aria-controls="ach-group-panel"
+                    tabIndex={on ? 0 : -1}
                     key={key}
                     className={`ach-group-tab ${on ? 'on' : ''}`}
                     title={`${label} · ${fmtInt(gr.earned)}/${fmtInt(gr.total)} · ${pctLabel(gr.pct)}`}
@@ -391,6 +409,7 @@ export default function GameDetail() {
             </div>
           )}
 
+          <div {...(isGrouped ? { role: 'tabpanel', id: 'ach-group-panel', 'aria-labelledby': `ach-group-tab-${activeGroupKey}` } : {})}>
           {ach.length === 0 ? (
             <Empty title={t('detail.noAchTitle')} text={t('detail.noAchText')} />
           ) : (
@@ -422,6 +441,7 @@ export default function GameDetail() {
               )}
             </>
           )}
+          </div>
         </section>
       </div>
 
@@ -480,7 +500,7 @@ export default function GameDetail() {
             <h2 className="panel-title">{t('reviews.title')}</h2>
           </div>
           {rev.summary?.count > 0 && (
-            <span className="tag gold"><Star size={10} fill="currentColor" /> {t('reviews.summaryTag', { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
+            <span className="tag gold"><Star size={10} fill="currentColor" /> {tp('reviews.summaryTag', rev.summary.count, { avg: fmtRating(rev.summary.average), n: fmtInt(rev.summary.count) })}</span>
           )}
         </div>
         <div className="reviews-layout">
@@ -515,7 +535,7 @@ export default function GameDetail() {
                 <div className="review-form-foot">
                   <div className="review-actions">
                     {myReview && (
-                      <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={removeReview} disabled={reviewSaving}>
+                      <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={() => setConfirmDeleteReview(true)} disabled={reviewSaving}>
                         <Trash2 size={12} /> {t('reviews.delete')}
                       </button>
                     )}
@@ -524,7 +544,7 @@ export default function GameDetail() {
                     </button>
                   </div>
                 </div>
-                {reviewError && <div className="alert err" style={{ marginTop: 8 }}>{reviewError}</div>}
+                {reviewError && <div className="alert err" role="alert" style={{ marginTop: 8 }}>{reviewError}</div>}
               </>
             )}
           </form>
@@ -533,7 +553,7 @@ export default function GameDetail() {
             <div className="reviews-list-head">
               <span className="kicker">{t('reviews.friendsKicker')}</span>
               <span className="mono-dim">
-                {rev.summary?.count > 0 ? t('reviews.summary', { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
+                {rev.summary?.count > 0 ? tp('reviews.summary', rev.summary.count, { avg: fmtRating(rev.summary.average), n: fmtInt(rev.summary.count) }) : t('reviews.emptyShort')}
               </span>
             </div>
             {!revResolved ? (
@@ -562,6 +582,18 @@ export default function GameDetail() {
       </section>
 
       {challengeOpen && <ChallengeModal game={g} achievements={ach} onClose={() => setChallengeOpen(false)} />}
+
+      {confirmDeleteReview && (
+        <ConfirmDialog
+          title={t('reviews.delete')}
+          message={t('reviews.confirmDelete')}
+          confirmLabel={t('reviews.delete')}
+          danger
+          busy={reviewSaving}
+          onConfirm={removeReview}
+          onCancel={() => setConfirmDeleteReview(false)}
+        />
+      )}
 
     </>
   );

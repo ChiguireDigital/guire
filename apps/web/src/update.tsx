@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
+import { invoke } from '@tauri-apps/api/core';
 import { APP_VERSION } from './version';
 import { useI18n } from './i18n';
 import { updateErrorMessage } from './update-errors';
@@ -22,6 +23,8 @@ type UpdateCtxValue = {
   checkAndUpdate: () => Promise<void>;
 };
 
+type ReleaseInfo = { version?: string | null; body?: string | null };
+
 const Ctx = createContext<UpdateCtxValue | null>(null);
 
 export function useUpdate(): UpdateCtxValue {
@@ -36,56 +39,21 @@ export function isTauriApp(): boolean {
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 
-const CHECK_TIMEOUT_MS = 15000;
 const CHECK_RETRY_DELAYS = [900, 2200];
-const DOWNLOAD_TIMEOUT_MS = 180000;
-const DOWNLOAD_RETRY_DELAYS = [800, 2000];
 
-/** GitHub (and the mirror) can fail transiently; retry the manifest check before giving up. */
-async function checkWithRetry(check: (options: { timeout: number }) => Promise<any>) {
+/**
+ * GitHub (and the mirror) can fail transiently; retry the manifest check before giving up.
+ * The updater runs in Rust (custom `update_check` command) so the remote UI never gets the
+ * generic updater/process capabilities.
+ */
+async function checkWithRetry(): Promise<ReleaseInfo | null> {
   let lastError: any = null;
   for (let attempt = 0; attempt <= CHECK_RETRY_DELAYS.length; attempt++) {
     try {
-      return await check({ timeout: CHECK_TIMEOUT_MS });
+      return await invoke<ReleaseInfo | null>('update_check');
     } catch (e) {
       lastError = e;
       if (attempt < CHECK_RETRY_DELAYS.length) await sleep(CHECK_RETRY_DELAYS[attempt]);
-    }
-  }
-  throw lastError;
-}
-
-/** Downloads with retries and resets progress when an attempt restarts. */
-async function downloadWithRetry(
-  update: any,
-  nextVersion: string,
-  setState: (value: UpdateState | ((prev: UpdateState) => UpdateState)) => void,
-  notes: string | null = null,
-) {
-  let lastError: any = null;
-  for (let attempt = 0; attempt <= DOWNLOAD_RETRY_DELAYS.length; attempt++) {
-    let total = 0;
-    let downloaded = 0;
-    try {
-      setState({ phase: 'downloading', version: nextVersion, progress: 0, notes });
-      await update.download((event: any) => {
-        if (event?.event === 'Started') {
-          total = Number(event.data?.contentLength || 0);
-        } else if (event?.event === 'Progress') {
-          downloaded += Number(event.data?.chunkLength || 0);
-          const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((downloaded / total) * 100))) : null;
-          setState((prev) => prev.phase === 'downloading' ? { ...prev, progress: pct ?? prev.progress ?? 0 } : prev);
-        } else if (event?.event === 'Finished') {
-          setState({ phase: 'restarting', version: nextVersion, progress: 100, notes });
-        }
-      }, { timeout: DOWNLOAD_TIMEOUT_MS });
-      return;
-    } catch (e) {
-      lastError = e;
-      if (attempt < DOWNLOAD_RETRY_DELAYS.length) {
-        setState({ phase: 'downloading', version: nextVersion, progress: 0, notes });
-        await sleep(DOWNLOAD_RETRY_DELAYS[attempt]);
-      }
     }
   }
   throw lastError;
@@ -103,37 +71,56 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
     if (!supported || busyRef.current) return;
     busyRef.current = true;
     setState({ phase: 'checking' });
-    let update: any = null;
+    let unlisten: (() => void) | null = null;
     try {
-      const { check } = await import('@tauri-apps/plugin-updater');
-      update = await checkWithRetry(check);
+      const update = await checkWithRetry();
       if (!update) {
         setState({ phase: 'up-to-date', version: APP_VERSION, checkedAt: Date.now() });
         return;
       }
       const nextVersion = String(update.version || '');
-      const notes = update?.body ? String(update.body).slice(0, 4000) : null;
+      const notes = update.body ? String(update.body).slice(0, 4000) : null;
       setState({ phase: 'available', version: nextVersion, notes });
       await sleep(700);
 
-      await downloadWithRetry(update, nextVersion, setState as any, notes);
+      setState({ phase: 'downloading', version: nextVersion, progress: 0, notes });
+      // Progress events are emitted by the Rust `update_install` command (download + signature
+      // verification + install). The command retries transient download errors itself.
+      const { listen } = await import('@tauri-apps/api/event');
+      let total = 0;
+      let downloaded = 0;
+      unlisten = await listen<any>('guire-update-progress', (event) => {
+        const d = event.payload || {};
+        if (d.event === 'reset' || d.event === 'retry') {
+          total = 0;
+          downloaded = 0;
+          setState((prev) => prev.phase === 'downloading' ? { ...prev, progress: 0 } : prev);
+          return;
+        }
+        if (d.event !== 'progress') return;
+        if (Number(d.contentLength) > 0) total = Number(d.contentLength);
+        downloaded += Number(d.chunkLength || 0);
+        const pct = total > 0 ? Math.max(1, Math.min(99, Math.round((downloaded / total) * 100))) : null;
+        setState((prev) => {
+          if (prev.phase !== 'downloading') return prev;
+          if (pct !== null && pct >= 99) return { phase: 'restarting', version: nextVersion, progress: 100, notes };
+          return { ...prev, progress: pct ?? prev.progress ?? 0 };
+        });
+      });
 
-      // On Windows, install() launches the installer and exits with std::process::exit(0). The shell's
-      // KILL_ON_JOB_CLOSE Job Object automatically kills the Node sidecar when the process dies, so
-      // the installer can replace node.exe and Güire.exe without locked files.
+      await invoke('update_install');
+
+      // On Windows the installer closes Güire and reopens it automatically. On other platforms the
+      // command returns after installing, so relaunch explicitly.
       setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100, notes });
-      await update.install({ restartAfterInstall: true });
-
-      // On Windows, install closes Güire and the installer reopens it; on other platforms we relaunch.
       try {
-        const { relaunch } = await import('@tauri-apps/plugin-process');
-        await relaunch();
+        await invoke('relaunch_app');
       } catch { /* the app will close anyway */ }
     } catch (e: any) {
-      try { if (update?.close) await update.close(); } catch { /* noop */ }
       console.warn('[update] failed', e);
       setState({ phase: 'error', error: updateErrorMessage(String(e?.message || e || ''), t) });
     } finally {
+      try { unlisten?.(); } catch { /* noop */ }
       busyRef.current = false;
     }
   }, [supported, t]);
@@ -141,10 +128,8 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
   const autoCheck = useCallback(async () => {
     if (!supported || busyRef.current || autoBusyRef.current) return;
     autoBusyRef.current = true;
-    let update: any = null;
     try {
-      const { check } = await import('@tauri-apps/plugin-updater');
-      update = await checkWithRetry(check);
+      const update = await checkWithRetry();
       const nextVersion = update ? String(update.version || '') : null;
       const notes = update?.body ? String(update.body).slice(0, 4000) : null;
       setState((prev) => resolveAutoCheckState(prev, nextVersion, APP_VERSION, Date.now(), notes));
@@ -152,7 +137,6 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
       // Background checks are silent: keep the current UI state if the request fails.
       console.warn('[update] background check failed', e);
     } finally {
-      try { if (update?.close) await update.close(); } catch { /* noop */ }
       autoBusyRef.current = false;
     }
   }, [supported]);

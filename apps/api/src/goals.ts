@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { all, get, run, tx, nowSec, todayLima } from './db.ts';
+import { all, get, run, tx, nowSec, todayInTz, effectiveTz } from './db.ts';
 
 function newGoalSyncId(): string {
   return randomBytes(16).toString('hex');
@@ -56,7 +56,7 @@ function goalStatus(count: number, target: number, startDate: string, endDate: s
 }
 
 export function listGoals(userId: number) {
-  const today = todayLima();
+  const today = todayInTz(effectiveTz());
   const rows = all('SELECT * FROM goals WHERE user_id = ? ORDER BY created_at DESC, id DESC', userId);
   const entries = all(
     `SELECT source, source_id, steam_appid, name, cover_url, header_url, icon_url, external, rating, completed_date, completed_month_only

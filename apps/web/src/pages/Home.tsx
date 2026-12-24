@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, RefreshCw, Swords, Trophy } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -13,6 +13,7 @@ import {
 import { getLadder } from '../ladder';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import { YearBars } from '../components/Charts';
+import { tabKeyNav } from '../components/Tabs';
 
 type RangeKey = 'day' | 'week' | 'month' | 'year';
 type TFunc = (key: string, vars?: Record<string, string | number>) => string;
@@ -117,7 +118,7 @@ function FriendSessionRow({ s }: { s: any }) {
 
 export default function HomePage() {
   const { me, refreshMe, toast } = useApp();
-  const { t, locale } = useI18n();
+  const { t, tp, locale } = useI18n();
   const navigate = useNavigate();
   const [data, setData] = useState<any>(() => peekCache('/api/dashboard'));
   const [chSummary, setChSummary] = useState<any>(null);
@@ -128,11 +129,24 @@ export default function HomePage() {
   const [nearIdx, setNearIdx] = useState(0);
   const followUps = useRef(0);
   const refreshTimer = useRef<number | null>(null);
+  const dashInFlight = useRef(false);
+  const dashAbort = useRef<AbortController | null>(null);
+  const liveInFlight = useRef(false);
+  const liveAbort = useRef<AbortController | null>(null);
+  const liveFingerprint = useRef('');
+  const liveChFingerprint = useRef('');
   const user = me.user;
 
   function load(fresh = false, follow = false) {
     if (!follow) followUps.current = 0;
-    api(fresh ? '/api/dashboard?fresh=1' : '/api/dashboard', fresh ? { fresh: true } : {}).then((d) => {
+    // Never overlap dashboard requests (intervals, focus and game-state events share the same guard).
+    if (dashInFlight.current) return;
+    dashInFlight.current = true;
+    try { dashAbort.current?.abort(); } catch { /* noop */ }
+    const ctrl = new AbortController();
+    dashAbort.current = ctrl;
+    api(fresh ? '/api/dashboard?fresh=1' : '/api/dashboard', { ...(fresh ? { fresh: true } : {}), signal: ctrl.signal }).then((d) => {
+      if (ctrl.signal.aborted) return;
       setData(d); setErr(null);
       // Lightweight sync runs in the background: if it was active, refresh until it finishes.
       if (d?.syncing && followUps.current < 4) {
@@ -140,7 +154,12 @@ export default function HomePage() {
         if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
         refreshTimer.current = window.setTimeout(() => { load(true, true); void refreshMe(); }, 900);
       }
-    }).catch((e) => setErr(friendlyError(e, t, 'home.errorTitle')));
+    }).catch((e) => {
+      if (e?.aborted || ctrl.signal.aborted) return;
+      setErr(friendlyError(e, t, 'home.errorTitle'));
+    }).finally(() => {
+      if (dashAbort.current === ctrl) dashInFlight.current = false;
+    });
   }
 
   useEffect(() => {
@@ -175,6 +194,8 @@ export default function HomePage() {
       window.removeEventListener('guire:game-state', onGameState as EventListener);
       if (gameRefresh) window.clearTimeout(gameRefresh);
       if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
+      try { dashAbort.current?.abort(); } catch { /* noop */ }
+      dashInFlight.current = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user.supporter, user.syncStatus]);
@@ -186,24 +207,43 @@ export default function HomePage() {
     const onCh = (e: Event) => apply((e as CustomEvent).detail);
     window.addEventListener('guire:challenges', onCh);
 
-    // Live snapshot every 4 s: recent sessions, friends' sessions and challenge notifications update without reloading.
+    // Live snapshot every 4 s: only commits to React state when sessions actually changed and never
+    // overlaps requests (in-flight guard + AbortController cancelled on unmount).
     async function pollLive() {
+      if (liveInFlight.current) return;
+      liveInFlight.current = true;
+      const ctrl = new AbortController();
+      liveAbort.current = ctrl;
       try {
-        const r = await fetch('/api/live', { cache: 'no-store', credentials: 'include' });
+        const r = await fetch('/api/live', { cache: 'no-store', credentials: 'include', signal: ctrl.signal });
         if (!r.ok) return;
         const j = await r.json();
-        if (!alive) return;
-        setData((prev: any) => (prev ? {
-          ...prev,
-          recentSessions: Array.isArray(j.recentSessions) ? j.recentSessions : prev.recentSessions,
-          friendSessions: j.friendSessions || prev.friendSessions,
-        } : prev));
-        if (j.challengeSummary) {
-          setChSummary(j.challengeSummary);
-          // Let the sidebar/top bar badges and toast react immediately without another network call.
-          window.dispatchEvent(new CustomEvent('guire:challenges-data', { detail: { unread: j.challengeSummary.unread } }));
+        if (!alive || ctrl.signal.aborted) return;
+        // Fingerprint the session payload: when nothing changed, skip setData so Home does not re-render every 4 s.
+        const recent = Array.isArray(j.recentSessions) ? j.recentSessions : null;
+        const friends = j.friendSessions || null;
+        const fp = JSON.stringify({ recent, friends });
+        if (fp !== liveFingerprint.current) {
+          liveFingerprint.current = fp;
+          setData((prev: any) => (prev ? {
+            ...prev,
+            recentSessions: recent ?? prev.recentSessions,
+            friendSessions: friends ?? prev.friendSessions,
+          } : prev));
         }
-      } catch { /* keep the last snapshot */ }
+        if (j.challengeSummary) {
+          const chFp = JSON.stringify(j.challengeSummary.unread || null);
+          if (chFp !== liveChFingerprint.current) {
+            liveChFingerprint.current = chFp;
+            setChSummary(j.challengeSummary);
+            // Let the sidebar/top bar badges and toast react immediately without another network call.
+            window.dispatchEvent(new CustomEvent('guire:challenges-data', { detail: { unread: j.challengeSummary.unread } }));
+          }
+        }
+      } catch { /* keep the last snapshot (also ignores aborted requests) */ }
+      finally {
+        if (liveAbort.current === ctrl) liveInFlight.current = false;
+      }
     }
     // Shell polls the running Steam game for the whole app; use it to flip the focus card immediately.
     const onGameState = (e: Event) => {
@@ -223,6 +263,7 @@ export default function HomePage() {
     return () => {
       alive = false;
       window.clearInterval(liveId);
+      try { liveAbort.current?.abort(); } catch { /* noop */ }
       document.removeEventListener('visibilitychange', onLiveWake);
       window.removeEventListener('focus', onLiveWake);
       window.removeEventListener('guire:game-state', onGameState as EventListener);
@@ -237,7 +278,7 @@ export default function HomePage() {
       await refreshMe();
       navigate('/onboarding');
     } catch (e: any) {
-      toast(e.message || t('settings.toastSyncError'), 'err');
+      toast(errorText(e, t, 'settings.toastSyncError'), 'err');
       setSyncing(false);
     }
   }
@@ -340,7 +381,7 @@ export default function HomePage() {
         <Link to="/retos" className="alert info challenge-alert">
           <Swords size={15} />
           <div>
-            <b>{t('challenges.bannerTitle')}</b> {t('challenges.bannerText', { n: challengeUnread })}
+            <b>{t('challenges.bannerTitle')}</b> {tp('challenges.bannerText', challengeUnread)}
           </div>
           <span className="alert-link">{t('challenges.open')}</span>
         </Link>
@@ -519,15 +560,27 @@ export default function HomePage() {
               <div className="kicker">{t('home.activityKicker')}</div>
               <h2 className="pane-title">{t('home.timeTitle')}</h2>
             </div>
-            <div className="tabs" role="tablist" aria-label={t('home.rangeAria')}>
+            <div className="tabs" role="tablist" aria-label={t('home.rangeAria')} onKeyDown={tabKeyNav<RangeKey>(RANGES.map((r) => r.key), range, setRange)}>
               {RANGES.map((r) => (
-                <button key={r.key} role="tab" aria-selected={range === r.key} className={range === r.key ? 'on' : ''} onClick={() => setRange(r.key)}>
+                <button
+                  key={r.key}
+                  id={`home-range-tab-${r.key}`}
+                  data-tab-id={r.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={range === r.key}
+                  aria-controls="home-range-panel"
+                  tabIndex={range === r.key ? 0 : -1}
+                  className={range === r.key ? 'on' : ''}
+                  onClick={() => setRange(r.key)}
+                >
                   {t(r.tabKey)}
                 </button>
               ))}
             </div>
           </div>
 
+          <div id="home-range-panel" role="tabpanel" aria-labelledby={`home-range-tab-${range}`}>
           {cur && (
             <div className="time-body">
               <div className="time-main">
@@ -589,6 +642,7 @@ export default function HomePage() {
               </div>
             </div>
           )}
+          </div>
 
         </div>
 
@@ -668,9 +722,9 @@ export default function HomePage() {
                   {t('home.seePlan')} <ArrowRight size={13} />
                 </Link>
                 {nearList.length > 1 && (
-                  <div className="near-dots" role="tablist" aria-label={t('home.nearDotsAria')}>
+                  <div className="near-dots" role="group" aria-label={t('home.nearDotsAria')}>
                     {nearList.map((g, i) => (
-                      <button type="button" key={g.appid} className={`near-dot ${i === activeIdx ? 'on' : ''}`} onClick={() => setNearIdx(i)} aria-label={`${g.name} (${pctLabel(g.pct)})`} title={`${g.name} · ${pctLabel(g.pct)}`} />
+                      <button type="button" key={g.appid} className={`near-dot ${i === activeIdx ? 'on' : ''}`} onClick={() => setNearIdx(i)} aria-pressed={i === activeIdx} aria-label={`${g.name} (${pctLabel(g.pct)})`} title={`${g.name} · ${pctLabel(g.pct)}`} />
                     ))}
                   </div>
                 )}

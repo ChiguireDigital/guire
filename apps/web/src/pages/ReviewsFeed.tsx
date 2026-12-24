@@ -8,6 +8,7 @@ import { timeAgo } from '../format';
 import { Avatar, Empty, Loader } from '../components/Bits';
 import ReviewArt from '../components/ReviewArt';
 import ReviewText from '../components/ReviewText';
+import { tabKeyNav } from '../components/Tabs';
 
 const PAGE_SIZE = 24;
 const SCOPES = ['all', 'mine', 'friends'] as const;
@@ -19,7 +20,7 @@ function normText(s: string): string {
 }
 
 export default function ReviewsFeed() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const [params, setParams] = useSearchParams();
   const scopeParam = params.get('scope');
   const scope: Scope = SCOPES.includes(scopeParam as Scope) ? scopeParam as Scope : 'all';
@@ -35,21 +36,29 @@ export default function ReviewsFeed() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState<'recent' | 'rating'>('recent');
   const reqId = useRef(0);
+  const loadAbort = useRef<AbortController | null>(null);
+  const loadMoreAbort = useRef<AbortController | null>(null);
 
   async function load(targetScope: Scope, opts: { fresh?: boolean; force?: boolean } = {}) {
     const id = ++reqId.current;
+    // A new scope/refresh cancels any pagination request from the previous scope so its rows can never mix in.
+    try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+    try { loadAbort.current?.abort(); } catch { /* noop */ }
+    const ctrl = new AbortController();
+    loadAbort.current = ctrl;
     setLoading(true);
+    setLoadingMore(false);
     setErr(null);
     try {
-      const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}${opts.force ? '&refresh=1' : ''}`, { fresh: opts.fresh });
-      if (id !== reqId.current) return;
+      const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}${opts.force ? '&refresh=1' : ''}`, { fresh: opts.fresh, signal: ctrl.signal });
+      if (id !== reqId.current || ctrl.signal.aborted) return;
       setReviews(res.reviews || []);
       setHasMore(!!res.hasMore);
       setNextBefore(res.nextBefore ?? null);
       setCounts(res.counts || null);
       setLinked(res.linked !== false);
     } catch (e: any) {
-      if (id !== reqId.current) return;
+      if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
       setErr(friendlyError(e, t, 'feed.error'));
     } finally {
       if (id === reqId.current) setLoading(false);
@@ -70,6 +79,10 @@ export default function ReviewsFeed() {
       setNextBefore(null);
     }
     load(scope, { fresh: true });
+    return () => {
+      try { loadAbort.current?.abort(); } catch { /* noop */ }
+      try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
 
@@ -82,9 +95,17 @@ export default function ReviewsFeed() {
 
   async function loadMore() {
     if (loadingMore || !hasMore || nextBefore == null) return;
+    const id = reqId.current;
+    const targetScope = scope;
+    const before = nextBefore;
+    const ctrl = new AbortController();
+    try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+    loadMoreAbort.current = ctrl;
     setLoadingMore(true);
     try {
-      const res = await api<any>(`/api/reviews/feed?scope=${scope}&limit=${PAGE_SIZE}&before=${nextBefore}`);
+      const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}&before=${before}`, { signal: ctrl.signal });
+      // Discard late responses if the scope changed or another load started while this page was in flight.
+      if (id !== reqId.current || targetScope !== scope || ctrl.signal.aborted) return;
       setReviews((prev) => {
         const seen = new Set(prev.map((r) => r.key));
         return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
@@ -93,9 +114,10 @@ export default function ReviewsFeed() {
       setNextBefore(res.nextBefore ?? null);
       if (res.counts) setCounts(res.counts);
     } catch (e: any) {
+      if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
       setErr(friendlyError(e, t, 'feed.error'));
     } finally {
-      setLoadingMore(false);
+      if (id === reqId.current) setLoadingMore(false);
     }
   }
 
@@ -119,15 +141,16 @@ export default function ReviewsFeed() {
           <p className="mast-sub">{t('feed.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag gold">{t('feed.tag', { n: total })}</span>
+          <span className="tag gold">{tp('feed.tag', total)}</span>
         </div>
       </header>
 
       <div className="feed-toolbar">
-        <div className="feed-tabs" role="tablist" aria-label={t('feed.tabsAria')}>
+        <div className="feed-tabs" role="tablist" aria-label={t('feed.tabsAria')} onKeyDown={tabKeyNav(SCOPES, scope, setScope)}>
           {SCOPES.map((s) => (
             <button
-              key={s} type="button" role="tab" aria-selected={scope === s}
+              key={s} type="button" role="tab" id={`feed-tab-${s}`} data-tab-id={s}
+              aria-selected={scope === s} aria-controls="feed-panel" tabIndex={scope === s ? 0 : -1}
               className={`feed-tab ${scope === s ? 'on' : ''}`}
               onClick={() => setScope(s)}
             >
@@ -152,6 +175,7 @@ export default function ReviewsFeed() {
         </button>
       </div>
 
+      <div id="feed-panel" role="tabpanel" aria-labelledby={`feed-tab-${scope}`}>
       {!linked && (
         <div className="panel feed-notice">
           <Lock size={16} />
@@ -219,6 +243,7 @@ export default function ReviewsFeed() {
           )}
         </>
       ) : null}
+      </div>
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { db, get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
+import { db, get, all, run, tx, nowSec, todayInTz, dateInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudSessions, hasCloudSync } from './cloud.ts';
 import { recordCollectionTombstone, migrateLegacyOwnedCustomHours } from './collection.ts';
 import { getLocalSteamContext } from './localsteam.ts';
@@ -114,11 +114,11 @@ function setSync(userId: number, status: string, progress: number, message: stri
   run('UPDATE users SET sync_status = ?, sync_progress = ?, sync_message = ?, sync_error = ? WHERE id = ?', status, progress, message, error, userId);
 }
 
-/** Attribute a playtime delta to the day the game was last played (Lima), not the day the sync happened. */
-function eventDateFor(g: any, today: string, now: number): string {
+/** Attribute a playtime delta to the day the game was last played (effective user time zone), not the sync day. */
+export function eventDateFor(g: any, today: string, now: number, tz: string = effectiveTz()): string {
   const lp = Math.max(0, Math.trunc(Number(g?.rtime_last_played || 0)));
   if (lp >= 946684800 && lp <= now + 300) {
-    const d = todayLima(new Date(lp * 1000));
+    const d = dateInTz(tz, new Date(lp * 1000));
     if (d <= today) return d;
   }
   return today;
@@ -629,7 +629,11 @@ export async function refreshFriends(user: any): Promise<boolean> {
   try {
     const steamid = String(user.steamid64);
     const fl = await getFriendList(steamid);
-    if (!fl) return false;
+    if (!fl) {
+      // Remember transient failures briefly so lightSync does not retry every tick on a private list.
+      try { if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) cacheSet(`friendsSyncFail:${user.id}`, { at: nowSec() }); } catch { /* noop */ }
+      return false;
+    }
     const ids = fl.slice(0, 150).map((f: any) => String(f.steamid));
     const sinceBy = new Map<string, number>();
     for (const f of fl) sinceBy.set(String(f.steamid), Number(f.friend_since || 0));
@@ -776,7 +780,8 @@ async function runSync(userId: number) {
     merge.hiddenNow ? 1 : 0, merge.pendingBaseline ? 1 : 0, merge.zeroBaselineNow ? 1 : 0, userId
   );
 
-  const today = todayLima();
+  const tz = effectiveTz();
+  const today = todayInTz(tz);
   const now = nowSec();
 
   tx(() => {
@@ -813,7 +818,7 @@ async function runSync(userId: number) {
       const after = Number(g.playtime_forever || 0);
       // before === undefined (new game, e.g. shared in family): local hours are a baseline, not today's event.
       if (before !== undefined && after > before && !merge.skipLocalEvents) {
-        const eventDate = eventDateFor(g, today, now);
+        const eventDate = eventDateFor(g, today, now, tz);
         recordPlayEvent(userId, appid, eventDate, after - before);
       }
     }
@@ -969,7 +974,8 @@ export async function lightSync(userId: number): Promise<boolean> {
     const merge = built.merge;
     const owned = built.games;
     for (const g of built.familyGames) paidIds.add(Number(g.appid));
-    const today = todayLima();
+    const tz = effectiveTz();
+    const today = todayInTz(tz);
     const now = nowSec();
     const changedAppids = new Map<number, number>();
     tx(() => {
@@ -1005,7 +1011,7 @@ export async function lightSync(userId: number): Promise<boolean> {
         const before = prev.get(appid);
         const after = Number(g.playtime_forever || 0);
         if (before !== undefined && after > before && !merge.skipLocalEvents) {
-          const eventDate = eventDateFor(g, today, now);
+          const eventDate = eventDateFor(g, today, now, tz);
           recordPlayEvent(userId, appid, eventDate, after - before);
           changedAppids.set(appid, after - before);
         }
@@ -1076,6 +1082,11 @@ export async function lightSync(userId: number): Promise<boolean> {
     await syncCloudGoals(userId).catch(() => false);
     await syncCloudSessions(userId).catch(() => false);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
+    // Refresh the friends list at most every 2 hours even if Amigos is never opened, so an ended
+    // friendship stops showing up in compare/social data. Failures back off for 15 minutes.
+    if (!cacheGet(`friendsSync:${userId}`, 2 * 3600) && !cacheGet(`friendsSyncFail:${userId}`, 15 * 60)) {
+      await refreshFriends(user).catch(() => false);
+    }
     // Quietly refresh legacy Spanish metadata rows to English (background, does not block this sync).
     queueStaleDetailRefresh(userId);
     return true;

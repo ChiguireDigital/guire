@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Power, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n, LANGS } from '../i18n';
@@ -12,15 +13,17 @@ import { Avatar, CountryFlag, Logo } from '../components/Bits';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { APP_VERSION, REPO_URL, RELEASES_URL } from '../version';
 import ImportModal from '../components/ImportModal';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
 const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
 
 export default function SettingsPage() {
   const { me, refreshMe, toast, openSupport, openFeedback } = useApp();
-  const { t, lang, setLang, langLabel } = useI18n();
+  const { t, lang, setLang, langLabel, timezone, systemTimezone, timezoneCustom, setTimezone } = useI18n();
   const navigate = useNavigate();
   const [syncing, setSyncing] = useState(false);
+  const [timezoneSaving, setTimezoneSaving] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [supportInfo, setSupportInfo] = useState<any>(null);
   const [widgetEnabled, setWidgetEnabled] = useState(true);
@@ -28,12 +31,75 @@ export default function SettingsPage() {
   const [autostartEnabled, setAutostartEnabled] = useState(true);
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [exporting, setExporting] = useState<string | null>(null);
+  const [backups, setBackups] = useState<any | null>(null);
+  const [backupsLoading, setBackupsLoading] = useState(false);
+  const [backupRestoreTarget, setBackupRestoreTarget] = useState<any | null>(null);
+  const [restoringBackup, setRestoringBackup] = useState(false);
   const tauri = isTauriApp();
   const user = me.user;
   const cloud = me.cloud || {};
   const { supported: updateSupported, state: updateState, busy: updateBusy, checkAndUpdate } = useUpdate();
   const updatePhase = updateState.phase;
+  const timezones = useMemo(() => {
+    let list: string[] = [];
+    try {
+      const anyIntl: any = Intl as any;
+      if (typeof anyIntl.supportedValuesOf === 'function') list = anyIntl.supportedValuesOf('timeZone') as string[];
+    } catch { /* fall back to the common list below */ }
+    if (!list.length) {
+      list = [
+        'America/Lima', 'America/Bogota', 'America/Caracas', 'America/Santiago', 'America/Buenos_Aires',
+        'America/Sao_Paulo', 'America/Mexico_City', 'America/New_York', 'America/Chicago', 'America/Los_Angeles',
+        'Europe/London', 'Europe/Madrid', 'Europe/Paris', 'Europe/Berlin', 'Asia/Kolkata', 'Asia/Shanghai',
+        'Asia/Tokyo', 'Australia/Sydney', 'UTC',
+      ];
+    }
+    const set = new Set(list);
+    for (const extra of [systemTimezone, timezone]) if (extra) set.add(extra);
+    return [...set].sort((a, b) => a.localeCompare(b));
+  }, [systemTimezone, timezone]);
+
+  async function changeTimezone(value: string) {
+    if (timezoneSaving) return;
+    setTimezoneSaving(true);
+    try {
+      await setTimezone(value === '__system__' ? '' : value);
+      toast(t('settings.timezoneSaved'), 'ok');
+    } catch {
+      toast(t('settings.timezoneError'), 'err');
+    } finally {
+      setTimezoneSaving(false);
+    }
+  }
+
+  const loadBackups = useCallback(async () => {
+    setBackupsLoading(true);
+    try {
+      const res = await api('/api/backups', { fresh: true });
+      setBackups(res);
+    } catch { /* keep the previous list */ }
+    finally { setBackupsLoading(false); }
+  }, []);
+
+  useEffect(() => { void loadBackups(); }, [loadBackups]);
+
+  async function restoreBackupNow(backup: any) {
+    if (!backup || restoringBackup) return;
+    setRestoringBackup(true);
+    try {
+      await api('/api/backups/restore', { method: 'POST', body: { name: backup.name } });
+      setBackupRestoreTarget(null);
+      toast(t('settings.backupRestored'), 'ok');
+      window.setTimeout(() => window.location.reload(), 500);
+    } catch (e: any) {
+      toast(errorText(e, t, 'settings.backupRestoreError'), 'err');
+      setRestoringBackup(false);
+      setBackupRestoreTarget(null);
+      void loadBackups();
+    }
+  }
 
   useEffect(() => {
     let alive = true;
@@ -64,7 +130,7 @@ export default function SettingsPage() {
       if (typeof res?.widgetEnabled === 'boolean') setWidgetEnabled(res.widgetEnabled);
     } catch (e: any) {
       setWidgetEnabled(!next);
-      toast(e.message || t('common.error'), 'err');
+      toast(errorText(e, t, 'common.error'), 'err');
     } finally {
       setWidgetSaving(false);
     }
@@ -94,7 +160,7 @@ export default function SettingsPage() {
       await refreshMe();
       navigate('/onboarding');
     } catch (e: any) {
-      toast(e.message || t('settings.toastSyncError'), 'err');
+      toast(errorText(e, t, 'settings.toastSyncError'), 'err');
       setSyncing(false);
     }
   }
@@ -140,14 +206,14 @@ export default function SettingsPage() {
   }
 
   async function deleteAccount() {
-    if (!window.confirm(t('settings.confirmDelete'))) return;
     setBusy('delete');
     try {
       await api('/api/account', { method: 'DELETE' });
+      setConfirmDeleteOpen(false);
       await refreshMe();
       navigate('/login');
       toast(t('settings.deletedToast'));
-    } catch (e: any) { toast(e.message || t('common.error'), 'err'); setBusy(null); }
+    } catch (e: any) { toast(errorText(e, t, 'common.error'), 'err'); setBusy(null); }
   }
 
   const supportTotal = Number(me.supportTotalCents || 0);
@@ -200,6 +266,25 @@ export default function SettingsPage() {
                 aria-label={t('settings.langSelect')}
               >
                 {LANGS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
+              </select>
+            </label>
+          </div>
+          <div className="lang-row timezone-row">
+            <div className="lang-current">
+              <b>{t('settings.timezoneTitle')}</b>
+              <span>{t('settings.timezoneHint')}</span>
+            </div>
+            <label className="lang-select-wrap">
+              <Languages size={14} />
+              <select
+                className="lang-select"
+                value={timezoneCustom ? timezone : '__system__'}
+                onChange={(e) => { void changeTimezone(e.target.value); }}
+                disabled={timezoneSaving}
+                aria-label={t('settings.timezoneSelect')}
+              >
+                <option value="__system__">{t('settings.timezoneSystem', { tz: systemTimezone })}</option>
+                {timezones.map((tz) => <option key={tz} value={tz}>{tz}</option>)}
               </select>
             </label>
           </div>
@@ -429,7 +514,7 @@ export default function SettingsPage() {
           <div className="panel-actions">
             <button className="btn btn-ghost" onClick={logout} disabled={busy === 'logout'}><LogOut size={13} /> {busy === 'logout' ? t('settings.loggingOut') : t('settings.logout')}</button>
             {!user.isDemo && (
-              <button className="btn btn-danger" onClick={deleteAccount} disabled={busy === 'delete'}>
+              <button className="btn btn-danger" onClick={() => setConfirmDeleteOpen(true)} disabled={busy === 'delete'}>
                 <Trash2 size={13} /> {busy === 'delete' ? t('settings.deleting') : t('settings.deleteAccount')}
               </button>
             )}
@@ -462,6 +547,38 @@ export default function SettingsPage() {
             )}
           </div>
           <p className="fineprint">{t('settings.dataHint')}</p>
+          <div className="backups-block">
+            <div className="backups-head">
+              <div>
+                <b>{t('settings.backupsTitle')}</b>
+                <span className="fineprint">{t('settings.backupsHint')}</span>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadBackups(); }} disabled={backupsLoading}>
+                {backupsLoading ? t('settings.backupsLoading') : t('settings.backupsRefresh')}
+              </button>
+            </div>
+            {backups?.dir && <p className="fineprint mono-inline">{t('settings.backupsDir', { dir: backups.dir })}</p>}
+            {backups?.items?.length ? (
+              <>
+                <p className="fineprint">{t('settings.backupsCount', { count: backups.items.length, date: fmtDate(backups.items[0].modifiedAt, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) })}</p>
+                <ul className="backups-list">
+                  {backups.items.map((b: any) => (
+                    <li key={b.name} className="backup-row">
+                      <span className={`tag${b.kind === 'auto' ? ' gold' : ''}`}>{t(`settings.backupKind.${b.kind}`)}</span>
+                      <span className="backup-name" title={b.name}>
+                        {fmtDate(b.modifiedAt, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · {Math.max(1, Math.round(Number(b.size || 0) / 1024))} KB
+                      </span>
+                      <button type="button" className="btn btn-ghost btn-sm" onClick={() => setBackupRestoreTarget(b)} disabled={!!user.isDemo}>
+                        {t('settings.backupsRestore')}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="fineprint">{backupsLoading ? t('settings.backupsLoading') : t('settings.backupsEmpty')}</p>
+            )}
+          </div>
         </section>
 
         <footer className="settings-about">
@@ -475,7 +592,33 @@ export default function SettingsPage() {
           </div>
         </footer>
       </div>
-      {importOpen && <ImportModal onClose={() => setImportOpen(false)} />}
+      {importOpen && <ImportModal onClose={() => setImportOpen(false)} onImported={() => { void loadBackups(); }} />}
+      {backupRestoreTarget && (
+        <ConfirmDialog
+          title={t('settings.backupRestoreTitle')}
+          message={t('settings.backupRestoreMsg', {
+            name: backupRestoreTarget.name,
+            date: fmtDate(backupRestoreTarget.modifiedAt, { day: 'numeric', month: 'short', year: 'numeric' }),
+          })}
+          confirmLabel={t('settings.backupsRestore')}
+          danger
+          busy={restoringBackup}
+          onConfirm={() => restoreBackupNow(backupRestoreTarget)}
+          onCancel={() => setBackupRestoreTarget(null)}
+        />
+      )}
+      {confirmDeleteOpen && (
+        <ConfirmDialog
+          title={t('settings.deleteAccount')}
+          message={t('settings.confirmDelete')}
+          confirmLabel={t('settings.deleteAccount')}
+          danger
+          requireText={t('settings.deleteConfirmWord')}
+          busy={busy === 'delete'}
+          onConfirm={deleteAccount}
+          onCancel={() => setConfirmDeleteOpen(false)}
+        />
+      )}
     </>
   );
 }

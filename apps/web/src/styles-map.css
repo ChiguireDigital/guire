@@ -18,7 +18,7 @@
   appearance: none; flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px;
   height: 29px; padding: 0 10px; border: 1px solid var(--line); border-radius: 5px;
   background: var(--shell, #0E0709); color: var(--muted); font-family: var(--font-mono);
-  font-size: 10px; font-weight: 500; letter-spacing: .03em; cursor: pointer; white-space: nowrap;
+  font-size: 11px; font-weight: 500; letter-spacing: .03em; cursor: pointer; white-space: nowrap;
   transition: border-color .15s ease, color .15s ease, background .15s ease;
 }
 .map-tab:hover { color: var(--text); border-color: var(--line-2); }
@@ -28,7 +28,7 @@
 .map-tab .agt-dlc {
   display: inline-flex; align-items: center; height: 15px; padding: 0 4px;
   border: 1px solid var(--line-2); border-radius: 2px; color: var(--muted);
-  font-size: 8px; font-weight: 600; letter-spacing: .06em;
+  font-size: 11px; font-weight: 600; letter-spacing: .06em;
 }
 .map-tab.on .agt-dlc { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
 

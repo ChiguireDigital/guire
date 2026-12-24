@@ -25,9 +25,11 @@ The app keeps a local SQLite database and settings in `%LOCALAPPDATA%\Guire\data
 - Steam library, playtime, achievements, friends, and profile data read from Steam.
 - Your personal collection (status, rating, platform, hours, completion dates, private notes and
   reviews, external games) and play sessions recorded on this PC.
-- Preferences (language, game widget, window state) and backup copies of the local database, including
-  a copy made before each schema upgrade (last 5 kept) and rotating automatic daily backups (last 7
-  kept) stored in `%LOCALAPPDATA%\Guire\data\backups`.
+- Preferences (language, game widget, window state, time zone) and backup copies of the local database,
+  including a copy made before each schema upgrade (last 5 kept), a safety copy before applying an
+  import or restoring a backup (last 5 kept per kind) and rotating automatic daily backups (last 7
+  kept), all stored locally in `%LOCALAPPDATA%\Guire\data\backups`. These copies are never uploaded;
+  restoring one from Settings only replaces the local database.
 
 Uninstalling the app does not automatically delete `%LOCALAPPDATA%\Guire\data`. You can remove it
 manually or use the delete-account option in the app.
@@ -65,7 +67,7 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
   addresses or identities.
 
 The full Steam library, achievements, and friends list are not stored in Güire Cloud: they are read
-from Steam on each device. App preferences (language, widget) and supporter status stay local.
+from Steam on each device. App preferences (language, time zone, widget) and supporter status stay local.
 
 ## Catalog search (IGDB)
 

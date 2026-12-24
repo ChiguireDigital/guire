@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Download, GitCompareArrows, Loader2, RefreshCw, Search, Share2, Trophy, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtPlaytime, pctLabel, steamCoverUrl, steamHeroUrl } from '../format';
+import { fmtDate, fmtDecimal, fmtInt, fmtPlaytime, pctLabel, steamCoverUrl, steamHeroUrl } from '../format';
 import { Avatar, Cover, Empty, Loader } from '../components/Bits';
+import Modal from '../components/Modal';
 
 function norm(s: string): string {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
@@ -16,13 +17,15 @@ function norm(s: string): string {
 type CompareState = { friend: any; loading: boolean; data: any | null; error: string | null };
 
 export default function FriendsPage() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const [d, setD] = useState<any>(() => peekCache('/api/friends'));
   const [err, setErr] = useState<string | null>(null);
   const [modal, setModal] = useState<CompareState | null>(null);
   const [q, setQ] = useState('');
   const [fq, setFq] = useState('');
+  const [visibleFriends, setVisibleFriends] = useState(40);
   const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => { setVisibleFriends(40); }, [fq]);
   const [params, setParams] = useSearchParams();
   const compareOpenedRef = useRef<string | null>(null);
 
@@ -54,12 +57,6 @@ export default function FriendsPage() {
     } finally { setRefreshing(false); }
   }
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') setModal(null); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   async function openCompare(friend: any) {
     setQ('');
     setModal({ friend, loading: true, data: null, error: null });
@@ -67,7 +64,7 @@ export default function FriendsPage() {
       const res = await api(`/api/friends/${friend.steamid}/compare`, { method: 'POST' });
       setModal((m) => (m && m.friend.steamid === friend.steamid ? { ...m, loading: false, data: res } : m));
     } catch (e: any) {
-      const msg = e?.status === 422 || /privad|private/i.test(String(e?.message || '')) ? t('friends.comparePrivate') : (e?.message || t('friends.compareError'));
+      const msg = e?.code === 'private_profile' || e?.status === 422 ? t('friends.comparePrivate') : errorText(e, t, 'friends.compareError');
       setModal((m) => (m && m.friend.steamid === friend.steamid ? { ...m, loading: false, error: msg } : m));
     }
   }
@@ -93,7 +90,7 @@ export default function FriendsPage() {
           <h1 className="mast-title">{t('friends.title')}</h1>
         </div>
         <div className="mast-side">
-          <span className="tag">{t('friends.tag', { n: d.count })}</span>
+          <span className="tag">{tp('friends.tag', d.count, { n: fmtInt(d.count) })}</span>
         </div>
       </header>
 
@@ -105,7 +102,7 @@ export default function FriendsPage() {
         <div className="led-cell">
           <span className="k">{t('friends.kpiOldest')}</span>
           <span className="v">{d.oldest ? d.oldest.personaName : '—'}</span>
-          <span className="s">{d.oldest ? t('friends.oldestSince', { date: fmtDate(d.oldest.friendSince, { month: 'short', year: 'numeric' }), years: d.oldest.years?.toFixed(1) }) : t('friends.noDate')}</span>
+          <span className="s">{d.oldest ? t('friends.oldestSince', { date: fmtDate(d.oldest.friendSince, { month: 'short', year: 'numeric' }), years: d.oldest.years != null ? fmtDecimal(d.oldest.years) : '' }) : t('friends.noDate')}</span>
         </div>
       </div>
 
@@ -136,7 +133,7 @@ export default function FriendsPage() {
             <div className="roster-row roster-th">
               <span>#</span><span /><span>{t('friends.colFriend')}</span><span>{t('friends.colFriendship')}</span><span />
             </div>
-            {friends.map((f: any, i: number) => (
+            {friends.slice(0, visibleFriends).map((f: any, i: number) => (
               <div className="roster-row roster-item" key={f.steamid}>
                 <span className="roster-idx">{String(i + 1).padStart(2, '0')}</span>
                 <Link to={`/amigos/${f.steamid}`} className="fr-avatar-link" aria-label={t('profile.openFriend', { name: f.personaName || t('shell.steamUser') })}>
@@ -146,12 +143,19 @@ export default function FriendsPage() {
                   <Link to={`/amigos/${f.steamid}`} className="fr-name">{f.personaName}</Link>
                   <div className="fr-meta">{f.friendSince ? t('friends.since', { date: fmtDate(f.friendSince, { month: 'short', year: 'numeric' }) }) : '—'}</div>
                 </div>
-                <span className="fr-since">{f.years ? t('friends.yearsAgo', { n: f.years.toFixed(1) }) : '—'}</span>
+                <span className="fr-since">{f.years ? t('friends.yearsAgo', { n: fmtDecimal(f.years) }) : '—'}</span>
                 <button className="btn btn-ghost btn-sm fr-compare" onClick={() => openCompare(f)}>
                   <GitCompareArrows size={13} /> {t('friends.compareBtn')}
                 </button>
               </div>
             ))}
+          </div>
+        )}
+        {friends.length > visibleFriends && (
+          <div className="load-more-row">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVisibleFriends((n) => n + 40)}>
+              {t('common.loadMore')} ({friends.length - visibleFriends})
+            </button>
           </div>
         )}
       </section>
@@ -179,6 +183,8 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
   const friendName = state.friend.personaName;
   const [shareGame, setShareGame] = useState<any>(null);
   const [shareOpen, setShareOpen] = useState(false);
+  const [cmpLimit, setCmpLimit] = useState(40);
+  useEffect(() => { setCmpLimit(40); }, [D, q]);
   const list = useMemo(() => {
     const games: any[] = D?.games || [];
     const qn = norm(q);
@@ -186,8 +192,8 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
   }, [D, q]);
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal compare-modal" role="dialog" aria-modal="true" aria-label={t('friends.compareAria', { name: friendName })} onClick={(e) => e.stopPropagation()}>
+    <>
+    <Modal className="compare-modal" label={t('friends.compareAria', { name: friendName })} onClose={onClose}>
         <div className="cmp-top">
           <div>
             <div className="kicker">{t('friends.compareKicker')}</div>
@@ -202,7 +208,7 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
             <div><b>{t('friends.compareLoadingTitle')}</b><span>{t('friends.compareLoadingText')}</span></div>
           </div>
         )}
-        {state.error && <div className="alert err" style={{ margin: '0 22px 16px' }}>{state.error}</div>}
+        {state.error && <div className="alert err" role="alert" style={{ margin: '0 22px 16px' }}>{state.error}</div>}
 
         {D && (
           <>
@@ -216,7 +222,7 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
             <div className="cmp-toolbar">
               <div className="cmp-search">
                 <Search size={14} />
-                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('friends.searchCommon')} aria-label={t('friends.searchCommonAria')} autoFocus />
+                <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('friends.searchCommon')} aria-label={t('friends.searchCommonAria')} data-autofocus />
                 {q && <button type="button" className="icon-clear" onClick={() => setQ('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
               </div>
               <span className="cmp-count">{list.length} / {D.commonCount}</span>
@@ -235,7 +241,7 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
                 {list.length === 0 ? (
                   <div className="cmp-empty">{D.games?.length ? t('friends.noMatchCommon', { q }) : t('friends.noCommon')}</div>
                 ) : (
-                  list.map((g: any) => (
+                  list.slice(0, cmpLimit).map((g: any) => (
                     <div key={g.appid} className="cmp-row cmp-item">
                       <Link to={`/juegos/${g.appid}`} className="cmp-game" onClick={onClose} title={t('friends.viewGame', { name: g.name })}>
                         <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-xxs" />
@@ -259,21 +265,28 @@ function CompareModal({ state, q, setQ, onClose }: { state: CompareState; q: str
                 )}
               </div>
             </div>
+            {list.length > cmpLimit && (
+              <div className="load-more-row">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCmpLimit((n) => n + 40)}>
+                  {t('common.loadMore')} ({list.length - cmpLimit})
+                </button>
+              </div>
+            )}
             <p className="fineprint cmp-fine">
               {t('friends.finePrint')}{state.data.demo ? t('friends.demoSuffix') : t('friends.cacheSuffix')}
             </p>
           </>
         )}
-      </div>
-      {shareOpen && shareGame && (
-        <ShareCardModal
-          game={shareGame}
-          friendName={friendName}
-          friendAvatar={state.friend.avatarUrl}
-          onClose={() => setShareOpen(false)}
-        />
-      )}
-    </div>
+    </Modal>
+    {shareOpen && shareGame && (
+      <ShareCardModal
+        game={shareGame}
+        friendName={friendName}
+        friendAvatar={state.friend.avatarUrl}
+        onClose={() => setShareOpen(false)}
+      />
+    )}
+    </>
   );
 }
 
@@ -520,8 +533,7 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
   }
 
   return (
-    <div className="overlay share-overlay" onClick={(e) => { e.stopPropagation(); onClose(); }}>
-      <div className="modal share-card-modal" role="dialog" aria-modal="true" aria-labelledby="share-card-title" onClick={(e) => e.stopPropagation()}>
+    <Modal className="share-card-modal" overlayClassName="share-overlay" labelledBy="share-card-title" onClose={onClose}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         <div className="kicker gold">{t('friends.shareCard')}</div>
         <h2 id="share-card-title" className="modal-title">{game.name}</h2>
@@ -532,7 +544,6 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
           <button type="button" className="btn btn-accent" onClick={download} disabled={!ready}><Download size={14} /> {t('friends.shareDownload')}</button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{t('common.close')}</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { Camera, Check, ChevronRight, CloudOff, ExternalLink, Image as ImageIcon, Loader2, RefreshCw, Send, Swords, Trash2, Trophy, Upload, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { friendlyError } from '../errors';
@@ -11,15 +12,19 @@ import { fmtDate, fmtPlaytime, pctLabel, timeAgo } from '../format';
 import { getLadder } from '../ladder';
 import { AchMedal, Avatar, Cover, Empty, Loader } from '../components/Bits';
 import { challengeErrorText } from '../components/ChallengeModal';
+import Modal, { useDialogA11y } from '../components/Modal';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 export default function ChallengesPage() {
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const { toast } = useApp();
   const [data, setData] = useState<any>(() => peekCache(`/api/challenges?lang=${lang}`));
   const [err, setErr] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [replyTarget, setReplyTarget] = useState<any>(null);
   const [trophyTarget, setTrophyTarget] = useState<any>(null);
+  const [cancelTarget, setCancelTarget] = useState<any>(null);
+  const [canceling, setCanceling] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const markingRef = useRef(false);
 
@@ -40,13 +45,23 @@ export default function ChallengesPage() {
       .finally(() => { markingRef.current = false; });
   }, []);
 
+  const loadInFlight = useRef(false);
+  const loadAbort = useRef<AbortController | null>(null);
   const load = useCallback((opts: { fresh?: boolean; spinner?: boolean } = {}) => {
     const { fresh = false, spinner = false } = opts;
+    if (loadInFlight.current) return; // 10 s polls never overlap a slow request
+    loadInFlight.current = true;
+    const ctrl = new AbortController();
+    loadAbort.current = ctrl;
     if (spinner) setRefreshing(true);
-    api(`/api/challenges?lang=${lang}`, fresh ? { fresh: true } : {}).then((res) => {
+    api(`/api/challenges?lang=${lang}`, { ...(fresh ? { fresh: true } : {}), signal: ctrl.signal }).then((res) => {
+      if (ctrl.signal.aborted) return;
       setData(res); setErr(null); markSeen(res);
-    }).catch((e) => setErr(friendlyError(e, t)))
-      .finally(() => { if (spinner) setRefreshing(false); });
+    }).catch((e) => { if (!e?.aborted && !ctrl.signal.aborted) setErr(friendlyError(e, t)); })
+      .finally(() => {
+        if (loadAbort.current === ctrl) loadInFlight.current = false;
+        if (spinner) setRefreshing(false);
+      });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markSeen, lang]);
 
@@ -61,28 +76,25 @@ export default function ChallengesPage() {
     const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') load({ fresh: true }); }, 10000);
     return () => {
       window.clearInterval(liveId);
+      try { loadAbort.current?.abort(); } catch { /* noop */ }
+      loadInFlight.current = false;
       window.removeEventListener('guire:challenges-refresh', onRefresh);
       document.removeEventListener('visibilitychange', onVisible);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load]);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') { setLightbox(null); setTrophyTarget(null); }
-    }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
   async function cancelChallenge(c: any) {
-    if (!window.confirm(t('challenges.confirmCancel'))) return;
+    setCanceling(true);
     try {
       await api(`/api/challenges/${c.id}`, { method: 'DELETE' });
+      setCancelTarget(null);
       toast(t('challenges.canceledToast'), 'ok');
       load({ fresh: true });
     } catch (e: any) {
       toast(challengeErrorText(e, t), 'err');
+    } finally {
+      setCanceling(false);
     }
   }
 
@@ -104,7 +116,7 @@ export default function ChallengesPage() {
           <p className="mast-sub">{t('challenges.sub')}</p>
         </div>
         <div className="mast-side">
-          {data.demo ? <span className="tag gold">{t('challenges.tagDemo')}</span> : <span className="tag">{t('challenges.tag', { n: incoming.length + outgoing.length })}</span>}
+          {data.demo ? <span className="tag gold">{t('challenges.tagDemo')}</span> : <span className="tag">{tp('challenges.tag', incoming.length + outgoing.length)}</span>}
         </div>
       </header>
 
@@ -172,7 +184,7 @@ export default function ChallengesPage() {
               ) : (
                 <div className="ch-list">
                   {outgoing.map((c) => (
-                    <ChallengeCard key={c.id} c={c} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} onCancel={c.status !== 'completed' ? () => cancelChallenge(c) : undefined} />
+                    <ChallengeCard key={c.id} c={c} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} onCancel={c.status !== 'completed' ? () => setCancelTarget(c) : undefined} />
                   ))}
                 </div>
               )}
@@ -191,13 +203,40 @@ export default function ChallengesPage() {
 
       {trophyTarget && <TrophyModal challenge={trophyTarget} onClose={() => setTrophyTarget(null)} />}
 
-      {lightbox && (
-        <div className="shot-lightbox" onClick={() => setLightbox(null)} role="dialog" aria-modal="true" aria-label={lightbox.alt}>
-          <button type="button" className="icon-btn shot-lightbox-close" onClick={() => setLightbox(null)} aria-label={t('common.close')}><X size={18} /></button>
-          <img src={lightbox.src} alt={lightbox.alt} onClick={(e) => e.stopPropagation()} />
-        </div>
+      {lightbox && <ShotLightbox src={lightbox.src} alt={lightbox.alt} onClose={() => setLightbox(null)} />}
+
+      {cancelTarget && (
+        <ConfirmDialog
+          title={t('challenges.cancel')}
+          message={t('challenges.confirmCancel')}
+          confirmLabel={t('challenges.cancel')}
+          danger
+          busy={canceling}
+          onConfirm={() => cancelChallenge(cancelTarget)}
+          onCancel={() => setCancelTarget(null)}
+        />
       )}
     </>
+  );
+}
+
+function ShotLightbox({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  const { t } = useI18n();
+  const dialogRef = useDialogA11y<HTMLDivElement>({ onClose });
+  return createPortal(
+    <div
+      ref={dialogRef}
+      className="shot-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={alt}
+      tabIndex={-1}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <button type="button" className="icon-btn shot-lightbox-close" onClick={onClose} aria-label={t('common.close')} data-autofocus><X size={18} /></button>
+      <img src={src} alt={alt} onClick={(e) => e.stopPropagation()} />
+    </div>,
+    document.body,
   );
 }
 
@@ -305,15 +344,8 @@ function TrophyModal({ challenge: c, onClose }: { challenge: any; onClose: () =>
     ? `https://steamcommunity.com/app/${c.appid}/guides/?searchText=${encodeURIComponent(c.targetName || '')}`
     : `https://steamcommunity.com/app/${c.appid}/guides/`;
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   return (
-    <div className="overlay trophy-overlay" onClick={onClose}>
-      <div className="modal trophy-modal" role="dialog" aria-modal="true" aria-labelledby="trophy-pop-title" onClick={(e) => e.stopPropagation()}>
+    <Modal className="trophy-modal" overlayClassName="trophy-overlay" labelledBy="trophy-pop-title" onClose={onClose}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         <div className="trophy-pop-head">
           <div className="trophy-pop-icon">
@@ -355,8 +387,7 @@ function TrophyModal({ challenge: c, onClose }: { challenge: any; onClose: () =>
           </a>
           <button type="button" className="btn btn-accent btn-sm" onClick={onClose}>{t('challenges.popClose')}</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -416,12 +447,6 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
   const fileRef = useRef<HTMLInputElement>(null);
   const isPlatinum = challenge.targetType === 'platinum';
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -452,8 +477,7 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal reply-modal" role="dialog" aria-modal="true" aria-labelledby="reply-title" onClick={(e) => e.stopPropagation()}>
+    <Modal className="reply-modal" labelledBy="reply-title" onClose={sending ? undefined : onClose} closeOnOverlay={!sending} closeOnEscape={!sending}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         <div className="kicker gold"><Camera size={11} /> {t('challenges.replyKicker')}</div>
         <h2 id="reply-title" className="modal-title">{t('challenges.replyTitle', { name: challenge.fromName || 'Steam friend' })}</h2>
@@ -486,14 +510,13 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
           </button>
         )}
 
-        {err && <div className="alert err" style={{ marginTop: 10 }}>{err}</div>}
+        {err && <div className="alert err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
         <div className="panel-actions ch-modal-actions">
           <button type="button" className="btn btn-accent" onClick={submit} disabled={sending || busyShot}>
             {sending ? <Loader2 size={14} className="spin" /> : <Send size={13} />} {sending ? t('challenges.sending') : t('challenges.replySend')}
           </button>
           <button type="button" className="btn btn-ghost" onClick={onClose}>{t('common.cancel')}</button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

@@ -1,6 +1,7 @@
 import { all, get, run, tx, cacheGet, cacheSet, nowSec } from './db.ts';
 import { hasCloudSync, searchCloudIgdb, getCloudIgdbStatus, getCloudIgdbGame } from './cloud.ts';
 import { getStoreItems, storeAssetUrl } from './steam.ts';
+import { safeAssetUrl } from './assets.ts';
 
 /**
  * Personal collection (0.14.0): the user's lifelong game repertoire, beyond the Steam library.
@@ -54,20 +55,6 @@ function parseJson<T>(s: any, fallback: T): T {
 
 function safeText(value: any, max: number): string {
   return String(value ?? '').replace(/\u0000/g, '').trim().slice(0, max);
-}
-
-function safeAssetUrl(value: any): string | null {
-  const s = safeText(value, 500);
-  if (!s) return null;
-  try {
-    const u = new URL(s);
-    if (u.protocol !== 'https:') return null;
-    const host = u.hostname.toLowerCase();
-    const ok = host === 'images.igdb.com' || host === 'cdn.cloudflare.steamstatic.com' || host === 'cdn.akamai.steamstatic.com'
-      || host === 'shared.akamai.steamstatic.com' || host === 'shared.akamaihd.net' || host === 'store.steampowered.com'
-      || host === 'steamcommunity.com' || host.endsWith('.steamstatic.com') || host.endsWith('.steampowered.com') || host.endsWith('.akamaihd.net');
-    return ok ? u.toString().slice(0, 500) : null;
-  } catch { return null; }
 }
 
 function safeSourceUrl(value: any): string | null {
@@ -244,17 +231,20 @@ export function upsertCollectionEntry(userId: number, payload: any): CollectionE
     // is also owned on Steam. It can coexist with the owned personal note (external = 0).
     external = 1;
     if (source === 'steam') {
-      const appid = Number(sourceId);
-      if (!validPositiveId(appid)) throw new CollectionError('Invalid game id', 400);
+      const appid = validPositiveId(sourceId);
+      if (!appid) throw new CollectionError('Invalid game id', 400);
       steamAppid = appid;
+      sourceId = String(appid);
       igdbId = validPositiveId(payload?.igdbId) || null;
     } else {
       if (!validPositiveId(sourceId)) throw new CollectionError('Invalid game id', 400);
       igdbId = Number(sourceId);
     }
   } else if (source === 'steam') {
-    const appid = Number(sourceId);
+    const appid = validPositiveId(sourceId);
+    if (!appid) throw new CollectionError('Invalid game id', 400);
     steamAppid = appid;
+    sourceId = String(appid);
     igdbId = validPositiveId(payload?.igdbId) || igdbId;
     external = isSteamOwned(userId, appid) ? 0 : 1;
   } else {

@@ -2,8 +2,13 @@ let currentLocale = 'en-US';
 let nf0 = new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 0 });
 let nf1 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 let nf2 = new Intl.NumberFormat(currentLocale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+let nfPct = new Intl.NumberFormat(currentLocale, { maximumFractionDigits: 1 });
+const unitFormats = new Map<string, Intl.NumberFormat>();
 const dateFormats = new Map<string, Intl.DateTimeFormat>();
 let regionNames: Intl.DisplayNames | null = null;
+/** Effective user time zone (set from /api/prefs; America/Lima until preferences load). */
+let currentTimeZone = 'America/Lima';
+const FALLBACK_TIME_ZONE = 'America/Lima';
 
 /** Changes the language for numbers, dates and country names (called by I18nProvider). */
 export function setFormatLocale(locale: string): void {
@@ -12,12 +17,83 @@ export function setFormatLocale(locale: string): void {
   nf0 = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   nf1 = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   nf2 = new Intl.NumberFormat(locale, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  nfPct = new Intl.NumberFormat(locale, { maximumFractionDigits: 1 });
+  unitFormats.clear();
   dateFormats.clear();
   regionNames = null;
 }
 
 export function getFormatLocale(): string {
   return currentLocale;
+}
+
+export function isValidTimeZone(tz: unknown): tz is string {
+  const s = String(tz ?? '').trim();
+  if (!s || s.length > 64 || !/^[A-Za-z0-9_+\-./]+$/.test(s)) return false;
+  try { new Intl.DateTimeFormat('en-US', { timeZone: s }).format(new Date()); return true; } catch { return false; }
+}
+
+/** Time zone reported by the browser/OS, falling back to America/Lima. */
+export function getSystemTimeZone(): string {
+  try {
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (isValidTimeZone(tz)) return tz;
+  } catch { /* noop */ }
+  return FALLBACK_TIME_ZONE;
+}
+
+/** Sets the effective time zone used by fmtDate()/monthInTz() (called by I18nProvider after /api/prefs). */
+export function setFormatTimeZone(tz: string | null | undefined): void {
+  const next = isValidTimeZone(tz) ? tz : FALLBACK_TIME_ZONE;
+  if (next === currentTimeZone) return;
+  currentTimeZone = next;
+  dateFormats.clear();
+}
+
+export function getFormatTimeZone(): string {
+  return currentTimeZone;
+}
+
+/** YYYY-MM-DD of a date in the effective user time zone. */
+export function dateInFormatTz(d: Date = new Date()): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: currentTimeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  } catch {
+    return new Intl.DateTimeFormat('en-CA', { timeZone: FALLBACK_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+  }
+}
+
+/** YYYY-MM of a date in the effective user time zone (used by Metas so the current month matches the API). */
+export function monthInFormatTz(d: Date = new Date()): string {
+  return dateInFormatTz(d).slice(0, 7);
+}
+
+/** Calendar year in the effective user time zone (for "current year" highlights around New Year). */
+export function currentYearInFormatTz(d: Date = new Date()): number {
+  return Number(dateInFormatTz(d).slice(0, 4));
+}
+
+function unitFormat(unit: Intl.NumberFormatOptions['unit'], digits: number): Intl.NumberFormat {
+  const key = `${unit}:${digits}`;
+  let nf = unitFormats.get(key);
+  if (!nf) {
+    try {
+      nf = new Intl.NumberFormat(currentLocale, { style: 'unit', unit, unitDisplay: 'short', minimumFractionDigits: 0, maximumFractionDigits: digits });
+    } catch {
+      nf = new Intl.NumberFormat(currentLocale, { maximumFractionDigits: digits });
+    }
+    unitFormats.set(key, nf);
+  }
+  return nf;
+}
+
+/** Localized decimal with a fixed number of fraction digits ("1,5" / "1.5"). */
+export function fmtDecimal(n: number | null | undefined, digits = 1): string {
+  const v = Number(n || 0);
+  if (!Number.isFinite(v)) return '';
+  try {
+    return new Intl.NumberFormat(currentLocale, { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v);
+  } catch { return v.toFixed(digits); }
 }
 
 export function fmtInt(n: number | null | undefined): string {
@@ -40,12 +116,13 @@ export function fmtRating(v: number | null | undefined): string {
   catch { return n.toFixed(1); }
 }
 
-/** Playtime label: minutes below one hour ("42 min"), hours otherwise ("1.5 h"). */
+/** Playtime label with localized units and decimal separator: "42 min" / "1,5 h" / "1,5 Std.". */
 export function fmtPlaytime(h: number | null | undefined): string {
   const v = Number(h || 0);
-  if (!Number.isFinite(v) || v <= 0) return '0 min';
-  if (v < 1) return `${Math.max(1, Math.round(v * 60))} min`;
-  return `${fmtHours(v)} h`;
+  if (!Number.isFinite(v) || v <= 0) return unitFormat('minute', 0).format(0);
+  if (v < 1) return unitFormat('minute', 0).format(Math.max(1, Math.round(v * 60)));
+  const rounded = Math.abs(v) >= 100 ? Math.round(v) : Math.round(v * 10) / 10;
+  return unitFormat('hour', rounded === Math.round(rounded) ? 0 : 1).format(rounded);
 }
 
 const CURRENCY_SYMBOLS: Record<string, string> = {
@@ -133,7 +210,7 @@ export function fmtDate(ts: number | null | undefined, opts: Intl.DateTimeFormat
   const key = `${JSON.stringify(opts)}`;
   let dtf = dateFormats.get(key);
   if (!dtf) {
-    dtf = new Intl.DateTimeFormat(currentLocale, { ...opts, timeZone: 'America/Lima' });
+    dtf = new Intl.DateTimeFormat(currentLocale, { ...opts, timeZone: currentTimeZone });
     dateFormats.set(key, dtf);
   }
   return dtf.format(new Date(ts * 1000));
@@ -244,7 +321,7 @@ export function tileGradient(id: number | string): string {
 export function pctLabel(p: number | null | undefined): string {
   if (p === null || p === undefined) return '—';
   const r = Math.round(Number(p) * 10) / 10;
-  return `${r}%`;
+  return `${nfPct.format(r)}%`;
 }
 
 export function shortName(name: string, max = 2): string {

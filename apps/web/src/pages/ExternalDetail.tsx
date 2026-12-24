@@ -3,7 +3,7 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
@@ -14,19 +14,22 @@ import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/B
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import ConfirmDialog from '../components/ConfirmDialog';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
-  const code = String(e?.code || e?.message || '');
-  if (/cloud account not linked/i.test(code)) return t('reviews.errCloud');
-  if (/rating must be between/i.test(code)) return t('reviews.errRating');
-  if (/game not found/i.test(code) || /no longer in your collection/i.test(code)) return t('reviews.errNotFoundCollection');
-  return code || t('reviews.errSave');
+  const code = String(e?.code || '');
+  const raw = String(e?.message || '');
+  const both = `${code} ${raw}`;
+  if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('reviews.errCloud');
+  if (/rating must be between/i.test(both)) return t('reviews.errRating');
+  if (code === 'not_found' || /game not found|no longer in your collection/i.test(both)) return t('reviews.errNotFoundCollection');
+  return errorText(e, t, 'reviews.errSave');
 }
 
 export default function ExternalDetail() {
   const { source = '', sourceId = '' } = useParams();
   const navigate = useNavigate();
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const { toast } = useApp();
   const basePath = `/api/collection/detail/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`;
   // lazy=1 returns the game dossier immediately with cached reviews (or none); reviews then load
@@ -40,6 +43,7 @@ export default function ExternalDetail() {
   const [reviewRating, setReviewRating] = useState<string>('8.5');
   const [reviewText, setReviewText] = useState('');
   const [reviewSaving, setReviewSaving] = useState(false);
+  const [confirmDeleteReview, setConfirmDeleteReview] = useState(false);
   const [reviewError, setReviewError] = useState<string | null>(null);
   const reviewDirty = useRef(false);
   const reviewsSeq = useRef(0);
@@ -118,7 +122,7 @@ export default function ExternalDetail() {
   }
 
   async function removeReview() {
-    if (!window.confirm(t('reviews.confirmDelete'))) return;
+    setConfirmDeleteReview(false);
     setReviewSaving(true);
     setReviewError(null);
     try {
@@ -276,7 +280,7 @@ export default function ExternalDetail() {
             <h2 className="panel-title">{t('reviews.title')}</h2>
           </div>
           {rev.summary?.count > 0 && (
-            <span className="tag gold"><Star size={10} fill="currentColor" /> {t('reviews.summaryTag', { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
+            <span className="tag gold"><Star size={10} fill="currentColor" /> {tp('reviews.summaryTag', rev.summary.count, { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
           )}
         </div>
         <div className="reviews-layout">
@@ -311,7 +315,7 @@ export default function ExternalDetail() {
                 <div className="review-form-foot">
                   <div className="review-actions">
                     {myReview && (
-                      <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={removeReview} disabled={reviewSaving}>
+                      <button type="button" className="btn btn-ghost btn-sm review-delete" onClick={() => setConfirmDeleteReview(true)} disabled={reviewSaving}>
                         <Trash2 size={12} /> {t('reviews.delete')}
                       </button>
                     )}
@@ -320,7 +324,7 @@ export default function ExternalDetail() {
                     </button>
                   </div>
                 </div>
-                {reviewError && <div className="alert err" style={{ marginTop: 8 }}>{reviewError}</div>}
+                {reviewError && <div className="alert err" role="alert" style={{ marginTop: 8 }}>{reviewError}</div>}
               </>
             )}
           </form>
@@ -329,7 +333,7 @@ export default function ExternalDetail() {
             <div className="reviews-list-head">
               <span className="kicker">{t('reviews.friendsKicker')}</span>
               <span className="mono-dim">
-                {rev.summary?.count > 0 ? t('reviews.summary', { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
+                {rev.summary?.count > 0 ? tp('reviews.summary', rev.summary.count, { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
               </span>
             </div>
             {!revResolved ? (
@@ -383,6 +387,18 @@ export default function ExternalDetail() {
             setCollectionOpen(false);
           }}
           onDeleted={() => { setCollectionOpen(false); navigate('/juegos'); }}
+        />
+      )}
+
+      {confirmDeleteReview && (
+        <ConfirmDialog
+          title={t('reviews.delete')}
+          message={t('reviews.confirmDelete')}
+          confirmLabel={t('reviews.delete')}
+          danger
+          busy={reviewSaving}
+          onConfirm={removeReview}
+          onCancel={() => setConfirmDeleteReview(false)}
         />
       )}
     </>

@@ -55,7 +55,7 @@ export default function Login() {
           <p className="login-sub">{t('login.sub')}</p>
 
           {error === 'steam' && (
-            <div className="alert err" style={{ marginTop: 16 }}>{t('login.steamError')}</div>
+            <div className="alert err" role="alert" style={{ marginTop: 16 }}>{t('login.steamError')}</div>
           )}
 
           {localAccounts.length > 0 && (
@@ -64,7 +64,7 @@ export default function Login() {
               <div className="login-list">
                 {(showAllAccounts ? localAccounts : localAccounts.slice(0, 4)).map((ac: any) => {
                   const fallback = t('shell.steamAccount');
-                  const displayName = ac.personaName || ac.accountName || fallback;
+                  const displayName = ac.personaName || fallback;
                   return (
                     <a key={ac.steamid64} href="/api/auth/steam" className="login-acc" title={displayName}>
                       <span className="login-acc-avatar">

@@ -71,12 +71,14 @@ function deriveRow(options: ReviewImportOption[]): Pick<ReviewImportRow, 'option
 }
 
 function fileErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
-  const code = String(e?.code || e?.message || '');
-  if (/cloud account not linked/i.test(code)) return t('reviews.errCloud');
-  if (/file is empty/i.test(code)) return t('export.emptyFile');
-  if (/too large/i.test(code)) return t('import.errorLarge');
-  if (/no title column|no stars or review/i.test(code)) return t('export.badFormat');
-  return code || t('export.error');
+  const code = String(e?.code || '');
+  const raw = String(e?.message || '');
+  const both = `${code} ${raw}`;
+  if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('reviews.errCloud');
+  if (/file is empty/i.test(both)) return t('export.emptyFile');
+  if (code === 'payload_too_large' || /too large/i.test(both)) return t('import.errorLarge');
+  if (/no title column|no stars or review/i.test(both)) return t('export.badFormat');
+  return t('export.error');
 }
 
 function importErrorText(code: string, t: (key: string, vars?: Record<string, string | number>) => string): string {
@@ -92,7 +94,7 @@ export default function ReviewImport({ onEntries, onApplied, onLeave }: {
   onApplied?: () => void;
   onLeave: () => void;
 }) {
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const inputRef = useRef<HTMLInputElement>(null);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState<'read' | 'search' | 'apply' | null>(null);
@@ -298,8 +300,8 @@ export default function ReviewImport({ onEntries, onApplied, onLeave }: {
             </div>
           )}
         />
-        {Number(result.unchanged || 0) > 0 && <p className="export-done-note">{t('export.doneUnchanged', { n: Number(result.unchanged) })}</p>}
-        {Number(result.duplicates || 0) > 0 && <p className="export-done-note export-done-dupes">{t('export.doneDuplicates', { n: Number(result.duplicates) })}</p>}
+        {Number(result.unchanged || 0) > 0 && <p className="export-done-note">{tp('export.doneUnchanged', Number(result.unchanged))}</p>}
+        {Number(result.duplicates || 0) > 0 && <p className="export-done-note export-done-dupes">{tp('export.doneDuplicates', Number(result.duplicates))}</p>}
         {result.cloudSynced === true && (
           <p className="export-done-note export-done-cloud"><Cloud size={12} /> {t('export.cloudSyncedNote')}</p>
         )}
@@ -312,7 +314,7 @@ export default function ReviewImport({ onEntries, onApplied, onLeave }: {
           <div className="alert warn export-done-errors" role="alert">
             <AlertCircle size={14} />
             <div>
-              <b>{t('export.doneErrors', { n: errors.length })}</b>
+              <b>{tp('export.doneErrors', errors.length)}</b>
               <ul>
                 {errors.slice(0, 6).map((x: any) => (
                   <li key={`${x.index}-${x.title}`}>{x.title}: {importErrorText(String(x.error || ''), t)}</li>

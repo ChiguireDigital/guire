@@ -22,7 +22,6 @@ export function getSteamPath(): string | null {
 
 export type LocalSteamAccount = {
   steamid64: string;
-  accountName: string | null;
   personaName: string | null;
   mostRecent: boolean;
   timestamp: number;
@@ -51,7 +50,6 @@ export function getLocalSteamAccounts(): { steamPath: string | null; accounts: L
         };
         accounts.push({
           steamid64: m[1],
-          accountName: get('AccountName'),
           personaName: get('PersonaName'),
           mostRecent: get('MostRecent') === '1',
           timestamp: Number(get('Timestamp') || 0),

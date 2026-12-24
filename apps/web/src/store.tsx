@@ -5,6 +5,7 @@ import { AlertCircle, Check, ExternalLink, X } from 'lucide-react';
 import { useI18n } from './i18n';
 import { openExternal, syncWidgetAuth } from './external';
 import FeedbackModal from './components/FeedbackModal';
+import Modal from './components/Modal';
 
 const Ctx = createContext<any>(null);
 export function useApp() {
@@ -69,10 +70,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
       {children}
       {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
       {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
-      <div className="toasts">
+      <div className="toasts" role="status" aria-live="polite" aria-atomic="false">
         {toasts.map((t) => (
-          <div key={t.id} className={`toast ${t.kind}`}>
-            {t.kind === 'err' ? <AlertCircle size={15} /> : <Check size={15} />}
+          <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}>
+            {t.kind === 'err' ? <AlertCircle size={15} aria-hidden="true" /> : <Check size={15} aria-hidden="true" />}
             <span>{t.text}</span>
           </div>
         ))}
@@ -89,41 +90,33 @@ function SupportModal({ onClose }: { onClose: () => void }) {
     api('/api/support/info', { fresh: true }).then(setInfo).catch(() => setInfo({ configured: false }));
   }, []);
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape') onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
-
   const methods: any[] = info && info.kofi
     ? [{ key: 'kofi', label: 'Ko-fi', value: info.kofi }]
     : [];
   const configured = methods.length > 0;
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal support-modal" role="dialog" aria-modal="true" aria-labelledby="support-title" onClick={(e) => e.stopPropagation()}>
-        <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
-        <div className="kicker gold">{t('support.kicker')}</div>
-        <h2 id="support-title" className="modal-title">{t('support.title')}</h2>
-        <p className="modal-lead">{t('support.lead')}</p>
-        {configured ? (
-          <div className="support-methods">
-            {methods.map((m) => (
-              <div className="support-method-row" key={m.key}>
-                <div className="sm-info"><b>{m.label}</b><span>{String(m.value || '').replace(/^https?:\/\//, '')}</span></div>
-                <a className="btn btn-ghost btn-sm" href={m.value} target="_blank" rel="noreferrer" onClick={(e) => openExternal(m.value, e)}>{t('support.open')} <ExternalLink size={12} /></a>
-              </div>
-            ))}
-            <p className="fineprint">
-              {info.name ? t('support.fineprintName', { name: info.name }) : t('support.fineprint')}
-            </p>
-          </div>
-        ) : (
-          <div className="support-note">{t('support.note')}</div>
-        )}
-        <p className="fineprint center">{t('support.optionalFineprint')}</p>
-      </div>
-    </div>
+    <Modal className="support-modal" labelledBy="support-title" onClose={onClose}>
+      <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
+      <div className="kicker gold">{t('support.kicker')}</div>
+      <h2 id="support-title" className="modal-title">{t('support.title')}</h2>
+      <p className="modal-lead">{t('support.lead')}</p>
+      {configured ? (
+        <div className="support-methods">
+          {methods.map((m) => (
+            <div className="support-method-row" key={m.key}>
+              <div className="sm-info"><b>{m.label}</b><span>{String(m.value || '').replace(/^https?:\/\//, '')}</span></div>
+              <a className="btn btn-ghost btn-sm" href={m.value} target="_blank" rel="noreferrer" onClick={(e) => openExternal(m.value, e)}>{t('support.open')} <ExternalLink size={12} /></a>
+            </div>
+          ))}
+          <p className="fineprint">
+            {info.name ? t('support.fineprintName', { name: info.name }) : t('support.fineprint')}
+          </p>
+        </div>
+      ) : (
+        <div className="support-note">{t('support.note')}</div>
+      )}
+      <p className="fineprint center">{t('support.optionalFineprint')}</p>
+    </Modal>
   );
 }

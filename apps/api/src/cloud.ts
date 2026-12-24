@@ -1,5 +1,5 @@
 import { CLOUD_URL } from './env.ts';
-import { get, all, run, tx, nowSec, todayLima, cacheGet, cacheSet } from './db.ts';
+import { get, all, run, tx, nowSec, todayInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 
 /** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
 
@@ -111,7 +111,7 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
       // skipDeltas: the first upload after recovering hidden hours sets the baseline without counting history as today's hours.
-      body: JSON.stringify({ date: todayLima(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined, since: sinceDate || undefined }),
+      body: JSON.stringify({ date: todayInTz(effectiveTz()), timezone: effectiveTz(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined, since: sinceDate || undefined }),
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 401) {

@@ -3,7 +3,7 @@ import en from './locales/en';
 export type Lang = 'es' | 'en' | 'pt' | 'fr' | 'de';
 
 export const LANGS: { code: Lang; label: string; locale: string }[] = [
-  { code: 'es', label: 'Español', locale: 'es-PE' },
+  { code: 'es', label: 'Español', locale: 'es-ES' },
   { code: 'en', label: 'English', locale: 'en-US' },
   { code: 'pt', label: 'Português (Brasil)', locale: 'pt-BR' },
   { code: 'fr', label: 'Français', locale: 'fr-FR' },

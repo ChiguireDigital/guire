@@ -230,7 +230,10 @@ export function parseImportDate(value: any): string | null {
 }
 
 function csvCell(value: any): string {
-  const s = value === null || value === undefined ? '' : String(value);
+  let s = value === null || value === undefined ? '' : String(value);
+  // Neutralize spreadsheet formula injection (Excel/Calc DDE and HYPERLINK payloads that can arrive
+  // through imported CSV text): cells beginning with =, +, -, @, TAB or CR are prefixed with an apostrophe.
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

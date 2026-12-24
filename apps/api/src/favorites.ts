@@ -1,5 +1,6 @@
 import { get, run, nowSec } from './db.ts';
 import { hasCloudSync, syncCloudFavorites } from './cloud.ts';
+import { safeAssetUrl } from './assets.ts';
 
 /**
  * Top 5 favorite games shown on the Güire profile. Each user has a single ordered list (max 5)
@@ -36,12 +37,6 @@ export const MAX_FAVORITES = 5;
 
 export function favoriteKeyFor(owned: boolean, source: string, sourceId: string): string {
   return owned ? `owned:steam:${sourceId}` : `ext:${source}:${sourceId}`;
-}
-
-function safeAssetUrl(value: any): string | null {
-  const s = String(value ?? '').trim();
-  if (!s || s.length > 500 || !/^https:\/\/[^\s"'<>]+$/i.test(s)) return null;
-  return s;
 }
 
 function cleanInt(value: any, min: number, max: number): number | null {

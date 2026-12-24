@@ -2,12 +2,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, ExternalLink, GitCompareArrows, Lock, Star, Users } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { openExternal } from '../external';
-import { fmtDate, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
+import { fmtDate, fmtDecimal, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
@@ -18,7 +18,7 @@ import TopFiveShowcase from '../components/TopFive';
 const PAGE_SIZE = 20;
 
 export default function FriendProfile() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { me, toast } = useApp();
   const { steamid = '' } = useParams();
   const basePath = `/api/friends/${encodeURIComponent(steamid)}/profile`;
@@ -29,11 +29,15 @@ export default function FriendProfile() {
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<ReviewSortMode>('recent');
   const [sortLoading, setSortLoading] = useState(false);
+  const [sortTruncated, setSortTruncated] = useState(false);
   const allLoadedRef = useRef<boolean>(false);
   const [loading, setLoading] = useState(!data);
   const [loadingMore, setLoadingMore] = useState(false);
-  const [err, setErr] = useState<{ message: string; status?: number } | null>(null);
+  const [err, setErr] = useState<{ message: string; status?: number; code?: string; network?: boolean; timeout?: boolean } | null>(null);
   const reqRef = useRef(0);
+  const loadAbort = useRef<AbortController | null>(null);
+  const loadMoreAbort = useRef<AbortController | null>(null);
+  const sortAbort = useRef<AbortController | null>(null);
 
   function applyData(res: any) {
     setData(res);
@@ -43,17 +47,33 @@ export default function FriendProfile() {
     allLoadedRef.current = !res.hasMore;
   }
 
+  function abortTransientRequests() {
+    for (const ctrl of [loadMoreAbort.current, sortAbort.current]) {
+      try { ctrl?.abort(); } catch { /* noop */ }
+    }
+  }
+
   async function load(fresh = false) {
     const id = ++reqRef.current;
+    abortTransientRequests();
+    try { loadAbort.current?.abort(); } catch { /* noop */ }
+    const ctrl = new AbortController();
+    loadAbort.current = ctrl;
     if (!data) setLoading(true);
+    setLoadingMore(false);
+    setSortLoading(false);
+    setSortTruncated(false);
     setErr(null);
     try {
-      const res = await api<any>(apiPath, { fresh });
-      if (id !== reqRef.current) return;
+      const res = await api<any>(apiPath, { fresh, signal: ctrl.signal });
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       applyData(res);
     } catch (e: any) {
-      if (id !== reqRef.current) return;
-      setErr({ message: friendlyError(e, t, 'profile.errorTitle'), status: e?.status });
+      if (id !== reqRef.current || e?.aborted || ctrl.signal.aborted) return;
+      setErr({
+        message: friendlyError(e, t, 'profile.errorTitle'), status: e?.status, code: e?.code,
+        network: e?.network, timeout: e?.timeout,
+      });
     } finally {
       if (id === reqRef.current) setLoading(false);
     }
@@ -62,18 +82,30 @@ export default function FriendProfile() {
   useEffect(() => {
     setSortMode('recent');
     setSortLoading(false);
+    setSortTruncated(false);
     allLoadedRef.current = false;
     const cached = peekCache<any>(apiPath);
     if (cached) applyData(cached); else { setData(null); setReviews([]); setHasMore(false); setNextBefore(null); }
     load(true);
+    return () => {
+      try { loadAbort.current?.abort(); } catch { /* noop */ }
+      abortTransientRequests();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiPath]);
 
   async function loadMore() {
-    if (loadingMore || !hasMore || nextBefore == null) return;
+    if (loadingMore || sortLoading || !hasMore || nextBefore == null) return;
+    const id = reqRef.current;
+    const before = nextBefore;
+    const ctrl = new AbortController();
+    try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+    loadMoreAbort.current = ctrl;
     setLoadingMore(true);
     try {
-      const res = await api<any>(`${basePath}?limit=${PAGE_SIZE}&before=${nextBefore}`);
+      const res = await api<any>(`${basePath}?limit=${PAGE_SIZE}&before=${before}`, { signal: ctrl.signal });
+      // Discard late pages when the friend/profile changed while "Load more" was in flight.
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       setReviews((prev) => {
         const seen = new Set(prev.map((r) => r.key));
         return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
@@ -84,11 +116,15 @@ export default function FriendProfile() {
     } catch {
       /* keep current list; user can retry */
     } finally {
-      setLoadingMore(false);
+      if (id === reqRef.current) setLoadingMore(false);
     }
   }
 
-  /** Positive / negative sort needs every review; load the remaining pages once (50 per request). */
+  /**
+   * Positive / negative sort needs every review; load the remaining pages once (50 per request).
+   * The API caps this client-side sort at 2,000 reviews; when that cap is reached the UI shows a
+   * localized notice instead of silently sorting only part of the list.
+   */
   async function chooseSort(next: ReviewSortMode) {
     if (sortLoading) return;
     const target: ReviewSortMode = next === sortMode ? 'recent' : next;
@@ -96,6 +132,10 @@ export default function FriendProfile() {
       setSortMode(target);
       return;
     }
+    const id = reqRef.current;
+    const ctrl = new AbortController();
+    try { sortAbort.current?.abort(); } catch { /* noop */ }
+    sortAbort.current = ctrl;
     setSortMode(target);
     setSortLoading(true);
     try {
@@ -105,8 +145,10 @@ export default function FriendProfile() {
       let more: boolean = hasMore;
       let guard = 0;
       while (more && before != null && guard < 40) {
+        if (id !== reqRef.current || ctrl.signal.aborted) return;
         guard += 1;
-        const res = await api<any>(`${basePath}?limit=50&before=${before}`);
+        const res = await api<any>(`${basePath}?limit=50&before=${before}`, { signal: ctrl.signal });
+        if (id !== reqRef.current || ctrl.signal.aborted) return;
         const batch = res.reviews || [];
         for (const r of batch) {
           if (!seen.has(r.key)) { seen.add(r.key); acc.push(r); }
@@ -115,15 +157,18 @@ export default function FriendProfile() {
         before = res.nextBefore ?? null;
         if (!batch.length) break;
       }
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       allLoadedRef.current = !more;
       setReviews(acc);
       setHasMore(more);
       setNextBefore(before);
+      setSortTruncated(more);
     } catch (e: any) {
+      if (id !== reqRef.current || e?.aborted || ctrl.signal.aborted) return;
       setSortMode('recent');
       toast(friendlyError(e, t), 'err');
     } finally {
-      setSortLoading(false);
+      if (id === reqRef.current) setSortLoading(false);
     }
   }
 
@@ -142,7 +187,7 @@ export default function FriendProfile() {
         <Empty
           icon={<Users size={20} />}
           title={err.status === 404 || err.status === 403 ? t('profile.notFoundTitle') : t('profile.errorTitle')}
-          text={err.status === 404 || err.status === 403 ? t('profile.notFoundText') : err.message}
+          text={err.status === 404 || err.status === 403 ? t('profile.notFoundText') : errorText(err, t, 'errors.unknown')}
           action={(
             <>
               {err.status !== 404 && err.status !== 403 && (
@@ -168,7 +213,7 @@ export default function FriendProfile() {
     <>
       {friendSinceLabel && <span>{t('profile.friendSince', { date: friendSinceLabel })}</span>}
       {friendSinceLabel && p.years != null && <i />}
-      {p.years != null && <span className="mono-inline">{t('profile.yearsInList', { n: Number(p.years).toFixed(1) })}</span>}
+      {p.years != null && <span className="mono-inline">{t('profile.yearsInList', { n: fmtDecimal(Number(p.years)) })}</span>}
     </>
   );
   const actions = (
@@ -224,7 +269,7 @@ export default function FriendProfile() {
               <p className="panel-sub">{t('profile.friendReviewsSub')}</p>
             </div>
             <div className="pf-panel-head-side pf-head-actions">
-              <span className="tag gold">{t('feed.tag', { n: stats.count })}</span>
+              <span className="tag gold">{tp('feed.tag', stats.count)}</span>
               {stats.count > 1 && <ReviewSortButtons mode={sortMode} loading={sortLoading} onSelect={chooseSort} />}
             </div>
           </div>
@@ -235,6 +280,7 @@ export default function FriendProfile() {
           {data.linked && data.cloudError && (
             <div className="pf-notice err"><Lock size={14} /><span>{data.cloudError}</span></div>
           )}
+          {sortTruncated && <p className="pf-notice" role="status">{t('profile.sortTruncated')}</p>}
 
           {reviews.length > 0 ? (
             <>

@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Award, Check, ChevronDown, Loader2, Search, Send, Swords, Trophy, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { AchMedal, Avatar, Empty, Loader } from './Bits';
+import Modal from './Modal';
 
 const FRIEND_LIMIT = 40;
 function norm(s: any): string {
@@ -11,14 +13,16 @@ function norm(s: any): string {
 }
 
 export function challengeErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
-  const code = String(e?.code || e?.message || '');
-  if (/already have an open challenge/i.test(code)) return t('challenges.errDuplicate');
-  if (/not your friend/i.test(code)) return t('challenges.errNotFriend');
-  if (/cloud account not linked/i.test(code)) return t('challenges.errCloud');
-  if (/friend not found/i.test(code)) return t('challenges.errNoFriend');
-  if (/screenshot too large/i.test(code)) return t('challenges.errShotLarge');
-  if (/challenge not found/i.test(code)) return t('challenges.errNotFound');
-  return code || t('common.error');
+  const code = String(e?.code || '');
+  const raw = String(e?.message || '');
+  const both = `${code} ${raw}`;
+  if (code === 'challenge_exists' || /already have an open challenge/i.test(both)) return t('challenges.errDuplicate');
+  if (code === 'not_friends' || /not your friend/i.test(both)) return t('challenges.errNotFriend');
+  if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('challenges.errCloud');
+  if (code === 'challenge_not_found') return t('challenges.errNotFound');
+  if (code === 'screenshot_too_large' || /screenshot too large/i.test(both)) return t('challenges.errShotLarge');
+  if (/friend not found|friend_not_found/i.test(both)) return t('challenges.errNoFriend');
+  return errorText(e, t, 'common.error');
 }
 
 export default function ChallengeModal({ game, achievements, defaultFriend, defaultTarget, onClose }: {
@@ -52,7 +56,7 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
       if (!alive) return;
       setFriends(Array.isArray(res?.friends) ? res.friends : []);
       setFriendsErr(null);
-    }).catch((e) => { if (alive) setFriendsErr(e.message || t('common.error')); })
+    }).catch((e) => { if (alive) setFriendsErr(errorText(e, t, 'common.error')); })
       .finally(() => { if (alive) setLoadingFriends(false); });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -141,8 +145,7 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
   }
 
   return (
-    <div className="overlay" onClick={onClose}>
-      <div className="modal challenge-modal" role="dialog" aria-modal="true" aria-labelledby="challenge-title" onClick={(e) => e.stopPropagation()}>
+    <Modal className="challenge-modal" labelledBy="challenge-title" onClose={sending ? undefined : onClose} closeOnOverlay={!sending} closeOnEscape={!sending}>
         <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
         <div className="kicker gold"><Swords size={11} /> {t('challenges.modalKicker')}</div>
         <h2 id="challenge-title" className="modal-title">{t('challenges.modalTitle')}</h2>
@@ -151,7 +154,7 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
         {loadingFriends ? (
           <div className="ch-loading"><Loader text={t('common.loading')} /></div>
         ) : friendsErr ? (
-          <div className="alert err" style={{ marginTop: 14 }}>{friendsErr}</div>
+          <div className="alert err" role="alert" style={{ marginTop: 14 }}>{friendsErr}</div>
         ) : friends.length === 0 ? (
           <div style={{ marginTop: 8 }}><Empty icon={<Swords size={20} />} title={t('challenges.noFriendsTitle')} text={t('challenges.noFriendsText')} /></div>
         ) : noAchievements ? (
@@ -211,13 +214,13 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
               )}
             </div>
 
-            <div className="ch-label">{t('challenges.targetLabel')}</div>
-            <div className="ch-target-tabs" role="tablist" aria-label={t('challenges.targetLabel')}>
-              <button type="button" role="tab" aria-selected={targetType === 'platinum'} className={targetType === 'platinum' ? 'on' : ''} onClick={() => setTargetType('platinum')}>
-                <Trophy size={13} /> {t('challenges.targetPlatinum')}
+            <div className="ch-label" id="ch-target-label">{t('challenges.targetLabel')}</div>
+            <div className="ch-target-tabs" role="group" aria-labelledby="ch-target-label">
+              <button type="button" aria-pressed={targetType === 'platinum'} className={targetType === 'platinum' ? 'on' : ''} onClick={() => setTargetType('platinum')}>
+                <Trophy size={13} aria-hidden="true" /> {t('challenges.targetPlatinum')}
               </button>
-              <button type="button" role="tab" aria-selected={targetType === 'achievement'} className={targetType === 'achievement' ? 'on' : ''} onClick={() => setTargetType('achievement')}>
-                <Award size={13} /> {t('challenges.targetAchievement')}
+              <button type="button" aria-pressed={targetType === 'achievement'} className={targetType === 'achievement' ? 'on' : ''} onClick={() => setTargetType('achievement')}>
+                <Award size={13} aria-hidden="true" /> {t('challenges.targetAchievement')}
               </button>
             </div>
 
@@ -263,7 +266,7 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
 
             <label className="ch-label" htmlFor="ch-msg">{t('challenges.messageLabel')}</label>
             <textarea id="ch-msg" className="ch-textarea" rows={3} maxLength={500} value={message} onChange={(e) => setMessage(e.target.value)} placeholder={t('challenges.messagePlaceholder')} />
-            {err && <div className="alert err" style={{ marginTop: 10 }}>{err}</div>}
+            {err && <div className="alert err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
             <div className="panel-actions ch-modal-actions">
               <button type="button" className="btn btn-accent" disabled={!canSubmit} onClick={submit}>
                 {sending ? <Loader2 size={14} className="spin" /> : <Send size={13} />} {sending ? t('challenges.sending') : t('challenges.send')}
@@ -272,7 +275,6 @@ export default function ChallengeModal({ game, achievements, defaultFriend, defa
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

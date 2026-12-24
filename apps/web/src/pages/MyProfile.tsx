@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ExternalLink, Lock, Settings as SettingsIcon, Star } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
@@ -26,7 +26,7 @@ function favState(raw: any): TopFiveState {
 }
 
 export default function MyProfile() {
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const { me, toast } = useApp();
   const basePath = '/api/profile';
   const apiPath = `${basePath}?limit=${PAGE_SIZE}`;
@@ -36,6 +36,7 @@ export default function MyProfile() {
   const [nextBefore, setNextBefore] = useState<number | null>(null);
   const [sortMode, setSortMode] = useState<ReviewSortMode>('recent');
   const [sortLoading, setSortLoading] = useState(false);
+  const [sortTruncated, setSortTruncated] = useState(false);
   const allLoadedRef = useRef<boolean>(false);
   const [loading, setLoading] = useState(!data);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -43,6 +44,9 @@ export default function MyProfile() {
   const [favorites, setFavorites] = useState<TopFiveState>(() => favState(peekCache(apiPath)?.favorites));
   const [favBusy, setFavBusy] = useState<string | null>(null);
   const reqRef = useRef(0);
+  const loadAbort = useRef<AbortController | null>(null);
+  const loadMoreAbort = useRef<AbortController | null>(null);
+  const sortAbort = useRef<AbortController | null>(null);
 
   function applyData(res: any) {
     setData(res);
@@ -53,16 +57,29 @@ export default function MyProfile() {
     setFavorites(favState(res.favorites));
   }
 
+  function abortTransientRequests() {
+    for (const ctrl of [loadMoreAbort.current, sortAbort.current]) {
+      try { ctrl?.abort(); } catch { /* noop */ }
+    }
+  }
+
   async function load(fresh = false) {
     const id = ++reqRef.current;
+    abortTransientRequests();
+    try { loadAbort.current?.abort(); } catch { /* noop */ }
+    const ctrl = new AbortController();
+    loadAbort.current = ctrl;
     if (!data) setLoading(true);
+    setLoadingMore(false);
+    setSortLoading(false);
+    setSortTruncated(false);
     setErr(null);
     try {
-      const res = await api<any>(apiPath, { fresh });
-      if (id !== reqRef.current) return;
+      const res = await api<any>(apiPath, { fresh, signal: ctrl.signal });
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       applyData(res);
     } catch (e: any) {
-      if (id !== reqRef.current) return;
+      if (id !== reqRef.current || e?.aborted || ctrl.signal.aborted) return;
       setErr(friendlyError(e, t, 'profile.errorTitle'));
     } finally {
       if (id === reqRef.current) setLoading(false);
@@ -72,18 +89,30 @@ export default function MyProfile() {
   useEffect(() => {
     setSortMode('recent');
     setSortLoading(false);
+    setSortTruncated(false);
     allLoadedRef.current = false;
     const cached = peekCache<any>(apiPath);
     if (cached) applyData(cached);
     load(true);
+    return () => {
+      try { loadAbort.current?.abort(); } catch { /* noop */ }
+      abortTransientRequests();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [apiPath]);
 
   async function loadMore() {
-    if (loadingMore || !hasMore || nextBefore == null) return;
+    if (loadingMore || sortLoading || !hasMore || nextBefore == null) return;
+    const id = reqRef.current;
+    const before = nextBefore;
+    const ctrl = new AbortController();
+    try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+    loadMoreAbort.current = ctrl;
     setLoadingMore(true);
     try {
-      const res = await api<any>(`${basePath}?limit=${PAGE_SIZE}&before=${nextBefore}`);
+      const res = await api<any>(`${basePath}?limit=${PAGE_SIZE}&before=${before}`, { signal: ctrl.signal });
+      // Drop late pages if the profile or request sequence changed while "Load more" was in flight.
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       setReviews((prev) => {
         const seen = new Set(prev.map((r) => r.key));
         return [...prev, ...(res.reviews || []).filter((r: any) => !seen.has(r.key))];
@@ -91,12 +120,18 @@ export default function MyProfile() {
       setHasMore(!!res.hasMore);
       setNextBefore(res.nextBefore ?? null);
       if (!res.hasMore) allLoadedRef.current = true;
-    } catch { /* keep current list */ } finally {
-      setLoadingMore(false);
+    } catch {
+      /* keep current list (aborted or transient error) */
+    } finally {
+      if (id === reqRef.current) setLoadingMore(false);
     }
   }
 
-  /** Positive / negative sort needs every review; load the remaining pages once (50 per request). */
+  /**
+   * Positive / negative sort needs every review; load the remaining pages once (50 per request).
+   * The API caps the feed at 2,000 reviews for client-side sorting: if that cap is reached the UI
+   * shows a localized notice instead of silently sorting only part of the list.
+   */
   async function chooseSort(next: ReviewSortMode) {
     if (sortLoading) return;
     const target: ReviewSortMode = next === sortMode ? 'recent' : next;
@@ -104,6 +139,10 @@ export default function MyProfile() {
       setSortMode(target);
       return;
     }
+    const id = reqRef.current;
+    const ctrl = new AbortController();
+    try { sortAbort.current?.abort(); } catch { /* noop */ }
+    sortAbort.current = ctrl;
     setSortMode(target);
     setSortLoading(true);
     try {
@@ -113,8 +152,10 @@ export default function MyProfile() {
       let more: boolean = hasMore;
       let guard = 0;
       while (more && before != null && guard < 40) {
+        if (id !== reqRef.current || ctrl.signal.aborted) return;
         guard += 1;
-        const res = await api<any>(`${basePath}?limit=50&before=${before}`);
+        const res = await api<any>(`${basePath}?limit=50&before=${before}`, { signal: ctrl.signal });
+        if (id !== reqRef.current || ctrl.signal.aborted) return;
         const batch = res.reviews || [];
         for (const r of batch) {
           if (!seen.has(r.key)) { seen.add(r.key); acc.push(r); }
@@ -123,15 +164,18 @@ export default function MyProfile() {
         before = res.nextBefore ?? null;
         if (!batch.length) break;
       }
+      if (id !== reqRef.current || ctrl.signal.aborted) return;
       allLoadedRef.current = !more;
       setReviews(acc);
       setHasMore(more);
       setNextBefore(before);
+      setSortTruncated(more);
     } catch (e: any) {
+      if (id !== reqRef.current || e?.aborted || ctrl.signal.aborted) return;
       setSortMode('recent');
-      toast(e?.message || t('common.error'), 'err');
+      toast(errorText(e, t, 'common.error'), 'err');
     } finally {
-      setSortLoading(false);
+      if (id === reqRef.current) setSortLoading(false);
     }
   }
 
@@ -142,7 +186,7 @@ export default function MyProfile() {
       setData((d: any) => (d ? { ...d, cover: { url: saved.url, video: d.cover?.video ?? null, zoom: saved.zoom, x: saved.x, y: saved.y, saved: true } } : d));
       toast(t('profile.coverSaved'), 'ok');
     } catch (e: any) {
-      toast(e?.message || t('profile.coverError'), 'err');
+      toast(errorText(e, t, 'profile.coverError'), 'err');
       throw e;
     }
   }
@@ -157,7 +201,7 @@ export default function MyProfile() {
       setData((d: any) => (d ? { ...d, favorites: next } : d));
       if (toastKey) toast(t(toastKey), 'ok');
     } catch (e: any) {
-      toast(e?.message || t('favorites.errorToast'), 'err');
+      toast(errorText(e, t, 'favorites.errorToast'), 'err');
     } finally {
       setFavBusy(null);
     }
@@ -219,7 +263,7 @@ export default function MyProfile() {
     {
       key: 'library', k: t('profile.kpiLibrary'),
       value: <>{fmtInt(lib.games)} <small>{t('profile.gamesUnit')}</small></>,
-      sub: t('profile.kpiLibraryOwnSub', { n: fmtInt(lib.achievements) }),
+      sub: tp('profile.kpiLibraryOwnSub', lib.achievements, { n: fmtInt(lib.achievements) }),
     },
     {
       key: 'hours', k: t('profile.kpiHours'),
@@ -254,7 +298,7 @@ export default function MyProfile() {
               <p className="panel-sub">{t('profile.ownReviewsSub')}</p>
             </div>
             <div className="pf-panel-head-side pf-head-actions">
-              <span className="tag gold">{t('feed.tag', { n: stats.count })}</span>
+              <span className="tag gold">{tp('feed.tag', stats.count)}</span>
               {stats.count > 1 && <ReviewSortButtons mode={sortMode} loading={sortLoading} onSelect={chooseSort} />}
             </div>
           </div>
@@ -265,6 +309,7 @@ export default function MyProfile() {
           {data.linked && data.cloudError && (
             <div className="pf-notice err"><Lock size={14} /><span>{data.cloudError}</span></div>
           )}
+          {sortTruncated && <p className="pf-notice" role="status">{t('profile.sortTruncated')}</p>}
 
           {reviews.length > 0 ? (
             <>

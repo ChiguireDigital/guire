@@ -1,18 +1,20 @@
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use regex::Regex;
+use tauri::ipc::CapabilityBuilder;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_shell::process::{CommandChild, CommandEvent};
 use tauri_plugin_shell::ShellExt;
+use tauri_plugin_updater::UpdaterExt;
 
 #[cfg(windows)]
 use winreg::enums::*;
@@ -536,6 +538,7 @@ fn create_widget_window(app: &AppHandle) -> Result<(), String> {
         .and_then(|b| b.0.lock().ok().and_then(|g| g.clone()))
         .ok_or_else(|| "local engine URL is not available".to_string())?;
     let widget_url: tauri::Url = format!("{base}/widget").parse().map_err(|_| "invalid widget URL".to_string())?;
+    let widget_base = base.clone();
     WebviewWindowBuilder::new(app, "widget", WebviewUrl::External(widget_url))
         .title("Güire · Game widget")
         .inner_size(WIDGET_WIDTH as f64, WIDGET_HEIGHT as f64)
@@ -550,7 +553,7 @@ fn create_widget_window(app: &AppHandle) -> Result<(), String> {
         // take foreground focus away from the game (Unreal games like Star Wars: Galactic Racer mute on focus loss).
         .focusable(false)
         .visible(false)
-        .on_navigation(local_navigation_allowed)
+        .on_navigation(move |url| widget_navigation_allowed(url, &widget_base))
         .build()
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -743,33 +746,204 @@ fn spawn_widget_hotkey_thread(app: AppHandle, runtime: std::sync::Arc<WidgetRunt
 #[cfg(not(windows))]
 fn spawn_widget_hotkey_thread(_app: AppHandle, _runtime: std::sync::Arc<WidgetRuntime>) {}
 
-fn local_navigation_allowed(url: &tauri::Url) -> bool {
-    matches!(url.scheme(), "tauri" | "about" | "data" | "blob")
-        || (matches!(url.scheme(), "http" | "https")
-            && matches!(url.host_str(), Some("127.0.0.1") | Some("localhost")))
+fn same_origin(a: &tauri::Url, b: &tauri::Url) -> bool {
+    a.scheme() == b.scheme()
+        && a.host_str() == b.host_str()
+        && a.port_or_known_default() == b.port_or_known_default()
 }
 
-/// The main window additionally allows Steam's OpenID login pages so the sign-in redirect can run.
-/// Without this, clicking a local account or "Sign in with Steam" lands on /api/auth/steam, whose
-/// redirect to steamcommunity.com was blocked by the local-only navigation guard.
-fn main_navigation_allowed(url: &tauri::Url) -> bool {
-    if local_navigation_allowed(url) {
-        return true;
+/// Steam sign-in pages needed for the OpenID redirect back to the local engine (exact hosts and paths only).
+fn steam_login_allowed(url: &tauri::Url) -> bool {
+    if url.scheme() != "https" {
+        return false;
     }
-    url.scheme() == "https"
-        && matches!(
-            url.host_str(),
-            Some(h) if h == "steamcommunity.com"
-                || h.ends_with(".steamcommunity.com")
-                || h == "steampowered.com"
-                || h.ends_with(".steampowered.com")
-        )
+    let path = url.path();
+    match url.host_str() {
+        Some("steamcommunity.com") => {
+            path == "/openid" || path == "/openid/login" || path.starts_with("/openid/")
+                || path == "/login" || path.starts_with("/login/")
+        }
+        Some("store.steampowered.com") => path == "/login" || path.starts_with("/login/"),
+        _ => false,
+    }
 }
 
-fn api_ready(port: u16) -> bool {
-    let addr = format!("127.0.0.1:{}", port).parse().unwrap();
-    TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok()
+/// The main window may only navigate inside its own local engine origin and through Steam's OpenID login.
+/// Without a local engine (diagnostics page) only Tauri's local app schemes are allowed.
+fn main_navigation_allowed(url: &tauri::Url, origin: Option<&str>) -> bool {
+    match origin {
+        Some(base) => {
+            tauri::Url::parse(base).map(|b| same_origin(url, &b)).unwrap_or(false)
+                || steam_login_allowed(url)
+        }
+        None => matches!(url.scheme(), "tauri" | "about" | "data" | "blob"),
+    }
 }
+
+/// The taskbar widget may only navigate inside the local engine origin that served it.
+fn widget_navigation_allowed(url: &tauri::Url, base: &str) -> bool {
+    tauri::Url::parse(base).map(|b| same_origin(url, &b)).unwrap_or(false)
+}
+
+/// Random per-launch handshake value shared with the Node sidecar (echoed by GET /api/health).
+fn random_nonce() -> String {
+    let mut bytes = [0u8; 32];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        // Extremely unlikely fallback: splitmix64 seeded from the clock and process id.
+        let mut state = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0)
+            ^ ((std::process::id() as u64) << 32)
+            ^ 0x9e37_79b9_7f4a_7c15;
+        for b in bytes.iter_mut() {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            *b = (state & 0xff) as u8;
+        }
+    }
+    bytes.iter().map(|b| format!("{:02x}", b)).collect()
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for i in 0..a.len() {
+        diff |= a[i] ^ b[i];
+    }
+    diff == 0
+}
+
+fn decode_chunked(mut body: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    loop {
+        let Some(pos) = body.windows(2).position(|w| w == b"\r\n") else { break };
+        let line = String::from_utf8_lossy(&body[..pos]);
+        let size_hex = line.split(';').next().unwrap_or("").trim();
+        let Ok(size) = usize::from_str_radix(size_hex, 16) else { break };
+        body = &body[pos + 2..];
+        if size == 0 {
+            break;
+        }
+        if body.len() < size {
+            out.extend_from_slice(body);
+            break;
+        }
+        out.extend_from_slice(&body[..size]);
+        body = &body[size..];
+        if body.starts_with(b"\r\n") {
+            body = &body[2..];
+        }
+    }
+    out
+}
+
+fn tcp_open(port: u16) -> bool {
+    match format!("127.0.0.1:{}", port).parse() {
+        Ok(addr) => TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// The engine is ready only when GET /api/health answers 200 and echoes this launch's nonce.
+fn api_ready(port: u16, nonce: &str) -> bool {
+    let addr = match format!("127.0.0.1:{}", port).parse() {
+        Ok(a) => a,
+        Err(_) => return false,
+    };
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(800)));
+    let req = format!(
+        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nAccept: application/json\r\nConnection: close\r\n\r\n",
+        port
+    );
+    if stream.write_all(req.as_bytes()).is_err() {
+        return false;
+    }
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 2048];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+                if buf.len() > 32768 {
+                    break;
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    let text = String::from_utf8_lossy(&buf);
+    let Some((head, raw_body)) = text.split_once("\r\n\r\n") else {
+        return false;
+    };
+    let status_ok = head
+        .lines()
+        .next()
+        .map(|l| l == "HTTP/1.1 200 OK" || l == "HTTP/1.0 200 OK")
+        .unwrap_or(false);
+    if !status_ok {
+        return false;
+    }
+    let body: Vec<u8> = if head.to_ascii_lowercase().contains("transfer-encoding: chunked") {
+        decode_chunked(raw_body.as_bytes())
+    } else {
+        let len = head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if k.eq_ignore_ascii_case("content-length") {
+                v.trim().parse::<usize>().ok()
+            } else {
+                None
+            }
+        });
+        match len {
+            Some(n) => raw_body.as_bytes().iter().take(n).copied().collect(),
+            None => raw_body.as_bytes().to_vec(),
+        }
+    };
+    let Ok(json) = serde_json::from_slice::<serde_json::Value>(&body) else {
+        return false;
+    };
+    let got = json.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
+    !nonce.is_empty() && constant_time_eq(got.as_bytes(), nonce.as_bytes())
+}
+
+/// Grants IPC permissions only to the exact origin (scheme + host + port) that serves the current
+/// local engine instance. Called before the main window is created and again after a sidecar restart.
+fn grant_remote_capability(app: &AppHandle, origin: &str) -> tauri::Result<()> {
+    let pattern = format!("{}/*", origin.trim_end_matches('/'));
+    let id = format!("remote-main-{}", port_from_url(origin).unwrap_or(0));
+    let capability = CapabilityBuilder::new(id)
+        .local(false)
+        .remote(pattern)
+        .window("main")
+        .permission("core:event:allow-listen")
+        .permission("core:event:allow-unlisten")
+        .permission("core:window:allow-minimize")
+        .permission("core:window:allow-toggle-maximize")
+        .permission("core:window:allow-close")
+        .permission("core:window:allow-start-dragging")
+        .permission("allow-open-external")
+        .permission("allow-open-data-folder")
+        .permission("allow-set-widget-logged-in")
+        .permission("allow-get-autostart")
+        .permission("allow-set-autostart")
+        .permission("allow-update-check")
+        .permission("allow-update-install")
+        .permission("allow-relaunch-app");
+    app.add_capability(capability)
+}
+
+/// Current local engine origin allowed for main-window navigation (None when showing diagnostics).
+#[derive(Clone)]
+struct MainOrigin(Arc<Mutex<Option<String>>>);
 
 fn free_port() -> u16 {
     TcpListener::bind("127.0.0.1:0")
@@ -854,7 +1028,7 @@ impl BackendState {
             let _ = child.write(b"shutdown\n");
             if let Some(port) = port {
                 for _ in 0..50 {
-                    if !api_ready(port) {
+                    if !tcp_open(port) {
                         break;
                     }
                     std::thread::sleep(Duration::from_millis(50));
@@ -942,6 +1116,9 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
 
     let port = free_port();
     let base_url = format!("http://127.0.0.1:{}", port);
+    // Only this exact Origin receives the remote IPC capability, so the engine must prove it is the
+    // process we just spawned by echoing this per-launch nonce on GET /api/health.
+    let nonce = random_nonce();
     let sidecar = app
         .shell()
         .sidecar("node")
@@ -951,6 +1128,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
         .env("GUIRE_DATA_DIR", dir.to_string_lossy().to_string())
         .env("GUIRE_PORT", port.to_string())
         .env("GUIRE_HOST", "127.0.0.1")
+        .env("GUIRE_NONCE", nonce.clone())
         // The desktop shell sends "shutdown\n" over stdin before quitting so SQLite closes cleanly.
         .env("GUIRE_SHUTDOWN_STDIN", "1");
 
@@ -1009,7 +1187,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
     });
 
     for _ in 0..75 {
-        if api_ready(port) {
+        if api_ready(port, &nonce) {
             schedule_restart_budget_reset(log_path.clone());
             return Ok(SpawnedBackend { url: base_url, child, guard: job_guard });
         }
@@ -1052,8 +1230,16 @@ fn handle_sidecar_terminated(app: AppHandle, log_path: PathBuf, exit_code: Optio
             );
             match spawn_sidecar(&app) {
                 Ok(spawned) => {
+                    if let Err(e) = grant_remote_capability(&app, &spawned.url) {
+                        append_log(&log_path, &format!("[restart] could not grant IPC permissions: {e}"));
+                    }
                     if let Some(state) = app.try_state::<BackendState>() {
                         state.replace(spawned.child, spawned.guard, spawned.url.clone());
+                    }
+                    if let Some(origin) = app.try_state::<MainOrigin>() {
+                        if let Ok(mut g) = origin.0.lock() {
+                            *g = Some(spawned.url.clone());
+                        }
                     }
                     if let Some(base) = app.try_state::<WidgetBase>() {
                         if let Ok(mut b) = base.0.lock() {
@@ -1220,6 +1406,80 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(al.is_enabled().unwrap_or(enabled))
 }
 
+/// Checks the signed update manifest configured in tauri.conf.json. Returns the advertised version
+/// and release notes, or null when the app is up to date. Only our signed manifest is trusted.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<serde_json::Value>, String> {
+    let updater = app
+        .updater_builder()
+        .timeout(Duration::from_secs(15))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| serde_json::json!({ "version": u.version, "body": u.body })))
+}
+
+/// Downloads, verifies and installs the pending update, retrying transient download errors.
+/// Emits `guire-update-progress` events ({event: "reset"|"progress", chunkLength, contentLength}).
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    let updater = app
+        .updater_builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .map_err(|e| e.to_string())?;
+    let update = match updater.check().await.map_err(|e| e.to_string())? {
+        Some(u) => u,
+        None => return Ok(()),
+    };
+    let mut last_error = String::new();
+    for attempt in 0..3u32 {
+        let _ = app.emit("guire-update-progress", serde_json::json!({ "event": "reset", "attempt": attempt }));
+        let app_events = app.clone();
+        let mut total: u64 = 0;
+        let result = update
+            .clone()
+            .restart_after_install(true)
+            .download_and_install(
+                move |chunk_length, content_length| {
+                    if let Some(len) = content_length {
+                        if len > 0 {
+                            total = len;
+                        }
+                    }
+                    let _ = app_events.emit(
+                        "guire-update-progress",
+                        serde_json::json!({
+                            "event": "progress",
+                            "chunkLength": chunk_length,
+                            "contentLength": if total > 0 { Some(total) } else { None },
+                        }),
+                    );
+                },
+                || {},
+            )
+            .await;
+        match result {
+            Ok(()) => return Ok(()),
+            Err(e) => {
+                last_error = e.to_string();
+                if attempt < 2 {
+                    let delay = if attempt == 0 { 800 } else { 2000 };
+                    let _ = app.emit("guire-update-progress", serde_json::json!({ "event": "retry", "attempt": attempt + 1 }));
+                    std::thread::sleep(Duration::from_millis(delay));
+                }
+            }
+        }
+    }
+    Err(last_error)
+}
+
+/// Relaunches the app after an update on platforms where the installer does not restart it.
+#[tauri::command]
+fn relaunch_app(app: AppHandle) {
+    app.restart();
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -1230,16 +1490,25 @@ pub fn run() {
             Some(vec!["--minimized"]),
         ))
         .plugin(tauri_plugin_shell::init())
-        .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Quitting(AtomicBool::new(false)))
         .setup(|app| {
             let handle = app.handle().clone();
+            app.manage(MainOrigin(Arc::new(Mutex::new(None))));
 
             // Bundled local engine: Node sidecar + Hono backend + SQLite in %LOCALAPPDATA%\Guire\data.
             // If it fails, the diagnostics page from apps/desktop/ui/index.html is shown.
             let window_url = match start_backend(&handle) {
                 Ok((url, state)) => {
+                    // IPC permissions are bound to this exact origin (nonce-verified sidecar) before the window exists.
+                    if let Err(e) = grant_remote_capability(&handle, &url) {
+                        eprintln!("[Güire] could not grant the local UI permissions: {e}");
+                    }
+                    if let Some(origin) = app.try_state::<MainOrigin>() {
+                        if let Ok(mut g) = origin.0.lock() {
+                            *g = Some(url.clone());
+                        }
+                    }
                     app.manage(state);
                     app.manage(WidgetBase(Mutex::new(Some(url.clone()))));
                     WebviewUrl::External(url.parse().unwrap())
@@ -1254,6 +1523,7 @@ pub fn run() {
             };
 
             // Main window: created hidden and shown from the tray
+            let nav_origin = app.state::<MainOrigin>().inner().clone();
             let win = WebviewWindowBuilder::new(app, "main", window_url)
             .title("Güire")
             .icon(app.default_window_icon().unwrap().clone())?
@@ -1262,8 +1532,11 @@ pub fn run() {
             .decorations(false)
             .center()
             .visible(false)
-            // The main window may navigate to its local origin and Steam's OpenID login pages only.
-            .on_navigation(main_navigation_allowed)
+            // The main window may navigate to its own local origin and Steam's OpenID login pages only.
+            .on_navigation(move |url| {
+                let allowed = nav_origin.0.lock().ok().and_then(|g| g.clone());
+                main_navigation_allowed(url, allowed.as_deref())
+            })
             .build()?;
 
             let win_close = win.clone();
@@ -1520,7 +1793,10 @@ pub fn run() {
             open_data_folder,
             set_widget_logged_in,
             get_autostart,
-            set_autostart
+            set_autostart,
+            update_check,
+            update_install,
+            relaunch_app
         ])
         .build(tauri::generate_context!())
         .expect("failed to run Güire")

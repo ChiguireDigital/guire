@@ -192,7 +192,7 @@
   .ss-row b { color:var(--text); font-weight:600; }
   .ss-meta { display:flex; gap:6px; align-items:center; font-family:var(--font-mono); font-size:9.5px; color:var(--faint); margin-top:4px; letter-spacing:.03em; }
   .ss-bar { height:3px; border-radius:3px; background:rgba(243,234,226,.08); margin-top:9px; overflow:hidden; }
-  .ss-bar i { display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg, var(--wine), var(--ember-2)); transition:width .35s var(--ease); }
+  .ss-bar i { width:0; display:block; height:100%; border-radius:inherit; background:linear-gradient(90deg, var(--wine), var(--ember-2)); transition:width .35s var(--ease); }
   .ss-foot { display:flex; justify-content:space-between; gap:6px; margin-top:6px; font-family:var(--font-mono); font-size:9px; color:var(--faint); white-space:nowrap; }
   .live-dot { width:6px; height:6px; border-radius:50%; background:var(--green); box-shadow:0 0 0 3px rgba(123,201,160,.14); flex-shrink:0; }
   .side-user { display:flex; align-items:center; gap:9px; padding:13px 6px 0; }
@@ -624,7 +624,7 @@
       <div class="side-status">
         <div class="ss-row"><span class="live-dot"></span><span>Worker <b>guire-cloud</b></span></div>
         <div class="ss-meta"><span>v__WORKER_VERSION__</span><span>·</span><span>Workers Paid</span></div>
-        <div class="ss-bar"><i id="sideUsageFill" style="width:0%"></i></div>
+        <div class="ss-bar"><i id="sideUsageFill"></i></div>
         <div class="ss-foot"><span id="sideUsageText">—</span><span id="sideReset">30 días UTC</span></div>
       </div>
       <div class="side-user">

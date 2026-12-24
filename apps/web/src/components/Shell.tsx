@@ -14,6 +14,7 @@ import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../u
 import { api } from '../api';
 import { APP_VERSION, RELEASES_URL } from '../version';
 import { openExternal } from '../external';
+import { hasOpenModal } from './Modal';
 
 const NAV_MAIN = [
   { to: '/', key: 'nav.home', icon: Home, end: true },
@@ -43,7 +44,7 @@ function crumbKey(pathname: string): string {
 
 export default function Shell() {
   const { me, toast } = useApp();
-  const { t } = useI18n();
+  const { t, tp } = useI18n();
   const tRef = useRef(t);
   tRef.current = t;
   const location = useLocation();
@@ -52,8 +53,14 @@ export default function Shell() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [unreadChallenges, setUnreadChallenges] = useState(0);
+  const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1024px)').matches);
   const lastUnreadRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const menuBtnRef = useRef<HTMLButtonElement>(null);
+  const sidebarRef = useRef<HTMLElement>(null);
+  const menuWasOpenRef = useRef(false);
+  const menuOpenRef = useRef(false);
+  menuOpenRef.current = menuOpen;
   const user = me.user;
   const crumb = t(crumbKey(location.pathname));
   const vitrine: any[] = me.vitrine || [];
@@ -65,15 +72,45 @@ export default function Shell() {
   }, [location.pathname]);
 
   useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1024px)');
+    const onChange = () => {
+      setIsMobile(mq.matches);
+      if (!mq.matches) setMenuOpen(false);
+    };
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  useEffect(() => {
     document.body.style.overflow = menuOpen ? 'hidden' : '';
+    if (menuOpen) {
+      menuWasOpenRef.current = true;
+      // Move focus to the first nav link when the mobile drawer opens.
+      const t = window.setTimeout(() => {
+        const first = sidebarRef.current?.querySelector<HTMLElement>('.side-nav a[href], .side-nav button:not([disabled])');
+        first?.focus();
+      }, 0);
+      return () => { window.clearTimeout(t); document.body.style.overflow = ''; };
+    }
+    if (menuWasOpenRef.current) {
+      menuWasOpenRef.current = false;
+      // Escape or closing the drawer returns focus to the menu button that opened it.
+      if (isMobile) menuBtnRef.current?.focus();
+    }
     return () => { document.body.style.overflow = ''; };
-  }, [menuOpen]);
+  }, [menuOpen, isMobile]);
 
   // Challenge notifications: badge in the sidebar/top bar + toast when new challenges or replies arrive.
   useEffect(() => {
     let alive = true;
+    let inFlight = false;
+    let abort: AbortController | null = null;
+    let lastFp = '';
     function applyUnread(d: any, notify: boolean, broadcast: boolean) {
       if (!alive || !d) return;
+      const fp = JSON.stringify(d?.unread || null);
+      if (fp === lastFp) return; // unchanged payload: no state update, no event, no re-render
+      lastFp = fp;
       const total = Number(d?.unread?.total || 0);
       setUnreadChallenges(total);
       if (broadcast) window.dispatchEvent(new CustomEvent('guire:challenges', { detail: d }));
@@ -85,11 +122,15 @@ export default function Shell() {
       lastUnreadRef.current = total;
     }
     async function poll(notify: boolean) {
+      if (inFlight) return;
+      inFlight = true;
+      abort = new AbortController();
       try {
-        const r = await fetch('/api/challenges/summary', { cache: 'no-store' });
+        const r = await fetch('/api/challenges/summary', { cache: 'no-store', signal: abort.signal });
         if (!r.ok) return;
         applyUnread(await r.json(), notify, true);
-      } catch { /* offline or signed out */ }
+      } catch { /* offline or signed out (or aborted) */ }
+      finally { inFlight = false; }
     }
     // Home's live snapshot already carries the unread counts; reuse it for instant badges/toast.
     const onLiveData = (e: Event) => applyUnread((e as CustomEvent).detail, true, false);
@@ -105,6 +146,7 @@ export default function Shell() {
     return () => {
       alive = false;
       window.clearInterval(id);
+      try { abort?.abort(); } catch { /* noop */ }
       window.removeEventListener('guire:challenges-data', onLiveData);
       window.removeEventListener('guire:challenges-refresh', onRefresh);
       document.removeEventListener('visibilitychange', onWake);
@@ -132,9 +174,14 @@ export default function Shell() {
   useEffect(() => {
     let alive = true;
     let lastKey = '';
+    let inFlight = false;
+    let abort: AbortController | null = null;
     async function poll() {
+      if (inFlight) return; // never overlap 4 s polls when a response is slow
+      inFlight = true;
+      abort = new AbortController();
       try {
-        const r = await fetch('/api/local/now-playing');
+        const r = await fetch('/api/local/now-playing', { cache: 'no-store', signal: abort.signal });
         if (!r.ok) return;
         const d = await r.json();
         if (!alive) return;
@@ -144,7 +191,8 @@ export default function Shell() {
           lastKey = key;
           window.dispatchEvent(new CustomEvent('guire:game-state', { detail: { playing: !!game, game } }));
         }
-      } catch { /* no game or no local engine */ }
+      } catch { /* no game or no local engine (or aborted) */ }
+      finally { inFlight = false; }
     }
     poll();
     const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(); }, 4000);
@@ -153,6 +201,7 @@ export default function Shell() {
     return () => {
       alive = false;
       window.clearInterval(id);
+      try { abort?.abort(); } catch { /* noop */ }
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, []);
@@ -161,7 +210,7 @@ export default function Shell() {
     function onKey(e: KeyboardEvent) {
       const el = e.target as HTMLElement | null;
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
-      if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !hasOpenModal() && !menuOpenRef.current) {
         e.preventDefault();
         searchRef.current?.focus();
         searchRef.current?.select();
@@ -180,13 +229,20 @@ export default function Shell() {
 
   const ageYears = me.steamAgeYears ? Math.floor(me.steamAgeYears) : 0;
   const ageLabel = ageYears > 0
-    ? (ageYears === 1 ? t('shell.steamYearOne', { n: ageYears }) : t('shell.steamYears', { n: ageYears }))
+    ? tp('shell.steamYears', ageYears, { n: ageYears })
     : t('shell.steamAccount');
 
   return (
     <div className="app-shell">
       {menuOpen && <div className="side-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label={t('shell.sidebarAria')}>
+      <aside
+        ref={sidebarRef}
+        id="app-sidebar"
+        className={`sidebar ${menuOpen ? 'open' : ''}`}
+        aria-label={t('shell.sidebarAria')}
+        {...(menuOpen ? { role: 'dialog', 'aria-modal': true } : {})}
+        {...((isMobile && !menuOpen) ? { inert: true as any } : {})}
+      >
         <button className="icon-btn side-close" onClick={() => setMenuOpen(false)} aria-label={t('shell.closeMenu')}><X size={17} /></button>
         <Link to="/" className="side-logo" onClick={() => setMenuOpen(false)}>
           <Logo size={36} withText />
@@ -198,7 +254,7 @@ export default function Shell() {
             <NavLink key={item.to} to={item.to} end={item.end as any} onClick={() => setMenuOpen(false)} className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
               <item.icon size={16} />
               <span>{t(item.key)}</span>
-              {item.to === '/retos' && unreadChallenges > 0 && <span className="nav-badge" aria-label={t('challenges.unreadAria', { n: unreadChallenges })}>{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
+              {item.to === '/retos' && unreadChallenges > 0 && <span className="nav-badge" aria-label={tp('challenges.unreadAria', unreadChallenges)}>{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
             </NavLink>
           ))}
           <div className="nav-label">{t('nav.collection')}</div>
@@ -258,7 +314,7 @@ export default function Shell() {
       <main className="main">
         <header className="topbar" data-tauri-drag-region="">
           <div className="tb-left" data-tauri-drag-region="">
-            <button className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={t('shell.openMenu')} aria-expanded={menuOpen}>
+            <button ref={menuBtnRef} className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={t('shell.openMenu')} aria-expanded={menuOpen} aria-controls="app-sidebar">
               <Menu size={17} />
             </button>
             <div className="tb-crumb">
@@ -276,8 +332,8 @@ export default function Shell() {
             <Link
               to="/retos"
               className={`icon-btn tb-notif ${unreadChallenges > 0 ? 'has-unread' : ''}`}
-              aria-label={unreadChallenges > 0 ? t('challenges.notificationsNewAria', { n: unreadChallenges }) : t('challenges.notificationsAria')}
-              title={unreadChallenges > 0 ? t('challenges.notificationsNewAria', { n: unreadChallenges }) : t('challenges.notificationsAria')}
+              aria-label={unreadChallenges > 0 ? tp('challenges.notificationsNewAria', unreadChallenges) : t('challenges.notificationsAria')}
+              title={unreadChallenges > 0 ? tp('challenges.notificationsNewAria', unreadChallenges) : t('challenges.notificationsAria')}
             >
               <Bell size={16} />
               {unreadChallenges > 0 && <span className="tb-notif-badge">{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}

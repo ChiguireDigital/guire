@@ -1,11 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertCircle, Check, FileUp, Loader2, RotateCcw, X } from 'lucide-react';
 import { api } from '../api';
+import { errorText } from '../errors';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { Loader } from './Bits';
+import Modal from './Modal';
 
 type PreviewRow = {
   index: number;
@@ -32,7 +34,7 @@ type Preview = {
 const MAX_FILE_CHARS = 1_500_000;
 
 export default function ImportModal({ onClose, onImported }: { onClose: () => void; onImported?: (res: any) => void }) {
-  const { t, lang } = useI18n();
+  const { t, tp, lang } = useI18n();
   const { toast } = useApp();
   const navigate = useNavigate();
   const [fileName, setFileName] = useState('');
@@ -41,12 +43,6 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<any>(null);
   const inputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) { if (e.key === 'Escape' && !busy) onClose(); }
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, busy]);
 
   async function pick(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -67,7 +63,7 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
       const res = await api('/api/import/preview', { method: 'POST', body: { kind: 'auto', content, lang } });
       setPreview(res);
     } catch (err: any) {
-      setError(err?.message || t('import.errorRead'));
+      setError(errorText(err, t, 'import.errorRead'));
     } finally {
       setBusy(null);
     }
@@ -86,7 +82,7 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
       onImported?.(res);
       toast(t('import.doneTitle'), 'ok');
     } catch (err: any) {
-      setError(err?.message || t('common.error'));
+      setError(errorText(err, t, 'common.error'));
     } finally {
       setBusy(null);
     }
@@ -118,12 +114,17 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
   const applyLabel = !preview || (toImport === 0 && goalsToImport === 0)
     ? t('import.applyNone')
     : goalsToImport > 0
-      ? t('import.applyGoals', { n: toImport, g: goalsToImport })
-      : t('import.apply', { n: toImport });
+      ? tp('import.applyGoals', toImport, { n: toImport, g: goalsToImport })
+      : tp('import.apply', toImport, { n: toImport });
 
   return (
-    <div className="overlay" onClick={() => { if (!busy) onClose(); }}>
-      <div className="modal import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title" onClick={(e) => e.stopPropagation()}>
+    <Modal
+      className="import-modal"
+      labelledBy="import-title"
+      onClose={busy ? undefined : onClose}
+      closeOnOverlay={!busy}
+      closeOnEscape={!busy}
+    >
         <button type="button" className="icon-btn modal-close" onClick={onClose} disabled={!!busy} aria-label={t('common.close')}><X size={17} /></button>
 
         {done ? (
@@ -132,8 +133,9 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
             <div className="kicker gold">{t('import.doneTitle')}</div>
             <h2 id="import-title" className="modal-title">{t('import.doneTitle')}</h2>
             <p className="modal-lead">{t('import.doneText', { imported: done.imported, created: done.created, updated: done.updated })}</p>
-            {done.goalsCreated > 0 && <p className="import-goals-line">{t('import.goalsSummary', { n: done.goalsCreated })}</p>}
-            {done.errors?.length > 0 && <div className="alert warn"><AlertCircle size={14} /><span>{t('import.doneErrors', { n: done.errors.length })}</span></div>}
+            {done.goalsCreated > 0 && <p className="import-goals-line">{tp('import.goalsSummary', done.goalsCreated)}</p>}
+            {done.backup && <p className="fineprint">{t('import.backupCreated', { name: done.backup })}</p>}
+            {done.errors?.length > 0 && <div className="alert warn" role="status"><AlertCircle size={14} aria-hidden="true" /><span>{tp('import.doneErrors', done.errors.length)}</span></div>}
             <button type="button" className="btn btn-accent btn-block" onClick={onClose} style={{ marginTop: 16 }}>{t('import.close')}</button>
           </div>
         ) : (
@@ -151,7 +153,7 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
               <span className="import-file-hint">{fileName || t('import.fileHint')}</span>
             </div>
 
-            {error && <div className="alert err" style={{ marginTop: 12 }}><AlertCircle size={14} /><span>{error}</span></div>}
+            {error && <div className="alert err" role="alert" style={{ marginTop: 12 }}><AlertCircle size={14} aria-hidden="true" /><span>{error}</span></div>}
 
             {busy === 'read' && !preview && (
               <div className="import-loading"><Loader text={t('import.analyzing')} /></div>
@@ -169,7 +171,7 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
                     <span className="tag">{t('import.typeHint', { kind: preview.format === 'guire-backup' ? t('import.kindBackup') : preview.format === 'guire-csv' ? t('import.kindCsv') : preview.format === 'json' ? t('import.kindJson') : t('import.kindCsv') })}</span>
                     <span className="import-summary-text">{t('import.summary', { create: preview.summary.create, update: preview.summary.update, skip: preview.summary.skip })}</span>
                   </div>
-                  {goalsToImport > 0 && <div className="import-goals-line">{t('import.goalsSummary', { n: goalsToImport })}</div>}
+                  {goalsToImport > 0 && <div className="import-goals-line">{tp('import.goalsSummary', goalsToImport)}</div>}
                   {showLegacyReviewNote && (
                     <div className="alert warn import-legacy-review" role="alert">
                       <AlertCircle size={14} />
@@ -220,7 +222,6 @@ export default function ImportModal({ onClose, onImported }: { onClose: () => vo
             </div>
           </>
         )}
-      </div>
-    </div>
+    </Modal>
   );
 }

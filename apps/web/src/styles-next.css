@@ -9,7 +9,7 @@
   appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
   height: 25px; padding: 0 9px; border: 1px solid var(--line-2); border-radius: 5px;
   background: var(--shell, #0E0709); color: var(--muted); font-family: var(--font-mono);
-  font-size: 9.5px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
+  font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase;
   cursor: pointer; white-space: nowrap;
   transition: border-color .15s ease, color .15s ease, background .15s ease;
 }
@@ -31,3 +31,36 @@
 .error-fallback.is-compact { min-height: 46vh; padding: 18px 0; }
 .error-fallback .error-panel { width: 100%; max-width: 560px; }
 .error-fallback .empty-action { margin-top: 10px; }
+
+
+/* Tanda 5-6: accessible dialogs, backups, time zone, map fullscreen close (issues #8, #12, #39) */
+.timezone-row { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.confirm-modal { max-width: 460px; }
+.confirm-head { display: flex; align-items: center; gap: 10px; padding-right: 26px; }
+.confirm-ic { width: 34px; height: 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: rgba(224,108,117,.14); border: 1px solid rgba(224,108,117,.4); color: #F3B7BE; flex-shrink: 0; }
+.confirm-type { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; font-size: 12px; color: var(--muted); }
+.confirm-type input { height: 36px; border-radius: 9px; border: 1px solid var(--line-2); background: var(--shell, #0E0709); padding: 0 10px; font-size: 13px; }
+.confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; flex-wrap: wrap; }
+.backups-block { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 8px; }
+.backups-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.backups-head b { display: block; font-size: 13px; }
+.backups-list { list-style: none; display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow: auto; margin: 0; padding: 0; }
+.backup-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid rgba(243,234,226,.06); font-size: 11.5px; }
+.backup-name { flex: 1; min-width: 0; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-panel.is-fullscreen .map-head { padding-right: 52px; }
+.map-close-float { position: absolute; top: 12px; right: 14px; z-index: 620; background: var(--surface, #130A0D); border: 1px solid var(--line-gold, rgba(217,179,108,.45)); }
+
+/* Tanda 6: touch targets, pagination and large-list rendering (issues #19, #24) */
+.near-dots { gap: 2px; }
+.near-dot { width: 24px; height: 24px; border-radius: 0; background: transparent; display: inline-flex; align-items: center; justify-content: center; padding: 0; }
+.near-dot::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #cbd5e14d; transition: all .2s; }
+.near-dot:hover { background: transparent; }
+.near-dot:hover::before { background: #cbd5e199; }
+.near-dot.on { width: 24px; border-radius: 0; background: transparent; box-shadow: none; }
+.near-dot.on::before { width: 18px; border-radius: 4px; background: #67e8f9; box-shadow: 0 0 8px #22d3ee99; }
+.icon-clear { min-width: 24px; min-height: 24px; align-items: center; justify-content: center; flex-shrink: 0; }
+.load-more-row { display: flex; justify-content: center; padding: 14px 0 4px; }
+.gcell, .roster-item, .cmp-item, .year-game { content-visibility: auto; contain-intrinsic-size: auto 120px; }
+
+.map-panel.is-fullscreen .map-fs-hint { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 2; max-width: 56%; text-align: center; pointer-events: none; }
+@media (max-width: 760px) { .map-panel.is-fullscreen .map-fs-hint { display: none; } }
