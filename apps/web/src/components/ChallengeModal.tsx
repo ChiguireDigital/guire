@@ -20,6 +20,11 @@ export function challengeErrorText(e: any, t: (key: string, vars?: Record<string
   if (code === 'not_friends' || /not your friend/i.test(both)) return t('challenges.errNotFriend');
   if (code === 'cloud_unlinked' || /cloud account not linked/i.test(both)) return t('challenges.errCloud');
   if (code === 'challenge_not_found') return t('challenges.errNotFound');
+  if (code === 'challenge_closed' || /no longer open/i.test(both)) return t('challenges.errClosed');
+  if (code === 'trophy_not_earned' || /trophy is not unlocked/i.test(both)) return t('challenges.errTrophyNotEarned');
+  if (code === 'trophy_private' || /details are private/i.test(both)) return t('challenges.errTrophyPrivate');
+  if (code === 'trophy_unavailable' || /could not verify achievements/i.test(both)) return t('challenges.errTrophyUnavailable');
+  if (code === 'verify_unavailable' || /verification is unavailable/i.test(both)) return t('challenges.errVerifyUnavailable');
   if (code === 'screenshot_too_large' || /screenshot too large/i.test(both)) return t('challenges.errShotLarge');
   if (/friend not found|friend_not_found/i.test(both)) return t('challenges.errNoFriend');
   return errorText(e, t, 'common.error');

@@ -25,6 +25,7 @@ export default function ChallengesPage() {
   const [trophyTarget, setTrophyTarget] = useState<any>(null);
   const [cancelTarget, setCancelTarget] = useState<any>(null);
   const [canceling, setCanceling] = useState(false);
+  const [verifyingId, setVerifyingId] = useState<number | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const markingRef = useRef(false);
 
@@ -98,13 +99,28 @@ export default function ChallengesPage() {
     }
   }
 
+  async function verifyChallenge(c: any) {
+    if (verifyingId != null) return;
+    setVerifyingId(Number(c.id));
+    try {
+      await api(`/api/challenges/${c.id}/verify`, { method: 'POST' });
+      toast(t('challenges.verifiedToast'), 'ok');
+      load({ fresh: true });
+      window.dispatchEvent(new CustomEvent('guire:challenges-refresh'));
+    } catch (e: any) {
+      toast(challengeErrorText(e, t), 'err');
+    } finally {
+      setVerifyingId(null);
+    }
+  }
+
   if (err && !data) return <div className="panel"><Empty icon={<Swords size={20} />} title={t('challenges.errorTitle')} text={err} action={<button className="btn btn-ghost btn-sm" onClick={() => load({ fresh: true, spinner: true })}>{t('common.retry')}</button>} /></div>;
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
   const incoming: any[] = data.incoming || [];
   const outgoing: any[] = data.outgoing || [];
-  const incomingOpen = incoming.filter((c) => c.status !== 'completed').length;
-  const outgoingOpen = outgoing.filter((c) => c.status !== 'completed').length;
+  const incomingOpen = incoming.filter((c) => c.status === 'open').length;
+  const outgoingOpen = outgoing.filter((c) => c.status === 'open').length;
   const completedCount = [...incoming, ...outgoing].filter((c) => c.status === 'completed').length;
 
   return (
@@ -165,7 +181,14 @@ export default function ChallengesPage() {
               ) : (
                 <div className="ch-list">
                   {incoming.map((c) => (
-                    <ChallengeCard key={c.id} c={c} onReply={() => setReplyTarget(c)} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} />
+                    <ChallengeCard
+                      key={c.id} c={c}
+                      onReply={c.status !== 'declined' ? () => setReplyTarget(c) : undefined}
+                      onVerify={c.status === 'open' ? () => { void verifyChallenge(c); } : undefined}
+                      verifying={verifyingId === Number(c.id)}
+                      onTrophy={() => setTrophyTarget(c)}
+                      onShot={setLightbox}
+                    />
                   ))}
                 </div>
               )}
@@ -184,7 +207,7 @@ export default function ChallengesPage() {
               ) : (
                 <div className="ch-list">
                   {outgoing.map((c) => (
-                    <ChallengeCard key={c.id} c={c} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} onCancel={c.status !== 'completed' ? () => setCancelTarget(c) : undefined} />
+                    <ChallengeCard key={c.id} c={c} onTrophy={() => setTrophyTarget(c)} onShot={setLightbox} onCancel={c.status === 'open' ? () => setCancelTarget(c) : undefined} />
                   ))}
                 </div>
               )}
@@ -240,10 +263,12 @@ function ShotLightbox({ src, alt, onClose }: { src: string; alt: string; onClose
   );
 }
 
-function ChallengeCard({ c, onReply, onCancel, onTrophy, onShot }: {
+function ChallengeCard({ c, onReply, onCancel, onVerify, verifying, onTrophy, onShot }: {
   c: any;
   onReply?: () => void;
   onCancel?: () => void;
+  onVerify?: () => void;
+  verifying?: boolean;
   onTrophy: () => void;
   onShot: (v: { src: string; alt: string }) => void;
 }) {
@@ -252,18 +277,21 @@ function ChallengeCard({ c, onReply, onCancel, onTrophy, onShot }: {
   const otherName = incoming ? c.fromName : c.toName;
   const otherAvatar = incoming ? c.fromAvatar : c.toAvatar;
   const done = c.status === 'completed';
+  const declined = c.status === 'declined';
   const isPlatinum = c.targetType === 'platinum';
   const replies: any[] = c.replies || [];
 
   return (
-    <article className={`ch-card ${incoming ? 'is-incoming' : 'is-outgoing'} ${done ? 'is-done' : ''}`}>
+    <article className={`ch-card ${incoming ? 'is-incoming' : 'is-outgoing'} ${done ? 'is-done' : ''} ${declined ? 'is-declined' : ''}`}>
       <div className="ch-card-top">
         <Avatar name={otherName || '?'} url={otherAvatar} size={34} />
         <div className="ch-who">
           <div className="ch-dir">{incoming ? t('challenges.fromChallenged', { name: otherName || 'Steam friend' }) : t('challenges.youChallenged', { name: otherName || 'Steam friend' })}</div>
           <div className="ch-when" title={c.createdAt ? fmtDate(c.createdAt) : ''}>{c.createdAt ? timeAgo(c.createdAt, t) : ''}</div>
         </div>
-        <span className={`tag ${done ? 'ch-done' : 'gold'}`}>{done ? <><Check size={11} /> {t('challenges.completed')}</> : t('challenges.statusOpen')}</span>
+        <span className={`tag ${done ? 'ch-done' : declined ? 'ch-declined' : 'gold'}`}>
+          {done ? <><Check size={11} /> {t('challenges.completed')}</> : declined ? t('challenges.statusDeclined') : t('challenges.statusOpen')}
+        </span>
       </div>
 
       <div className="ch-game">
@@ -315,19 +343,28 @@ function ChallengeCard({ c, onReply, onCancel, onTrophy, onShot }: {
         </div>
       )}
 
-      {(onReply || onCancel) && (
-        <div className="ch-actions">
-          {onReply && (
-            <button type="button" className="btn btn-accent btn-sm" onClick={onReply}>
-              <Camera size={13} /> {done ? t('challenges.replyAgain') : t('challenges.replyWithScreenshot')}
-            </button>
-          )}
-          {onCancel && (
-            <button type="button" className="btn btn-ghost btn-sm ch-cancel" onClick={onCancel}>
-              <Trash2 size={12} /> {t('challenges.cancel')}
-            </button>
-          )}
-        </div>
+      {(onReply || onCancel || onVerify) && (
+        <>
+          {onVerify && <p className="ch-verify-hint">{t('challenges.verifyHint')}</p>}
+          <div className="ch-actions">
+            {onVerify && (
+              <button type="button" className="btn btn-accent btn-sm ch-verify" onClick={onVerify} disabled={!!verifying}>
+                {verifying ? <Loader2 size={13} className="spin" /> : <Trophy size={13} />}
+                {verifying ? t('challenges.verifying') : t('challenges.verify')}
+              </button>
+            )}
+            {onReply && (
+              <button type="button" className={`btn ${onVerify ? 'btn-ghost' : 'btn-accent'} btn-sm`} onClick={onReply} disabled={!!verifying}>
+                <Camera size={13} /> {done ? t('challenges.replyAgain') : t('challenges.replyWithScreenshot')}
+              </button>
+            )}
+            {onCancel && (
+              <button type="button" className="btn btn-ghost btn-sm ch-cancel" onClick={onCancel}>
+                <Trash2 size={12} /> {t('challenges.cancel')}
+              </button>
+            )}
+          </div>
+        </>
       )}
     </article>
   );
@@ -442,10 +479,12 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
   const [message, setMessage] = useState('');
   const [screenshot, setScreenshot] = useState<string | null>(null);
   const [busyShot, setBusyShot] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [actionBusy, setActionBusy] = useState<'reply' | 'decline' | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const isPlatinum = challenge.targetType === 'platinum';
+  const canDecline = challenge.direction === 'incoming' && challenge.status === 'open';
+  const sending = actionBusy !== null;
 
   async function onFile(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -461,19 +500,20 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
     } finally { setBusyShot(false); }
   }
 
-  async function submit() {
-    if (!message.trim() && !screenshot) { setErr(t('challenges.errEmpty')); return; }
-    setSending(true); setErr(null);
+  async function submit(action: 'reply' | 'decline' = 'reply') {
+    if (actionBusy) return;
+    if (action !== 'decline' && !message.trim() && !screenshot) { setErr(t('challenges.errEmpty')); return; }
+    setActionBusy(action); setErr(null);
     try {
       await api(`/api/challenges/${challenge.id}/replies`, {
         method: 'POST',
-        body: { message: message.trim(), screenshot: screenshot || undefined },
+        body: { message: message.trim(), screenshot: screenshot || undefined, action },
       });
-      toast(t('challenges.replySavedToast'), 'ok');
+      toast(action === 'decline' ? t('challenges.declinedToast') : t('challenges.replySavedToast'), 'ok');
       onDone();
     } catch (e: any) {
       setErr(challengeErrorText(e, t));
-    } finally { setSending(false); }
+    } finally { setActionBusy(null); }
   }
 
   return (
@@ -510,12 +550,18 @@ function ReplyModal({ challenge, onClose, onDone }: { challenge: any; onClose: (
           </button>
         )}
 
+        {canDecline && <p className="ch-decline-note">{t('challenges.declineHint')}</p>}
         {err && <div className="alert err" role="alert" style={{ marginTop: 10 }}>{err}</div>}
         <div className="panel-actions ch-modal-actions">
-          <button type="button" className="btn btn-accent" onClick={submit} disabled={sending || busyShot}>
-            {sending ? <Loader2 size={14} className="spin" /> : <Send size={13} />} {sending ? t('challenges.sending') : t('challenges.replySend')}
+          <button type="button" className="btn btn-accent" onClick={() => { void submit('reply'); }} disabled={sending || busyShot}>
+            {actionBusy === 'reply' ? <Loader2 size={14} className="spin" /> : <Send size={13} />} {actionBusy === 'reply' ? t('challenges.sending') : t('challenges.replySend')}
           </button>
-          <button type="button" className="btn btn-ghost" onClick={onClose}>{t('common.cancel')}</button>
+          {canDecline && (
+            <button type="button" className="btn btn-ghost ch-decline-btn" onClick={() => { void submit('decline'); }} disabled={sending || busyShot}>
+              {actionBusy === 'decline' ? <Loader2 size={14} className="spin" /> : <X size={13} />} {t('challenges.declineAction')}
+            </button>
+          )}
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={sending}>{t('common.cancel')}</button>
         </div>
     </Modal>
   );

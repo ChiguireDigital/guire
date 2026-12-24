@@ -227,6 +227,59 @@ function demoOwnReview(appid: number): { rating: number; text: string; updatedAt
   return store[String(appid)] || null;
 }
 
+function demoLikeKey(kind: string, targetId: string, reviewSteamid: string): string {
+  return `${kind}|${targetId}|${reviewSteamid}`;
+}
+
+/** Deterministic demo likes: 0-2 demo friends plus the signed-in demo user's own toggle. */
+function demoLikesInfo(user: any, kind: string, targetId: string, reviewSteamid: string) {
+  const userId = Number(user.id);
+  const me = selfRow(user);
+  const key = demoLikeKey(kind, targetId, reviewSteamid);
+  const state = cacheGet('demolikes:v1', LONG_CACHE) || {};
+  const h = hashString(key);
+  const friends = friendRows(userId);
+  const seedCount = friends.length ? (h % 3) : 0;
+  const likers: any[] = [];
+  const seen = new Set<string>();
+  for (let i = 0; i < seedCount && friends.length; i++) {
+    const fr = friends[(h + i * 5 + 1) % friends.length];
+    const id = String(fr.friend_steamid);
+    if (seen.has(id)) continue;
+    seen.add(id);
+    likers.push({ steamid: id, name: fr.persona_name || 'Steam friend', avatarUrl: fr.avatar_url || null, isMe: false });
+  }
+  const likedByMe = state[key] === true;
+  if (likedByMe && !seen.has(me.friend_steamid)) {
+    likers.unshift({ steamid: me.friend_steamid, name: me.persona_name, avatarUrl: me.avatar_url || null, isMe: true });
+  }
+  return { count: likers.length, likedByMe, likers };
+}
+
+export function getDemoReviewLikes(user: any, target: { kind: string; targetId: string; steamid: string }) {
+  return demoLikesInfo(user, target.kind, target.targetId, target.steamid);
+}
+
+export function setDemoReviewLike(user: any, target: { kind: string; targetId: string; steamid: string }, liked: boolean) {
+  const key = demoLikeKey(target.kind, target.targetId, target.steamid);
+  const state = cacheGet('demolikes:v1', LONG_CACHE) || {};
+  if (liked) state[key] = true; else delete state[key];
+  cacheSet('demolikes:v1', state);
+  const info = demoLikesInfo(user, target.kind, target.targetId, target.steamid);
+  return { liked: info.likedByMe, count: info.count };
+}
+
+function withDemoReviewLikes(user: any, items: any[], kind: 'steam' | 'gameKey', targetId: string): any[] {
+  return items.map((it) => {
+    const info = demoLikesInfo(user, kind, targetId, String(it.steamid));
+    return {
+      ...it, kind,
+      key: kind === 'steam' ? `s:${targetId}:${it.steamid}` : `g:${targetId}:${it.steamid}`,
+      likeCount: info.count, likedByMe: info.likedByMe,
+    };
+  });
+}
+
 function buildDemoReviews(user: any, appid: number) {
   const userId = Number(user.id);
   const me = selfRow(user);
@@ -254,7 +307,7 @@ function buildDemoReviews(user: any, appid: number) {
       });
     }
   }
-  return summarizeReviews(items, me.friend_steamid);
+  return summarizeReviews(withDemoReviewLikes(user, items, 'steam', String(appid)), me.friend_steamid);
 }
 
 function summarizeReviews(items: any[], mySteamId: string) {
@@ -276,19 +329,38 @@ export function decorateCloudReviews(user: any, data: any) {
   const rows = Array.isArray(data?.reviews) ? data.reviews : [];
   const items = rows.map((r: any) => {
     const p = fmap.get(String(r.steamid));
+    const gameKey = r.gameKey || r.game_key || null;
+    const kind: 'steam' | 'gameKey' = (r.kind === 'gameKey' || gameKey) ? 'gameKey' : 'steam';
+    const appid = r.appid != null ? Number(r.appid) : null;
     return {
       steamid: String(r.steamid),
-      appid: r.appid != null ? Number(r.appid) : null,
-      gameKey: r.gameKey || r.game_key || null,
+      kind,
+      key: kind === 'gameKey' ? `g:${gameKey}:${r.steamid}` : `s:${appid}:${r.steamid}`,
+      appid,
+      gameKey,
       rating: Math.round(Number(r.rating || 0) * 10) / 10,
       text: String(r.text || ''),
       name: p?.persona_name || r.authorName || 'Steam user',
       avatarUrl: p?.avatar_url || r.avatarUrl || null,
       updatedAt: Number(r.updatedAt || r.updated_at || 0),
       isMe: String(r.steamid) === String(me.friend_steamid),
+      likeCount: Math.max(0, Math.trunc(Number(r.likeCount || 0))),
+      likedByMe: r.likedByMe === true,
     };
   });
-  return summarizeReviews(items, me.friend_steamid);
+  const out: any = summarizeReviews(items, me.friend_steamid);
+  if (data && data.scope === 'general') {
+    out.scope = 'general';
+    if (data.summary) {
+      out.summary = {
+        count: Math.max(0, Math.trunc(Number(data.summary.count || 0))),
+        average: Number(data.summary.average || 0),
+      };
+    }
+    out.hasMore = !!data.hasMore;
+    out.nextBefore = data.nextBefore ?? null;
+  }
+  return out;
 }
 
 export function getDemoReviews(user: any, appid: number) {
@@ -354,7 +426,7 @@ function buildDemoCatalogReviews(user: any, gameKey: string) {
       });
     }
   }
-  return summarizeReviews(items, me.friend_steamid);
+  return summarizeReviews(withDemoReviewLikes(user, items, 'gameKey', String(gameKey)), me.friend_steamid);
 }
 
 export function getDemoCatalogReviews(user: any, gameKey: string) {
@@ -711,28 +783,57 @@ export function createDemoChallenge(user: any, payload: any): { ok: boolean; id?
   return { ok: true, id };
 }
 
-export function replyDemoChallenge(user: any, challengeId: number, payload: any): { ok: boolean; id?: number; error?: string } {
+export function replyDemoChallenge(user: any, challengeId: number, payload: any): { ok: boolean; id?: number; error?: string; code?: string; status?: string } {
   const state = demoChallengesState(user);
   const me = selfRow(user);
   const c = state.items.find((x: any) => Number(x.id) === Number(challengeId));
-  if (!c) return { ok: false, error: 'Challenge not found' };
+  if (!c) return { ok: false, error: 'Challenge not found', code: 'challenge_not_found' };
+  const action = payload.action == null ? 'reply' : String(payload.action);
+  if (action !== 'reply' && action !== 'decline') return { ok: false, error: 'Invalid action', code: 'invalid_input' };
+  if (action === 'decline') {
+    if (c.direction !== 'incoming') return { ok: false, error: 'Only the challenged friend can cancel this challenge', code: 'forbidden' };
+    if (c.status !== 'open') return { ok: false, error: 'Challenge is no longer open', code: 'challenge_closed' };
+  }
   const message = String(payload.message || '').trim().slice(0, 1000);
   const screenshot = typeof payload.screenshot === 'string' && payload.screenshot ? payload.screenshot : null;
-  if (screenshot && !/^data:image\/(?:jpeg|jpg|png|webp|svg\+xml);base64,/i.test(screenshot)) return { ok: false, error: 'Invalid screenshot' };
-  if (screenshot && screenshot.length > 1400000) return { ok: false, error: 'Screenshot too large' };
-  if (!message && !screenshot) return { ok: false, error: 'Write a message or attach a screenshot' };
+  if (screenshot && !/^data:image\/(?:jpeg|jpg|png|webp);base64,/i.test(screenshot)) return { ok: false, error: 'Invalid screenshot', code: 'invalid_input' };
+  if (screenshot && screenshot.length > 1400000) return { ok: false, error: 'Screenshot too large', code: 'screenshot_too_large' };
+  if (!message && !screenshot && action !== 'decline') return { ok: false, error: 'Write a message or attach a screenshot', code: 'invalid_input' };
   const id = (c.replies || []).reduce((m: number, r: any) => Math.max(m, Number(r.id || 0)), 0) + 1;
   (c.replies ||= []).push({
     id, fromSteamid: me.friend_steamid, fromName: me.persona_name, fromAvatar: me.avatar_url,
     message, screenshotDataUrl: screenshot, createdAt: nowSec(),
   });
-  if (c.direction === 'incoming') {
-    c.status = 'completed'; c.completedAt ||= nowSec(); c.seen = true;
+  if (action === 'decline') {
+    c.status = 'declined'; c.completedAt = null; c.seen = true;
+  } else if (c.direction === 'incoming') {
+    c.seen = true; // replying never completes a challenge by itself
   } else {
     c.seen = false;
   }
   saveDemoChallenges(state);
-  return { ok: true, id };
+  return { ok: true, id, status: action === 'decline' ? 'declined' : c.status };
+}
+
+export function verifyDemoChallenge(user: any, challengeId: number): { ok: boolean; error?: string; code?: string; status?: string; completedAt?: number | null } {
+  const state = demoChallengesState(user);
+  const c = state.items.find((x: any) => Number(x.id) === Number(challengeId) && x.direction === 'incoming');
+  if (!c) return { ok: false, error: 'Challenge not found', code: 'challenge_not_found' };
+  if (c.status === 'completed') return { ok: true, status: 'completed', completedAt: c.completedAt || null };
+  if (c.status !== 'open') return { ok: false, error: 'Challenge is no longer open', code: 'challenge_closed' };
+  const uid = Number(user.id);
+  let earned = false;
+  if (c.targetType === 'platinum') {
+    const st: any = get('SELECT total, earned FROM game_sync_state WHERE user_id = ? AND appid = ?', uid, Number(c.appid));
+    earned = !!(st && Number(st.total) > 0 && Number(st.earned) >= Number(st.total));
+  } else {
+    earned = !!get('SELECT 1 AS x FROM user_achievements WHERE user_id = ? AND appid = ? AND apiname = ?', uid, Number(c.appid), String(c.targetApiname || ''));
+  }
+  if (!earned) return { ok: false, error: 'That trophy is not unlocked on your Steam account yet', code: 'trophy_not_earned' };
+  const now = nowSec();
+  c.status = 'completed'; c.completedAt = now; c.seen = true;
+  saveDemoChallenges(state);
+  return { ok: true, status: 'completed', completedAt: now };
 }
 
 export function seenDemoChallenges(user: any, payload: any = {}) {
@@ -785,5 +886,5 @@ export function getDemoTradingCards(appid: number): { owned: number; total: numb
 
 // Cleanup helper used by tests / account deletion if ever needed.
 export function clearDemoSocial(): void {
-  run("DELETE FROM app_cache WHERE key IN ('demoreviews:v1','demochallenges:v1')");
+  run("DELETE FROM app_cache WHERE key IN ('demoreviews:v1','demochallenges:v1','demolikes:v1')");
 }

@@ -64,3 +64,137 @@
 
 .map-panel.is-fullscreen .map-fs-hint { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); margin: 0; z-index: 2; max-width: 56%; text-align: center; pointer-events: none; }
 @media (max-width: 760px) { .map-panel.is-fullscreen .map-fs-hint { display: none; } }
+
+
+/* =====================================================================
+   next: review likes, general reviews, per-tab review sorting, lists,
+   and challenge trophy verification / decline
+   ===================================================================== */
+
+/* Review scope buttons (Friends / General) + review likes */
+.review-scope-btns { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.review-scope-btn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center;
+  min-height: 28px; padding: 0 10px; border: 1px solid var(--line-2); border-radius: 6px;
+  background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 11px;
+  font-weight: 600; letter-spacing: .04em; text-transform: uppercase; cursor: pointer;
+  white-space: nowrap; transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.review-scope-btn:hover { color: var(--text); border-color: rgba(243, 234, 226, .3); }
+.review-scope-btn.on { color: var(--gold-2, #F0D49A); border-color: var(--line-gold, rgba(217, 179, 108, .45)); background: rgba(217, 179, 108, .1); }
+.review-scope-btn:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.review-card-foot { display: flex; align-items: center; justify-content: flex-end; margin-top: 10px; padding-top: 8px; border-top: 1px solid rgba(243, 234, 226, .06); }
+.review-list-error { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 12px; }
+.review-likes { display: inline-flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.rl-btn {
+  appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  min-height: 28px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px;
+  background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 11px;
+  font-weight: 600; letter-spacing: .03em; cursor: pointer; white-space: nowrap;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
+}
+.rl-btn:hover:not(:disabled) { color: var(--text); border-color: rgba(243, 234, 226, .3); }
+.rl-btn:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.rl-btn:disabled { opacity: .65; cursor: default; }
+.rl-toggle.on { color: var(--gold-2, #F0D49A); border-color: var(--line-gold, rgba(217, 179, 108, .45)); background: rgba(217, 179, 108, .1); }
+.rl-count { color: var(--text-2, #CCBAB1); }
+.review-likes.is-liked .rl-count { color: var(--gold-2, #F0D49A); border-color: rgba(217, 179, 108, .28); }
+.feed-likes { margin-top: 2px; }
+.pf-rev-likes { margin-left: 0; }
+.likes-modal { max-width: 420px; }
+.likes-modal-state { display: flex; align-items: center; gap: 8px; padding: 18px 2px 4px; color: var(--muted); font-size: 12px; }
+.likes-modal-empty { padding: 8px 0 2px; }
+.likes-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; max-height: 340px; overflow: auto; }
+.likes-row { display: flex; align-items: center; gap: 10px; padding: 8px 4px; border-bottom: 1px solid rgba(243, 234, 226, .06); font-size: 13px; min-width: 0; }
+.likes-row:last-child { border-bottom: 0; }
+.likes-row b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.likes-row .tag { margin-left: auto; flex-shrink: 0; }
+
+/* Reviews feed: per-tab positive/negative sort buttons */
+.feed-sort-btns { display: flex; align-items: center; }
+.feed-sort-btns .pf-sort-btns { flex-direction: row; width: auto; gap: 6px; }
+.feed-sort-btns .pf-sort-btn { height: 34px; padding: 0 12px; border-radius: 8px; }
+.feed-sort-note { margin: 10px 0 0; border: 1px solid var(--line); border-radius: 8px; }
+
+/* Custom lists page */
+.lists-mast-side { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.lists-empty { padding: 34px 16px; }
+.lists-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.list-card { border: 1px solid var(--line); background: linear-gradient(180deg, rgba(26, 13, 18, .88), rgba(19, 10, 13, .97)); min-width: 0; transition: border-color .18s ease, transform .18s ease, box-shadow .18s ease; }
+.list-card:hover { border-color: rgba(217, 179, 108, .4); transform: translateY(-2px); box-shadow: 0 12px 30px rgba(0, 0, 0, .24); }
+.list-card-open { appearance: none; display: flex; flex-direction: column; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
+.list-card-open:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+.list-card-covers { position: relative; display: flex; gap: 6px; padding: 14px 14px 0; height: 126px; overflow: hidden; align-items: flex-end; background: radial-gradient(320px 120px at 85% 0%, rgba(240, 212, 154, .12), transparent 65%), rgba(9, 4, 5, .55); }
+.list-card-cover { width: 76px !important; height: 104px !important; flex: 0 0 76px; border: 1px solid var(--line-2); border-radius: 3px; overflow: hidden; aspect-ratio: auto !important; }
+.list-card-empty-ic { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: var(--faint); }
+.list-card-more { position: absolute; right: 12px; top: 12px; font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--gold-2); background: rgba(9, 4, 5, .8); border: 1px solid var(--line-gold, rgba(217, 179, 108, .4)); padding: 2px 6px; border-radius: 4px; }
+.list-card-body { padding: 12px 15px 15px; display: flex; flex-direction: column; gap: 4px; }
+.list-card-title { margin: 0; font-family: var(--font-display); font-size: 20px; font-weight: 650; letter-spacing: -.4px; line-height: 1.15; color: var(--text); overflow-wrap: anywhere; }
+.list-card-count { font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--gold-2); }
+.list-card-when { font-size: 11px; color: var(--faint); }
+.lists-detail { display: flex; flex-direction: column; gap: 16px; }
+.lists-detail-head { display: flex; align-items: flex-start; gap: 12px 16px; flex-wrap: wrap; padding: 16px 18px; border: 1px solid var(--line); background: var(--surface); }
+.lists-back { flex-shrink: 0; }
+.lists-detail-heading { flex: 1 1 220px; min-width: 0; }
+.lists-detail-title { font-family: var(--font-display); font-size: 30px; font-weight: 650; letter-spacing: -.8px; line-height: 1.08; margin: 4px 0; color: var(--text); overflow-wrap: anywhere; }
+.lists-detail-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.lists-empty-list { padding: 28px 16px; }
+.lists-games-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 14px; }
+.list-game-card { position: relative; border: 1px solid var(--line); background: linear-gradient(180deg, rgba(26, 13, 18, .85), rgba(15, 8, 11, .97)); min-width: 0; display: flex; flex-direction: column; transition: border-color .18s ease; }
+.list-game-card:hover { border-color: rgba(217, 179, 108, .35); }
+.list-game-link { display: flex; flex-direction: column; text-decoration: none; color: inherit; min-width: 0; }
+.list-game-cover { width: 100% !important; aspect-ratio: 3 / 4 !important; height: auto !important; border-bottom: 1px solid var(--line); border-radius: 0 !important; overflow: hidden; }
+.list-game-info { padding: 9px 10px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.list-game-info b { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.list-game-info span { font-family: var(--font-mono); font-size: 11px; letter-spacing: .05em; text-transform: uppercase; color: var(--muted); }
+.list-game-link:hover .list-game-info b { color: var(--gold-2); }
+.list-game-remove { position: absolute; top: 7px; right: 7px; z-index: 2; width: 28px !important; height: 28px !important; min-width: 28px; min-height: 28px; background: rgba(9, 4, 5, .8); border: 1px solid var(--line-2); color: var(--text); backdrop-filter: blur(6px); }
+.list-game-remove:hover:not(:disabled) { color: #F3B7BE; border-color: rgba(224, 108, 117, .55); }
+
+/* Add-games picker modal + list name modal */
+.list-form-modal { max-width: 500px; }
+.add-games-modal { max-width: 760px; display: flex; flex-direction: column; }
+.add-games-tabs { display: flex; gap: 20px; border-bottom: 1px solid var(--line); margin-top: 14px; }
+.add-games-tabs .col-tab { height: 38px; }
+.add-games-panel { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; min-height: 260px; }
+.add-games-search { display: flex; align-items: center; gap: 8px; height: 38px; padding: 0 11px; border: 1px solid var(--line-2); background: var(--ink, #0E0709); border-radius: 5px; color: var(--faint); }
+.add-games-search:focus-within { border-color: rgba(224, 82, 108, .55); }
+.add-games-search input { flex: 1; min-width: 0; background: transparent; border: 0; outline: 0; color: var(--text); font-size: 12.5px; font-family: var(--font-body); }
+.add-games-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-family: var(--font-mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.add-games-meta small { font-family: var(--font-body); font-size: 11px; letter-spacing: 0; text-transform: none; color: var(--faint); }
+.add-games-state { padding: 8px 0; }
+.add-games-grid { display: flex; flex-direction: column; gap: 6px; max-height: min(52vh, 430px); overflow-y: auto; padding-right: 4px; transition: opacity .15s ease; }
+.add-games-grid.is-loading { opacity: .55; }
+.add-game-row { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border: 1px solid var(--line); background: rgba(243, 234, 226, .018); border-radius: 6px; min-width: 0; }
+.add-game-row.is-added { border-color: rgba(217, 179, 108, .22); background: rgba(217, 179, 108, .035); }
+.add-game-cover { width: 34px !important; height: 46px !important; flex: 0 0 34px; border-radius: 2px; overflow: hidden; aspect-ratio: auto !important; border: 1px solid var(--line-2); }
+.add-game-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.add-game-info b { font-size: 12.5px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.add-game-info span { font-family: var(--font-mono); font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.add-game-row .btn { flex-shrink: 0; min-width: 82px; justify-content: center; height: 30px; }
+.add-games-panel .alert { margin: 0; }
+
+/* Challenges: verification against Steam + decline by reply */
+.ch-card.is-declined { opacity: .88; }
+.ch-declined { display: inline-flex; align-items: center; color: var(--muted); border-color: var(--line-2); background: rgba(243, 234, 226, .04); }
+.ch-verify-hint { margin: 0; font-size: 11.5px; line-height: 1.45; color: var(--muted); }
+.ch-verify { min-width: 140px; justify-content: center; }
+.ch-decline-note { margin: 10px 0 0; padding: 8px 10px; border: 1px solid rgba(224, 108, 117, .25); background: rgba(224, 108, 117, .05); color: var(--text-2, #CCBAB1); font-size: 11.5px; line-height: 1.45; border-radius: 4px; }
+.ch-decline-btn { color: #F3B7BE; border-color: rgba(224, 108, 117, .3); }
+.ch-decline-btn:hover:not(:disabled) { background: rgba(224, 108, 117, .08); border-color: rgba(224, 108, 117, .5); }
+.ch-card .ch-actions .btn { min-height: 30px; }
+
+@media (max-width: 760px) {
+  .feed-sort-btns { flex: 1 1 100%; }
+  .feed-sort-btns .pf-sort-btns { width: 100%; }
+  .feed-sort-btns .pf-sort-btn { flex: 1; height: 34px; }
+  .lists-detail-head { padding: 14px; }
+  .lists-detail-actions { width: 100%; }
+  .lists-detail-actions .btn { flex: 1 1 auto; justify-content: center; }
+  .list-card-covers { height: 110px; }
+  .list-card-cover { width: 64px !important; height: 90px !important; flex-basis: 64px; }
+  .lists-games-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .add-games-grid { max-height: 46vh; }
+  .add-games-modal { padding: 16px; }
+  .review-scope-btn { min-height: 32px; }
+}

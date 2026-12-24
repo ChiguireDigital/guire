@@ -1,16 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre, timeAgo } from '../format';
-import ReviewText from '../components/ReviewText';
-import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre } from '../format';
+import ReviewScopeList from '../components/ReviewScopeList';
+import { BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
@@ -29,7 +29,7 @@ function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string |
 export default function ExternalDetail() {
   const { source = '', sourceId = '' } = useParams();
   const navigate = useNavigate();
-  const { t, tp, lang } = useI18n();
+  const { t, lang } = useI18n();
   const { toast } = useApp();
   const basePath = `/api/collection/detail/${encodeURIComponent(source)}/${encodeURIComponent(sourceId)}`;
   // lazy=1 returns the game dossier immediately with cached reviews (or none); reviews then load
@@ -273,15 +273,12 @@ export default function ExternalDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
-      {/* Friends' reviews that use Güire (shared through the cloud for external games too) */}
+      {/* Reviews: friends who use Güire + general reviews from all Güire users, with likes */}
       <section className="panel reviews-panel">
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">{t('reviews.title')}</h2>
+            <h2 className="panel-title">{t('reviews.sectionTitle')}</h2>
           </div>
-          {rev.summary?.count > 0 && (
-            <span className="tag gold"><Star size={10} fill="currentColor" /> {tp('reviews.summaryTag', rev.summary.count, { avg: fmtRating(rev.summary.average), n: rev.summary.count })}</span>
-          )}
         </div>
         <div className="reviews-layout">
           <form className="review-form" onSubmit={saveReview}>
@@ -329,35 +326,7 @@ export default function ExternalDetail() {
             )}
           </form>
 
-          <div className="reviews-list-wrap">
-            <div className="reviews-list-head">
-              <span className="kicker">{t('reviews.friendsKicker')}</span>
-              <span className="mono-dim">
-                {rev.summary?.count > 0 ? tp('reviews.summary', rev.summary.count, { avg: fmtRating(rev.summary.average), n: rev.summary.count }) : t('reviews.emptyShort')}
-              </span>
-            </div>
-            {!revResolved ? (
-              <div className="inline-empty">{t('common.loading')}</div>
-            ) : rev.items?.length ? (
-              <div className="reviews-list">
-                {rev.items.map((r: any) => (
-                  <article className={`review-card ${r.isMe ? 'is-me' : ''}`} key={r.steamid}>
-                    <div className="review-card-head">
-                      <Avatar name={r.name} url={r.avatarUrl} size={32} />
-                      <div className="review-who">
-                        <b>{r.name}{r.isMe && <span className="tag gold review-you">{t('reviews.you')}</span>}</b>
-                        <span>{r.updatedAt ? timeAgo(r.updatedAt, t) : ''}</span>
-                      </div>
-                      <span className="review-score"><Star size={11} fill="currentColor" /> {fmtRating(r.rating)}<small>/10</small></span>
-                    </div>
-                    {r.text && <ReviewText text={r.text} className="review-body" lines={5} />}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="inline-empty">{rev.linked === false ? t('reviews.unlinked') : t('reviews.empty')}</div>
-            )}
-          </div>
+          <ReviewScopeList basePath={`${basePath}/reviews`} friendsRev={rev} resolved={revResolved} />
         </div>
       </section>
 

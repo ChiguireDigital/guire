@@ -1,13 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ChevronDown, Lock, RefreshCw, Search, Star } from 'lucide-react';
+import { ArrowRight, Lock, RefreshCw, Search, Star } from 'lucide-react';
 import { api, peekCache } from '../api';
-import { friendlyError } from '../errors';
+import { errorText, friendlyError } from '../errors';
 import { useI18n } from '../i18n';
+import { useApp } from '../store';
 import { timeAgo } from '../format';
 import { Avatar, Empty, Loader } from '../components/Bits';
 import ReviewArt from '../components/ReviewArt';
 import ReviewText from '../components/ReviewText';
+import ReviewLikes from '../components/ReviewLikes';
+import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
+import type { ReviewSortMode } from '../components/ProfileReviewSort';
 import { tabKeyNav } from '../components/Tabs';
 
 const PAGE_SIZE = 24;
@@ -21,6 +25,7 @@ function normText(s: string): string {
 
 export default function ReviewsFeed() {
   const { t, tp } = useI18n();
+  const { toast } = useApp();
   const [params, setParams] = useSearchParams();
   const scopeParam = params.get('scope');
   const scope: Scope = SCOPES.includes(scopeParam as Scope) ? scopeParam as Scope : 'all';
@@ -34,34 +39,124 @@ export default function ReviewsFeed() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const [sort, setSort] = useState<'recent' | 'rating'>('recent');
+  // Each tab keeps its own sort filter (recent by default, positive/negative like profile reviews).
+  const [sortModes, setSortModes] = useState<Record<Scope, ReviewSortMode>>({ all: 'recent', mine: 'recent', friends: 'recent' });
+  const sortMode = sortModes[scope];
+  const sortModesRef = useRef(sortModes);
+  sortModesRef.current = sortModes;
+  const [sortLoading, setSortLoading] = useState(false);
+  const [sortTruncated, setSortTruncated] = useState(false);
+  const allLoadedRef = useRef(false);
   const reqId = useRef(0);
   const loadAbort = useRef<AbortController | null>(null);
   const loadMoreAbort = useRef<AbortController | null>(null);
+  const sortAbort = useRef<AbortController | null>(null);
 
   async function load(targetScope: Scope, opts: { fresh?: boolean; force?: boolean } = {}) {
     const id = ++reqId.current;
     // A new scope/refresh cancels any pagination request from the previous scope so its rows can never mix in.
     try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
     try { loadAbort.current?.abort(); } catch { /* noop */ }
+    try { sortAbort.current?.abort(); } catch { /* noop */ }
     const ctrl = new AbortController();
     loadAbort.current = ctrl;
     setLoading(true);
     setLoadingMore(false);
+    setSortLoading(false);
+    setSortTruncated(false);
     setErr(null);
     try {
       const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=${PAGE_SIZE}${opts.force ? '&refresh=1' : ''}`, { fresh: opts.fresh, signal: ctrl.signal });
       if (id !== reqId.current || ctrl.signal.aborted) return;
-      setReviews(res.reviews || []);
-      setHasMore(!!res.hasMore);
-      setNextBefore(res.nextBefore ?? null);
+      const items = Array.isArray(res.reviews) ? res.reviews.slice() : [];
+      let more = !!res.hasMore;
+      let before = res.nextBefore ?? null;
+      const activeMode = sortModesRef.current[targetScope] || 'recent';
+      if (activeMode !== 'recent' && more && before != null) {
+        // Positive/negative sorting needs the whole (capped at 2,000) list, like profile reviews.
+        setSortLoading(true);
+        const seen = new Set(items.map((r: any) => r.key));
+        let guard = 0;
+        while (more && before != null && guard < 40) {
+          if (id !== reqId.current || ctrl.signal.aborted) return;
+          guard += 1;
+          const next = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=50&before=${before}`, { signal: ctrl.signal });
+          if (id !== reqId.current || ctrl.signal.aborted) return;
+          const batch = Array.isArray(next.reviews) ? next.reviews : [];
+          for (const r of batch) if (!seen.has(r.key)) { seen.add(r.key); items.push(r); }
+          more = !!next.hasMore;
+          before = next.nextBefore ?? null;
+          if (!batch.length) break;
+        }
+        if (id !== reqId.current || ctrl.signal.aborted) return;
+        allLoadedRef.current = !more;
+        setSortTruncated(more);
+        setSortLoading(false);
+      } else {
+        allLoadedRef.current = !more;
+      }
+      setReviews(items);
+      setHasMore(more);
+      setNextBefore(before);
       setCounts(res.counts || null);
       setLinked(res.linked !== false);
     } catch (e: any) {
       if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
       setErr(friendlyError(e, t, 'feed.error'));
     } finally {
-      if (id === reqId.current) setLoading(false);
+      if (id === reqId.current) {
+        setLoading(false);
+        setSortLoading(false);
+      }
+    }
+  }
+
+  async function chooseSort(next: ReviewSortMode) {
+    if (sortLoading) return;
+    const target: ReviewSortMode = next === sortMode ? 'recent' : next;
+    if (target === 'recent' || !hasMore || allLoadedRef.current) {
+      setSortModes((prev) => ({ ...prev, [scope]: target }));
+      setSortTruncated(false);
+      return;
+    }
+    const id = reqId.current;
+    const targetScope = scope;
+    const ctrl = new AbortController();
+    try { sortAbort.current?.abort(); } catch { /* noop */ }
+    sortAbort.current = ctrl;
+    setSortModes((prev) => ({ ...prev, [targetScope]: target }));
+    setSortLoading(true);
+    setSortTruncated(false);
+    setErr(null);
+    try {
+      const acc = reviews.slice();
+      const seen = new Set(acc.map((r: any) => r.key));
+      let before = nextBefore;
+      let more: boolean = hasMore;
+      let guard = 0;
+      while (more && before != null && guard < 40) {
+        if (id !== reqId.current || ctrl.signal.aborted) return;
+        guard += 1;
+        const res = await api<any>(`/api/reviews/feed?scope=${targetScope}&limit=50&before=${before}`, { signal: ctrl.signal });
+        if (id !== reqId.current || ctrl.signal.aborted) return;
+        const batch = res.reviews || [];
+        for (const r of batch) if (!seen.has(r.key)) { seen.add(r.key); acc.push(r); }
+        more = !!res.hasMore;
+        before = res.nextBefore ?? null;
+        if (!batch.length) break;
+      }
+      if (id !== reqId.current || ctrl.signal.aborted) return;
+      allLoadedRef.current = !more;
+      setReviews(acc);
+      setHasMore(more);
+      setNextBefore(before);
+      setSortTruncated(more);
+    } catch (e: any) {
+      if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
+      setSortModes((prev) => ({ ...prev, [targetScope]: 'recent' }));
+      toast(errorText(e, t, 'common.error'), 'err');
+    } finally {
+      if (id === reqId.current) setSortLoading(false);
     }
   }
 
@@ -78,10 +173,14 @@ export default function ReviewsFeed() {
       setHasMore(false);
       setNextBefore(null);
     }
+    allLoadedRef.current = false;
+    setSortLoading(false);
+    setSortTruncated(false);
     load(scope, { fresh: true });
     return () => {
       try { loadAbort.current?.abort(); } catch { /* noop */ }
       try { loadMoreAbort.current?.abort(); } catch { /* noop */ }
+      try { sortAbort.current?.abort(); } catch { /* noop */ }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [scope]);
@@ -94,7 +193,7 @@ export default function ReviewsFeed() {
   }
 
   async function loadMore() {
-    if (loadingMore || !hasMore || nextBefore == null) return;
+    if (loadingMore || sortLoading || sortMode !== 'recent' || !hasMore || nextBefore == null) return;
     const id = reqId.current;
     const targetScope = scope;
     const before = nextBefore;
@@ -112,6 +211,7 @@ export default function ReviewsFeed() {
       });
       setHasMore(!!res.hasMore);
       setNextBefore(res.nextBefore ?? null);
+      if (!res.hasMore) allLoadedRef.current = true;
       if (res.counts) setCounts(res.counts);
     } catch (e: any) {
       if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
@@ -126,10 +226,10 @@ export default function ReviewsFeed() {
     let list = needle
       ? reviews.filter((r) => normText(`${r.gameName} ${r.author?.name || ''} ${r.text || ''}`).includes(needle))
       : reviews.slice();
-    if (sort === 'rating') list = list.slice().sort((a, b) => Number(b.rating || 0) - Number(a.rating || 0) || Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
-    else list = list.slice().sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    if (sortMode === 'recent') list = list.slice().sort((a, b) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0));
+    else list = sortProfileReviews(list, sortMode);
     return list;
-  }, [reviews, q, sort]);
+  }, [reviews, q, sortMode]);
 
   const total = counts?.all ?? reviews.length;
 
@@ -163,17 +263,14 @@ export default function ReviewsFeed() {
           <Search size={13} />
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('feed.searchPlaceholder')} aria-label={t('feed.searchPlaceholder')} />
         </label>
-        <label className="feed-sort">
-          <select value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label={t('feed.sortAria')}>
-            <option value="recent">{t('feed.sortRecent')}</option>
-            <option value="rating">{t('feed.sortRating')}</option>
-          </select>
-          <ChevronDown size={12} />
-        </label>
-        <button type="button" className="icon-btn feed-refresh" onClick={() => load(scope, { fresh: true, force: true })} disabled={loading} title={t('feed.refresh')} aria-label={t('feed.refresh')}>
-          <RefreshCw size={13} className={loading ? 'spin' : ''} />
+        <div className="feed-sort-btns" aria-label={t('feed.sortAria')}>
+          <ReviewSortButtons mode={sortMode} loading={sortLoading || loading} onSelect={chooseSort} />
+        </div>
+        <button type="button" className="icon-btn feed-refresh" onClick={() => load(scope, { fresh: true, force: true })} disabled={loading || sortLoading} title={t('feed.refresh')} aria-label={t('feed.refresh')}>
+          <RefreshCw size={13} className={loading || sortLoading ? 'spin' : ''} />
         </button>
       </div>
+      {sortTruncated && <p className="pf-notice feed-sort-note" role="status">{t('profile.sortTruncated')}</p>}
 
       <div id="feed-panel" role="tabpanel" aria-labelledby={`feed-tab-${scope}`}>
       {!linked && (
@@ -229,12 +326,13 @@ export default function ReviewsFeed() {
                         <Link to={r.gameHref} className="feed-link">{t('feed.viewReview')} <ArrowRight size={12} /></Link>
                       ) : null}
                     </div>
+                    <ReviewLikes review={r} className="feed-likes" />
                   </div>
                 </article>
               ))}
             </div>
           )}
-          {hasMore && !q.trim() && sort === 'recent' && (
+          {hasMore && !q.trim() && sortMode === 'recent' && !sortLoading && (
             <div className="feed-more">
               <button type="button" className="btn btn-ghost btn-sm" onClick={loadMore} disabled={loadingMore}>
                 {loadingMore ? t('feed.loadingMore') : t('feed.loadMore')} {!loadingMore && <ArrowRight size={12} />}

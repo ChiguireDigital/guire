@@ -304,9 +304,12 @@ async function enrichReviews(reviews: any[], userId: number, mySteamid: string):
       isMe: String(r.steamid) === String(mySteamid),
     };
     const common = {
+      steamid: author.steamid,
       rating: Math.round(Number(r.rating || 0) * 10) / 10,
       text: String(r.text || ''),
       author, createdAt: Number(r.createdAt || 0), updatedAt: Number(r.updatedAt || 0),
+      likeCount: Math.max(0, Math.trunc(Number(r.likeCount || 0))),
+      likedByMe: r.likedByMe === true,
     };
     if (isGameKey) {
       const gameKey = String(r.gameKey || '');

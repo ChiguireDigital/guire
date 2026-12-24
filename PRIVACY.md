@@ -1,6 +1,6 @@
 # Güire Privacy Policy
 
-**Last updated:** 2026-12-23
+**Last updated:** 2026-12-24
 
 Güire is a free, open-source desktop app for Windows (GPL-3.0-only) that brings together your Steam
 playtime, achievements, and library. This policy explains what data the app handles, what is sent to
@@ -50,14 +50,20 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
   is never stored in plaintext).
 - **Playtime sync:** total minutes per game and minutes played per day and game.
 - **Synced personal data:** your collection sync data (Steam completion data, external games,
-  platform, hours, completion dates, notes, and legacy fields), **Metas** (goals), recent play
-  sessions (completed sessions of 5 minutes or more), and your profile Top 5 and all-time favorite.
+  platform, hours, completion dates, notes, and legacy fields), **Metas** (goals), **custom lists**
+  (list names and the game snapshots you add, including deletion tombstones), recent play sessions
+  (completed sessions of 5 minutes or more), and your profile Top 5 and all-time favorite.
 - **Social features you choose to use:** your live presence ("playing now" and friends' recent
   sessions), your profile cover image and position (shown to your Steam friends on your profile),
-  reviews you publish in **Reseñas de amigos** (with your Steam name and avatar), and challenges and
+  reviews you publish in **Reseñas de amigos** (with your Steam name and avatar), **likes** you give
+  to reviews (stored as the review target, review author and liker SteamID), and challenges and
   replies you send or receive, including any screenshot you attach to a challenge reply. Published
-  reviews and challenge content are visible to your Steam friends who use Güire (friendship is
-  verified on the server).
+  reviews are visible to your Steam friends (friends' reviews) and, in **Reseñas generales**, to
+  other signed-in Güire users together with the names/avatars of people who liked them. Challenge
+  content is visible to the two participants. To verify a challenge trophy, Güire Cloud asks Steam
+  whether the challenged account has unlocked the requested achievement (or all achievements for a
+  platinum); this requires the challenged user's Steam profile and game details to be public and
+  only the resulting verification status is stored, not the achievement list.
 - **Problem reports:** the message you write, optional screenshot, app version, screen name, and
   SteamID if you are signed in. When you delete your account, the SteamID link is removed from your
   reports (anonymized); the message and optional screenshot are kept for support unless you ask us
@@ -114,7 +120,8 @@ served by that provider under its own policies.
   equivalent screen in your language). Deleting your account removes your local account data from
   this PC (library, achievements, collection, goals, sessions, favorites, profile cover and local
   caches) and requests deletion of your Güire Cloud data: playtime sync, synced collection, goals,
-  recent sessions, favorites, profile cover, presence, published reviews, challenges and replies.
+  custom lists, recent sessions, favorites, profile cover, presence, published reviews, review
+  likes (given and received), challenges and replies.
 - **Problem reports** sent from the app are kept to fix issues. When you delete your account, reports
   linked to your SteamID are anonymized (the SteamID is removed and the text/screenshot is kept for
   support). To have a report deleted entirely, contact us using the details below.
@@ -122,7 +129,7 @@ served by that provider under its own policies.
   copies) and remain until rotated out or deleted by you. Backups are local files and are not
   uploaded to Güire Cloud.
 - **Automatic cloud cleanup:** Güire Cloud runs a daily retention job that deletes expired IGDB
-  catalog cache entries, collection and goal deletion tombstones older than 90 days, friends' recent
+  catalog cache entries, collection, goal and list deletion tombstones older than 90 days, friends' recent
   sessions older than 30 days, presence rows older than 7 days, recent desktop sessions older than
   365 days, rate-limit counters older than 2 days and daily sync quota rows older than 30 days.
   Challenge replies are deleted with their challenge or account (at most 50 replies per challenge;

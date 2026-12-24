@@ -1,5 +1,6 @@
 import { CLOUD_URL } from './env.ts';
 import { get, all, run, tx, nowSec, todayInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
+import { LIST_UID_RE, cleanListName, normalizeListItems, parseListData } from './listModel.ts';
 
 /** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
 
@@ -262,7 +263,7 @@ const SYNC_RETRY_BACKOFF_MS = 5000;
 // cloud if this family synced successfully within the last few seconds (also stops retry loops).
 const FORCE_FRESH_MS = 3000;
 
-function markSynced(kind: 'coll' | 'goals' | 'sessions', userId: number): void {
+function markSynced(kind: 'coll' | 'goals' | 'sessions' | 'lists', userId: number): void {
   // Never recreate a sync marker for an account that was deleted while a sync was in flight.
   try {
     if (!get('SELECT 1 AS x FROM users WHERE id = ?', userId)) return;
@@ -271,7 +272,7 @@ function markSynced(kind: 'coll' | 'goals' | 'sessions', userId: number): void {
 }
 
 /** True once this device has completed at least one cloud sync of that family (cached across restarts). */
-export function hasSyncMarker(kind: 'coll' | 'goals' | 'sessions', userId: number): boolean {
+export function hasSyncMarker(kind: 'coll' | 'goals' | 'sessions' | 'lists', userId: number): boolean {
   try { return !!cacheGet(`syncmark:v1:${kind}:${userId}`, 90 * 86400); } catch { return false; }
 }
 
@@ -440,7 +441,7 @@ type CloudSyncRunner = {
   forget: (userId: number) => void;
 };
 
-function createCloudSyncRunner(kind: 'goals' | 'sessions', doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
+function createCloudSyncRunner(kind: 'goals' | 'sessions' | 'lists', doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
   const states = new Map<number, { queued: boolean; promise: Promise<boolean> }>();
   const lastAt = new Map<number, number>();
   const lastAttemptAt = new Map<number, number>();
@@ -460,7 +461,7 @@ function createCloudSyncRunner(kind: 'goals' | 'sessions', doSync: (userId: numb
       } while (ok && state.queued);
       if (ok) {
         lastAt.set(userId, Date.now());
-        markSynced(kind === 'goals' ? 'goals' : 'sessions', userId);
+        markSynced(kind, userId);
       }
       return ok;
     })().finally(() => {
@@ -620,6 +621,115 @@ async function doSyncCloudGoals(userId: number): Promise<boolean> {
   }
 }
 
+// ---------- Custom lists sync (Worker 1.5.25) ----------
+function normalizeCloudList(raw: any, fallbackTime: number, now: number) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = String(raw.uid ?? raw.syncId ?? raw.sync_id ?? '').trim();
+  if (!LIST_UID_RE.test(uid)) return null;
+  const name = cleanListName(raw.name);
+  if (!name) return null;
+  const items = normalizeListItems(raw.items, now, fallbackTime) ?? [];
+  const createdRaw = Math.trunc(Number(raw.createdAt ?? raw.created_at ?? 0));
+  const updatedRaw = Math.trunc(Number(raw.updatedAt ?? raw.updated_at ?? 0));
+  const createdAt = Number.isFinite(createdRaw) && createdRaw > 0 ? Math.min(createdRaw, now + 300) : fallbackTime;
+  const updatedAt = Number.isFinite(updatedRaw) && updatedRaw > 0 ? Math.min(updatedRaw, now + 300) : fallbackTime;
+  return { uid, name, items, createdAt, updatedAt };
+}
+
+function normalizeCloudListTombstone(raw: any, now: number) {
+  if (!raw || typeof raw !== 'object') return null;
+  const uid = String(raw.uid ?? raw.syncId ?? raw.sync_id ?? '').trim();
+  const deletedRaw = Math.trunc(Number(raw.deletedAt ?? raw.deleted_at ?? 0));
+  const deletedAt = Number.isFinite(deletedRaw) && deletedRaw > 0 ? Math.min(deletedRaw, now + 300) : 0;
+  if (!LIST_UID_RE.test(uid) || deletedAt < 1) return null;
+  return { uid, deletedAt };
+}
+
+async function doSyncCloudLists(userId: number): Promise<boolean> {
+  const sync = getCloudSync(userId);
+  if (!CLOUD_URL || !sync) return false;
+  try {
+    run("UPDATE user_lists SET sync_id = lower(hex(randomblob(16))) WHERE user_id = ? AND (sync_id IS NULL OR sync_id = '')", userId);
+    const lists = all('SELECT * FROM user_lists WHERE user_id = ?', userId).map((r: any) => ({
+      uid: String(r.sync_id || ''), name: cleanListName(r.name), items: parseListData(r.data),
+      createdAt: Number(r.created_at || 0), updatedAt: Number(r.updated_at || 0),
+    })).filter((l: any) => LIST_UID_RE.test(l.uid));
+    const tombstones = all('SELECT * FROM list_tombstones WHERE user_id = ?', userId).map((r: any) => ({
+      uid: String(r.sync_id || ''), deletedAt: Number(r.deleted_at || 0),
+    })).filter((t: any) => LIST_UID_RE.test(t.uid) && t.deletedAt > 0);
+    const res = await fetch(CLOUD_URL + '/sync/lists', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      body: JSON.stringify({ lists, tombstones }),
+      signal: AbortSignal.timeout(15000),
+    });
+    if (res.status === 401) {
+      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
+      console.warn('[cloud] token revoked; sign-in is required again');
+      return false;
+    }
+    if (!res.ok) {
+      console.warn('[cloud] lists sync failed:', res.status);
+      return false;
+    }
+    const j: any = await res.json().catch(() => null);
+    if (!j?.ok) return false;
+    const remoteLists = Array.isArray(j.lists) ? j.lists : [];
+    const remoteTombstones = Array.isArray(j.tombstones) ? j.tombstones : [];
+    const now = nowSec();
+    let changed = 0;
+    tx(() => {
+      for (const raw of remoteLists) {
+        const g = normalizeCloudList(raw, now, now);
+        if (!g) continue;
+        const localRow: any = get('SELECT * FROM user_lists WHERE user_id = ? AND sync_id = ?', userId, g.uid);
+        const localTomb: any = get('SELECT deleted_at FROM list_tombstones WHERE user_id = ? AND sync_id = ?', userId, g.uid);
+        if (localTomb && Number(localTomb.deleted_at || 0) > g.updatedAt) continue;
+        if (localRow && Number(localRow.updated_at || 0) > g.updatedAt) continue;
+        const createdAt = g.createdAt || Number(localRow?.created_at || 0) || now;
+        const data = JSON.stringify(g.items);
+        if (localRow) {
+          const same = Number(localRow.updated_at || 0) === g.updatedAt && String(localRow.name || '') === g.name
+            && String(localRow.data || '[]') === data;
+          if (!same) {
+            run(
+              'UPDATE user_lists SET name = ?, data = ?, created_at = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+              g.name, data, createdAt, g.updatedAt, Number(localRow.id), userId
+            );
+            changed++;
+          }
+        } else {
+          run(
+            'INSERT INTO user_lists (user_id, sync_id, name, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+            userId, g.uid, g.name, data, createdAt, g.updatedAt
+          );
+          changed++;
+        }
+        if (localTomb) run('DELETE FROM list_tombstones WHERE user_id = ? AND sync_id = ? AND deleted_at <= ?', userId, g.uid, g.updatedAt);
+      }
+      for (const raw of remoteTombstones) {
+        const t = normalizeCloudListTombstone(raw, now);
+        if (!t) continue;
+        const localRow: any = get('SELECT id, updated_at FROM user_lists WHERE user_id = ? AND sync_id = ?', userId, t.uid);
+        if (localRow && Number(localRow.updated_at || 0) <= t.deletedAt) {
+          run('DELETE FROM user_lists WHERE id = ? AND user_id = ?', Number(localRow.id), userId);
+          changed++;
+        }
+        run(
+          `INSERT INTO list_tombstones (user_id, sync_id, deleted_at) VALUES (?, ?, ?)
+           ON CONFLICT(user_id, sync_id) DO UPDATE SET deleted_at = MAX(list_tombstones.deleted_at, excluded.deleted_at)`,
+          userId, t.uid, t.deletedAt
+        );
+      }
+    });
+    if (changed > 0) console.log(`[cloud] lists synced (${changed} local changes)`);
+    return true;
+  } catch (e: any) {
+    console.warn('[cloud] lists sync error:', e?.message || e);
+    return false;
+  }
+}
+
 function normalizeCloudRecentSession(raw: any) {
   if (!raw || typeof raw !== 'object') return null;
   const appid = Math.trunc(Number(raw.appid));
@@ -719,11 +829,15 @@ async function doSyncCloudSessions(userId: number): Promise<boolean> {
 }
 
 const goalsSyncRunner = createCloudSyncRunner('goals', doSyncCloudGoals);
+const listsSyncRunner = createCloudSyncRunner('lists', doSyncCloudLists);
 const sessionsSyncRunner = createCloudSyncRunner('sessions', doSyncCloudSessions);
 
 export const syncCloudGoals = goalsSyncRunner.sync;
 export const kickCloudGoalsSync = goalsSyncRunner.kick;
 export const ensureCloudGoalsFresh = goalsSyncRunner.ensure;
+export const syncCloudLists = listsSyncRunner.sync;
+export const kickCloudListsSync = listsSyncRunner.kick;
+export const ensureCloudListsFresh = listsSyncRunner.ensure;
 export const syncCloudSessions = sessionsSyncRunner.sync;
 export const kickCloudSessionsSync = sessionsSyncRunner.kick;
 export const ensureCloudSessionsFresh = sessionsSyncRunner.ensure;
@@ -735,6 +849,7 @@ export function forgetCloudUser(userId: number): void {
   lastCollectionSyncAt.delete(id);
   lastCollectionAttemptAt.delete(id);
   goalsSyncRunner.forget(id);
+  listsSyncRunner.forget(id);
   sessionsSyncRunner.forget(id);
   presenceQueues.delete(id);
 }
@@ -790,7 +905,7 @@ export async function deleteCloudAccount(userId: number): Promise<CloudDeleteRes
 }
 
 // ---------- Social layer (reviews, challenges, presence, friends' sessions) ----------
-export type CloudResult = { ok: boolean; status: number; data?: any; error?: string; unlinked?: boolean };
+export type CloudResult = { ok: boolean; status: number; data?: any; error?: string; code?: string; unlinked?: boolean };
 
 async function socialRequest(userId: number, path: string, opts: { method?: string; body?: any; timeoutMs?: number } = {}): Promise<CloudResult> {
   const sync = getCloudSync(userId);
@@ -813,7 +928,7 @@ async function socialRequest(userId: number, path: string, opts: { method?: stri
     }
     let data: any = null;
     try { data = await res.json(); } catch { /* noop */ }
-    if (!res.ok) return { ok: false, status: res.status, error: String(data?.error || `HTTP ${res.status}`) };
+    if (!res.ok) return { ok: false, status: res.status, error: String(data?.error || `HTTP ${res.status}`), code: data?.code ? String(data.code) : undefined };
     return { ok: true, status: res.status, data };
   } catch (e: any) {
     return { ok: false, status: 0, error: e?.message || 'network error' };
@@ -843,8 +958,23 @@ export function getCloudLive(userId: number): Promise<CloudResult> {
   return socialRequest(userId, '/social/live', { timeoutMs: 6000 });
 }
 
-export function getCloudReviews(userId: number, appid: number): Promise<CloudResult> {
-  return socialRequest(userId, `/social/reviews?appid=${Number(appid)}`);
+export function getCloudReviews(userId: number, appid: number, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {
+  const qs = new URLSearchParams({ appid: String(Number(appid)) });
+  if (opts.scope) qs.set('scope', opts.scope);
+  if (opts.limit) qs.set('limit', String(opts.limit));
+  if (opts.before) qs.set('before', String(opts.before));
+  return socialRequest(userId, `/social/reviews?${qs.toString()}`);
+}
+
+export function setCloudReviewLike(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews/likes', { method: 'POST', body: payload });
+}
+
+export function getCloudReviewLikes(userId: number, opts: { kind: string; appid?: number | null; gameKey?: string | null; steamid: string }): Promise<CloudResult> {
+  const qs = new URLSearchParams({ kind: opts.kind, steamid: opts.steamid });
+  if (opts.kind === 'steam') qs.set('appid', String(Number(opts.appid)));
+  else qs.set('gameKey', String(opts.gameKey || ''));
+  return socialRequest(userId, `/social/reviews/likes?${qs.toString()}`);
 }
 
 /** Lightweight list of the signed-in user's own review targets (for Mis juegos / Notes Rush). */
@@ -884,8 +1014,12 @@ export function syncCloudFavorites(userId: number, payload: Record<string, any>)
   return socialRequest(userId, '/social/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
 }
 
-export function getCloudCatalogReviews(userId: number, gameKey: string): Promise<CloudResult> {
-  return socialRequest(userId, `/social/reviews?gameKey=${encodeURIComponent(gameKey)}`);
+export function getCloudCatalogReviews(userId: number, gameKey: string, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {
+  const qs = new URLSearchParams({ gameKey });
+  if (opts.scope) qs.set('scope', opts.scope);
+  if (opts.limit) qs.set('limit', String(opts.limit));
+  if (opts.before) qs.set('before', String(opts.before));
+  return socialRequest(userId, `/social/reviews?${qs.toString()}`);
 }
 
 export function saveCloudCatalogReview(userId: number, payload: Record<string, any>): Promise<CloudResult> {
@@ -910,6 +1044,10 @@ export function replyCloudChallenge(userId: number, challengeId: number, payload
 
 export function markCloudChallengesSeen(userId: number, payload: Record<string, any> = {}): Promise<CloudResult> {
   return socialRequest(userId, '/social/challenges/seen', { method: 'POST', body: payload });
+}
+
+export function verifyCloudChallenge(userId: number, challengeId: number): Promise<CloudResult> {
+  return socialRequest(userId, `/social/challenges/${Number(challengeId)}/verify`, { method: 'POST', body: {}, timeoutMs: 15000 });
 }
 
 export function deleteCloudChallenge(userId: number, challengeId: number): Promise<CloudResult> {

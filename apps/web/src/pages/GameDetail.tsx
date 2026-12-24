@@ -10,9 +10,9 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGenre, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
-import { AchMedal, Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { AchMedal, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
-import ReviewText from '../components/ReviewText';
+import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -493,15 +493,12 @@ export default function GameDetail() {
         </section>
       )}
 
-      {/* Friends' reviews that use Güire */}
+      {/* Reviews: friends who use Güire + general reviews from all Güire users, with likes */}
       <section className="panel reviews-panel">
         <div className="panel-head">
           <div>
-            <h2 className="panel-title">{t('reviews.title')}</h2>
+            <h2 className="panel-title">{t('reviews.sectionTitle')}</h2>
           </div>
-          {rev.summary?.count > 0 && (
-            <span className="tag gold"><Star size={10} fill="currentColor" /> {tp('reviews.summaryTag', rev.summary.count, { avg: fmtRating(rev.summary.average), n: fmtInt(rev.summary.count) })}</span>
-          )}
         </div>
         <div className="reviews-layout">
           <form className="review-form" onSubmit={saveReview}>
@@ -549,35 +546,7 @@ export default function GameDetail() {
             )}
           </form>
 
-          <div className="reviews-list-wrap">
-            <div className="reviews-list-head">
-              <span className="kicker">{t('reviews.friendsKicker')}</span>
-              <span className="mono-dim">
-                {rev.summary?.count > 0 ? tp('reviews.summary', rev.summary.count, { avg: fmtRating(rev.summary.average), n: fmtInt(rev.summary.count) }) : t('reviews.emptyShort')}
-              </span>
-            </div>
-            {!revResolved ? (
-              <div className="inline-empty">{t('common.loading')}</div>
-            ) : rev.items?.length ? (
-              <div className="reviews-list">
-                {rev.items.map((r: any) => (
-                  <article className={`review-card ${r.isMe ? 'is-me' : ''}`} key={r.steamid}>
-                    <div className="review-card-head">
-                      <Avatar name={r.name} url={r.avatarUrl} size={32} />
-                      <div className="review-who">
-                        <b>{r.name}{r.isMe && <span className="tag gold review-you">{t('reviews.you')}</span>}</b>
-                        <span>{r.updatedAt ? timeAgo(r.updatedAt, t) : ''}</span>
-                      </div>
-                      <span className="review-score"><Star size={11} fill="currentColor" /> {fmtRating(r.rating)}<small>/10</small></span>
-                    </div>
-                    {r.text && <ReviewText text={r.text} className="review-body" lines={5} />}
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <div className="inline-empty">{rev.linked === false ? t('reviews.unlinked') : t('reviews.empty')}</div>
-            )}
-          </div>
+          <ReviewScopeList basePath={baseRevewsPath} friendsRev={rev} resolved={revResolved} />
         </div>
       </section>
 

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell, Star,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell, Star, ListChecks,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -23,6 +23,7 @@ const NAV_MAIN = [
   { to: '/resenas', key: 'nav.reviews', icon: Star },
   { to: '/retos', key: 'nav.challenges', icon: Swords },
   { to: '/metas', key: 'nav.goals', icon: Target },
+  { to: '/listas', key: 'nav.lists', icon: ListChecks },
 ];
 const NAV_COLLECTION = [
   { to: '/juegos', key: 'nav.games', icon: Library },
@@ -38,6 +39,7 @@ function crumbKey(pathname: string): string {
   if (pathname === '/perfil') return 'nav.myProfile';
   if (pathname === '/retos') return 'nav.challenges';
   if (pathname === '/metas') return 'nav.goals';
+  if (pathname === '/listas') return 'nav.lists';
   if (pathname === '/ajustes') return 'nav.settings';
   return 'nav.home';
 }

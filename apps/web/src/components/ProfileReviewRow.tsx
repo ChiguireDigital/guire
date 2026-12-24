@@ -4,6 +4,7 @@ import { useI18n } from '../i18n';
 import { fmtRating, timeAgo } from '../format';
 import ReviewArt from './ReviewArt';
 import ReviewText from './ReviewText';
+import ReviewLikes from './ReviewLikes';
 
 export default function ProfileReviewRow({ review }: { review: any }) {
   const { t } = useI18n();
@@ -23,6 +24,7 @@ export default function ProfileReviewRow({ review }: { review: any }) {
           <span>{originLabel}</span>
           <span>·</span>
           <span>{t('feed.scoreLine', { n: fmtRating(review.rating) })}</span>
+          <ReviewLikes review={review} className="pf-rev-likes" />
           {review.gameHref && (
             <Link to={review.gameHref} className="pf-rev-link">{t('profile.viewGame')} <ArrowRight size={12} /></Link>
           )}

@@ -4,6 +4,7 @@ import {
 } from './collection.ts';
 import type { CollectionEntry } from './collection.ts';
 import { GoalError, listGoals, createGoal } from './goals.ts';
+import { listLists } from './lists.ts';
 
 /**
  * Personal data export/import (0.16.0): JSON backup, CSV export and a flexible CSV/JSON importer

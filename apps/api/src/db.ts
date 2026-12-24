@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 9;
+const SCHEMA_VERSION = 10;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -628,6 +628,23 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     updated_at INTEGER NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_goals_user ON goals(user_id);
+  CREATE TABLE IF NOT EXISTS user_lists (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sync_id TEXT,
+    name TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '[]',
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+  );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_lists_user_sync ON user_lists(user_id, sync_id);
+  CREATE INDEX IF NOT EXISTS idx_lists_user_created ON user_lists(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS list_tombstones (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    sync_id TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, sync_id)
+  );
   CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user ON desktop_sessions(user_id, started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, appid);
   `);
