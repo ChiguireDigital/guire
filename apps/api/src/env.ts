@@ -42,4 +42,4 @@ export const WEB_DIST = process.env.GUIRE_WEB_DIST || path.join(ROOT, 'apps/web/
 export const DB_PATH = process.env.DB_PATH || path.join(DATA_DIR, 'guire.db');
 /** Default/fallback time zone for legacy data and older clients. The effective zone is a user preference. */
 export const TZ = 'America/Lima';
-export const APP_VERSION = '1.2.9';
+export const APP_VERSION = '1.2.10-next.1';
