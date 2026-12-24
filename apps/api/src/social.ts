@@ -247,17 +247,30 @@ function demoLikesInfo(user: any, kind: string, targetId: string, reviewSteamid:
     const id = String(fr.friend_steamid);
     if (seen.has(id)) continue;
     seen.add(id);
-    likers.push({ steamid: id, name: fr.persona_name || 'Steam friend', avatarUrl: fr.avatar_url || null, isMe: false });
+    likers.push({ steamid: id, name: fr.persona_name || 'Steam friend', avatarUrl: fr.avatar_url || null, isMe: false, isFriend: true });
   }
   const likedByMe = state[key] === true;
   if (likedByMe && !seen.has(me.friend_steamid)) {
-    likers.unshift({ steamid: me.friend_steamid, name: me.persona_name, avatarUrl: me.avatar_url || null, isMe: true });
+    likers.unshift({ steamid: me.friend_steamid, name: me.persona_name, avatarUrl: me.avatar_url || null, isMe: true, isFriend: false });
   }
   return { count: likers.length, likedByMe, likers };
 }
 
-export function getDemoReviewLikes(user: any, target: { kind: string; targetId: string; steamid: string }) {
-  return demoLikesInfo(user, target.kind, target.targetId, target.steamid);
+export function getDemoReviewLikes(user: any, target: { kind: string; targetId: string; steamid: string }, opts: { filter?: string; offset?: number; limit?: number } = {}) {
+  const info = demoLikesInfo(user, target.kind, target.targetId, target.steamid);
+  const all: any[] = Array.isArray(info.likers) ? info.likers : [];
+  const friendIds = new Set(friendRows(Number(user.id)).map((f: any) => String(f.friend_steamid)));
+  const friendLikers = all.filter((l) => !l.isMe && friendIds.has(String(l.steamid)));
+  const filter = opts.filter === 'friends' ? 'friends' : 'all';
+  const list = filter === 'friends' ? friendLikers : all;
+  const offset = Math.min(100000, Math.max(0, Math.trunc(Number(opts.offset) || 0)));
+  const limit = Math.min(50, Math.max(1, Math.trunc(Number(opts.limit) || 50)));
+  const page = list.slice(offset, offset + limit);
+  return {
+    count: all.length, friendsCount: friendLikers.length, total: list.length,
+    likedByMe: info.likedByMe, filter, offset, limit,
+    hasMore: offset + page.length < list.length, likers: page,
+  };
 }
 
 export function setDemoReviewLike(user: any, target: { kind: string; targetId: string; steamid: string }, liked: boolean) {
@@ -852,6 +865,121 @@ export function deleteDemoChallenge(user: any, challengeId: number): { ok: boole
   return { ok: true };
 }
 
+// ---------- Demo notifications (challenges + likes on reviews) ----------
+function demoNotifReadMap(): Record<string, number> {
+  const raw = cacheGet('demonotifs:v1', LONG_CACHE);
+  return raw && typeof raw === 'object' ? raw : {};
+}
+
+function buildDemoNotifications(user: any): any[] {
+  const state = demoChallengesState(user);
+  const me = selfRow(user);
+  const readMap = demoNotifReadMap();
+  const items: any[] = [];
+  for (const c of state.items) {
+    const challengeId = Number(c.id);
+    if (c.direction === 'incoming') {
+      const id = 100000 + challengeId * 10 + 1;
+      items.push({
+        id, type: 'challenge_new', actorSteamid: c.fromSteamid, actorName: c.fromName || 'Steam friend', actorAvatar: c.fromAvatar || null,
+        createdAt: Number(c.createdAt || 0), read: !!c.seen || !!readMap[id],
+        challengeId, gameName: c.gameName || '', targetName: c.targetName || '', challengeTargetType: c.targetType || '',
+        message: c.message || '', hasScreenshot: false, href: '/retos',
+      });
+      continue;
+    }
+    const latestReply = (c.replies || []).slice().sort((a: any, b: any) => Number(b.createdAt || 0) - Number(a.createdAt || 0))[0];
+    if (c.status === 'completed') {
+      const id = 100000 + challengeId * 10 + 2;
+      items.push({
+        id, type: 'challenge_completed', actorSteamid: c.toSteamid, actorName: c.toName || 'Steam friend', actorAvatar: c.toAvatar || null,
+        createdAt: Number(c.completedAt || c.createdAt || 0), read: !!c.seen || !!readMap[id],
+        challengeId, gameName: c.gameName || '', targetName: c.targetName || '', challengeTargetType: c.targetType || '',
+        message: latestReply?.message || '', hasScreenshot: !!latestReply?.screenshotDataUrl, href: '/retos',
+      });
+    } else if (c.status === 'declined') {
+      const id = 100000 + challengeId * 10 + 2;
+      items.push({
+        id, type: 'challenge_declined', actorSteamid: c.toSteamid, actorName: c.toName || 'Steam friend', actorAvatar: c.toAvatar || null,
+        createdAt: Number(latestReply?.createdAt || c.createdAt || 0), read: !!c.seen || !!readMap[id],
+        challengeId, gameName: c.gameName || '', targetName: c.targetName || '', challengeTargetType: c.targetType || '',
+        message: latestReply?.message || '', hasScreenshot: !!latestReply?.screenshotDataUrl, href: '/retos',
+      });
+    } else if (latestReply) {
+      const id = 100000 + challengeId * 10 + 2;
+      items.push({
+        id, type: 'challenge_reply', actorSteamid: latestReply.fromSteamid, actorName: latestReply.fromName || 'Steam friend',
+        actorAvatar: latestReply.fromAvatar || null, createdAt: Number(latestReply.createdAt || 0), read: !!c.seen || !!readMap[id],
+        challengeId, gameName: c.gameName || '', targetName: c.targetName || '', challengeTargetType: c.targetType || '',
+        message: latestReply.message || '', hasScreenshot: !!latestReply.screenshotDataUrl, href: '/retos',
+      });
+    }
+  }
+  const friend = friendRows(Number(user.id))[0];
+  if (friend) {
+    const id = 900001;
+    items.push({
+      id, type: 'review_like', actorSteamid: String(friend.friend_steamid), actorName: friend.persona_name || 'Steam friend',
+      actorAvatar: friend.avatar_url || null, createdAt: nowSec() - 3 * 3600, read: !!readMap[id],
+      challengeId: null, gameName: 'Hades', href: '/juegos/1145360',
+      reviewTargetType: 'steam', reviewTargetId: '1145360', reviewSteamid: me.friend_steamid,
+    });
+  }
+  return items.sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0) || Number(b.id) - Number(a.id));
+}
+
+export function getDemoNotifications(user: any, opts: { limit?: number; before?: string | null } = {}) {
+  const all = buildDemoNotifications(user);
+  const limit = Math.min(50, Math.max(1, Math.trunc(Number(opts.limit) || 30)));
+  let list = all;
+  const m = /^(\d+)\|(\d+)$/.exec(String(opts.before || ''));
+  if (m) {
+    const bc = Number(m[1]); const bi = Number(m[2]);
+    list = all.filter((n) => n.createdAt < bc || (n.createdAt === bc && n.id < bi));
+  }
+  const page = list.slice(0, limit);
+  const hasMore = list.length > limit;
+  const last = page[page.length - 1];
+  return {
+    unread: all.filter((n) => !n.read).length,
+    items: page, hasMore, nextBefore: hasMore && last ? `${last.createdAt}|${last.id}` : null,
+  };
+}
+
+export function getDemoNotificationSummary(user: any) {
+  const all = buildDemoNotifications(user);
+  return { unread: all.filter((n) => !n.read).length };
+}
+
+export function seenDemoNotifications(user: any, payload: { all?: boolean; ids?: number[] } = {}) {
+  const all = buildDemoNotifications(user);
+  const readMap = demoNotifReadMap();
+  const state = demoChallengesState(user);
+  let targets: any[] = [];
+  if (payload.all === true) targets = all;
+  else if (Array.isArray(payload.ids)) {
+    const ids = new Set(payload.ids.map(Number).filter((n) => Number.isFinite(n)));
+    targets = all.filter((n) => ids.has(Number(n.id)));
+  }
+  for (const n of targets) {
+    readMap[String(n.id)] = 1;
+    if (n.challengeId) {
+      const c = state.items.find((x: any) => Number(x.id) === Number(n.challengeId));
+      if (c) {
+        if (payload.all === true) c.seen = true;
+        else if (n.type === 'challenge_new' && c.direction === 'incoming') c.seen = true;
+        else if (n.type !== 'challenge_new' && c.direction === 'outgoing') c.seen = true;
+      }
+    }
+  }
+  cacheSet('demonotifs:v1', readMap);
+  if (payload.all === true) {
+    for (const c of state.items) c.seen = true;
+  }
+  saveDemoChallenges(state);
+  return { unread: buildDemoNotifications(user).filter((n) => !n.read).length };
+}
+
 export function getDemoChallengeScreenshot(user: any, challengeId: number, replyId: number): { contentType: string; bytes: Buffer } | null {
   const state = demoChallengesState(user);
   const c = state.items.find((x: any) => Number(x.id) === Number(challengeId));
@@ -886,5 +1014,5 @@ export function getDemoTradingCards(appid: number): { owned: number; total: numb
 
 // Cleanup helper used by tests / account deletion if ever needed.
 export function clearDemoSocial(): void {
-  run("DELETE FROM app_cache WHERE key IN ('demoreviews:v1','demochallenges:v1','demolikes:v1')");
+  run("DELETE FROM app_cache WHERE key IN ('demoreviews:v1','demochallenges:v1','demolikes:v1','demonotifs:v1')");
 }

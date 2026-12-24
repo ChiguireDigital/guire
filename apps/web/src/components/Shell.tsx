@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell, Star, ListChecks,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Star, ListChecks,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -10,6 +10,7 @@ import { Avatar, Loader, Logo } from './Bits';
 import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
+import NotificationsBell from './NotificationsBell';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { api } from '../api';
 import { APP_VERSION, RELEASES_URL } from '../version';
@@ -307,15 +308,7 @@ export default function Shell() {
               <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('shell.searchPlaceholder')} aria-label={t('shell.searchAria')} />
               <kbd className="kbd">/</kbd>
             </form>
-            <Link
-              to="/retos"
-              className={`icon-btn tb-notif ${unreadChallenges > 0 ? 'has-unread' : ''}`}
-              aria-label={unreadChallenges > 0 ? tp('challenges.notificationsNewAria', unreadChallenges) : t('challenges.notificationsAria')}
-              title={unreadChallenges > 0 ? tp('challenges.notificationsNewAria', unreadChallenges) : t('challenges.notificationsAria')}
-            >
-              <Bell size={16} />
-              {unreadChallenges > 0 && <span className="tb-notif-badge">{unreadChallenges > 99 ? '99+' : unreadChallenges}</span>}
-            </Link>
+            <NotificationsBell />
             <Link to="/ajustes" className="tb-user" aria-label={t('shell.settingsAria')}>
               <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
             </Link>

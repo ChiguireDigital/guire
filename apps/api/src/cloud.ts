@@ -970,11 +970,33 @@ export function setCloudReviewLike(userId: number, payload: Record<string, any>)
   return socialRequest(userId, '/social/reviews/likes', { method: 'POST', body: payload });
 }
 
-export function getCloudReviewLikes(userId: number, opts: { kind: string; appid?: number | null; gameKey?: string | null; steamid: string }): Promise<CloudResult> {
+export function getCloudReviewLikes(userId: number, opts: {
+  kind: string; appid?: number | null; gameKey?: string | null; steamid: string;
+  filter?: 'all' | 'friends'; offset?: number; limit?: number;
+}): Promise<CloudResult> {
   const qs = new URLSearchParams({ kind: opts.kind, steamid: opts.steamid });
   if (opts.kind === 'steam') qs.set('appid', String(Number(opts.appid)));
   else qs.set('gameKey', String(opts.gameKey || ''));
+  if (opts.filter === 'friends') qs.set('filter', 'friends');
+  if (opts.offset != null && opts.offset > 0) qs.set('offset', String(Math.trunc(opts.offset)));
+  if (opts.limit != null && opts.limit > 0) qs.set('limit', String(Math.min(50, Math.trunc(opts.limit))));
   return socialRequest(userId, `/social/reviews/likes?${qs.toString()}`);
+}
+
+export function getCloudNotifications(userId: number, opts: { limit?: number; before?: string | null } = {}): Promise<CloudResult> {
+  const qs = new URLSearchParams();
+  if (opts.limit != null && opts.limit > 0) qs.set('limit', String(Math.min(50, Math.trunc(opts.limit))));
+  if (opts.before) qs.set('before', String(opts.before));
+  const suffix = qs.toString() ? `?${qs.toString()}` : '';
+  return socialRequest(userId, `/social/notifications${suffix}`);
+}
+
+export function getCloudNotificationsSummary(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/notifications?summary=1');
+}
+
+export function markCloudNotificationsSeen(userId: number, payload: { all?: boolean; ids?: number[] }): Promise<CloudResult> {
+  return socialRequest(userId, '/social/notifications/seen', { method: 'POST', body: payload });
 }
 
 /** Lightweight list of the signed-in user's own review targets (for Mis juegos / Notes Rush). */

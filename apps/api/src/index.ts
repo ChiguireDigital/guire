@@ -20,7 +20,7 @@ import {
   cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, getCloudSync, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
   getCloudReviews, saveCloudReview, deleteCloudReview, getCloudLive,
-  setCloudReviewLike, getCloudReviewLikes,
+  setCloudReviewLike, getCloudReviewLikes, getCloudNotifications, getCloudNotificationsSummary, markCloudNotificationsSeen,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   verifyCloudChallenge, deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
@@ -37,6 +37,7 @@ import {
   enrichFriendSessions, enrichChallenges, getDemoFriendSessions,
   getDemoChallenges, getDemoChallengeSummary, createDemoChallenge, replyDemoChallenge, verifyDemoChallenge,
   seenDemoChallenges, deleteDemoChallenge, getDemoChallengeScreenshot,
+  getDemoNotifications, getDemoNotificationSummary, seenDemoNotifications,
   getDemoTradingCards, getDemoCatalogReviews, saveDemoCatalogReview, deleteDemoCatalogReview,
 } from './social.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
@@ -2297,10 +2298,18 @@ app.get('/api/friends', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
   if (!user.is_demo) {
     const force = c.req.query('fresh') === '1';
-    const marker = cacheGet(`friendsSync:${user.id}`, 15 * 60);
-    const countRow: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', user.id);
-    if (force || !marker || !Number(countRow?.c || 0)) {
+    const uid = Number(user.id);
+    const marker = cacheGet(`friendsSync:${uid}`, 15 * 60);
+    const failMarker = cacheGet(`friendsSyncFail:${uid}`, 15 * 60);
+    const countRow: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', uid);
+    const hasFriends = Number(countRow?.c || 0) > 0;
+    if (force) {
       await refreshFriends(user).catch(() => {});
+    } else if (!failMarker && (!marker || !hasFriends)) {
+      // Serve the cached roster immediately (stale-while-revalidate) so an offline/slow Steam
+      // never blocks the Friends page; the negative failure marker prevents retrying every call.
+      if (hasFriends) void refreshFriends(user).catch(() => {});
+      else await refreshFriends(user).catch(() => {});
     }
   }
   const rows = all('SELECT friend_steamid, persona_name, avatar_url, friend_since FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC', user.id);
@@ -2383,15 +2392,20 @@ app.get('/api/reviews/likes', async (c) => {
   const target = cleanReviewLikeTarget({ kind: c.req.query('kind'), appid: c.req.query('appid'), gameKey: c.req.query('gameKey') });
   const reviewSteamid = String(c.req.query('steamid') || '').trim();
   if (!target || !/^\d{17}$/.test(reviewSteamid)) return c.json({ error: 'Invalid review target', code: 'invalid_input' }, 400);
+  const filter: 'all' | 'friends' = c.req.query('filter') === 'friends' ? 'friends' : 'all';
+  const offsetRaw = Math.trunc(Number(c.req.query('offset') || 0));
+  const offset = Number.isFinite(offsetRaw) ? Math.min(100000, Math.max(0, offsetRaw)) : 0;
+  const limitRaw = Math.trunc(Number(c.req.query('limit') || 50));
+  const limit = Number.isFinite(limitRaw) ? Math.min(50, Math.max(1, limitRaw || 50)) : 50;
   try {
     if (user.is_demo) {
-      const info = getDemoReviewLikes(user, { kind: target.kind, targetId: target.targetId, steamid: reviewSteamid });
+      const info = getDemoReviewLikes(user, { kind: target.kind, targetId: target.targetId, steamid: reviewSteamid }, { filter, offset, limit });
       return c.json({ ok: true, ...info });
     }
     const uid = Number(user.id);
     if (!hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
     const res = await getCloudReviewLikes(uid, {
-      kind: target.kind, appid: target.appid, gameKey: target.gameKey, steamid: reviewSteamid,
+      kind: target.kind, appid: target.appid, gameKey: target.gameKey, steamid: reviewSteamid, filter, offset, limit,
     });
     if (!res.ok) {
       return c.json({ error: res.error || 'Could not load likes', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
@@ -2401,13 +2415,156 @@ app.get('/api/reviews/likes', async (c) => {
       steamid: String(l.steamid || ''), name: String(l.name || 'Steam user'),
       avatarUrl: /^https:\/\/[^\s"'<>]+$/i.test(String(l.avatarUrl || '')) ? String(l.avatarUrl) : null,
       isMe: l.isMe === true,
+      isFriend: l.isFriend === true,
     })) : [];
+    const count = Math.max(0, Math.trunc(Number(data.count || 0)));
+    const friendsCount = Math.max(0, Math.trunc(Number(data.friendsCount || 0)));
+    const total = Math.max(0, Math.trunc(Number(data.total ?? (filter === 'friends' ? friendsCount : count))));
     return c.json({
-      ok: true, count: Math.max(0, Math.trunc(Number(data.count || 0))),
-      likedByMe: data.likedByMe === true, likers,
+      ok: true, count, friendsCount, total,
+      likedByMe: data.likedByMe === true, filter, offset, limit,
+      hasMore: data.hasMore === true || offset + likers.length < total, likers,
     });
   } catch (e: any) {
     return profileErrorResponse(c, e, 'Could not load likes');
+  }
+});
+
+function notificationGameInfo(userId: number, n: any): { gameName: string; href: string } {
+  const type = String(n?.reviewTargetType || '');
+  const targetId = String(n?.reviewTargetId || '');
+  if (type === 'steam') {
+    const appid = Math.trunc(Number(targetId));
+    if (Number.isInteger(appid) && appid > 0 && appid < 900000000) {
+      const owned: any = get(
+        'SELECT g.name FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ? AND ug.appid = ?',
+        userId, appid
+      );
+      if (owned?.name) return { gameName: String(owned.name), href: `/juegos/${appid}` };
+      const col: any = get(
+        `SELECT name, source, source_id FROM collection_entries
+         WHERE user_id = ? AND external = 1 AND (steam_appid = ? OR (source = 'steam' AND source_id = ?))
+         ORDER BY updated_at DESC LIMIT 1`,
+        userId, appid, String(appid)
+      );
+      if (col?.name) return { gameName: String(col.name), href: `/juegos/ext/${encodeURIComponent(col.source)}/${encodeURIComponent(col.source_id)}` };
+      const game: any = get('SELECT name FROM games WHERE appid = ?', appid);
+      return { gameName: String(game?.name || `App ${appid}`), href: '/resenas' };
+    }
+  }
+  if (type === 'gameKey') {
+    const m = /^(igdb|steam):(\d{1,10})$/.exec(targetId);
+    if (m) {
+      const col: any = get(
+        'SELECT name, source, source_id FROM collection_entries WHERE user_id = ? AND external = 1 AND source = ? AND source_id = ? LIMIT 1',
+        userId, m[1], m[2]
+      );
+      if (col?.name) return { gameName: String(col.name), href: `/juegos/ext/${encodeURIComponent(col.source)}/${encodeURIComponent(col.source_id)}` };
+      return { gameName: n?.gameName ? String(n.gameName) : (m[1] === 'igdb' ? `IGDB #${m[2]}` : `Steam #${m[2]}`), href: '/resenas' };
+    }
+  }
+  return { gameName: String(n?.gameName || ''), href: '/resenas' };
+}
+
+function enrichNotification(userId: number, raw: any): any | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const type = String(raw.type || '');
+  const known = ['challenge_new', 'challenge_reply', 'challenge_completed', 'challenge_declined', 'review_like'];
+  if (!known.includes(type)) return null;
+  const actorSteamid = String(raw.actorSteamid || '');
+  if (!/^\d{17}$/.test(actorSteamid)) return null;
+  const isChallenge = type.startsWith('challenge_');
+  const game = isChallenge ? { gameName: String(raw.gameName || ''), href: '/retos' } : notificationGameInfo(userId, raw);
+  return {
+    id: Math.trunc(Number(raw.id) || 0),
+    type,
+    actorSteamid,
+    actorName: String(raw.actorName || 'Steam user').slice(0, 80),
+    actorAvatar: /^https:\/\/[^\s"'<>]+$/i.test(String(raw.actorAvatar || '')) ? String(raw.actorAvatar) : null,
+    createdAt: Math.max(0, Math.trunc(Number(raw.createdAt) || 0)),
+    read: raw.read === true,
+    challengeId: raw.challengeId == null ? null : Math.trunc(Number(raw.challengeId) || 0),
+    gameName: game.gameName.slice(0, 200),
+    href: game.href,
+    targetName: String(raw.targetName || '').slice(0, 220),
+    challengeTargetType: String(raw.challengeTargetType || ''),
+    message: String(raw.message || '').slice(0, 300),
+    hasScreenshot: raw.hasScreenshot === true,
+    reviewTargetType: raw.reviewTargetType || null,
+    reviewTargetId: raw.reviewTargetId || null,
+    reviewSteamid: raw.reviewSteamid || null,
+  };
+}
+
+app.get('/api/notifications', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const uid = Number(user.id);
+  const before = String(c.req.query('before') || '');
+  const limitRaw = Math.trunc(Number(c.req.query('limit') || 30));
+  const limit = Number.isFinite(limitRaw) ? Math.min(50, Math.max(1, limitRaw || 30)) : 30;
+  try {
+    if (user.is_demo) {
+      const demo = getDemoNotifications(user, { limit, before });
+      const items = (demo.items || []).map((n: any) => ({
+        ...n,
+        href: n.href || (String(n.type || '').startsWith('challenge_') ? '/retos' : notificationGameInfo(uid, n).href),
+        gameName: n.gameName || notificationGameInfo(uid, n).gameName,
+      }));
+      return c.json({ ok: true, linked: true, unread: demo.unread, items, hasMore: demo.hasMore, nextBefore: demo.nextBefore });
+    }
+    if (!hasCloudSync(uid)) return c.json({ ok: true, linked: false, unread: 0, items: [], hasMore: false, nextBefore: null });
+    const res = await getCloudNotifications(uid, { limit, before });
+    if (!res.ok) {
+      return c.json({ error: res.error || 'Could not load notifications', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
+    }
+    const data = res.data || {};
+    const items = Array.isArray(data.items) ? data.items.map((n: any) => enrichNotification(uid, n)).filter(Boolean) : [];
+    return c.json({
+      ok: true, linked: true, unread: Math.max(0, Math.trunc(Number(data.unread || 0))), items,
+      hasMore: data.hasMore === true, nextBefore: data.nextBefore ? String(data.nextBefore) : null,
+    });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'Could not load notifications');
+  }
+});
+
+app.get('/api/notifications/summary', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  try {
+    if (user.is_demo) return c.json({ ok: true, linked: true, ...getDemoNotificationSummary(user) });
+    const uid = Number(user.id);
+    if (!hasCloudSync(uid)) return c.json({ ok: true, linked: false, unread: 0 });
+    const res = await getCloudNotificationsSummary(uid);
+    if (!res.ok) return c.json({ ok: true, linked: true, unread: 0 });
+    return c.json({ ok: true, linked: true, unread: Math.max(0, Math.trunc(Number(res.data?.unread || 0))) });
+  } catch {
+    return c.json({ ok: true, linked: true, unread: 0 });
+  }
+});
+
+app.post('/api/notifications/seen', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body: any = await c.req.json().catch(() => ({}));
+  const ids = Array.isArray(body?.ids) ? body.ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 100) : [];
+  const all = body?.all === true;
+  if (!all && !ids.length) return c.json({ error: 'Invalid input', code: 'invalid_input' }, 400);
+  try {
+    if (user.is_demo) {
+      const result = seenDemoNotifications(user, { all, ids });
+      return c.json({ ok: true, unread: result.unread });
+    }
+    const uid = Number(user.id);
+    if (!hasCloudSync(uid)) return c.json({ ok: true, unread: 0 });
+    const res = await markCloudNotificationsSeen(uid, all ? { all: true } : { ids });
+    if (!res.ok) {
+      return c.json({ error: res.error || 'Could not update notifications', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
+    }
+    return c.json({ ok: true, unread: Math.max(0, Math.trunc(Number(res.data?.unread || 0))) });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'Could not update notifications');
   }
 });
 

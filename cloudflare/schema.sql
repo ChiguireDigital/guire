@@ -320,3 +320,23 @@ CREATE TABLE IF NOT EXISTS review_likes (
 );
 CREATE INDEX IF NOT EXISTS idx_review_likes_target ON review_likes(review_steamid, target_type, target_id);
 CREATE INDEX IF NOT EXISTS idx_review_likes_liker ON review_likes(liker_steamid);
+
+-- In-app notifications (Worker 1.5.26): challenges + likes on reviews, one row per event/recipient.
+CREATE TABLE IF NOT EXISTS notifications (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_steamid TEXT NOT NULL,
+  event_key TEXT NOT NULL,
+  type TEXT NOT NULL,
+  actor_steamid TEXT NOT NULL,
+  challenge_id INTEGER,
+  review_target_type TEXT,
+  review_target_id TEXT,
+  review_steamid TEXT,
+  meta TEXT,
+  created_at INTEGER NOT NULL,
+  read_at INTEGER,
+  UNIQUE(user_steamid, event_key)
+);
+CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_steamid, created_at DESC, id DESC);
+CREATE INDEX IF NOT EXISTS idx_notifications_unread ON notifications(user_steamid, read_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_challenge ON notifications(challenge_id);

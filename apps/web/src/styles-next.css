@@ -198,3 +198,45 @@
   .add-games-modal { padding: 16px; }
   .review-scope-btn { min-height: 32px; }
 }
+
+
+/* Notification bell + panel (challenges + likes on reviews) */
+.notif-wrap { position: relative; display: inline-flex; }
+.notif-panel { position: absolute; top: 46px; right: 0; width: 370px; max-width: calc(100vw - 24px); max-height: min(560px, calc(100vh - 84px)); display: flex; flex-direction: column; background: var(--surface, #130A0D); border: 1px solid var(--line-2, rgba(243, 234, 226, .16)); border-radius: 12px; box-shadow: 0 24px 60px rgba(0, 0, 0, .6); overflow: hidden; z-index: 90; }
+.notif-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px 10px; border-bottom: 1px solid var(--line, rgba(243, 234, 226, .08)); flex-shrink: 0; }
+.notif-title { margin: 0; font-family: var(--font-display); font-size: 18px; font-weight: 650; letter-spacing: -.3px; color: var(--text); }
+.notif-readall { display: inline-flex; align-items: center; gap: 5px; border: 0; background: transparent; color: var(--gold-2, #F0D49A); font-size: 11px; font-weight: 600; padding: 4px 2px; white-space: nowrap; }
+.notif-readall:hover:not(:disabled) { color: var(--text); }
+.notif-readall:disabled { opacity: .4; cursor: default; }
+.notif-list { list-style: none; margin: 0; padding: 4px 0; overflow-y: auto; flex: 1; min-height: 0; }
+.notif-item { appearance: none; display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 10px 14px; border: 0; border-bottom: 1px solid rgba(243, 234, 226, .055); background: transparent; color: inherit; text-align: left; font: inherit; cursor: pointer; }
+.notif-item:hover { background: rgba(243, 234, 226, .045); }
+.notif-item.is-unread { background: rgba(217, 179, 108, .07); }
+.notif-item.is-unread:hover { background: rgba(217, 179, 108, .11); }
+.notif-avatar { position: relative; flex-shrink: 0; width: 32px; height: 32px; }
+.notif-kind { position: absolute; right: -3px; bottom: -3px; width: 16px; height: 16px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid var(--surface, #130A0D); background: var(--surface-2, #1b1114); color: var(--gold-2, #F0D49A); }
+.notif-kind.is-like { color: #F3B7BE; }
+.notif-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.notif-text { font-size: 12.5px; line-height: 1.35; color: var(--text); }
+.notif-msg { font-size: 11.5px; color: var(--muted); line-height: 1.35; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; word-break: break-word; }
+.notif-time { font-size: 11px; color: var(--faint); }
+.notif-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gold-2, #F0D49A); flex-shrink: 0; margin-top: 5px; box-shadow: 0 0 8px rgba(240, 212, 154, .5); }
+.notif-state, .notif-state-err, .notif-empty { padding: 14px; }
+.notif-state { display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 12px; min-height: 100px; }
+.notif-empty .empty { padding: 14px 6px; }
+.notif-more { padding: 9px 12px 11px; border-top: 1px solid var(--line, rgba(243, 234, 226, .08)); display: flex; justify-content: center; flex-shrink: 0; }
+.notif-more-btn { width: 100%; justify-content: center; }
+.notif-more-err { padding: 8px 12px 0; }
+
+/* Likes modal tabs + pagination */
+.likes-tabs { display: flex; gap: 4px; margin-top: 14px; border-bottom: 1px solid var(--line); }
+.likes-tab { appearance: none; display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--muted); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; margin-bottom: -1px; }
+.likes-tab:hover { color: var(--text); }
+.likes-tab.on { color: var(--text); border-bottom-color: var(--gold-2, #F0D49A); }
+.likes-tab-count { font-family: var(--font-mono); font-size: 11px; color: var(--faint); background: rgba(243, 234, 226, .06); border-radius: 999px; padding: 1px 6px; }
+.likes-tab.on .likes-tab-count { color: var(--gold-2, #F0D49A); background: rgba(217, 179, 108, .12); }
+.likes-list { margin-top: 10px; max-height: 320px; }
+.likes-friend-tag { margin-left: auto; flex-shrink: 0; font-size: 11px; }
+.likes-more-row { display: flex; justify-content: center; margin-top: 12px; }
+.likes-more-btn { min-width: 130px; justify-content: center; }
+.likes-more-err { margin-top: 10px; }

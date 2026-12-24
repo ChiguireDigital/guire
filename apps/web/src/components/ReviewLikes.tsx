@@ -8,6 +8,9 @@ import { fmtInt } from '../format';
 import { Avatar, Empty } from './Bits';
 import Modal from './Modal';
 
+type LikesTab = 'all' | 'friends';
+const LIKES_PAGE_SIZE = 50;
+
 function targetOf(review: any): { kind: 'steam' | 'gameKey'; targetId: string; steamid: string; key: string } | null {
   const steamid = String(review?.steamid || review?.author?.steamid || '');
   if (!/^\d{17}$/.test(steamid)) return null;
@@ -28,9 +31,14 @@ export default function ReviewLikes({ review, className = '' }: { review: any; c
   const [count, setCount] = useState(Math.max(0, Math.trunc(Number(review?.likeCount || 0))));
   const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<LikesTab>('all');
   const [likers, setLikers] = useState<any[]>([]);
+  const [friendsCount, setFriendsCount] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
   const [loadingLikers, setLoadingLikers] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [likersErr, setLikersErr] = useState<string | null>(null);
+  const [errAppend, setErrAppend] = useState(false);
   const likersSeq = useRef(0);
   const likersAbort = useRef<AbortController | null>(null);
 
@@ -65,39 +73,80 @@ export default function ReviewLikes({ review, className = '' }: { review: any; c
     }
   }
 
-  async function fetchLikers() {
+  async function loadLikers(nextTab: LikesTab, append: boolean) {
     if (!target) return;
     const seq = ++likersSeq.current;
     try { likersAbort.current?.abort(); } catch { /* noop */ }
     const ctrl = new AbortController();
     likersAbort.current = ctrl;
-    setLoadingLikers(true);
+    const offset = append ? likers.length : 0;
+    if (append) setLoadingMore(true);
+    else {
+      setLoadingLikers(true);
+      setLikers([]);
+      setHasMore(false);
+    }
     setLikersErr(null);
+    setErrAppend(false);
     try {
-      const qs = new URLSearchParams({ kind: target.kind, steamid: target.steamid });
+      const qs = new URLSearchParams({
+        kind: target.kind, steamid: target.steamid, filter: nextTab,
+        offset: String(offset), limit: String(LIKES_PAGE_SIZE),
+      });
       if (target.kind === 'steam') qs.set('appid', target.targetId); else qs.set('gameKey', target.targetId);
       const res = await api<any>(`/api/reviews/likes?${qs.toString()}`, { fresh: true, signal: ctrl.signal });
       if (seq !== likersSeq.current || ctrl.signal.aborted) return;
-      setLikers(Array.isArray(res?.likers) ? res.likers : []);
+      const page = Array.isArray(res?.likers) ? res.likers : [];
+      setLikers((prev) => append
+        ? [...prev, ...page.filter((x: any) => !prev.some((p: any) => String(p.steamid) === String(x.steamid)))]
+        : page);
       setCount(Math.max(0, Math.trunc(Number(res?.count || 0))));
+      setFriendsCount(Math.max(0, Math.trunc(Number(res?.friendsCount || 0))));
+      setHasMore(res?.hasMore === true);
       setLiked(res?.likedByMe === true);
     } catch (e: any) {
       if (seq !== likersSeq.current || e?.aborted || ctrl.signal.aborted) return;
       setLikersErr(errorText(e, t, 'reviews.likesError'));
+      setErrAppend(append);
     } finally {
-      if (seq === likersSeq.current) setLoadingLikers(false);
+      if (seq === likersSeq.current) {
+        setLoadingLikers(false);
+        setLoadingMore(false);
+      }
     }
   }
 
   function openLikers() {
     setOpen(true);
-    void fetchLikers();
+    setTab('all');
+    setLikers([]);
+    setFriendsCount(0);
+    setHasMore(false);
+    setLikersErr(null);
+    setErrAppend(false);
+    void loadLikers('all', false);
+  }
+
+  function switchTab(next: LikesTab) {
+    if (next === tab) return;
+    setTab(next);
+    setLikelyEmpty();
+    void loadLikers(next, false);
+  }
+
+  function setLikelyEmpty() {
+    setLikers([]);
+    setHasMore(false);
+    setLikersErr(null);
+    setErrAppend(false);
+    setLoadingMore(false);
   }
 
   function closeLikers() {
     likersSeq.current += 1;
     try { likersAbort.current?.abort(); } catch { /* noop */ }
     setLoadingLikers(false);
+    setLoadingMore(false);
     setOpen(false);
   }
 
@@ -131,25 +180,70 @@ export default function ReviewLikes({ review, className = '' }: { review: any; c
           <button type="button" className="icon-btn modal-close" onClick={closeLikers} aria-label={t('common.close')}><X size={17} /></button>
           <div className="kicker gold"><ThumbsUp size={11} aria-hidden="true" /> {t('reviews.likesKicker')}</div>
           <h2 id={titleId} className="modal-title">{tp('reviews.likesTitle', count, { n: fmtInt(count) })}</h2>
+          <div className="likes-tabs" role="tablist" aria-label={t('reviews.likesTabsAria')}>
+            <button
+              type="button" role="tab" aria-selected={tab === 'all'}
+              className={`likes-tab ${tab === 'all' ? 'on' : ''}`}
+              onClick={() => switchTab('all')}
+            >
+              <span>{t('reviews.likesTabAll')}</span>
+              <span className="likes-tab-count">{fmtInt(count)}</span>
+            </button>
+            <button
+              type="button" role="tab" aria-selected={tab === 'friends'}
+              className={`likes-tab ${tab === 'friends' ? 'on' : ''}`}
+              onClick={() => switchTab('friends')}
+            >
+              <span>{t('reviews.likesTabFriends')}</span>
+              <span className="likes-tab-count">{fmtInt(friendsCount)}</span>
+            </button>
+          </div>
           {loadingLikers ? (
             <div className="likes-modal-state"><Loader2 size={16} className="spin" aria-hidden="true" /><span>{t('common.loading')}</span></div>
-          ) : likersErr ? (
+          ) : likersErr && likers.length === 0 ? (
             <div className="alert err" role="alert">
               <span>{likersErr}</span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void fetchLikers(); }}>{t('common.retry')}</button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadLikers(tab, errAppend); }}>{t('common.retry')}</button>
             </div>
           ) : likers.length === 0 ? (
-            <div className="likes-modal-empty"><Empty icon={<ThumbsUp size={18} />} title={t('reviews.likesEmptyTitle')} text={t('reviews.likesEmpty')} /></div>
+            <div className="likes-modal-empty">
+              <Empty
+                icon={<ThumbsUp size={18} />}
+                title={tab === 'friends' ? t('reviews.likesEmptyFriendsTitle') : t('reviews.likesEmptyTitle')}
+                text={tab === 'friends' ? t('reviews.likesEmptyFriends') : t('reviews.likesEmpty')}
+              />
+            </div>
           ) : (
-            <ul className="likes-list">
-              {likers.map((l: any) => (
-                <li key={String(l.steamid)} className="likes-row">
-                  <Avatar name={l.name || '?'} url={l.avatarUrl} size={30} />
-                  <b>{l.name || 'Steam user'}</b>
-                  {l.isMe && <span className="tag gold review-you">{t('reviews.you')}</span>}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="likes-list">
+                {likers.map((l: any) => (
+                  <li key={String(l.steamid)} className="likes-row">
+                    <Avatar name={l.name || '?'} url={l.avatarUrl} size={30} />
+                    <b>{l.name || 'Steam user'}</b>
+                    {l.isMe && <span className="tag gold review-you">{t('reviews.you')}</span>}
+                    {!l.isMe && l.isFriend && tab === 'all' && <span className="tag likes-friend-tag">{t('reviews.friendTag')}</span>}
+                  </li>
+                ))}
+              </ul>
+              {likersErr && (
+                <div className="alert err likes-more-err" role="alert">
+                  <span>{likersErr}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadLikers(tab, errAppend); }}>{t('common.retry')}</button>
+                </div>
+              )}
+              {hasMore && (
+                <div className="likes-more-row">
+                  <button
+                    type="button" className="btn btn-ghost btn-sm likes-more-btn"
+                    disabled={loadingMore}
+                    onClick={() => { void loadLikers(tab, true); }}
+                  >
+                    {loadingMore && <Loader2 size={12} className="spin" aria-hidden="true" />}
+                    <span>{loadingMore ? t('common.loading') : t('reviews.likesLoadMore')}</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </Modal>
       )}

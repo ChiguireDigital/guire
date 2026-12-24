@@ -624,6 +624,8 @@ export async function ensureAchCatalog(appid: number) {
   cacheSet(marker, { fetchedAt: nowSec(), count: schema.length });
 }
 
+const FRIENDS_SYNC_LIMIT = 1000;
+
 /** Reloads the Steam friend list for a user. Returns false when Steam still reports it as private/unavailable. */
 export async function refreshFriends(user: any): Promise<boolean> {
   try {
@@ -634,7 +636,9 @@ export async function refreshFriends(user: any): Promise<boolean> {
       try { if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) cacheSet(`friendsSyncFail:${user.id}`, { at: nowSec() }); } catch { /* noop */ }
       return false;
     }
-    const ids = fl.slice(0, 150).map((f: any) => String(f.steamid));
+    // Keep a high protective cap (Steam's own friend list is well below this) so accounts with
+    // more than 150 friends no longer lose friends from the local roster and challenge picker.
+    const ids = fl.slice(0, FRIENDS_SYNC_LIMIT).map((f: any) => String(f.steamid));
     const sinceBy = new Map<string, number>();
     for (const f of fl) sinceBy.set(String(f.steamid), Number(f.friend_since || 0));
     const summaries = ids.length ? await getPlayerSummaries(ids) : [];
@@ -654,6 +658,7 @@ export async function refreshFriends(user: any): Promise<boolean> {
     return true;
   } catch (e) {
     console.warn('[friends] refresh failed (private?)', e);
+    try { if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) cacheSet(`friendsSyncFail:${user.id}`, { at: nowSec() }); } catch { /* noop */ }
     return false;
   }
 }
