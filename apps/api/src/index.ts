@@ -12,7 +12,7 @@ import {
   cacheGet, cacheSet, pruneAppCache, closeDb, runAutoBackup,
   listBackups, backupsDirectory, createBackup, restoreBackup, validateBackup,
 } from './db.ts';
-import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, refreshFriends, forgetSyncUser } from './sync.ts';
+import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, ensureGameAchievementsReady, refreshFriends, forgetSyncUser } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb, serveStaticAsset } from './embedded.ts';
@@ -1622,13 +1622,9 @@ app.get('/api/games/:appid', async (c) => {
   if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) return c.json({ error: 'Game not found in your library' }, 404);
   const langParam = String(c.req.query('lang') || '');
   const uiLang = UI_LANGS.includes(langParam) ? langParam : initialUiLanguage();
-  if (!user.is_demo) {
-    await ensureAchGroups(appid, uiLang).catch(() => {});
-    await ensureAchLocale(appid, uiLang).catch(() => {});
-  }
   const pricing = pricingOfUser(user);
   const row = get(
-    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, g.*,
+    `SELECT ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.is_family, ug.has_stats, g.*,
             gp.price_cents AS pricing_price_cents, gp.currency AS pricing_currency,
             gp.price_initial_cents AS pricing_price_initial_cents, gp.discount_percent AS pricing_discount_percent
      FROM user_games ug JOIN games g ON g.appid = ug.appid
@@ -1636,6 +1632,12 @@ app.get('/api/games/:appid', async (c) => {
      WHERE ug.user_id = ? AND ug.appid = ?`, pricing.country, userId, appid
   );
   if (!row) return c.json({ error: 'Game not found in your library' }, 404);
+  if (!user.is_demo) {
+    const likelyHasAchievements = !!row.has_stats || /steam achievements/i.test(String(row.categories || ''));
+    if (likelyHasAchievements) await ensureGameAchievementsReady(userId, String(user.steamid64 || ''), appid).catch(() => {});
+    await ensureAchGroups(appid, uiLang).catch(() => {});
+    await ensureAchLocale(appid, uiLang).catch(() => {});
+  }
   if (!user.is_demo && (!row.cover_image || !row.card_image || !row.hero_image)) queueGameArt([appid]);
   const st = get('SELECT total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
   const achRows = all(

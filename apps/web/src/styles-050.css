@@ -216,7 +216,7 @@ button.bar-plat::after{content:""; position:absolute; left:50%; bottom:-8px; wid
   .trophy-cell{padding:2px 6px; font-size:11px;}
   .cmp-name{font-size:12px;}
   .toasts{left:12px; right:12px; bottom:12px;}
-  .toast{max-width:none;}
+  .toast{max-width:calc(100vw - 24px);}
 }
 @media (max-width: 560px){
   .topbar{gap:10px;}

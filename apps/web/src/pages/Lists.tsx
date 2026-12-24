@@ -195,7 +195,7 @@ function AddGamesModal({ list, lang, onClose, onListChange }: {
       const nextItems = Array.isArray(res?.list?.items) ? res.list.items : items;
       setItems(nextItems);
       if (res?.list) onListChange(res.list);
-      toast(res?.added === false ? t('lists.alreadyAddedToast') : t('lists.addedToast', { name: item.name }), 'ok');
+      toast(res?.added === false ? t('lists.alreadyAddedToast') : t('lists.addedToast', { name: item.name }), 'ok', { id: 'list-add-game' });
     } catch (e: any) {
       toast(errorText(e, t, 'lists.errorAdd'), 'err');
     } finally {
@@ -212,7 +212,6 @@ function AddGamesModal({ list, lang, onClose, onListChange }: {
       <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
       <div className="kicker gold"><ListChecks size={11} aria-hidden="true" /> {t('lists.addKicker')}</div>
       <h2 id="add-games-title" className="modal-title">{t('lists.addTitle', { name: list.name })}</h2>
-      <p className="modal-lead">{t('lists.addLead')}</p>
 
       <div className="add-games-tabs" role="tablist" aria-label={t('lists.addTabsAria')} onKeyDown={nativeTabKey}>
         <button
@@ -453,7 +452,6 @@ export default function ListsPage() {
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('lists.title')}</h1>
-          <p className="mast-sub">{t('lists.sub')}</p>
         </div>
         <div className="mast-side lists-mast-side">
           <span className="tag">{tp('lists.tag', lists.length, { n: fmtInt(lists.length) })}</span>
@@ -487,7 +485,12 @@ export default function ListsPage() {
                       />
                     ))}
                     {(!l.items || l.items.length === 0) && <span className="list-card-empty-ic" aria-hidden="true"><ListChecks size={22} /></span>}
-                    {l.items?.length > 4 && <span className="list-card-more">+{l.items.length - 4}</span>}
+                    {l.items?.length > 4 && (
+                      <span
+                        className="list-card-more"
+                        title={tp('lists.gamesCount', (l.items || []).length, { n: fmtInt((l.items || []).length) })}
+                      >{fmtInt((l.items || []).length)}</span>
+                    )}
                   </div>
                   <div className="list-card-body">
                     <h2 className="list-card-title">{l.name}</h2>
@@ -506,7 +509,6 @@ export default function ListsPage() {
               <ArrowLeft size={12} /> {t('lists.back')}
             </button>
             <div className="lists-detail-heading">
-              <div className="kicker">{t('lists.kicker')}</div>
               <h2 className="lists-detail-title">{active.name}</h2>
               <span className="mono-dim">{tp('lists.gamesCount', (active.items || []).length, { n: fmtInt((active.items || []).length) })}</span>
             </div>
@@ -528,8 +530,6 @@ export default function ListsPage() {
               <Empty
                 icon={<ListChecks size={20} />}
                 title={t('lists.emptyListTitle')}
-                text={t('lists.emptyListText')}
-                action={<button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}><Plus size={13} /> {t('lists.addGamesCta')}</button>}
               />
             </div>
           ) : (

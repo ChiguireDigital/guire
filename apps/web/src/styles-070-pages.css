@@ -517,7 +517,7 @@
   .ob-panel { padding: 20px 16px 18px; }
   .ob-title { font-size: 23px; }
   .toasts { left: 12px; right: 12px; bottom: 12px; }
-  .toast { max-width: none; }
+  .toast { max-width: calc(100vw - 24px); }
   .overlay { padding: 10px; }
   .modal { padding: 20px 16px 18px; }
 }

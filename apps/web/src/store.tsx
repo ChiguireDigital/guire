@@ -43,10 +43,23 @@ export function AppProvider({ children }: { children: ReactNode }) {
     refreshMe().finally(() => setLoading(false));
   }, [refreshMe]);
 
-  const toast = useCallback((text: string, kind: 'ok' | 'err' = 'ok') => {
-    const id = Math.random().toString(36).slice(2);
-    setToasts((t) => [...t, { id, text, kind }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 4000);
+  const toastTimers = useRef<Map<string, number>>(new Map());
+  useEffect(() => () => {
+    for (const timer of toastTimers.current.values()) window.clearTimeout(timer);
+    toastTimers.current.clear();
+  }, []);
+  const toast = useCallback((text: string, kind: 'ok' | 'err' = 'ok', opts: { id?: string; durationMs?: number } = {}) => {
+    // A caller-provided id replaces the previous toast in place (for example while adding several
+    // list games in a row) so notifications never pile up over an open modal. Keep at most 3.
+    const id = opts.id ? String(opts.id) : Math.random().toString(36).slice(2);
+    const previous = toastTimers.current.get(id);
+    if (previous) window.clearTimeout(previous);
+    setToasts((t) => [...t.filter((x) => x.id !== id), { id, text, kind }].slice(-3));
+    const timer = window.setTimeout(() => {
+      setToasts((t) => t.filter((x) => x.id !== id));
+      toastTimers.current.delete(id);
+    }, opts.durationMs ?? 3600);
+    toastTimers.current.set(id, timer);
   }, []);
 
   // Global 401 handling: any real "session expired" response clears the session and lets Protected

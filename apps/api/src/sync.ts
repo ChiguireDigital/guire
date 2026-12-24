@@ -710,6 +710,35 @@ function queueStaleDetailRefresh(userId: number): void {
   })();
 }
 
+const achReadyInFlight = new Map<string, Promise<void>>();
+
+/**
+ * On-demand repair for games outside the initial full-sync top 100: build the achievement catalog
+ * when missing and fetch the player's unlocked achievements once. This keeps game details accurate
+ * for every game in a large library instead of only the most played.
+ */
+export async function ensureGameAchievementsReady(userId: number, steamid: string, appid: number): Promise<void> {
+  const key = `${userId}:${appid}`;
+  const pending = achReadyInFlight.get(key);
+  if (pending) return pending;
+  const task = (async () => {
+    try {
+      const catalogCount = Number((get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any)?.c || 0);
+      if (catalogCount === 0) await ensureAchCatalog(appid);
+      const total = Number((get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any)?.c || 0);
+      if (total <= 0) return;
+      const st: any = get('SELECT total, earned, skipped_reason FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
+      if (!st || Number(st.total || 0) !== total) {
+        await syncPlayerAchievements(userId, steamid, appid, { markSkipped: true, refreshCatalog: false });
+      }
+    } catch (e) {
+      console.warn('[sync] achievements ready', appid, e);
+    }
+  })();
+  achReadyInFlight.set(key, task);
+  try { await task; } finally { achReadyInFlight.delete(key); }
+}
+
 /**
  * Refreshes one game's unlocked achievements and its game_sync_state row.
  * Uses the local achievement catalog when present; 1 Steam call (GetPlayerAchievements) per game.
