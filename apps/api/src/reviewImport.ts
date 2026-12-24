@@ -683,7 +683,8 @@ export async function applyReviewImport(user: any, payload: any, lang: string, c
 
       let saved: { ok: boolean; error?: string; unlinked?: boolean; status?: number };
       if (appid) {
-        saved = await saveCloudReview(userId, { appid, rating, text, authorName, avatarUrl });
+        // imported: true lets the Worker accept long CSV/Backlog reviews (up to 50,000 chars).
+        saved = await saveCloudReview(userId, { appid, rating, text, authorName, avatarUrl, imported: true });
       } else {
         const entryName = entry?.name || target.name || title;
         saved = await saveCloudCatalogReview(userId, {
@@ -691,7 +692,7 @@ export async function applyReviewImport(user: any, payload: any, lang: string, c
           gameCover: entry?.coverImage || target.coverImage || null,
           gameHeader: entry?.headerImage || target.headerImage || null,
           platform: String(entry?.platform || '').replace(/\s+/g, ' ').trim().slice(0, 60) || null,
-          authorName, avatarUrl,
+          authorName, avatarUrl, imported: true,
         });
       }
       if (!saved.ok) {

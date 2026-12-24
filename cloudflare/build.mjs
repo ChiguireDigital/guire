@@ -45,7 +45,8 @@ for (const [key, value] of Object.entries(replacements)) {
 // If a font asset is missing, strip the @font-face src so CSS doesn't request the literal placeholder.
 html = html.replace(/src:url\(__FONT_[A-Z]+__\) format\('woff2'\);/g, 'src:local("Segoe UI");');
 
-const block = `/* ADMIN_HTML_START */\nconst ADMIN_HTML = ${JSON.stringify(html)};\n/* ADMIN_HTML_END */`;
+const eol = worker.includes('\r\n') ? '\r\n' : '\n';
+const block = `/* ADMIN_HTML_START */${eol}const ADMIN_HTML = ${JSON.stringify(html)};${eol}/* ADMIN_HTML_END */`;
 const next = worker.slice(0, start) + block + worker.slice(end + '/* ADMIN_HTML_END */'.length);
 if (next !== worker) {
   fs.writeFileSync(workerPath, next, 'utf8');

@@ -859,14 +859,14 @@
             <div>
               <div class="kicker">SEGURIDAD</div>
               <h2 class="panel-title" id="securityTitle">Contraseña del panel</h2>
-              <p class="panel-sub">Cámbiala cuando quieras. Al cambiarla se cierran las sesiones y tendrás que iniciar sesión de nuevo. Mínimo 10 caracteres.</p>
+              <p class="panel-sub">Cámbiala cuando quieras. Al cambiarla se cierran las sesiones y tendrás que iniciar sesión de nuevo. Mínimo 12 caracteres con al menos 3 de: minúsculas, mayúsculas, números y símbolos.</p>
             </div>
             <form id="passForm" class="pass-form" autocomplete="off">
               <div class="field"><label for="curPass">Contraseña actual</label><input id="curPass" type="password" required autocomplete="current-password" placeholder="••••••••••"></div>
-              <div class="field"><label for="newPass">Nueva contraseña (mín. 10)</label><input id="newPass" type="password" required minlength="10" autocomplete="new-password" placeholder="Nueva contraseña"></div>
+              <div class="field"><label for="newPass">Nueva contraseña (mín. 12)</label><input id="newPass" type="password" required minlength="12" autocomplete="new-password" placeholder="Nueva contraseña"></div>
               <div class="pass-actions">
                 <button class="btn accent sm" type="submit">Actualizar contraseña</button>
-                <span class="mono-dim">PBKDF2-SHA256 · sesión de 7 días</span>
+                <span class="mono-dim">PBKDF2-SHA256 (600.000 iteraciones) · sesión de 24 h</span>
               </div>
               <div id="passMsg" class="ok-msg" hidden></div>
               <div id="passErr" class="err" hidden></div>

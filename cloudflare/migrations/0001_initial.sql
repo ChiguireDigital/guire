@@ -1,0 +1,258 @@
+-- Güire Cloud · D1 schema (guire-sync database)
+CREATE TABLE IF NOT EXISTS users (
+  steamid TEXT PRIMARY KEY,
+  created_at INTEGER NOT NULL
+);
+
+-- Only the SHA-256 of the sync token is stored (never the token in plaintext)
+CREATE TABLE IF NOT EXISTS tokens (
+  token TEXT PRIMARY KEY,
+  steamid TEXT NOT NULL,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_tokens_steamid ON tokens(steamid);
+
+-- Last known total minutes per game for the account (canonical across devices)
+CREATE TABLE IF NOT EXISTS playtime_state (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  playtime INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
+
+-- Minutes played per day and game (aggregated; one row per steamid/appid/date)
+CREATE TABLE IF NOT EXISTS play_events (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  date TEXT NOT NULL,
+  minutes_delta INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid, date)
+);
+CREATE INDEX IF NOT EXISTS idx_events_steamid_date ON play_events(steamid, date);
+
+CREATE TABLE IF NOT EXISTS meta (
+  k TEXT PRIMARY KEY,
+  v TEXT
+);
+
+-- Sampled daily usage for the Workers Paid 30-day summary (UTC day): requests, D1 rows read/written, observed DB size
+CREATE TABLE IF NOT EXISTS usage_daily (
+  day TEXT PRIMARY KEY,
+  requests INTEGER NOT NULL DEFAULT 0,
+  rows_read INTEGER NOT NULL DEFAULT 0,
+  rows_written INTEGER NOT NULL DEFAULT 0,
+  db_size INTEGER NOT NULL DEFAULT 0
+);
+-- Existing databases created before Worker 1.5.8 need a one-time ALTER TABLE for rows_read/rows_written/db_size (already applied to production guire-sync).
+
+-- Public configuration (for example k='donations' with JSON of support methods)
+CREATE TABLE IF NOT EXISTS config (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL
+);
+
+-- Problem reports sent from the app (text + optional screenshot)
+CREATE TABLE IF NOT EXISTS feedback (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL,
+  app_version TEXT,
+  steamid TEXT,
+  page TEXT,
+  message TEXT NOT NULL,
+  screenshot_mime TEXT,
+  screenshot_b64 TEXT,
+  status TEXT NOT NULL DEFAULT 'new',
+  resolved_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_feedback_created_at ON feedback(created_at);
+
+-- Social layer 1.3.0: friend reviews, challenges with screenshot replies, presence & friends' sessions
+CREATE TABLE IF NOT EXISTS reviews (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  rating REAL NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  author_name TEXT,
+  author_avatar TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);
+CREATE INDEX IF NOT EXISTS idx_reviews_appid ON reviews(appid, updated_at);
+
+CREATE TABLE IF NOT EXISTS challenges (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  from_steamid TEXT NOT NULL,
+  to_steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  game_name TEXT NOT NULL,
+  game_cover TEXT,
+  game_header TEXT,
+  game_icon TEXT,
+  target_type TEXT NOT NULL,
+  target_apiname TEXT,
+  target_name TEXT,
+  target_icon TEXT,
+  target_description TEXT,
+  target_global_percent REAL,
+  message TEXT NOT NULL DEFAULT '',
+  from_name TEXT,
+  from_avatar TEXT,
+  to_name TEXT,
+  to_avatar TEXT,
+  status TEXT NOT NULL DEFAULT 'open',
+  created_at INTEGER NOT NULL,
+  completed_at INTEGER,
+  target_seen INTEGER NOT NULL DEFAULT 0,
+  creator_seen_reply INTEGER NOT NULL DEFAULT 1
+);
+CREATE INDEX IF NOT EXISTS idx_challenges_to ON challenges(to_steamid, created_at);
+CREATE INDEX IF NOT EXISTS idx_challenges_from ON challenges(from_steamid, created_at);
+
+CREATE TABLE IF NOT EXISTS challenge_replies (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  challenge_id INTEGER NOT NULL,
+  from_steamid TEXT NOT NULL,
+  from_name TEXT,
+  from_avatar TEXT,
+  message TEXT NOT NULL DEFAULT '',
+  screenshot_mime TEXT,
+  screenshot_b64 TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_challenge_replies_challenge ON challenge_replies(challenge_id, created_at);
+
+CREATE TABLE IF NOT EXISTS presence (
+  steamid TEXT PRIMARY KEY,
+  active INTEGER NOT NULL DEFAULT 0,
+  appid INTEGER,
+  game_name TEXT,
+  started_at INTEGER,
+  updated_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS social_sessions (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  game_name TEXT,
+  ended_at INTEGER NOT NULL,
+  minutes INTEGER NOT NULL DEFAULT 1,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid, started_at)
+);
+CREATE INDEX IF NOT EXISTS idx_social_sessions_ended ON social_sessions(ended_at);
+
+-- Global catalog cache 1.4.0: IGDB search/popular results (TTL) so repeated queries do not spend Twitch rate limits
+CREATE TABLE IF NOT EXISTS igdb_cache (
+  k TEXT PRIMARY KEY,
+  v TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
+-- External game reviews 1.4.1: social reviews for catalog games without a Steam appid (e.g. igdb:1020)
+CREATE TABLE IF NOT EXISTS game_reviews (
+  steamid TEXT NOT NULL,
+  game_key TEXT NOT NULL,
+  game_name TEXT,
+  game_cover TEXT,
+  game_header TEXT,
+  platform TEXT,
+  rating REAL NOT NULL,
+  text TEXT NOT NULL DEFAULT '',
+  author_name TEXT,
+  author_avatar TEXT,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, game_key)
+);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_key ON game_reviews(game_key, updated_at);
+-- Existing databases created before Worker 1.5.10 need: ALTER TABLE game_reviews ADD COLUMN platform TEXT;
+
+-- Social profiles & reviews feed (Worker 1.5.9): per-user saved cover framing + read indexes
+CREATE INDEX IF NOT EXISTS idx_reviews_steamid_updated ON reviews(steamid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_reviews_updated ON reviews(updated_at);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_steamid_updated ON game_reviews(steamid, updated_at);
+CREATE INDEX IF NOT EXISTS idx_game_reviews_updated ON game_reviews(updated_at);
+CREATE TABLE IF NOT EXISTS profile_covers (
+  steamid TEXT PRIMARY KEY,
+  cover_url TEXT NOT NULL,
+  zoom REAL NOT NULL DEFAULT 1,
+  offset_x REAL NOT NULL DEFAULT 0,
+  offset_y REAL NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+-- Top 5 favorite games (Worker 1.5.17): one JSON list + all-time favorite per profile, synced across devices.
+CREATE TABLE IF NOT EXISTS profile_favorites (
+  steamid TEXT PRIMARY KEY,
+  data TEXT NOT NULL DEFAULT '[]',
+  favorite_key TEXT,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
+-- Personal collection sync (Worker 1.5.11): personal library and external games across devices.
+-- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale entries.
+-- hours_offset (Worker 1.5.23): extra hours added to current Steam playtime for owned Steam games
+-- with custom hours (null = not custom or external entry with fixed hours).
+CREATE TABLE IF NOT EXISTS collection_entries (
+  steamid TEXT NOT NULL,
+  source TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  external INTEGER NOT NULL DEFAULT 1,
+  steam_appid INTEGER,
+  igdb_id INTEGER,
+  name TEXT NOT NULL DEFAULT '',
+  cover_url TEXT,
+  header_url TEXT,
+  icon_url TEXT,
+  release_year INTEGER,
+  genres TEXT NOT NULL DEFAULT '[]',
+  platforms TEXT NOT NULL DEFAULT '[]',
+  summary TEXT NOT NULL DEFAULT '',
+  source_url TEXT,
+  status TEXT NOT NULL DEFAULT 'played',
+  rating REAL,
+  review TEXT NOT NULL DEFAULT '',
+  notes TEXT NOT NULL DEFAULT '',
+  platform TEXT,
+  hours REAL,
+  hours_offset REAL,
+  completed_date TEXT,
+  completed_month_only INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, source, source_id, external)
+);
+CREATE INDEX IF NOT EXISTS idx_collection_steamid_updated ON collection_entries(steamid, updated_at);
+
+-- Goals sync (Worker 1.5.19): user goals with LWW timestamps and tombstones across devices.
+-- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale goals.
+CREATE TABLE IF NOT EXISTS goals (
+  steamid TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  title TEXT NOT NULL DEFAULT '',
+  start_date TEXT NOT NULL DEFAULT '',
+  end_date TEXT NOT NULL DEFAULT '',
+  target_count INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  deleted INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_goals_steamid_updated ON goals(steamid, updated_at);
+
+-- Recent completed desktop play sessions sync (Worker 1.5.19): LWW by updated_at per (steamid, appid, started_at).
+CREATE TABLE IF NOT EXISTS recent_sessions (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  game_name TEXT NOT NULL DEFAULT '',
+  ended_at INTEGER NOT NULL DEFAULT 0,
+  minutes INTEGER NOT NULL DEFAULT 0,
+  source TEXT NOT NULL DEFAULT 'desktop',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, appid, started_at)
+);
+CREATE INDEX IF NOT EXISTS idx_recent_sessions_steamid_started ON recent_sessions(steamid, started_at DESC);

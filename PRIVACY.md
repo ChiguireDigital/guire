@@ -119,6 +119,12 @@ served by that provider under its own policies.
 - **Backups** on your PC rotate automatically (last 5 pre-upgrade copies and last 7 daily automatic
   copies) and remain until rotated out or deleted by you. Backups are local files and are not
   uploaded to Güire Cloud.
+- **Automatic cloud cleanup:** Güire Cloud runs a daily retention job that deletes expired IGDB
+  catalog cache entries, collection and goal deletion tombstones older than 90 days, friends' recent
+  sessions older than 30 days, presence rows older than 7 days, recent desktop sessions older than
+  365 days, rate-limit counters older than 2 days and daily sync quota rows older than 30 days.
+  Challenge replies are deleted with their challenge or account (at most 50 replies per challenge;
+  at most 20 screenshots per user per day).
 
 ## Security
 

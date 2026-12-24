@@ -8,7 +8,8 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS tokens (
   token TEXT PRIMARY KEY,
   steamid TEXT NOT NULL,
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_steamid ON tokens(steamid);
 
@@ -256,3 +257,40 @@ CREATE TABLE IF NOT EXISTS recent_sessions (
   PRIMARY KEY (steamid, appid, started_at)
 );
 CREATE INDEX IF NOT EXISTS idx_recent_sessions_steamid_started ON recent_sessions(steamid, started_at DESC);
+
+-- Worker 1.5.24 hardening (migrations 0003-0006):
+-- Durable fixed-window rate limits shared across isolates (key = scope:identity:bucket).
+CREATE TABLE IF NOT EXISTS rate_limits (
+  key TEXT PRIMARY KEY,
+  window_start INTEGER NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_rate_limits_updated ON rate_limits(updated_at);
+
+-- Per-account daily sync quota (UTC day): requests and rows written across /sync/*.
+CREATE TABLE IF NOT EXISTS sync_quota (
+  steamid TEXT NOT NULL,
+  day TEXT NOT NULL,
+  requests INTEGER NOT NULL DEFAULT 0,
+  rows_written INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, day)
+);
+CREATE INDEX IF NOT EXISTS idx_sync_quota_day ON sync_quota(day);
+
+-- Progressive admin login lockout per IP (no passwords are stored here).
+CREATE TABLE IF NOT EXISTS admin_login_locks (
+  key TEXT PRIMARY KEY,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL
+);
+
+-- Retention / purge indexes (scheduled cleanup in worker.js).
+CREATE INDEX IF NOT EXISTS idx_igdb_cache_expires ON igdb_cache(expires_at);
+CREATE INDEX IF NOT EXISTS idx_collection_deleted_updated ON collection_entries(deleted, updated_at);
+CREATE INDEX IF NOT EXISTS idx_goals_deleted_updated ON goals(deleted, updated_at);
+CREATE INDEX IF NOT EXISTS idx_presence_updated ON presence(updated_at);
+CREATE INDEX IF NOT EXISTS idx_recent_sessions_updated ON recent_sessions(updated_at);
+CREATE INDEX IF NOT EXISTS idx_challenges_dup ON challenges(from_steamid, to_steamid, appid, status);

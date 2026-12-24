@@ -12,7 +12,7 @@ import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb, serveStaticAsset } from './embedded.ts';
 import {
-  cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, hasCloudSync,
+  cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, getCloudSync, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
   getCloudReviews, saveCloudReview, deleteCloudReview, getCloudLive,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
@@ -1132,9 +1132,14 @@ app.post('/api/feedback', async (c) => {
     steamid: user && !user.is_demo ? String(user.steamid64) : '',
   };
   try {
+    // The Worker ignores payload.steamid and only attributes a report when a valid Bearer token is
+    // present; send this device's cloud token so signed-in reports keep their attribution.
+    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    const cloudSync = user && !user.is_demo ? getCloudSync(Number(user.id)) : null;
+    if (cloudSync?.token) headers.authorization = `Bearer ${cloudSync.token}`;
     const res = await fetch(CLOUD_URL + '/feedback', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(20000),
     });
@@ -2448,6 +2453,7 @@ function purgeUserLocalData(userId: number, steamid: string): void {
     `profilecache:v2:${uid}:%`,
     `revkeys:v1:${uid}`,
     `livecache:v2:${uid}`,
+    `playtimeCursor:v1:${uid}`,
     `friendsSync:${uid}`,
     `syncmark:v1:%:${uid}`,
     `friendcommon:v1:${uid}:%`,

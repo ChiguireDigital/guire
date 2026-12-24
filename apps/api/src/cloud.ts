@@ -91,14 +91,27 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
       minutes: Math.max(0, Math.trunc(Number(g.playtime_forever || 0))),
       lastPlayed: Math.max(0, Math.trunc(Number(g.rtime_last_played || 0))),
     })).filter((g: any) => Number.isFinite(g.appid) && g.appid > 0);
-    const localEvents = all('SELECT appid, date, minutes_delta FROM play_events WHERE user_id = ?', userId).map((e: any) => ({
-      appid: Number(e.appid), date: String(e.date), minutes: Math.max(0, Math.trunc(Number(e.minutes_delta || 0))),
-    }));
+    // Incremental playtime sync: after a successful sync, upload only events from the cursor (minus
+    // a 2-day overlap for late-arriving deltas) and ask the Worker for events since that date. Older
+    // local events stay untouched; the first sync (no cursor) still sends the full history.
+    const cursorRaw = cacheGet(`playtimeCursor:v1:${userId}`, 400 * 86400);
+    const cursor = typeof cursorRaw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(cursorRaw) ? cursorRaw : null;
+    let sinceDate: string | null = null;
+    if (cursor) {
+      const d = new Date(cursor + 'T00:00:00Z');
+      d.setUTCDate(d.getUTCDate() - 2);
+      sinceDate = d.toISOString().slice(0, 10);
+    }
+    const localEvents = all('SELECT appid, date, minutes_delta FROM play_events WHERE user_id = ?', userId)
+      .map((e: any) => ({
+        appid: Number(e.appid), date: String(e.date), minutes: Math.max(0, Math.trunc(Number(e.minutes_delta || 0))),
+      }))
+      .filter((e: any) => !sinceDate || e.date >= sinceDate);
     const res = await fetch(CLOUD_URL + '/sync/playtime', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
       // skipDeltas: the first upload after recovering hidden hours sets the baseline without counting history as today's hours.
-      body: JSON.stringify({ date: todayLima(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined }),
+      body: JSON.stringify({ date: todayLima(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined, since: sinceDate || undefined }),
       signal: AbortSignal.timeout(8000),
     });
     if (res.status === 401) {
@@ -113,8 +126,10 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
     }
     const j: any = await res.json();
     const events: any[] = Array.isArray(j?.events) ? j.events : [];
+    const incremental = j?.incremental === true && typeof j?.since === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(j.since);
     tx(() => {
-      run('DELETE FROM play_events WHERE user_id = ?', userId);
+      if (incremental) run('DELETE FROM play_events WHERE user_id = ? AND date >= ?', userId, j.since);
+      else run('DELETE FROM play_events WHERE user_id = ?', userId);
       for (const ev of events) {
         const appid = Number(ev?.appid);
         const minutes = Math.trunc(Number(ev?.minutes || 0));
@@ -123,6 +138,10 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
         run('INSERT OR REPLACE INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, date, minutes);
       }
     });
+    try {
+      const maxRow: any = get('SELECT MAX(date) AS d FROM play_events WHERE user_id = ?', userId);
+      if (maxRow?.d && /^\d{4}-\d{2}-\d{2}$/.test(String(maxRow.d))) cacheSet(`playtimeCursor:v1:${userId}`, String(maxRow.d));
+    } catch { /* cursor is best-effort */ }
     return true;
   } catch (e: any) {
     console.warn('[cloud] sync error:', e?.message || e);

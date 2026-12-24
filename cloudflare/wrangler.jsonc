@@ -9,8 +9,13 @@
     {
       "binding": "DB",
       "database_name": "guire-sync",
-      "database_id": "<YOUR_DATABASE_ID>"
+      "database_id": "<YOUR_DATABASE_ID>",
+      "migrations_dir": "migrations"
     }
-  ]
+  ],
+  // Daily retention purge (Worker scheduled handler): 03:17 UTC.
+  "triggers": {
+    "crons": ["17 3 * * *"]
+  }
   // Recommended secret: npx wrangler secret put STEAM_API_KEY
 }

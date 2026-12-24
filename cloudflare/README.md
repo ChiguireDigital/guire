@@ -1,3 +1,5 @@
+#> **Worker 1.5.24 (next branch, NOT deployed to production yet):** audit tandas 3-4 (#1, #2, #3, #7, #28, #29, #30). Adds `tokens.expires_at` to `schema.sql` + versioned `cloudflare/migrations/` and `migrate.mjs`; durable D1 rate limits (`rate_limits`) and per-account daily sync quota (`sync_quota`); atomic single-batch sync writes with conditional LWW upserts, future-timestamp normalization and incremental playtime (`since`); scheduled retention purge (`scheduled` + cron `17 3 * * *`) with tombstone/social/presence/session/cache/rate-limit GC; admin hardening (PBKDF2 600,000 iterations, 24 h session rotated on login, strong passwords, progressive lockout in `admin_login_locks`, `/usage` admin-only); streaming `readJsonLimited`; feedback attribution only from Bearer token; challenge/reply names and avatars resolved from Steam; manual reviews capped at 4,000 chars (imports flagged `imported: true` up to 50,000); updater manifest cached 10 min (memory + Cache API) with coalescing, D1 write only on change, timeouts and rate limit. Production D1/Worker untouched; apply migrations and deploy only as part of a coordinated release.
+>
 #> **Worker 1.5.23 (deployed 2026-12-22 20:30 UTC, Güire 1.2.8):** **Growing custom hours (`hours_offset`).** `POST /sync/collection` now stores and returns `hoursOffset` (D1 `collection_entries.hours_offset REAL`, added additively with `ALTER TABLE ... ADD COLUMN`; backup of 555 rows saved before the migration). Owned Steam entries with custom hours send `hoursOffset` = extra hours added to current Steam playtime; external entries are sanitized to `hours_offset = NULL`. Same-timestamp tie-break keeps an existing offset against legacy/old-client payloads (which omit `hoursOffset`) and adopts an incoming offset on a legacy row, so older builds never wipe it; a newer edit from an older build clears it back to fixed legacy hours until the next Steam sync on 1.2.8 migrates it again. D1 counts unchanged (60 owned / 9 with hours, 494 external / 62 with hours; 0 offsets until clients update). Production verified: `/health` 1.5.23, `/config` Ko-fi only, updater mirror still serves 1.2.7 from GitHub (`x-guire-update-source: github`, download HEAD 200 28,188,638 bytes). Tests: `worker-01523-hours-test.mjs` **13/13**, `worker-regression-01523.mjs` **97/97** (full prior suite), `custom-hours-growth-test.mjs` **48/48** (API + DB migration + UI + local Worker).
 >
 #> **Worker 1.5.22 (deployed 2026-12-21 22:19 UTC, Güire 1.2.4):** **Ko-fi only `/config`.** `handleConfig` returns only `{ name, kofi, configured }` from D1 `config['donations']` / `DONATE_NAME` + `DONATE_KOFI_URL`; legacy Yape/Plin/PayPal fields and env vars removed. Production verified: `/health` 1.5.22 and `/config` → `{ name: "Chigüire", kofi: "https://ko-fi.com/chiguirefeo", configured: true }`. Updater mirror verified serving GitHub latest `1.2.4` (`x-guire-update-source: github`) with `/updates/download/1.2.4` HEAD 200 (28,149,775 bytes). No D1 schema changes.
@@ -36,21 +38,21 @@ Public Worker that supports the installed app **without the user needing to conf
 
 - **Steam Web API proxy** (`/steam/*`): stores `STEAM_API_KEY` on the server and only forwards the allowed Steam prefixes (`ISteamUser`, `IPlayerService`, `ISteamUserStats`, `ISteamApps`, `IStoreBrowseService`), with per-IP rate limiting.
 - **Account linking** (`POST /auth/link`): re-validates the Steam OpenID assertion and issues a sync token (`gsc_…`). Only its SHA-256 is stored in D1.
-- **Multi-device canonical hours** (`POST /sync/playtime`): the client sends its library totals and local events; the Worker computes the positive delta once per `(steamid, appid, day)` and returns all of the user's events so PC and laptop show the same history without duplicating hours. With `skipDeltas: true` (first upload after recovering hours Steam was hiding) it updates the state as a baseline without creating events that day. The `meta` key `events_reset:<steamid>` allows a one-time repair: it clears the history, ignores obsolete local events from that upload, and deletes itself.
-- **Personal collection sync** (`POST /sync/collection`, Worker 1.5.11): stores the user's `Mis juegos` entries (Steam completion data, external games, platform, hours, completion dates, notes and legacy fields) in D1 `collection_entries` and merges devices with last-write-wins timestamps plus tombstones so edits and deletions propagate without resurrecting stale entries.
-- **Hardening (1.2.2):** per-IP rate limits on admin login, reports, linking, and proxy; body size limit; strict validation of OpenID fields (local realm/return_to); panel password with PBKDF2-SHA256 (old SHA-256 hashes are migrated on login) and constant-time comparisons.
-- **Deletion** (`POST /sync/delete`): deletes the SteamID's sync data and revokes its tokens.
-- **Usage meter** (`GET /usage`): returns the Workers Paid 30-day summary (rolling 30 UTC days) with an overall `level` and `metrics[5]` — `requests`, `cpuMs`, `d1Reads`, `d1Writes`, `d1Storage` — each with used/limit/pct/level/included/overage/note. Requests, D1 rows read/written and D1 storage are approximated from sampled Worker requests (1 in 5, weight +5) and stored in `usage_daily`; CPU has no local counter and is reported as `used: null`, `level: "unknown"` with a Cloudflare Metrics note. The app does not show this meter; it is queried by the creator panel.
+- **Multi-device canonical hours** (`POST /sync/playtime`): the client sends its library totals and local events; the Worker computes the positive delta once per `(steamid, appid, day)` and returns the user's events so PC and laptop show the same history without duplicating hours. With `skipDeltas: true` (first upload after recovering hours Steam was hiding) it updates the state as a baseline without creating events that day. The `meta` key `events_reset:<steamid>` allows a one-time repair: it clears the history, ignores obsolete local events from that upload, and deletes itself. Optional `since: "YYYY-MM-DD"` (or Unix seconds) returns only events from that date onward with `incremental: true` (new clients send only recent events and merge); older clients keep receiving the full list. Per-request caps: 4 MB JSON body, 3,000 games, 30,000 events. Rate limit: 120/min per account + 600/min per IP; daily quota per account (UTC day): 12,000 requests and 300,000 rows written across `/sync/*`. All writes, counters, signature and quota update commit in one atomic D1 batch.
+- **Personal collection sync** (`POST /sync/collection`, Worker 1.5.11): stores the user's `Mis juegos` entries (Steam completion data, external games, platform, hours, completion dates, notes and legacy fields) in D1 `collection_entries` and merges devices with last-write-wins timestamps plus tombstones so edits and deletions propagate without resurrecting stale entries. Since 1.5.24 each row is an atomic conditional upsert (newer `updatedAt` wins; same timestamp: live beats tombstone, then deterministic row signature, then growing-hours offset) in one batch; client timestamps more than 5 minutes in the future are normalized to server time. Goals, recent sessions and favorites use the same atomic LWW rules. Caps: 3,000 collection rows/tombstones, 300 goals/tombstones, 500 sessions per request.
+- **Hardening (1.2.2, extended in 1.5.24):** durable D1-backed fixed-window rate limits (`rate_limits`, shared across isolates) on admin login, `/auth/link`, `/feedback`, `/sync/*`, `/social/*`, `/igdb/search`, `/updates/*`, `/usage` and admin overview; streaming JSON body limit counting real bytes (cancels oversized chunked bodies with 413); strict OpenID validation; panel password with PBKDF2-SHA256 at 600,000 iterations (old 60k PBKDF2 and legacy SHA-256 hashes still verify and are upgraded on login); 24 h admin session rotated on every successful login; strong passwords (12–200 chars, at least 3 character classes); progressive login lockout per IP (3 failures → 30 s, 5 → 5 min, 8 → 1 h, 12 → 24 h) in `admin_login_locks`; constant-time comparisons. The Steam proxy keeps its in-memory per-IP limit (1500/5 min) to avoid a D1 write per proxied Steam call; add Cloudflare edge rate limiting rules for extra protection.
+- **Deletion** (`POST /sync/delete`): deletes the SteamID's sync data (playtime, collection, goals, sessions, favorites, profile cover, reviews, challenges/replies, presence, sync quota, rate-limit rows), anonymizes `feedback` (`steamid = NULL`) and revokes its tokens. Rate limited to 10/hour per account + 30/hour per IP.
+- **Usage meter** (`GET /usage`, admin-only since 1.5.24): returns the Workers Paid 30-day summary (rolling 30 UTC days) with an overall `level` and `metrics[5]` — `requests`, `cpuMs`, `d1Reads`, `d1Writes`, `d1Storage` — each with used/limit/pct/level/included/overage/note. Requests, D1 rows read/written and D1 storage are approximated from sampled Worker requests (1 in 5, weight +5) and stored in `usage_daily`; CPU has no local counter and is reported as `used: null`, `level: "unknown"` with a Cloudflare Metrics note. The app does not show this meter; it is queried by the creator panel (which uses `/admin/api/overview`).
 - **Public configuration** (`GET /config`): serves support methods from the `config` table (key `donations`) or the Worker's `DONATE_*` variables.
-- **Updater mirror (1.2.3):** `GET /updates/latest.json` proxies the latest GitHub release manifest, rewrites its installer URL to the Worker, and caches the manifest in `config['updater_manifest']` (served if GitHub is unreachable); `GET /updates/download/<version>` streams the signed installer from GitHub Releases. Tauri still verifies the Ed25519 signature locally.
-- **Problem reports** (`POST /feedback`): stores message, version, screen, optional SteamID, and optional PNG/JPEG/WebP screenshot (max ~750 KB) in the `feedback` table.
-- **Social layer (1.3.0)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
+- **Updater mirror (1.2.3, cached in 1.5.24):** `GET /updates/latest.json` proxies the latest GitHub release manifest, rewrites its installer URL to the Worker, caches it for 10 minutes in isolate memory + Cache API (coalescing concurrent requests), and writes D1 `config['updater_manifest']` only when the manifest content changes (used as fallback if GitHub is unreachable). `GET /updates/download/<version>` streams the signed installer from GitHub Releases. Both routes are rate limited (60/min/IP) and all outbound fetches (manifest 8 s, download 12 s, Steam proxy 8 s, OpenID 8 s) use `AbortSignal.timeout` with controlled 502/504 errors. Tauri still verifies the Ed25519 signature locally.
+- **Problem reports** (`POST /feedback`): stores message, version, screen, optional screenshot (PNG/JPEG/WebP, max ~750 KB) and optional SteamID in the `feedback` table. Since 1.5.24 `body.steamid` is ignored: the report is attributed only when a valid Bearer token is sent (the local API forwards this device's cloud token); otherwise it is stored anonymously. Durable limits: 5 reports/10 min per IP, 300 reports/day global, 100 screenshots/day global.
+- **Social layer (1.3.0, hardened in 1.5.24)**: friends who use Güire can share reviews (1–10 with decimals + text), send trophy/platinum challenges with notifications and screenshot replies, and publish presence/recent sessions. Every endpoint uses the Bearer sync token and checks Steam friendship (`ISteamUser/GetFriendList`) before exposing friends' data. Author names/avatars in reviews, challenges and replies are resolved from Steam (`getSteamProfiles`), never trusted from request bodies. Manual reviews are capped at 4,000 characters; CSV/Backlog imports flagged `imported: true` may reach 50,000. Challenges allow at most 50 replies each and 20 screenshots per user/day (200/day global). Screenshots are compressed client-side (JPEG, max ~1 MB) and stored in D1; presence expires after 150 s without a heartbeat. See the `/social/*` rows in the endpoint table.
 - **Personal collection / global catalog (1.4.0):** `POST /igdb/search` is the authenticated IGDB proxy used by the app's **Juegos externos** tab (official IGDB API via Twitch). It validates Twitch Client ID/Secret, caches the OAuth token in D1 `meta`, normalizes IGDB games (cover, header, genres, platforms, release year, community rating, Steam appid when linked), and caches searches/popular lists in D1 `igdb_cache` (12 h searches, 6 h popular) with a 4 req/s throttle. `GET /igdb/status` reports whether credentials are configured (never the secret). Credentials are configured from the creator panel section **Catálogo IGDB** (`GET/POST /admin/api/igdb`), stored in `meta.igdb_client_id`/`meta.igdb_client_secret`, or supplied through optional Worker secrets `IGDB_CLIENT_ID`/`IGDB_CLIENT_SECRET`. Without credentials the app still searches the Steam store and explains that IGDB is not connected. IGDB is free for non-commercial use under the Twitch Developer Services Agreement; the app credits IGDB.com.
 - **External game reviews (1.4.1):** `/social/reviews` now also accepts `gameKey` (`igdb:<id>` or `steam:<id>`) on GET/POST/DELETE for catalog/external games without a Steam appid. Rows live in D1 `game_reviews` (PK `steamid, game_key`, metadata name/cover/header + rating/text/author fields) and are returned only to the author and their Steam friends (friendship verified server-side). External games that have a Steam appid reuse the classic `reviews` appid thread. `/sync/delete` removes both `reviews` and `game_reviews`. Health reports `1.4.1`.
 - **IGDB single-game lookup (1.4.2):** `POST /igdb/search` also accepts `{ id }` (`where id = <id>; limit 1;`) and caches the normalized game in D1 `igdb_cache` under `game:<id>` for 7 days. Güire uses it to open external game detail pages that are not in the user's local collection. Health reports `1.4.2`.
 - **Playtime day attribution (1.5.0):** `POST /sync/playtime` accepts an optional `lastPlayed` Unix timestamp per game. Positive playtime deltas are now credited to the Lima date of `lastPlayed` (helper `limaDateFromTs`) instead of the upload `date`, when that date is valid and not after the upload date; otherwise they fall back to the upload `date`. Local events from the device use the same date key (max per `appid|date`), so offline play from the previous day is not duplicated or counted as today. Health reports `1.5.0`; no D1 schema changes.
 - **Updater mirror freshness (1.5.1):** the GitHub updater manifest fetch no longer forces a 30-second edge cache (`cf.cacheTtl`), so a just-published release is reflected immediately by `/updates/latest.json`. Health reports `1.5.1`.
-- **Creator panel** (`GET /admin`): private web page with the Worker's Workers Paid limits (five monthly limit cards for requests, CPU, D1 reads, D1 writes and D1 storage + 14-day request history), the report inbox with screenshot, statuses (new/resolved), and deletion, plus the **Catálogo IGDB** section to connect/validate/disconnect Twitch credentials. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`); previous SHA-256 hashes are migrated automatically on login. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 7 days. Signing out or changing the password rotates the session secret.
+- **Creator panel** (`GET /admin`): private web page with the Worker's Workers Paid limits (five monthly limit cards for requests, CPU, D1 reads, D1 writes and D1 storage + 14-day request history), the report inbox with screenshot, statuses (new/resolved), and deletion, plus the **Catálogo IGDB** section to connect/validate/disconnect Twitch credentials. The password is stored as a salted PBKDF2-SHA256 hash in `meta.admin_password_hash` (format `pbkdf2_sha256$iterations$salt$hash`, 600,000 iterations since 1.5.24); previous 60k PBKDF2 and legacy SHA-256 hashes still verify and are upgraded automatically on login. New passwords must be 12–200 characters with at least 3 of lowercase/uppercase/digits/symbols. The session uses an HMAC cookie `HttpOnly; Secure; SameSite=Strict` for 24 hours; the signing secret rotates on every successful login, sign-out and password change (so old cookies stop working). Failed logins are rate limited durably per IP and trigger a progressive lockout (3 failures → 30 s, 5 → 5 min, 8 → 1 h, 12 → 24 h); attempts are logged without passwords. `/usage` requires an admin session.
 - **Challenge art/trophy metadata + live snapshot (1.3.2):** challenges store `game_cover`, `game_header`, `game_icon`, `target_description`, and `target_global_percent` (added to D1 and `schema.sql`), so a challenged friend sees the game cover and can tap the trophy to see its name, description and global rarity even without owning the game. `GET /social/live` combines friends' active/recent sessions with challenge unread counts in one call for the app's 4-second live Home polling. The local backend also resolves missing art from StoreBrowse (`gameart:<appid>` cache) and missing trophy details from Steam's schema/global percentages (`chaltarget:*` cache). Health reports `1.3.2`.
 - **Creator panel redesign + daily-quota emergency plan (1.3.1; daily-quota emergency copy replaced by the Workers Paid all-limits plan in 1.5.8):** the panel now follows the Güire visual language (Oxblood tokens, Bricolage Grotesque / Instrument Sans / JetBrains Mono, app logo, sidebar, ledger KPIs, usage ring, bar chart, report cards, screenshot lightbox, mobile drawer). It is in Spanish and includes a fixed **Plan de emergencia** section with live thresholds (normal <70%, watch 70–84%, prepare payment 85–94%, emergency ≥95% or ≤5,000 left, exhausted 100%), what happens on Workers Free when the 100,000/day limit is exceeded (Error 1027 until 00:00 UTC = 19:00 Peru), exact costs (Workers Paid $5 USD/month minimum, 10M requests + 30M CPU-ms included, +$0.30/M requests, +$0.02/M CPU-ms; D1 Paid included; optional spending limit) and step-by-step upgrade instructions. A banner appears above the panel at ≥70% and a dot marks the emergency nav item. Fonts and logo are committed in `cloudflare/admin-assets/` and inlined by `build.mjs` (no external requests; CSP adds `font-src data:`).
 
@@ -58,19 +60,17 @@ Public Worker that supports the installed app **without the user needing to conf
 
 - Worker: `https://guire-cloud.chiguiredigital.workers.dev` (Workers Paid, $5/mes).
 - Creator panel: `https://guire-cloud.chiguiredigital.workers.dev/admin`.
-- D1 database: `guire-sync`; the schema is in [`schema.sql`](schema.sql).
+- D1 database: `guire-sync`; the canonical fresh schema is [`schema.sql`](schema.sql) and incremental changes live in [`migrations/`](migrations/).
 - The app points to this URL by default (`DEFAULT_CLOUD_URL` in `apps/api/src/env.ts`).
 
-## Edit the panel and deploy
+## Schema and migrations
 
-The Worker is deployed as a single file. `admin.html` is the panel source; `build.mjs` inlines the fonts/logo from `admin-assets/` as data URLs (`__FONT_*__`, `__LOGO_MARK__`), injects the Worker version (`__WORKER_VERSION__`, read from the `/health` route in `worker.js`), and inserts the resulting HTML into `worker.js`:
+- **Fresh database:** apply [`schema.sql`](schema.sql) (it already includes `tokens.expires_at`, `rate_limits`, `sync_quota`, `admin_login_locks` and all retention indexes), or apply `migrations/0001_initial.sql` … `0006_retention_indexes.sql` in order.
+- **Existing database:** apply the pending files in [`migrations/`](migrations/) in numeric order. Each file is small and idempotent except `0002_tokens_expires_at.sql` (`ALTER TABLE tokens ADD COLUMN expires_at INTEGER`), which is a no-op on databases like production where the column was added manually before migrations existed.
+- **Local SQLite verification:** `node cloudflare/migrate.mjs <path-to.sqlite>` applies pending migrations, records them in `schema_migrations`, skips already-applied versions, and treats `duplicate column name` as already present (so production-like copies migrate cleanly). `--status` lists applied/pending files and `--print-pending` prints the SQL to run on D1.
+- **Cloudflare D1:** `wrangler.jsonc` declares `migrations_dir: "migrations"` and the daily cron trigger `17 3 * * *`. For a fresh database `npx wrangler d1 migrations apply guire-sync --remote --config cloudflare/wrangler.jsonc` works directly. For production (which already has `tokens.expires_at`), apply only the new files with `npx wrangler d1 execute guire-sync --remote --file cloudflare/migrations/<file>.sql` (or baseline `0001`/`0002` in `d1_migrations` first). **Do not run migrations against production from the repository without coordinating with the author and taking a D1 backup.**
 
-```powershell
-node cloudflare/build.mjs
-node --check cloudflare/worker.js
-```
-
-Then upload `cloudflare/worker.js` to the `guire-cloud` Worker with the D1 binding `DB` → database `guire-sync` and `compatibility_date` `2026-12-18`.
+**Worker 1.5.24 D1 migrations (next branch, NOT applied to production yet):** `0002_tokens_expires_at.sql` (already present in production), `0003_rate_limits.sql`, `0004_sync_quota.sql`, `0005_admin_login_locks.sql`, `0006_retention_indexes.sql`. All are additive (`CREATE TABLE/INDEX IF NOT EXISTS`).
 
 **Worker 1.5.23 D1 migration (applied to production `guire-sync` 2026-12-22):**
 
@@ -127,9 +127,20 @@ ALTER TABLE feedback ADD COLUMN status TEXT NOT NULL DEFAULT 'new';
 ALTER TABLE feedback ADD COLUMN resolved_at INTEGER;
 ```
 
+## Edit the panel and deploy
+
+The Worker is deployed as a single file. `admin.html` is the panel source; `build.mjs` inlines the fonts/logo from `admin-assets/` as data URLs (`__FONT_*__`, `__LOGO_MARK__`), injects the Worker version (`__WORKER_VERSION__`, read from the `/health` route in `worker.js`), and inserts the resulting HTML into `worker.js` (preserving the file's line endings so repeated runs are idempotent):
+
+```powershell
+node cloudflare/build.mjs
+node --check cloudflare/worker.js
+```
+
+Then upload `cloudflare/worker.js` to the `guire-cloud` Worker with the D1 binding `DB` → database `guire-sync` and `compatibility_date` `2026-12-18` (or `npx wrangler deploy --config cloudflare/wrangler.jsonc`). Apply pending D1 migrations first (see above).
+
 ## Configure the panel for the first time
 
-The panel is already configured in production. To recreate it from scratch, generate a single-use token, store it in `meta.admin_bootstrap_token`, and exchange it for the password (minimum 10 characters):
+The panel is already configured in production. To recreate it from scratch, generate a single-use token, store it in `meta.admin_bootstrap_token`, and exchange it for the password (minimum 12 characters with at least 3 of: lowercase, uppercase, digits, symbols):
 
 ```sql
 INSERT INTO meta (k, v) VALUES ('admin_bootstrap_token', '<long-random-token>')
@@ -170,14 +181,16 @@ The screenshot can be retrieved as `data:image/<mime>;base64,<screenshot_b64>`.
 
 ## Recreate from scratch
 
-Requirements: Cloudflare account (free plan) and Node.js 24+.
+Requirements: Cloudflare account (Workers Paid recommended; the cron trigger and D1 limits are configured for it) and Node.js 24+.
 
 ```powershell
-# 1) Create the D1 database and apply the schema
+# 1) Create the D1 database and apply the schema (fresh DB: schema.sql already has every table/column/index)
 npx wrangler d1 create guire-sync
 npx wrangler d1 execute guire-sync --remote --file cloudflare/schema.sql
+#    Alternative using the versioned migrations: npx wrangler d1 migrations apply guire-sync --remote --config cloudflare/wrangler.jsonc
 
 # 2) Copy the real database_id into cloudflare/wrangler.jsonc, insert admin.html, and deploy
+#    (wrangler.jsonc also registers the daily retention cron trigger 17 3 * * *)
 node cloudflare/build.mjs
 npx wrangler deploy --config cloudflare/wrangler.jsonc
 
@@ -195,47 +208,70 @@ npx wrangler secret put IGDB_CLIENT_SECRET --config cloudflare/wrangler.jsonc
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/health` | Worker status (`version: 1.5.1`) |
+| GET | `/health` | Worker status (`version: 1.5.24`) |
 | GET | `/igdb/status` | Public catalog status: `{ ok, configured, provider: "IGDB", source }` (never returns credentials) |
 | POST | `/igdb/search` | Bearer token - body `{ q, limit? }` (search, or popular when `q` is empty) or `{ id }` (single game by IGDB id); returns normalized games, cached in D1 `igdb_cache` (searches 12 h, popular 6 h, `game:<id>` 7 days) |
 | GET | `/social/reviews?appid=` | Bearer token - reviews from the viewer, their Steam friends and own review (Steam appid) |
 | GET | `/social/reviews?gameKey=igdb:1020` | Bearer token - reviews from the viewer, their Steam friends and own review for an external catalog game (`igdb:<id>` or `steam:<id>`) from D1 `game_reviews` |
-| POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, authorName?, avatarUrl? }` or `{ gameKey, gameName?, gameCover?, gameHeader?, rating, text, authorName?, avatarUrl? }` (1–10, one decimal) - upserts own review |
+| POST | `/social/reviews` | Bearer token - body `{ appid, rating, text, imported? }` or `{ gameKey, gameName?, gameCover?, gameHeader?, rating, text, imported? }` (1–10, one decimal) - upserts own review; manual text max 4,000 chars, `imported: true` allows up to 50,000; author name/avatar come from Steam |
 | DELETE | `/social/reviews?appid=` or `?gameKey=` | Bearer token - deletes own review |
 | GET | `/social/challenges` | Bearer token - received/sent challenges, replies and unread counts (`?summary=1` for counts only) |
-| POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, gameCover?, gameHeader?, gameIcon?, targetType, targetApiname?, targetName, targetIcon?, targetDescription?, targetGlobalPercent?, message? }` |
+| POST | `/social/challenges` | Bearer token - body `{ toSteamid, appid, gameName, gameCover?, gameHeader?, gameIcon?, targetType, targetApiname?, targetName, targetIcon?, targetDescription?, targetGlobalPercent?, message? }`; names/avatars are resolved from Steam and duplicate open challenges are rejected atomically (409) |
 | POST | `/social/challenges/seen` | Bearer token - marks incoming challenges and reply notifications as seen |
-| POST | `/social/challenges/:id/replies` | Bearer token (participant) - body `{ message?, screenshot? }` (data URL, JPEG/PNG/WebP) - completes a challenge when the challenged friend replies |
+| POST | `/social/challenges/:id/replies` | Bearer token (participant) - body `{ message?, screenshot? }` (data URL, JPEG/PNG/WebP) - completes a challenge when the challenged friend replies; max 50 replies per challenge, 20 screenshots per user/day (200/day global); author name/avatar come from Steam |
 | DELETE | `/social/challenges/:id` | Bearer token (creator) - cancels a challenge and its replies |
 | GET | `/social/challenges/:id/replies/:replyId/screenshot` | Bearer token (participant) - reply screenshot bytes |
 | POST | `/social/presence` | Bearer token - body `{ active, appid?, gameName?, startedAt?, endedAt?, minutes? }` - live presence + finished session |
 | GET | `/social/friends-sessions` | Bearer token - active + recent sessions of Steam friends who use Güire |
 | GET | `/social/live` | Bearer token - `{ friendsSessions: { active, recent }, unread: { incoming, replies, total } }` in one request (live Home polling) |
-| GET | `/usage` | Daily meter: limit, used, remaining, percentage, UTC day, and `resetAt` |
+| GET | `/usage` | Admin-only (admin session cookie) daily meter: limit, used, remaining, percentage, UTC day, and `resetAt`; rate limited 60/min/IP |
 | GET | `/config` | Public configuration: `{ donations: { name, kofi, configured } }` |
-| GET | `/updates/latest.json` | Updater manifest mirror (GitHub first, D1 cache on failure; installer URL points to this Worker) |
-| GET | `/updates/download/:version` | Streams `Guire_<version>_x64-setup.exe` from GitHub Releases |
-| POST | `/feedback` | Body `{ message, screenshot?, version?, page?, steamid? }` → stores the report |
-| GET | `/steam/<prefix>/...` | Proxy to `api.steampowered.com` (adds the API key on the server) |
-| POST | `/auth/link` | Body `{ fields: { "openid.*": "..." } }` → `{ ok, steamid, token }` |
-| POST | `/sync/playtime` | Bearer token · body `{ date, games: [{ appid, minutes }], events: [{ appid, date, minutes }], skipDeltas? }` → `{ ok, steamid, events, updated }` |
-| POST | `/sync/collection` | Bearer token · body `{ entries: [...], tombstones: [{ source, sourceId, external, deletedAt }] }` → `{ ok, steamid, entries, tombstones, updated, ignored }` (LWW merge across devices; Worker 1.5.11) |
-| POST | `/sync/delete` | Bearer token · deletes the SteamID's data (playtime, reviews, collection, presence, challenges, tokens) |
+| GET | `/updates/latest.json` | Updater manifest mirror: cached 10 min in memory + Cache API (coalesced), GitHub first, D1 `config['updater_manifest']` fallback, D1 written only when the manifest changes; installer URL points to this Worker; 60/min/IP |
+| GET | `/updates/download/:version` | Streams `Guire_<version>_x64-setup.exe` from GitHub Releases with a 12 s timeout; 60/min/IP |
+| POST | `/feedback` | Body `{ message, screenshot?, version?, page? }` → stores the report; optional Bearer token attributes it (body `steamid` is ignored); 5/10 min/IP, 300/day global, 100 screenshots/day global |
+| GET | `/steam/<prefix>/...` | Proxy to `api.steampowered.com` (adds the API key on the server; 8 s timeout; in-memory 1500/5 min/IP) |
+| POST | `/auth/link` | Body `{ fields: { "openid.*": "..." } }` → `{ ok, steamid, token }`; durable 20/10 min/IP + 200/10 min global; OpenID fetch 8 s timeout |
+| POST | `/sync/playtime` | Bearer token · body `{ date, games: [{ appid, minutes }], events: [{ appid, date, minutes }], skipDeltas?, since? }` → `{ ok, steamid, events, updated, incremental?, since? }`; 120/min/account + 600/min/IP; daily quota; atomic batch |
+| POST | `/sync/collection` | Bearer token · body `{ entries: [...], tombstones: [{ source, sourceId, external, deletedAt }] }` → `{ ok, steamid, entries, tombstones, updated, ignored }` (atomic LWW merge across devices; 60/min/account + 600/min/IP; daily quota) |
+| POST | `/sync/goals` | Bearer token · body `{ goals: [...], tombstones: [{ uid, deletedAt }] }` → `{ ok, steamid, goals, tombstones, updated, ignored }` (atomic LWW; 60/min/account + 600/min/IP; daily quota) |
+| POST | `/sync/sessions` | Bearer token · body `{ sessions: [...] }` → `{ ok, steamid, sessions, updated, ignored }` (atomic LWW; 60/min/account + 600/min/IP; daily quota) |
+| POST | `/sync/delete` | Bearer token · deletes the SteamID's data (playtime, reviews, collection, goals, sessions, favorites, profile cover, challenges/replies, presence, sync quota, rate-limit rows), anonymizes `feedback` (`steamid = NULL`) and revokes tokens; 10/hour/account + 30/hour/IP |
 | GET | `/admin` | Creator panel (HTML) |
-| POST | `/admin/api/login` | Body `{ password }` → session cookie |
+| POST | `/admin/api/login` | Body `{ password }` → 24 h session cookie (secret rotated on login); durable 8/15 min/IP + 40/15 min global; progressive lockout per IP (3/5/8/12 failures → 30 s/5 min/1 h/24 h) |
 | POST | `/admin/api/logout` | Signs out and rotates the session secret |
 | GET | `/admin/api/overview` | Summary: usage, 14-day history, totals, and reports |
 | GET | `/admin/api/igdb` | IGDB configuration status (`configured`, `clientId`, `source`); secret is never returned |
 | POST | `/admin/api/igdb` | Body `{ clientId, clientSecret? }` validates against Twitch and saves credentials in D1 `meta`; `{ clear: true }` disconnects |
-| POST | `/admin/api/password` | Body `{ current, next }` → changes the password |
+| POST | `/admin/api/password` | Body `{ current, next }` → changes the password (12–200 chars, 3 character classes) and rotates the session secret |
 | POST | `/admin/api/feedback/:id/status` | Body `{ status: "new" \| "resolved" }` |
 | GET | `/admin/api/feedback/:id/screenshot` | Report screenshot |
 | DELETE | `/admin/api/feedback/:id` | Deletes a report |
 
+## Retention and scheduled cleanup
+
+`worker.js` exports a `scheduled` handler (cron trigger `17 3 * * *` UTC, configured in `wrangler.jsonc`) that runs `runRetentionPurge` once a day. It is idempotent and only deletes rows older than these windows:
+
+| Data | Retention / cleanup |
+|---|---|
+| `igdb_cache` | Deleted as soon as `expires_at < now` (searches 12 h, popular 6 h, single-game 7 days) |
+| `collection_entries` tombstones (`deleted = 1`) | 90 days (`TOMBSTONE_RETENTION_DAYS`) |
+| `goals` tombstones (`deleted = 1`) | 90 days |
+| `social_sessions` | 30 days after `ended_at` |
+| `presence` | 7 days after `updated_at` (active presence still expires after 150 s without heartbeat) |
+| `recent_sessions` | 365 days after `updated_at` |
+| `rate_limits` | 2 days after `updated_at` |
+| `admin_login_locks` | 2 days after `updated_at` once the lock has expired |
+| `sync_quota` | 30 days of UTC-day rows |
+| `feedback` | Kept for support; `steamid` is anonymized on account deletion, reports can be deleted from the panel or on request |
+| `challenge_replies` | Deleted with their challenge or account; max 50 replies per challenge and 20 screenshots per user/day (200/day global) |
+
+Tombstones are kept for 90 days so a device that has been offline for weeks does not resurrect deleted entries; clients that sync after that window should be considered stale. `PRIVACY.md` documents the same retention policy for users.
+
 ## Limits and privacy
 
 - Only **hours by day and game** are synced for playtime; the full library, achievements, friends, and Steam profile are re-read from Steam on each device.
-- Social data is only visible to the author and their Steam friends (friendship is verified server-side with `ISteamUser/GetFriendList`). Reviews, challenges, replies and session history are deleted when the account is deleted; live presence expires within 150 seconds without a heartbeat.
+- Social data is only visible to the author and their Steam friends (friendship is verified server-side with `ISteamUser/GetFriendList`). Reviews, challenges, replies, collection, goals, sessions, favorites, profile cover and session history are deleted when the account is deleted; problem reports are anonymized (`steamid = NULL`); live presence expires within 150 seconds without a heartbeat.
 - Passwords and the Steam API key are not stored in the app.
-- `usage_daily` stores only the UTC day and number of requests; it does not record IPs or identities.
+- `usage_daily` stores only the UTC day and aggregate request/row counters; it does not record IPs or identities. `/usage` now requires an admin session.
+- Per-account sync quota: 12,000 requests and 300,000 rows written per UTC day across `/sync/*`; per-request caps are documented in the endpoint table. Exceeding a limit returns 429 with a clear message and `Retry-After` when applicable.
 - The creator panel is not linked from the app or the public README; reports and their screenshots are only shown after signing in.
