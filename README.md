@@ -75,24 +75,19 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.9
+## What's new in 1.2.10
 
-This patch release removes the Banda sonora panel that was included in 1.2.8 without confirmation. Custom hours on owned Steam games keep growing with new Steam playtime, and everything else from 1.2.8, 1.2.7 and earlier remains included.
+This major update adds **custom lists**, **general reviews and likes**, a **notification center**, **Steam trophy verification for challenges** and a broad round of accessibility, security and stability improvements. Everything from 1.2.9 and earlier is included.
 
-- **Banda sonora removed from stable:** the soundtrack search-links panel is not included in 1.2.9 while it remains unconfirmed; game details keep their **Mapa interactivo** panel.
-- **Growing custom hours from 1.2.8:** **Horas personalizadas** on owned Steam games stores the extra hours (custom total − Steam hours) and displays **current Steam hours + extra hours**. Your existing custom totals stay the same after updating and then grow automatically with new Steam playtime (for example 75 h Steam + 24 h extra = 99 h today; 2 h more on Steam shows 101 h). External games and copies keep fixed manual hours; it syncs across devices through Güire Cloud and works in Mis juegos (cards, hours sorting and filters), game detail and the editor.
-- **Everything from 1.2.7 and 1.2.6 included:** Map Genie interactive maps (279 games / 849 maps, **Leyenda** mode), **Positivas / Negativas** review sorting on profiles, the optional **Inicio con Windows** setting and the focus-free game widget from 1.2.6.
-
-It also includes everything from 1.2.4 and 1.2.3: Importar reseñas, the Settings review-CSV redirect, Ko-fi-only support, animated Steam profile backgrounds, the Steam Trading Cards fix and the 5-minute minimum for recent sessions.
-
-It also includes all the 1.2.1 features: cloud sync for goals and recent sessions, Top 5 favorites, CSV review imports and the faster, lighter app.
-
-- **Metas and recent sessions in the cloud:** goals (with their progress from synced completion dates) and completed play sessions now sync between your computers; deleting a goal propagates too. The Home screen shows the same recent sessions everywhere.
-- **Top 5 favorite games:** your profile now has a **Top 5 juegos favoritos** showcase with an all-time favorite (golden border and star). Add or remove games from any detail page; it syncs across devices and your friends can see it.
-- **Importar reseñas (CSV import):** the fourth tab in **Mis juegos** reads generic game/review CSVs, matches Steam and external catalog games in batches, lets you publish public reviews and add external copies, and includes **Rush de notas** for pending reviews. Imported Backlog/CSV reviews longer than 4,000 characters are accepted up to 50,000 characters with **Leer más / Leer menos**.
-- **External catalog:** Steam store games you do not own appear alongside IGDB results (for example *Silver Pines*), and external/copy games can have custom hours.
-- **Until Dawn™ review fix:** opening a friend's Steam review for a game that is unavailable in your Steam store region no longer shows "Steam game not available".
-- **Faster and lighter:** screens paint from local data first and sync in the background, reviews and profiles are cached, game details load reviews right after painting, and the embedded UI is compressed with Brotli/gzip (about half the initial transfer).
+- **Custom lists:** create empty lists under **Metas**, add up to 300 games from your library or the external catalog, rename/delete them and sync everything across devices with G?ire Cloud.
+- **General reviews and likes:** read anyone's public reviews on every game detail (**Friends? reviews / General reviews**), like any review, browse likers with **Todos / Amigos** tabs in pages of 50, and sort the reviews feed with per-tab **Positive / Negative** filters.
+- **Notification center:** the bell opens a real inbox with unread counts, challenge events and likes on your reviews, **Mark all as read**, pagination and click-through.
+- **Challenge verification:** replying no longer completes a challenge; only the challenged friend can verify the trophy with Steam, or decline the challenge.
+- **Achievements on demand:** games outside the top 100 sync their achievement catalog and unlocks when you open their detail page (for example, *Devil May Cry HD Collection* now shows all 99 achievements).
+- **Lists and sidebar polish:** the **Vitrina** block is gone and lists show their exact game count with compact, non-overlapping toasts.
+- **Friends:** local friend sync now covers up to 1000 friends and serves cached friends instantly with background refresh.
+- **Accessibility and reliability:** accessible dialogs, keyboard tabs, stronger contrast, minimum 11 px text, localized error codes, configurable time zone, guided backups/restore, transactional migrations, full account cleanup, sync locks, durable Worker rate limits, admin hardening and desktop capability/CSP hardening.
+- **G?ire Cloud:** Worker **1.5.26** with D1 migrations through `0008_notifications`.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
