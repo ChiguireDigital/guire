@@ -7,6 +7,19 @@ All notable changes to Güire are documented in this file. The format follows [K
 ### Planned (not implemented yet)
 - **Store / offers browser with review filters (feedback from JoshuaMyers64 + chriszapato — planned, not implemented):** future **Tienda** tab inside Juegos (**Ofertas** + **Explorar/Buscar**) to browse Steam games and deals with filters for Steam review **quality** (minimum review tier — Mixed or better up to Overwhelmingly Positive — or positive %), **quantity** (minimum review count: 100 / 1,000 / 10,000 / 50,000), minimum discount (25% / 50% / 75%), max price/range in the user's currency and genre/tag, plus sorting by relevance, discount, price, reviews or newest. Cards would show cover, price/discount, Steam review badge (% + count), owned/in-collection state, add to Mis juegos, detail and "View on Steam" (no cart or checkout inside Güire). Agreed first pass: use official featured/specials lists and Steam's public store search, enrich appids in batches via StoreBrowse (review summaries cached 7 days, short cache for prices/offers) and fall back to official lists if store search parsing fails; full Steam-style filtering of the entire catalog is out of scope for the first pass.
 
+## [1.2.11] - 2026-12-24
+
+Hotfix release: fixes corrupted localization strings that displayed literal `?` instead of accents, ñ/ç and apostrophes in notifications and review likes (plus a few older strings).
+
+### Fixed
+- **Notifications and review-likes copy (`es.ts`, `pt.ts`, `fr.ts`, `de.ts`):** restored accents, ñ/ç and curly apostrophes in the `notifications.*` and `reviews.likes*` strings added in 1.2.10-next.5 that shipped with literal `?` characters: Spanish (`A {actor} le gustó tu reseña de {game}`, `te retó`, `respondió`, `completó`, `rechazó`, `Marcar todas como leídas`, `Aquí aparecerán...`, `Ver más`, `Ningún amigo ha dado me gusta`, `Ninguno de tus amigos...`), Portuguese (`Notificações`, `não`, `avaliação`, `possível`, `você`, `aparecerão`), French (`défis`, `J’aime`, `défié`, `répondu`, `terminé`, `refusé`, `aimé`, `mettre à jour`) and German (`gefällt`). Notifications are rendered from these locale templates, so stored notifications display correctly without data changes.
+- **Other corrupted copy fixed:** `export.doneUnchanged` / `.other` in es/pt/fr/de (`tenían`/`reseña`/`colección`, `não`/`já`/`coleção`, `était`/`déjà`/`été`/`modifiées`, `verändert`), French `map.legend` / `map.legendTitle` (`Légende`, `plein écran`) and German `settings.backupRestoreMsg` (`lädt`).
+- **Version bump:** `1.2.11` in `package.json`, `package-lock.json`, API/web versions, Cargo manifests and `tauri.conf.json`. No Worker, D1 or schema changes (Worker stays **1.5.26**).
+
+### Verification (pre-release)
+- Locale regression scan across all 5 locale files: 0 corrupted `?` sequences; expected accented strings verified for es/pt/fr/de/en; `test-t56-i18n.mjs` **33/33**; `tsc --noEmit` and `node --check cloudflare/worker.js` clean; signed desktop build (`npm run desktop:build` with updater key) exit 0.
+- Signed installer installed silently (exit 0) over `1.2.10` after backing up local data; WebView2 CDP check: `/api/health` `1.2.11`, notification texts all render with proper accents (`le gustó tu reseña`, `completó tu reto`, `respondió a tu reto`, `te retó en`), zero `?` in notification titles, likes modal empty state shows **Ningún amigo ha dado me gusta / Ninguno de tus amigos...**, 0 errors; built web bundle contains the fixed es/pt/fr/de strings and no corrupted ones; local SQLite v10 integrity ok with all 28 table counts identical to the pre-install backup.
+
 ## [1.2.10] - 2026-12-24
 
 Major release: custom lists, general reviews and likes, notification center, challenge verification and accessibility/performance/security improvements.

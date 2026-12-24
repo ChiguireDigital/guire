@@ -75,19 +75,13 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.10
+## What's new in 1.2.11
 
-This major update adds **custom lists**, **general reviews and likes**, a **notification center**, **Steam trophy verification for challenges** and a broad round of accessibility, security and stability improvements. Everything from 1.2.9 and earlier is included.
+This patch release fixes corrupted accented characters and punctuation that appeared as `?` in the notification center and review-likes texts in Spanish, Portuguese, French and German. Everything from 1.2.10 and earlier is included.
 
-- **Custom lists:** create empty lists under **Metas**, add up to 300 games from your library or the external catalog, rename/delete them and sync everything across devices with G?ire Cloud.
-- **General reviews and likes:** read anyone's public reviews on every game detail (**Friends? reviews / General reviews**), like any review, browse likers with **Todos / Amigos** tabs in pages of 50, and sort the reviews feed with per-tab **Positive / Negative** filters.
-- **Notification center:** the bell opens a real inbox with unread counts, challenge events and likes on your reviews, **Mark all as read**, pagination and click-through.
-- **Challenge verification:** replying no longer completes a challenge; only the challenged friend can verify the trophy with Steam, or decline the challenge.
-- **Achievements on demand:** games outside the top 100 sync their achievement catalog and unlocks when you open their detail page (for example, *Devil May Cry HD Collection* now shows all 99 achievements).
-- **Lists and sidebar polish:** the **Vitrina** block is gone and lists show their exact game count with compact, non-overlapping toasts.
-- **Friends:** local friend sync now covers up to 1000 friends and serves cached friends instantly with background refresh.
-- **Accessibility and reliability:** accessible dialogs, keyboard tabs, stronger contrast, minimum 11 px text, localized error codes, configurable time zone, guided backups/restore, transactional migrations, full account cleanup, sync locks, durable Worker rate limits, admin hardening and desktop capability/CSP hardening.
-- **G?ire Cloud:** Worker **1.5.26** with D1 migrations through `0008_notifications`.
+- **Notifications fixed:** challenge and review-like messages now show proper accents, ñ/ç and apostrophes (for example **A Cb4rba le gustó tu reseña de Alan Wake**, **Cb4rba completó tu reto de CONTROL Resonant: Protocolo de remate**, **Cb4rba respondió a tu reto de CONTROL Resonant** and **Zaxper te retó en Batman: Arkham City GOTY: Trofeo platino**).
+- **Notification center and likes modal:** **Marcar todas como leídas**, **Ver más**, **Ningún amigo ha dado me gusta**, empty states, errors and aria labels fixed across es/pt/fr/de; older corrupted strings for CSV export, the French map legend and the German restore prompt are fixed too.
+- **Everything from 1.2.10 included:** **custom lists**, **general reviews and likes**, the **notification center**, **Steam trophy verification for challenges**, on-demand achievements, up to 1,000 friends, and the accessibility, performance, backup and security improvements, with Güire Cloud Worker **1.5.26** (D1 migrations through `0008_notifications`).
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
