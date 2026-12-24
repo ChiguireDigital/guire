@@ -47,10 +47,18 @@ function backupBeforeUpgrade(database: DatabaseSync): void {
     const dir = backupDir();
     const dest = path.join(dir, `guire-pre-v${SCHEMA_VERSION}-${backupStamp()}.db`);
     fs.copyFileSync(DB_PATH, dest);
-    const backups = fs.readdirSync(dir).filter((f) => /^guire-pre-v\d+-.*\.db$/.test(f)).sort();
+    // Rotate by numeric schema version first (v10 is newer than v9 even though "1" < "9" as text), then name.
+    const preVersion = (name: string) => Number(/^guire-pre-v(\d+)-/.exec(name)?.[1] || 0);
+    const backups = fs.readdirSync(dir)
+      .filter((f) => /^guire-pre-v\d+-.*\.db$/.test(f))
+      .sort((a, b) => (preVersion(a) - preVersion(b)) || a.localeCompare(b));
     while (backups.length > PRE_BACKUPS_KEPT) {
       const old = backups.shift();
-      if (old) { try { fs.unlinkSync(path.join(dir, old)); } catch { /* noop */ } }
+      if (old) {
+        for (const suffix of ['', '-wal', '-shm']) {
+          try { fs.unlinkSync(path.join(dir, old + suffix)); } catch { /* noop */ }
+        }
+      }
     }
     console.log(`[db] backup created before schema v${SCHEMA_VERSION}: ${path.basename(dest)}`);
   } catch (e) {
