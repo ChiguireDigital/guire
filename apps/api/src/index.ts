@@ -6,8 +6,8 @@ import { bodyLimit } from 'hono/body-limit';
 import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, PORT, WEB_DIST, TZ } from './env.ts';
-import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet, pruneAppCache } from './db.ts';
-import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, refreshFriends } from './sync.ts';
+import { all, get, run, tx, nowSec, todayLima, cacheGet, cacheSet, pruneAppCache, closeDb, runAutoBackup } from './db.ts';
+import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, refreshFriends, forgetSyncUser } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb, serveStaticAsset } from './embedded.ts';
@@ -19,7 +19,7 @@ import {
   deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
   ensureCloudCollectionFresh, kickCloudCollectionSync, ensureCloudGoalsFresh, kickCloudGoalsSync, ensureCloudSessionsFresh,
-  syncCloudCollection, syncCloudGoals, syncCloudSessions, hasSyncMarker,
+  syncCloudCollection, syncCloudGoals, syncCloudSessions, hasSyncMarker, forgetCloudUser,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -33,7 +33,7 @@ import {
 } from './social.ts';
 import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
-import { startSessionTracker, setActiveTrackerUser, tickSessionsNow } from './sessions.ts';
+import { startSessionTracker, setActiveTrackerUser, tickSessionsNow, forgetSessionUser } from './sessions.ts';
 import {
   CollectionError, listCollection, getCollectionEntry, mapCollectionRow,
   upsertCollectionEntry, deleteCollectionEntry, searchCatalog, resolveExternalGame,
@@ -44,7 +44,7 @@ import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } fro
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
-  invalidateSocialCaches,
+  invalidateSocialCaches, forgetSocialUser,
 } from './profile.ts';
 
 const app = new Hono();
@@ -511,6 +511,7 @@ async function loadTradingCards(user: any, appid: number, categories: string[], 
 const REVIEWS_CACHE_TTL_MS = 20000;
 const REVIEWS_CACHE_MAX_AGE_SEC = 7 * 86400;
 const reviewRefreshInflight = new Map<string, Promise<void>>();
+const reviewCacheEpoch = new Map<number, number>();
 
 function readReviewCache(cacheKey: string): { at: number; data: any } | null {
   try {
@@ -523,12 +524,21 @@ function writeReviewCache(cacheKey: string, data: any): void {
   try { cacheSet(cacheKey, { at: Date.now(), data }); } catch { /* noop */ }
 }
 
-function refreshReviewsInBackground(cacheKey: string, fetchData: () => Promise<any>): void {
+/** Writes a review cache entry only if the user still exists and the cache was not purged meanwhile. */
+function writeReviewCacheFor(userId: number, epoch: number, cacheKey: string, data: any): void {
+  if ((reviewCacheEpoch.get(userId) || 0) !== epoch) return;
+  try {
+    if (!get('SELECT 1 AS x FROM users WHERE id = ?', userId)) return;
+  } catch { return; }
+  writeReviewCache(cacheKey, data);
+}
+
+function refreshReviewsInBackground(userId: number, epoch: number, cacheKey: string, fetchData: () => Promise<any>): void {
   if (reviewRefreshInflight.has(cacheKey)) return;
   const task = (async () => {
     try {
       const out = await fetchData();
-      if (out) writeReviewCache(cacheKey, out);
+      if (out) writeReviewCacheFor(userId, epoch, cacheKey, out);
     } catch { /* keep the cached reviews */ }
     finally { reviewRefreshInflight.delete(cacheKey); }
   })();
@@ -544,6 +554,7 @@ async function loadGameReviews(user: any, appid: number, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoReviews(user, appid) };
   const uid = Number(user.id);
   if (!hasCloudSync(uid)) return reviewsUnlinked();
+  const epoch = reviewCacheEpoch.get(uid) || 0;
   const cacheKey = `revcache:v2:${uid}:appid:${appid}`;
   const fetchData = async () => {
     const res = await getCloudReviews(uid, appid);
@@ -553,13 +564,13 @@ async function loadGameReviews(user: any, appid: number, fresh = false) {
   const hit = readReviewCache(cacheKey);
   if (!fresh && hit) {
     if (Date.now() - hit.at > REVIEWS_CACHE_TTL_MS) {
-      refreshReviewsInBackground(cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
+      refreshReviewsInBackground(uid, epoch, cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
     }
     return hit.data;
   }
   const r = await fetchData();
   if (r.ok) {
-    writeReviewCache(cacheKey, r.out);
+    writeReviewCacheFor(uid, epoch, cacheKey, r.out);
     return r.out;
   }
   if (hit) return { ...hit.data, stale: true };
@@ -571,6 +582,7 @@ async function loadCatalogReviews(user: any, gameKey: string, fresh = false) {
   if (user.is_demo) return { linked: true, demo: true, ...getDemoCatalogReviews(user, gameKey) };
   const uid = Number(user.id);
   if (!hasCloudSync(uid)) return reviewsUnlinked();
+  const epoch = reviewCacheEpoch.get(uid) || 0;
   const cacheKey = `revcache:v2:${uid}:game:${gameKey}`;
   const fetchData = async () => {
     const res = await getCloudCatalogReviews(uid, gameKey);
@@ -580,13 +592,13 @@ async function loadCatalogReviews(user: any, gameKey: string, fresh = false) {
   const hit = readReviewCache(cacheKey);
   if (!fresh && hit) {
     if (Date.now() - hit.at > REVIEWS_CACHE_TTL_MS) {
-      refreshReviewsInBackground(cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
+      refreshReviewsInBackground(uid, epoch, cacheKey, async () => { const r = await fetchData(); return r.ok ? r.out : null; });
     }
     return hit.data;
   }
   const r = await fetchData();
   if (r.ok) {
-    writeReviewCache(cacheKey, r.out);
+    writeReviewCacheFor(uid, epoch, cacheKey, r.out);
     return r.out;
   }
   if (hit) return { ...hit.data, stale: true };
@@ -2401,6 +2413,65 @@ app.post('/api/support/thanks', async (c) => {
   return c.json({ ok: true, totalCents: Number(total?.v || 0), user: serializeUser(get('SELECT * FROM users WHERE id = ?', user.id)) });
 });
 
+/**
+ * Removes every local trace of an account that is being deleted: all SQLite cache keys tied to its
+ * user id or SteamID, the matching prefixes in shared app_cache, and every in-memory cache/queue.
+ * Runs before the users row is removed; other local accounts keep their own keys untouched.
+ */
+function purgeUserLocalData(userId: number, steamid: string): void {
+  const uid = Number(userId);
+  const sid = String(steamid || '');
+  // In-memory caches first: bump the review-cache epoch and drop in-flight entries so background
+  // responses that finish later cannot repopulate the cache after the purge.
+  reviewCacheEpoch.set(uid, (reviewCacheEpoch.get(uid) || 0) + 1);
+  liveCache.delete(uid);
+  liveInflight.delete(uid);
+  lastLight.delete(uid);
+  lightInFlight.delete(uid);
+  lastArtCheck.delete(uid);
+  if (sid) localAvatarCache.delete(sid);
+  for (const map of [cardFetches, reviewRefreshInflight]) {
+    for (const key of [...map.keys()]) {
+      if ((sid && key.startsWith(`${sid}:`))
+        || key.startsWith(`revcache:v2:${uid}:`)
+        || key.startsWith(`revcache:v1:${uid}:`)) map.delete(key);
+    }
+  }
+  forgetSyncUser(uid, sid);
+  forgetSocialUser(uid, sid);
+  forgetCloudUser(uid);
+  forgetSessionUser(uid);
+
+  // SQLite app_cache: every key created for this user/SteamID (current and legacy prefixes).
+  const patterns = [
+    `feedcache:v2:${uid}:%`,
+    `profilecache:v2:${uid}:%`,
+    `revkeys:v1:${uid}`,
+    `livecache:v2:${uid}`,
+    `friendsSync:${uid}`,
+    `syncmark:v1:%:${uid}`,
+    `friendcommon:v1:${uid}:%`,
+    `revcache:v2:${uid}:%`,
+    `revcache:v1:${uid}:%`,
+    `compare:${uid}:%`,
+  ];
+  if (sid) {
+    patterns.push(
+      `profilebg:v3:${sid}`,
+      `profilebg:v2:${sid}`,
+      `paidids:v1:${sid}`,
+      `steamcards:${sid}:%`,
+      `compare:%:${sid}`,
+      `friendcommon:v1:%:${sid}`,
+    );
+  }
+  for (const pat of patterns) {
+    try { run('DELETE FROM app_cache WHERE key LIKE ?', pat); } catch { /* noop */ }
+  }
+  // Game metadata cached from this user's social activity is global; drop it so nothing they viewed lingers.
+  try { run("DELETE FROM app_cache WHERE key LIKE 'reviewgame:v1:%'"); } catch { /* noop */ }
+}
+
 app.delete('/api/account', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
@@ -2413,13 +2484,9 @@ app.delete('/api/account', async (c) => {
     return c.json({ error: 'Could not delete your Güire Cloud data. Check your connection and try again.', code: 'cloud_delete_failed' }, 502);
   }
   const steamid = String(user.steamid64 || '');
-  try {
-    run('DELETE FROM app_cache WHERE key LIKE ? OR key LIKE ? OR key LIKE ? OR key LIKE ?',
-      `compare:${uid}:%`, `revcache:v1:${uid}:%`, `steamcards:${steamid}:%`, `paidids:v1:${steamid}`);
-  } catch { /* noop */ }
+  purgeUserLocalData(uid, steamid);
+  try { run('DELETE FROM cloud_sync WHERE user_id = ?', uid); } catch { /* noop */ }
   run('DELETE FROM users WHERE id = ?', uid);
-  liveCache.delete(uid);
-  liveInflight.delete(uid);
   deleteCookie(c, COOKIE, { path: '/', sameSite: 'Strict', httpOnly: true });
   return c.json({ ok: true });
 });
@@ -2590,10 +2657,41 @@ app.get('*', (c) => {
 });
 
 const serveOpts: any = { fetch: app.fetch, port: PORT, hostname: HOST };
-serve(serveOpts, (info) => {
+const server = serve(serveOpts, (info) => {
   console.log(`[Güire API] http://${HOST}:${info.port}  (v${APP_VERSION}, TZ ${TZ}, cloud ${cloudEnabled() ? 'enabled' : 'disabled'})`);
 });
 startSessionTracker();
+
+// Clean shutdown (SIGTERM/SIGINT or the desktop shell's stdin command): stop accepting requests,
+// checkpoint the WAL and close SQLite so the next start never has to recover a dirty journal.
+let shuttingDown = false;
+function shutdown(reason: string, exitCode = 0): void {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  try { console.log(`[Güire API] graceful shutdown (${reason})`); } catch { /* noop */ }
+  try { server.close(); } catch { /* noop */ }
+  try { closeDb(); } catch (e) { console.warn('[db] close failed during shutdown', e); }
+  // Let stdout flush, then make sure the process exits even if a keep-alive socket is still open.
+  setTimeout(() => process.exit(exitCode), 30);
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+if (process.env.GUIRE_SHUTDOWN_STDIN === '1') {
+  try {
+    process.stdin.setEncoding('utf8');
+    let stdinBuf = '';
+    process.stdin.on('data', (chunk: string) => {
+      stdinBuf += chunk;
+      let idx: number;
+      while ((idx = stdinBuf.indexOf('\n')) >= 0) {
+        const line = stdinBuf.slice(0, idx).trim();
+        stdinBuf = stdinBuf.slice(idx + 1);
+        if (line === 'shutdown') shutdown('stdin');
+      }
+    });
+    process.stdin.resume();
+  } catch { /* stdin not available */ }
+}
 
 // The shared app_cache is pruned at startup and once a day (keeps it from growing forever).
 try {
@@ -2601,6 +2699,10 @@ try {
   if (pruned) console.log(`[cache] pruned ${pruned} old entries`);
 } catch { /* noop */ }
 setInterval(() => { try { pruneAppCache(); } catch { /* noop */ } }, 24 * 3600 * 1000).unref?.();
+// Daily rotating local database backup (kept for 7 days). Checked at startup and every 6 hours;
+// runAutoBackup() is a no-op when today's copy already exists.
+try { runAutoBackup(); } catch { /* noop */ }
+setInterval(() => { try { runAutoBackup(); } catch { /* noop */ } }, 6 * 3600 * 1000).unref?.();
 // Make sure the native tray language file exists from the first launch.
 try { writeLanguageFile(initialUiLanguage()); } catch { /* noop */ }
 

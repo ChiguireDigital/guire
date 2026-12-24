@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Star, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -32,6 +34,8 @@ export default function ExternalDetail() {
   const apiPath = `${basePath}?lang=${lang}&lazy=1`;
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = () => { setErr(null); setReloadTick((n) => n + 1); };
   const [reviews, setReviews] = useState<any>(() => peekCache(apiPath)?.reviews || null);
   const [reviewRating, setReviewRating] = useState<string>('8.5');
   const [reviewText, setReviewText] = useState('');
@@ -70,7 +74,7 @@ export default function ExternalDetail() {
       } else if (res.reviewsPending) {
         fetchReviews();
       }
-    }).catch((e: any) => setErr(e.message || t('common.error')));
+    }).catch((e: any) => setErr(friendlyError(e, t, 'detail.errorTitle')));
   }
 
   useEffect(() => {
@@ -91,7 +95,7 @@ export default function ExternalDetail() {
     reviewDirty.current = false;
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [source, sourceId, lang]);
+  }, [source, sourceId, lang, reloadTick]);
 
   async function saveReview(e: FormEvent) {
     e.preventDefault();
@@ -134,7 +138,16 @@ export default function ExternalDetail() {
   if (err && !d) {
     return (
       <div className="panel">
-        <Empty title={t('detail.errorTitle')} text={err} action={<Link to="/juegos" className="btn btn-ghost btn-sm">{t('detail.errorBack')}</Link>} />
+        <Empty
+          title={t('detail.errorTitle')}
+          text={err}
+          action={(
+            <>
+              <button type="button" className="btn btn-primary btn-sm" onClick={reload}>{t('common.retry')}</button>
+              <Link to="/juegos" className="btn btn-ghost btn-sm">{t('detail.errorBack')}</Link>
+            </>
+          )}
+        />
       </div>
     );
   }
@@ -164,6 +177,7 @@ export default function ExternalDetail() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => { setErr(null); load(); }} />}
       <div className="crumbs">
         <button type="button" className="crumb-link" onClick={() => { const st: any = window.history.state; if (st && typeof st.idx === 'number' && st.idx > 0) navigate(-1); else navigate('/juegos'); }}><ArrowLeft size={13} /> {t('detail.back')}</button>
         <span className="tb-sep">/</span>

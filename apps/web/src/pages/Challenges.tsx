@@ -2,6 +2,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 import { Camera, Check, ChevronRight, CloudOff, ExternalLink, Image as ImageIcon, Loader2, RefreshCw, Send, Swords, Trash2, Trophy, Upload, X } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -43,7 +45,7 @@ export default function ChallengesPage() {
     if (spinner) setRefreshing(true);
     api(`/api/challenges?lang=${lang}`, fresh ? { fresh: true } : {}).then((res) => {
       setData(res); setErr(null); markSeen(res);
-    }).catch((e) => setErr(e.message || t('common.error')))
+    }).catch((e) => setErr(friendlyError(e, t)))
       .finally(() => { if (spinner) setRefreshing(false); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [markSeen, lang]);
@@ -95,6 +97,7 @@ export default function ChallengesPage() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => load({ fresh: true })} />}
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('challenges.title')}</h1>

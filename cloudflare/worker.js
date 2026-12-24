@@ -1287,6 +1287,12 @@ async function handleSyncDelete(request, env) {
     env.DB.prepare('DELETE FROM reviews WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM game_reviews WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM profile_favorites WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM profile_covers WHERE steamid = ?').bind(steamid),
+    // Problem reports are anonymized (the SteamID link is removed) and kept for support; the text
+    // and optional screenshot remain available in the creator panel without an account identity.
+    env.DB.prepare('UPDATE feedback SET steamid = NULL WHERE steamid = ?').bind(steamid),
+    // Replies the user posted on other people's challenges are theirs too.
+    env.DB.prepare('DELETE FROM challenge_replies WHERE from_steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM collection_entries WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM goals WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM recent_sessions WHERE steamid = ?').bind(steamid),

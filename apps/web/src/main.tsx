@@ -19,6 +19,7 @@ import './styles-map.css';
 import './styles-next.css';
 import App from './App';
 import GameWidget from './pages/Widget';
+import ErrorBoundary from './components/ErrorBoundary';
 import { AppProvider } from './store';
 import { UpdateProvider } from './update';
 import { I18nProvider } from './i18n';
@@ -30,15 +31,17 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <BrowserRouter>
       <I18nProvider>
-        {isWidget ? (
-          <GameWidget />
-        ) : (
-          <UpdateProvider>
-            <AppProvider>
-              <App />
-            </AppProvider>
-          </UpdateProvider>
-        )}
+        <ErrorBoundary>
+          {isWidget ? (
+            <GameWidget />
+          ) : (
+            <UpdateProvider>
+              <AppProvider>
+                <App />
+              </AppProvider>
+            </UpdateProvider>
+          )}
+        </ErrorBoundary>
       </I18nProvider>
     </BrowserRouter>
   </React.StrictMode>

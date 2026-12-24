@@ -879,7 +879,7 @@ const pt: Record<string, string> = {
   'settings.exportCsv': 'Exportar coleção (CSV)',
   'settings.exportJson': 'Backup (JSON)',
   'settings.importBtn': 'Importar CSV / JSON',
-  'settings.dataHint': 'O CSV aceita colunas da sua coleção (título, plataforma, horas, data de conclusão…). Para publicar resenhas com estrelas e texto, use Meus jogos → Importar resenhas. Importar nunca duplica jogos.',
+  'settings.dataHint': 'O CSV aceita colunas da sua coleção (título, plataforma, horas, data de conclusão…). Para publicar resenhas com estrelas e texto, use Meus jogos → Importar resenhas. Importar nunca duplica jogos. O Güire mantém automaticamente backups diários do banco de dados local (últimos 7) e uma cópia antes de cada atualização do esquema (últimas 5).',
   'settings.openDataFolder': 'Abrir pasta de dados',
   'settings.exporting': 'Preparando…',
   'settings.exportError': 'Não foi possível exportar seus dados.',
@@ -1112,5 +1112,14 @@ const pt: Record<string, string> = {
   'settings.startupOn': 'Ativado',
   'settings.startupOff': 'Desativado',
   'settings.startupError': 'Não foi possível alterar a inicialização automática.',
+  'settings.privacyPolicy': 'Política de privacidade',
+  'map.thirdPartyNote': 'Mapa do Map Genie (conteúdo de terceiros). Pode carregar anúncios, análise e cookies próprios; o modo Legenda mostra a página completa.',
+  'errors.sessionExpired': 'Sua sessão expirou. Faça login novamente.',
+  'errors.network': 'Não foi possível conectar ao servidor. Verifique sua conexão.',
+  'errors.server': 'O servidor não respondeu. Tente novamente em alguns segundos.',
+  'errors.revalidate': 'Não foi possível atualizar. Mostrando dados salvos.',
+  'error.title': 'Algo deu errado',
+  'error.text': 'Não foi possível mostrar esta tela. Recarregue a página ou tente novamente.',
+  'error.reload': 'Recarregar',
 };
 export default pt;

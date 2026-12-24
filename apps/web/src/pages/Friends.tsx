@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { Download, GitCompareArrows, Loader2, RefreshCw, Search, Share2, Trophy, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtPlaytime, pctLabel, steamCoverUrl, steamHeroUrl } from '../format';
@@ -25,7 +27,8 @@ export default function FriendsPage() {
   const compareOpenedRef = useRef<string | null>(null);
 
   useEffect(() => {
-    api('/api/friends').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
+    api('/api/friends').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(friendlyError(e, t)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -47,7 +50,7 @@ export default function FriendsPage() {
       const res = await api('/api/friends?fresh=1', { fresh: true });
       setD(res); setErr(null);
     } catch (e: any) {
-      setErr(e.message || t('common.error'));
+      setErr(friendlyError(e, t));
     } finally { setRefreshing(false); }
   }
 
@@ -69,7 +72,13 @@ export default function FriendsPage() {
     }
   }
 
-  if (err && !d) return <div className="panel"><Empty title={t('friends.error')} text={err} /></div>;
+  if (err && !d) {
+    return (
+      <div className="panel">
+        <Empty title={t('friends.error')} text={err} action={<button type="button" className="btn btn-primary" onClick={refreshFriendsList} disabled={refreshing}>{t('common.retry')}</button>} />
+      </div>
+    );
+  }
   if (!d) return <div className="page-loader"><Loader text={t('friends.loading')} /></div>;
 
   const fqNorm = norm(fq.trim());
@@ -77,6 +86,7 @@ export default function FriendsPage() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={refreshFriendsList} busy={refreshing} />}
       <header className="masthead">
         <div>
           <div className="kicker">{t('friends.kicker')}</div>

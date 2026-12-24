@@ -22,3 +22,12 @@
 
 /* Settings: start with Windows panel (desktop app only) */
 .startup-panel { grid-column: 1 / -1; }
+
+/* Revalidation warning banner and render-error fallback (audit #10 / #26) */
+.retry-banner { margin-bottom: 14px; justify-content: flex-start; }
+.retry-banner > span { flex: 1 1 220px; min-width: 0; }
+.retry-banner .btn { margin-left: auto; }
+.error-fallback { display: flex; align-items: center; justify-content: center; padding: 34px 18px; }
+.error-fallback.is-compact { min-height: 46vh; padding: 18px 0; }
+.error-fallback .error-panel { width: 100%; max-width: 560px; }
+.error-fallback .empty-action { margin-top: 10px; }

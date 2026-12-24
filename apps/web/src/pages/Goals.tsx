@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { AlertCircle, Check, Edit3, Flag, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { fmtCompletedDate, fmtInt, getFormatLocale } from '../format';
@@ -113,6 +115,8 @@ export default function GoalsPage() {
   const [err, setErr] = useState<string | null>(null);
   const [modal, setModal] = useState<{ goal: any | null } | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = () => setReloadTick((n) => n + 1);
 
   useEffect(() => {
     let alive = true;
@@ -129,12 +133,12 @@ export default function GoalsPage() {
           tries += 1;
           timer = window.setTimeout(load, 550);
         }
-      }).catch((e) => { if (alive) setErr(e?.message || t('common.error')); });
+      }).catch((e) => { if (alive) setErr(friendlyError(e, t)); });
     };
     load();
     return () => { alive = false; if (timer) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloadTick]);
 
   async function removeGoal(goal: any) {
     if (!window.confirm(t('goals.confirmDelete', { title: goal.title }))) return;
@@ -147,12 +151,19 @@ export default function GoalsPage() {
     finally { setDeleting(null); }
   }
 
-  if (err && !data) return <div className="panel"><Empty title={t('common.error')} text={err} /></div>;
+  if (err && !data) {
+    return (
+      <div className="panel">
+        <Empty title={t('common.error')} text={err} action={<button type="button" className="btn btn-primary" onClick={reload}>{t('common.retry')}</button>} />
+      </div>
+    );
+  }
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
   const goals: any[] = data.goals || [];
 
   return (
     <>
+      {err && <RetryBanner onRetry={reload} />}
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('goals.title')}</h1>

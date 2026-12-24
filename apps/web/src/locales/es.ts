@@ -879,7 +879,7 @@ const es: Record<string, string> = {
   'settings.exportCsv': 'Exportar colección (CSV)',
   'settings.exportJson': 'Respaldo (JSON)',
   'settings.importBtn': 'Importar CSV / JSON',
-  'settings.dataHint': 'El CSV admite columnas de tu colección (título, plataforma, horas, fecha de finalización…). Para publicar reseñas con estrellas y texto, usa Mis juegos → Importar reseñas. Importar nunca duplica juegos.',
+  'settings.dataHint': 'El CSV admite columnas de tu colección (título, plataforma, horas, fecha de finalización…). Para publicar reseñas con estrellas y texto, usa Mis juegos → Importar reseñas. Importar nunca duplica juegos. Güire guarda automáticamente copias diarias de tu base de datos local (se conservan las últimas 7) y una copia antes de cada actualización del esquema (últimas 5).',
   'settings.openDataFolder': 'Abrir carpeta de datos',
   'settings.exporting': 'Preparando…',
   'settings.exportError': 'No se pudieron exportar tus datos.',
@@ -1112,5 +1112,14 @@ const es: Record<string, string> = {
   'settings.startupOn': 'Activado',
   'settings.startupOff': 'Desactivado',
   'settings.startupError': 'No se pudo cambiar el inicio automático.',
+  'settings.privacyPolicy': 'Política de privacidad',
+  'map.thirdPartyNote': 'Mapa de Map Genie (contenido de terceros). Puede cargar anuncios, analítica y cookies propias; el modo Leyenda muestra su página completa.',
+  'errors.sessionExpired': 'Tu sesión ha caducado. Inicia sesión de nuevo.',
+  'errors.network': 'No se pudo conectar con el servidor. Revisa tu conexión.',
+  'errors.server': 'El servidor no respondió. Inténtalo de nuevo en unos segundos.',
+  'errors.revalidate': 'No se pudo actualizar. Mostrando datos guardados.',
+  'error.title': 'Algo salió mal',
+  'error.text': 'Esta pantalla no se pudo mostrar. Recarga la página o vuelve a intentarlo.',
+  'error.reload': 'Recargar',
 };
 export default es;

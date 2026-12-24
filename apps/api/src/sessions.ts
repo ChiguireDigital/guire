@@ -17,6 +17,13 @@ export function setActiveTrackerUser(userId: number | null): void {
   activeUserId = userId;
 }
 
+/** Clears tracker state for a deleted account so no further sessions or presence are reported for it. */
+export function forgetSessionUser(userId: number): void {
+  const id = Number(userId);
+  if (activeUserId === id) activeUserId = null;
+  if (cloudBeat && cloudBeat.userId === id) cloudBeat = null;
+}
+
 function reportActive(userId: number, appid: number, gameName: string, startedAt: number) {
   const now = nowSec();
   if (cloudBeat && cloudBeat.userId === userId && cloudBeat.appid === appid && cloudBeat.startedAt === startedAt && now - cloudBeat.at < 25) return;

@@ -244,7 +244,11 @@ const SYNC_RETRY_BACKOFF_MS = 5000;
 const FORCE_FRESH_MS = 3000;
 
 function markSynced(kind: 'coll' | 'goals' | 'sessions', userId: number): void {
-  try { cacheSet(`syncmark:v1:${kind}:${userId}`, 1); } catch { /* cache is best-effort */ }
+  // Never recreate a sync marker for an account that was deleted while a sync was in flight.
+  try {
+    if (!get('SELECT 1 AS x FROM users WHERE id = ?', userId)) return;
+    cacheSet(`syncmark:v1:${kind}:${userId}`, 1);
+  } catch { /* cache is best-effort */ }
 }
 
 /** True once this device has completed at least one cloud sync of that family (cached across restarts). */
@@ -414,6 +418,7 @@ type CloudSyncRunner = {
   sync: (userId: number) => Promise<boolean>;
   kick: (userId: number) => void;
   ensure: (userId: number, maxAgeSec?: number, opts?: EnsureOptions) => Promise<FreshEnsureResult>;
+  forget: (userId: number) => void;
 };
 
 function createCloudSyncRunner(kind: 'goals' | 'sessions', doSync: (userId: number) => Promise<boolean>): CloudSyncRunner {
@@ -469,7 +474,12 @@ function createCloudSyncRunner(kind: 'goals' | 'sessions', doSync: (userId: numb
     if (opts.wait) { await task; return { pending: false }; }
     return { pending: true };
   }
-  return { sync, kick, ensure };
+  function forget(userId: number): void {
+    states.delete(userId);
+    lastAt.delete(userId);
+    lastAttemptAt.delete(userId);
+  }
+  return { sync, kick, ensure, forget };
 }
 
 const GOAL_SYNC_UID_RE = /^[A-Za-z0-9_-]{8,64}$/;
@@ -698,6 +708,17 @@ export const ensureCloudGoalsFresh = goalsSyncRunner.ensure;
 export const syncCloudSessions = sessionsSyncRunner.sync;
 export const kickCloudSessionsSync = sessionsSyncRunner.kick;
 export const ensureCloudSessionsFresh = sessionsSyncRunner.ensure;
+
+/** Drops in-memory per-user cloud sync state after an account is deleted. */
+export function forgetCloudUser(userId: number): void {
+  const id = Number(userId);
+  collectionSyncStates.delete(id);
+  lastCollectionSyncAt.delete(id);
+  lastCollectionAttemptAt.delete(id);
+  goalsSyncRunner.forget(id);
+  sessionsSyncRunner.forget(id);
+  presenceQueues.delete(id);
+}
 
 /** Revokes this device's cloud token (on local sign-out). Removes the local link if the cloud confirms or the token is already invalid. */
 export async function revokeCloudToken(userId: number): Promise<boolean> {

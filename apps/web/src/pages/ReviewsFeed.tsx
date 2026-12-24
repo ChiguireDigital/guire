@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Lock, RefreshCw, Search, Star } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
 import { useI18n } from '../i18n';
 import { timeAgo } from '../format';
 import { Avatar, Empty, Loader } from '../components/Bits';
@@ -49,7 +50,7 @@ export default function ReviewsFeed() {
       setLinked(res.linked !== false);
     } catch (e: any) {
       if (id !== reqId.current) return;
-      setErr(e?.message || t('feed.error'));
+      setErr(friendlyError(e, t, 'feed.error'));
     } finally {
       if (id === reqId.current) setLoading(false);
     }
@@ -92,7 +93,7 @@ export default function ReviewsFeed() {
       setNextBefore(res.nextBefore ?? null);
       if (res.counts) setCounts(res.counts);
     } catch (e: any) {
-      setErr(e?.message || t('feed.error'));
+      setErr(friendlyError(e, t, 'feed.error'));
     } finally {
       setLoadingMore(false);
     }

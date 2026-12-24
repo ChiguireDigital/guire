@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronDown, Sparkles } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtInt, fmtPlaytime, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
@@ -16,8 +18,15 @@ export default function AchievementsPage() {
   const [yearDetails, setYearDetails] = useState<Record<number, any>>({});
   const [yearLoading, setYearLoading] = useState<number | null>(null);
 
+  function load() {
+    api('/api/achievements')
+      .then((res) => { setD(res); setErr(null); })
+      .catch((e) => setErr(friendlyError(e, t)));
+  }
+
   useEffect(() => {
-    api('/api/achievements').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(e.message || t('common.error')));
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   function toggleGame(year: number, appid: number) {
@@ -42,7 +51,13 @@ export default function AchievementsPage() {
     }
   }
 
-  if (err && !d) return <div className="panel"><Empty title={t('ach.error')} text={err} /></div>;
+  if (err && !d) {
+    return (
+      <div className="panel">
+        <Empty title={t('ach.error')} text={err} action={<button type="button" className="btn btn-primary" onClick={load}>{t('common.retry')}</button>} />
+      </div>
+    );
+  }
   if (!d) return <div className="page-loader"><Loader text={t('ach.loading')} /></div>;
 
   const totals = d.totals;
@@ -54,6 +69,7 @@ export default function AchievementsPage() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={load} />}
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('ach.title')}</h1>

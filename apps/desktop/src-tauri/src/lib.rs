@@ -2,7 +2,7 @@ use std::fs;
 use std::io::Write;
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -845,11 +845,24 @@ impl BackendState {
         }
     }
 
+    /// Asks the Node sidecar to shut down cleanly (checkpoint + close SQLite) and only kills it
+    /// if it does not exit within a short grace period.
     fn stop(&self) {
-        if let Ok(mut guard) = self.child.lock() {
-            if let Some(child) = guard.take() {
-                let _ = child.kill();
+        let child = self.child.lock().ok().and_then(|mut g| g.take());
+        if let Some(mut child) = child {
+            let port = self.url.lock().ok().and_then(|u| port_from_url(&u));
+            let _ = child.write(b"shutdown\n");
+            if let Some(port) = port {
+                for _ in 0..50 {
+                    if !api_ready(port) {
+                        break;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            } else {
+                std::thread::sleep(Duration::from_millis(200));
             }
+            let _ = child.kill();
         }
     }
 
@@ -871,7 +884,34 @@ struct SpawnedBackend {
     guard: Option<child_guard::ChildGuard>,
 }
 
+fn port_from_url(url: &str) -> Option<u16> {
+    url.rsplit(':').next()?.trim_end_matches('/').parse().ok()
+}
+
 static RESTARTS: AtomicU32 = AtomicU32::new(0);
+static SIDECAR_GENERATION: AtomicU64 = AtomicU64::new(0);
+const MAX_RESTARTS: u32 = 5;
+const RESTART_STABLE_SECS: u64 = 60;
+
+/// Resets the restart budget after the engine has stayed up for RESTART_STABLE_SECS seconds.
+fn schedule_restart_budget_reset(log_path: PathBuf) {
+    let generation = SIDECAR_GENERATION.fetch_add(1, Ordering::SeqCst) + 1;
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(RESTART_STABLE_SECS));
+        if SIDECAR_GENERATION.load(Ordering::SeqCst) == generation {
+            let previous = RESTARTS.swap(0, Ordering::SeqCst);
+            if previous > 0 {
+                append_log(
+                    &log_path,
+                    &format!(
+                        "[restart] engine stable for {}s; restart counter reset (was {})",
+                        RESTART_STABLE_SECS, previous
+                    ),
+                );
+            }
+        }
+    });
+}
 
 /// Starts the local engine bundled with the app (Node sidecar + Hono backend + SQLite) and returns it.
 fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
@@ -910,7 +950,9 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
         .arg(script.to_string_lossy().to_string())
         .env("GUIRE_DATA_DIR", dir.to_string_lossy().to_string())
         .env("GUIRE_PORT", port.to_string())
-        .env("GUIRE_HOST", "127.0.0.1");
+        .env("GUIRE_HOST", "127.0.0.1")
+        // The desktop shell sends "shutdown\n" over stdin before quitting so SQLite closes cleanly.
+        .env("GUIRE_SHUTDOWN_STDIN", "1");
 
     let (mut rx, child) = cmd
         .spawn()
@@ -954,7 +996,11 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
                         .map(|q| q.0.load(Ordering::SeqCst))
                         .unwrap_or(false);
                     if !quitting {
-                        handle_sidecar_terminated(app_for_task.clone(), log_for_task.clone());
+                        handle_sidecar_terminated(
+                            app_for_task.clone(),
+                            log_for_task.clone(),
+                            payload.code,
+                        );
                     }
                 }
                 _ => {}
@@ -964,6 +1010,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
 
     for _ in 0..75 {
         if api_ready(port) {
+            schedule_restart_budget_reset(log_path.clone());
             return Ok(SpawnedBackend { url: base_url, child, guard: job_guard });
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -973,7 +1020,7 @@ fn spawn_sidecar(app: &AppHandle) -> Result<SpawnedBackend, String> {
 }
 
 /// If Node crashes unexpectedly, restart the local engine and reload the window to the new port.
-fn handle_sidecar_terminated(app: AppHandle, log_path: PathBuf) {
+fn handle_sidecar_terminated(app: AppHandle, log_path: PathBuf, exit_code: Option<i32>) {
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(1200));
         for attempt in 1..=3u32 {
@@ -985,10 +1032,24 @@ fn handle_sidecar_terminated(app: AppHandle, log_path: PathBuf) {
                 return;
             }
             let total = RESTARTS.fetch_add(1, Ordering::SeqCst) + 1;
-            if total > 5 {
-                append_log(&log_path, "[restart] too many engine restarts; giving up");
+            if total > MAX_RESTARTS {
+                append_log(
+                    &log_path,
+                    &format!(
+                        "[restart] engine exited (code {:?}); too many restarts ({} in a row); giving up",
+                        exit_code, total - 1
+                    ),
+                );
+                RESTARTS.store(MAX_RESTARTS, Ordering::SeqCst);
                 return;
             }
+            append_log(
+                &log_path,
+                &format!(
+                    "[restart] engine exited (code {:?}); restarting (attempt {}/{})",
+                    exit_code, total, MAX_RESTARTS
+                ),
+            );
             match spawn_sidecar(&app) {
                 Ok(spawned) => {
                     if let Some(state) = app.try_state::<BackendState>() {

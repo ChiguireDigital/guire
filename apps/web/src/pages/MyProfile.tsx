@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ExternalLink, Lock, Settings as SettingsIcon, Star } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { openExternal } from '../external';
@@ -61,7 +63,7 @@ export default function MyProfile() {
       applyData(res);
     } catch (e: any) {
       if (id !== reqRef.current) return;
-      setErr(e?.message || t('profile.errorTitle'));
+      setErr(friendlyError(e, t, 'profile.errorTitle'));
     } finally {
       if (id === reqRef.current) setLoading(false);
     }
@@ -228,6 +230,7 @@ export default function MyProfile() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => load(true)} />}
       <ProfileHero
         profile={{ name: p.personaName || me?.user?.personaName || t('shell.steamUser'), avatarUrl: p.avatarUrl || me?.user?.avatarUrl }}
         sub={sub} actions={actions} kpis={kpis}

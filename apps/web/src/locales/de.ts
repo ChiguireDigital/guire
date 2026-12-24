@@ -879,7 +879,7 @@ const de: Record<string, string> = {
   'settings.exportCsv': 'Sammlung exportieren (CSV)',
   'settings.exportJson': 'Backup (JSON)',
   'settings.importBtn': 'CSV / JSON importieren',
-  'settings.dataHint': 'CSV unterstützt Spalten deiner Sammlung (Titel, Plattform, Stunden, Abschlussdatum…). Um Rezensionen mit Sternen und Text zu veröffentlichen, nutze Meine Spiele → Rezensionen importieren. Der Import erstellt keine Duplikate.',
+  'settings.dataHint': 'CSV unterstützt Spalten deiner Sammlung (Titel, Plattform, Stunden, Abschlussdatum…). Um Rezensionen mit Sternen und Text zu veröffentlichen, nutze Meine Spiele → Rezensionen importieren. Der Import erstellt keine Duplikate. Güire erstellt automatisch tägliche Backups deiner lokalen Datenbank (letzte 7) und eine Kopie vor jedem Schema-Upgrade (letzte 5).',
   'settings.openDataFolder': 'Datenordner öffnen',
   'settings.exporting': 'Wird vorbereitet…',
   'settings.exportError': 'Deine Daten konnten nicht exportiert werden.',
@@ -1112,5 +1112,14 @@ const de: Record<string, string> = {
   'settings.startupOn': 'Aktiviert',
   'settings.startupOff': 'Deaktiviert',
   'settings.startupError': 'Der Autostart konnte nicht geändert werden.',
+  'settings.privacyPolicy': 'Datenschutzerklärung',
+  'map.thirdPartyNote': 'Karte von Map Genie (Inhalte Dritter). Sie kann eigene Werbung, Analyse und Cookies laden; der Legendenmodus zeigt die vollständige Seite.',
+  'errors.sessionExpired': 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an.',
+  'errors.network': 'Keine Verbindung zum Server. Prüfe deine Internetverbindung.',
+  'errors.server': 'Der Server hat nicht geantwortet. Versuche es in einigen Sekunden erneut.',
+  'errors.revalidate': 'Aktualisierung fehlgeschlagen. Gespeicherte Daten werden angezeigt.',
+  'error.title': 'Etwas ist schiefgelaufen',
+  'error.text': 'Dieser Bildschirm konnte nicht angezeigt werden. Lade die Seite neu oder versuche es erneut.',
+  'error.reload': 'Neu laden',
 };
 export default de;

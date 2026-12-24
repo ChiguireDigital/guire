@@ -14,6 +14,7 @@ import { APP_VERSION, REPO_URL, RELEASES_URL } from '../version';
 import ImportModal from '../components/ImportModal';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
+const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
 
 export default function SettingsPage() {
   const { me, refreshMe, toast, openSupport, openFeedback } = useApp();
@@ -397,6 +398,7 @@ export default function SettingsPage() {
           </ol>
           <div className="panel-actions">
             <a className="btn btn-ghost" href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://steamcommunity.com/my/edit/settings', e)}>{t('settings.openSteamPrivacy')} <ExternalLink size={12} /></a>
+            <a className="btn btn-ghost" href={PRIVACY_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(PRIVACY_URL, e)}>{t('settings.privacyPolicy')} <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">{t('settings.privacyFineprint')}</p>
         </section>
@@ -467,7 +469,7 @@ export default function SettingsPage() {
           <div>
             <p className="set-text">{t('settings.aboutText', { version: APP_VERSION })}</p>
             <p className="fineprint">
-              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. {t('settings.aboutMadeBy')}
+              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. <a className="set-link" href={PRIVACY_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(PRIVACY_URL, e)}>{t('settings.privacyPolicy')}</a>. {t('settings.aboutMadeBy')}
             </p>
             <p className="fineprint">{t('settings.aboutLegal')}</p>
           </div>

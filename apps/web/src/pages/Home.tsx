@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, ChevronLeft, ChevronRight, Lock, RefreshCw, Swords, Trophy } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import {
@@ -138,7 +140,7 @@ export default function HomePage() {
         if (refreshTimer.current) window.clearTimeout(refreshTimer.current);
         refreshTimer.current = window.setTimeout(() => { load(true, true); void refreshMe(); }, 900);
       }
-    }).catch((e) => setErr(e.message || t('home.errorTitle')));
+    }).catch((e) => setErr(friendlyError(e, t, 'home.errorTitle')));
   }
 
   useEffect(() => {
@@ -310,6 +312,7 @@ export default function HomePage() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => load(true)} />}
       {user.isPrivate && !isDemoAccount && (
         <div className="alert warn">
           <Lock size={15} />

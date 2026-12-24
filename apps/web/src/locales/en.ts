@@ -879,7 +879,7 @@ const en: Record<string, string> = {
   'settings.exportCsv': 'Export collection (CSV)',
   'settings.exportJson': 'Backup (JSON)',
   'settings.importBtn': 'Import CSV / JSON',
-  'settings.dataHint': 'CSV supports collection columns (title, platform, hours, completion date…). To publish reviews with stars and text, use My games → Import reviews. Importing never duplicates games.',
+  'settings.dataHint': 'CSV supports collection columns (title, platform, hours, completion date…). To publish reviews with stars and text, use My games → Import reviews. Importing never duplicates games. Güire automatically keeps daily backups of your local database (last 7) and a copy before every schema upgrade (last 5).',
   'settings.openDataFolder': 'Open data folder',
   'settings.exporting': 'Preparing…',
   'settings.exportError': 'Could not export your data.',
@@ -1112,5 +1112,14 @@ const en: Record<string, string> = {
   'settings.startupOn': 'Enabled',
   'settings.startupOff': 'Disabled',
   'settings.startupError': 'Could not change the startup setting.',
+  'settings.privacyPolicy': 'Privacy policy',
+  'map.thirdPartyNote': 'Map by Map Genie (third-party content). It may load its own ads, analytics and cookies; Legend mode shows its full page.',
+  'errors.sessionExpired': 'Your session has expired. Please sign in again.',
+  'errors.network': 'Could not connect to the server. Check your connection.',
+  'errors.server': 'The server did not respond. Try again in a few seconds.',
+  'errors.revalidate': 'Could not refresh. Showing saved data.',
+  'error.title': 'Something went wrong',
+  'error.text': 'This screen could not be shown. Reload the page or try again.',
+  'error.reload': 'Reload',
 };
 export default en;

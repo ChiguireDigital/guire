@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { AlertCircle, FileUp, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
@@ -66,6 +68,8 @@ export default function GamesPage() {
   const [col, setCol] = useState<any>(() => peekCache('/api/collection'));
   const [colReady, setColReady] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = () => { setErr(null); setReloadTick((n) => n + 1); };
   const [myReviews, setMyReviews] = useState<MyReviewsState>({ status: 'loading', items: {} });
   const reviewLoadSeq = useRef(0);
   const loadMyReviews = useCallback(async () => {
@@ -113,7 +117,7 @@ export default function GamesPage() {
       const opts = { fresh: true };
       const gamesReq = api('/api/games?fresh=1', opts)
         .then((res) => { if (alive) { setData(res); setErr(null); } return res; })
-        .catch((e) => { if (alive) setErr(e.message || t('common.error')); return null; });
+        .catch((e) => { if (alive) setErr(friendlyError(e, t, 'games.error')); return null; });
       const colReq = api('/api/collection?fresh=1', opts)
         .then((res) => { if (alive) { setCol(res); setColReady(true); } return res; })
         .catch(() => { if (alive) { setCol((c: any) => c || { entries: [], externalCount: 0 }); setColReady(true); } return null; });
@@ -130,7 +134,7 @@ export default function GamesPage() {
     load();
     return () => { alive = false; if (timer) window.clearTimeout(timer); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reloadTick]);
 
   useEffect(() => {
     if (params.get('q') != null) setQ(params.get('q') || '');
@@ -392,7 +396,13 @@ export default function GamesPage() {
     );
   }
 
-  if (err && !data) return <div className="panel"><Empty title={t('games.error')} text={err} /></div>;
+  if (err && !data) {
+    return (
+      <div className="panel">
+        <Empty title={t('games.error')} text={err} action={<button type="button" className="btn btn-primary" onClick={reload}>{t('common.retry')}</button>} />
+      </div>
+    );
+  }
   if (!data) return <div className="page-loader"><Loader text={t('games.loading')} /></div>;
 
   const playedCount = allGames.filter(isPlayedGame).length;
@@ -404,6 +414,7 @@ export default function GamesPage() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={reload} />}
       <header className="masthead">
         <div>
           <div className="kicker">{tab === 'externos' ? t('games.kickerExternal') : tab === 'rush' ? t('rush.kicker') : tab === 'export' ? t('export.kicker') : t('games.kicker')}</div>

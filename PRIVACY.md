@@ -1,6 +1,6 @@
 # Güire Privacy Policy
 
-**Last updated:** 2026-12-21
+**Last updated:** 2026-12-23
 
 Güire is a free, open-source desktop app for Windows (GPL-3.0-only) that brings together your Steam
 playtime, achievements, and library. This policy explains what data the app handles, what is sent to
@@ -11,9 +11,12 @@ playtime, achievements, and library. This policy explains what data the app hand
 - Güire is **local-first**: your library, achievements, sessions, and settings are stored on your PC.
 - You sign in with **Steam OpenID**; Güire never sees or stores your Steam password.
 - Cloud sync and social features are **optional** and only work with the account you sign in with.
-- Güire has **no advertising, no analytics, and no tracking SDKs**, and does not sell or share personal
-  data with third parties for marketing.
-- You can delete your account and synced data from **Settings → 06 Session**.
+- Güire itself has **no advertising networks, no analytics, and no tracking SDKs**, and does not sell
+  or share personal data with third parties for marketing. Optional **Map Genie** interactive maps are
+  embedded third-party content that loads its own page, ads, analytics and cookies (see
+  [Third-party content: Map Genie](#third-party-content-map-genie)).
+- You can delete your account and synced data from **Settings → 06 Session**. That removes your local
+  data and the synced cloud data, and anonymizes your problem reports.
 
 ## Data stored on your computer
 
@@ -22,7 +25,9 @@ The app keeps a local SQLite database and settings in `%LOCALAPPDATA%\Guire\data
 - Steam library, playtime, achievements, friends, and profile data read from Steam.
 - Your personal collection (status, rating, platform, hours, completion dates, private notes and
   reviews, external games) and play sessions recorded on this PC.
-- Preferences (language, game widget, window state) and backup copies of the local database.
+- Preferences (language, game widget, window state) and backup copies of the local database, including
+  a copy made before each schema upgrade (last 5 kept) and rotating automatic daily backups (last 7
+  kept) stored in `%LOCALAPPDATA%\Guire\data\backups`.
 
 Uninstalling the app does not automatically delete `%LOCALAPPDATA%\Guire\data`. You can remove it
 manually or use the delete-account option in the app.
@@ -46,12 +51,15 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
   platform, hours, completion dates, notes, and legacy fields), **Metas** (goals), recent play
   sessions (completed sessions of 5 minutes or more), and your profile Top 5 and all-time favorite.
 - **Social features you choose to use:** your live presence ("playing now" and friends' recent
-  sessions), reviews you publish in **Reseñas de amigos** (with your Steam name and avatar), and
-  challenges and replies you send or receive, including any screenshot you attach to a challenge
-  reply. Published reviews and challenge content are visible to your Steam friends who use Güire
-  (friendship is verified on the server).
+  sessions), your profile cover image and position (shown to your Steam friends on your profile),
+  reviews you publish in **Reseñas de amigos** (with your Steam name and avatar), and challenges and
+  replies you send or receive, including any screenshot you attach to a challenge reply. Published
+  reviews and challenge content are visible to your Steam friends who use Güire (friendship is
+  verified on the server).
 - **Problem reports:** the message you write, optional screenshot, app version, screen name, and
-  SteamID if you are signed in.
+  SteamID if you are signed in. When you delete your account, the SteamID link is removed from your
+  reports (anonymized); the message and optional screenshot are kept for support unless you ask us
+  to delete them.
 - **Usage meter:** aggregated daily counters (UTC day, request count, database rows read/written, and
   database size) used to keep the service within its free/paid limits. It does not record IP
   addresses or identities.
@@ -64,6 +72,23 @@ from Steam on each device. App preferences (language, widget) and supporter stat
 When you search the global catalog, only the search text is sent through the Güire Cloud proxy to
 IGDB (Twitch). IGDB credentials stay on the server. No Backloggd endpoint is called.
 
+## Third-party content: Map Genie
+
+Some game pages include an optional **interactive map** embedded from [Map Genie](https://mapgenie.io)
+in an iframe (`https://mapgenie.io`). The map is loaded lazily when you scroll to that panel, and the
+iframe is sent with `referrerPolicy="no-referrer"` so Güire's local URL is not shared as a referrer.
+
+- Map Genie is an independent third-party website. When its map loads, your browser/WebView connects
+  to `mapgenie.io`, which receives technical request data (such as your IP address, user agent and
+  cookies set by Map Genie) and may set its own cookies or local storage.
+- **Legend mode** loads the full Map Genie page inside the panel (in full screen), which includes
+  Map Genie's own advertising, analytics and login/PRO prompts. Those are governed by Map Genie's
+  terms and privacy policy, not by Güire.
+- Güire does not send your Steam library, collection, or SteamID to Map Genie. The map page only
+  knows the game/map it is showing from the public URL.
+- You can avoid the embedded content entirely: the panel has an **Open on Map Genie** button that
+  opens the same map in your normal browser, and the map is never loaded if you do not scroll to it.
+
 ## Service providers
 
 - **Cloudflare** hosts Güire Cloud (Workers, D1) and, like any web host, processes technical request
@@ -71,20 +96,29 @@ IGDB (Twitch). IGDB credentials stay on the server. No Backloggd endpoint is cal
   Cloudflare's own policies.
 - **Steam / Valve** provides sign-in, game data, and store data.
 - **Twitch / IGDB** provides global catalog metadata.
+- **Map Genie** (`mapgenie.io`) hosts the optional interactive maps embedded in game pages; its own
+  ads, analytics, cookies and account features are governed by Map Genie's policies (see above).
 - **GitHub** hosts the source code, releases, and update manifests.
 - **Ko-fi** is linked optionally so you can support the project; opening it takes you to Ko-fi's
   site under its own terms and privacy policy. Güire does not track or register contributions.
 
-Güire does not use advertising networks or third-party analytics, and does not sell personal data.
+Güire does not integrate its own advertising networks or third-party analytics SDKs, and does not
+sell personal data. Third-party content that you choose to load inside the app (Map Genie maps) is
+served by that provider under its own policies.
 
 ## Data retention and deletion
 
 - You can deactivate or permanently delete your account in **Settings → 06 Session** (or the
-  equivalent screen in your language). Deleting your account removes your local data and requests
-  deletion of your Güire Cloud data (playtime sync, synced collection, goals, sessions, favorites,
-  presence, published reviews, and challenges).
-- Problem reports are kept to fix issues and are removed on request.
-- Backups on your PC remain until you delete them.
+  equivalent screen in your language). Deleting your account removes your local account data from
+  this PC (library, achievements, collection, goals, sessions, favorites, profile cover and local
+  caches) and requests deletion of your Güire Cloud data: playtime sync, synced collection, goals,
+  recent sessions, favorites, profile cover, presence, published reviews, challenges and replies.
+- **Problem reports** sent from the app are kept to fix issues. When you delete your account, reports
+  linked to your SteamID are anonymized (the SteamID is removed and the text/screenshot is kept for
+  support). To have a report deleted entirely, contact us using the details below.
+- **Backups** on your PC rotate automatically (last 5 pre-upgrade copies and last 7 daily automatic
+  copies) and remain until rotated out or deleted by you. Backups are local files and are not
+  uploaded to Güire Cloud.
 
 ## Security
 
@@ -104,5 +138,6 @@ We may update this policy as the app evolves. Changes are published in this repo
 
 ## Contact
 
-Questions or data requests: open an issue at
-<https://github.com/ChiguireDigital/guire/issues> or use the in-app problem report form.
+Questions or data requests (including deleting a problem report): open an issue at
+<https://github.com/ChiguireDigital/guire/issues> or use the in-app problem report form. You can also
+read the full policy at <https://github.com/ChiguireDigital/guire/blob/main/PRIVACY.md>.

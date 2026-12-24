@@ -44,16 +44,28 @@ export function invalidateSocialCaches(userId: number, what: { feed?: boolean; p
   const profile = what.profile !== false;
   const keys = what.keys !== false;
   socialEpoch.set(userId, (socialEpoch.get(userId) || 0) + 1);
-  const prefixes: string[] = [];
-  if (feed) prefixes.push(`feedcache:v2:${userId}:`);
-  if (profile) prefixes.push(`profilecache:v2:${userId}:`);
-  if (keys) prefixes.push(`revkeys:v1:${userId}`);
-  for (const prefix of prefixes) {
-    try { run('DELETE FROM app_cache WHERE key LIKE ?', `${prefix}%`); } catch { /* noop */ }
+  // Prefixes end with ':' so user 1 never matches user 10's keys; revkeys is a single exact key.
+  const patterns: { prefix: string; exact?: boolean }[] = [];
+  if (feed) patterns.push({ prefix: `feedcache:v2:${userId}:` });
+  if (profile) patterns.push({ prefix: `profilecache:v2:${userId}:` });
+  if (keys) patterns.push({ prefix: `revkeys:v1:${userId}`, exact: true });
+  for (const { prefix, exact } of patterns) {
+    try {
+      if (exact) run('DELETE FROM app_cache WHERE key = ?', prefix);
+      else run('DELETE FROM app_cache WHERE key LIKE ?', `${prefix}%`);
+    } catch { /* noop */ }
     for (const map of [feedInflight, profileInflight, reviewKeysInflight]) {
-      for (const k of [...map.keys()]) if (k.startsWith(prefix)) map.delete(k);
+      for (const k of [...map.keys()]) {
+        if (exact ? k === prefix : k.startsWith(prefix)) map.delete(k);
+      }
     }
   }
+}
+
+/** Drops every in-memory social cache entry tied to a user or friend after an account is deleted. */
+export function forgetSocialUser(userId: number, steamid?: string): void {
+  invalidateSocialCaches(userId);
+  if (steamid) profileBgInflight.delete(String(steamid));
 }
 
 function refreshInBackground<T>(key: string, inflight: Map<string, Promise<void>>, userId: number, fetchFn: () => Promise<T>): void {

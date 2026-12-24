@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowRight, ExternalLink, GitCompareArrows, Lock, Star, Users } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { openExternal } from '../external';
@@ -51,7 +53,7 @@ export default function FriendProfile() {
       applyData(res);
     } catch (e: any) {
       if (id !== reqRef.current) return;
-      if (!data) setErr({ message: e?.message || t('common.error'), status: e?.status });
+      setErr({ message: friendlyError(e, t, 'profile.errorTitle'), status: e?.status });
     } finally {
       if (id === reqRef.current) setLoading(false);
     }
@@ -119,7 +121,7 @@ export default function FriendProfile() {
       setNextBefore(before);
     } catch (e: any) {
       setSortMode('recent');
-      toast(e?.message || t('common.error'), 'err');
+      toast(friendlyError(e, t), 'err');
     } finally {
       setSortLoading(false);
     }
@@ -141,7 +143,14 @@ export default function FriendProfile() {
           icon={<Users size={20} />}
           title={err.status === 404 || err.status === 403 ? t('profile.notFoundTitle') : t('profile.errorTitle')}
           text={err.status === 404 || err.status === 403 ? t('profile.notFoundText') : err.message}
-          action={<Link to="/amigos" className="btn btn-ghost btn-sm">{t('profile.backFriends')}</Link>}
+          action={(
+            <>
+              {err.status !== 404 && err.status !== 403 && (
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => load(true)}>{t('common.retry')}</button>
+              )}
+              <Link to="/amigos" className="btn btn-ghost btn-sm">{t('profile.backFriends')}</Link>
+            </>
+          )}
         />
       </div>
     );
@@ -193,6 +202,7 @@ export default function FriendProfile() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => load(true)} />}
       <Link to="/amigos" className="pf-back">
         <ArrowRight size={12} style={{ transform: 'rotate(180deg)' }} /> {t('profile.backFriends')}
       </Link>

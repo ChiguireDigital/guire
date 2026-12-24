@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Bell, Star,
@@ -6,7 +6,8 @@ import {
 } from 'lucide-react';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { Avatar, Cover, Logo } from './Bits';
+import { Avatar, Cover, Loader, Logo } from './Bits';
+import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
@@ -59,6 +60,8 @@ export default function Shell() {
 
   useEffect(() => {
     setMenuOpen(false);
+    // Start each route at the top of the page; My games restores its own saved library position.
+    if (location.pathname !== '/juegos') window.scrollTo(0, 0);
   }, [location.pathname]);
 
   useEffect(() => {
@@ -287,7 +290,11 @@ export default function Shell() {
         </header>
 
         <div className="page" key={location.pathname} data-route={location.pathname}>
-          <Outlet />
+          <ErrorBoundary resetKey={location.pathname} compact>
+            <Suspense fallback={<div className="page-loader"><Loader text={t('common.loading')} /></div>}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </main>
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} />}

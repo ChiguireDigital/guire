@@ -3,6 +3,13 @@ type ApiOpts = { method?: string; body?: any; fresh?: boolean };
 const cache = new Map<string, { at: number; data: any }>();
 const NO_CACHE = [/^\/api\/me\b/, /^\/api\/sync\/status\b/, /^\/api\/health\b/, /^\/api\/local\//, /^\/api\/live\b/];
 
+let unauthorizedHandler: (() => void) | null = null;
+
+/** Registers the global 401 handler (AppProvider clears the session so Protected redirects to /login). */
+export function setUnauthorizedHandler(handler: (() => void) | null): void {
+  unauthorizedHandler = handler;
+}
+
 /** Last in-memory data to paint a screen instantly while revalidating. */
 export function peekCache<T = any>(path: string): T | null {
   const hit = cache.get(path);
@@ -35,10 +42,17 @@ export async function api<T = any>(path: string, opts: ApiOpts = {}): Promise<T>
   let data: any = null;
   try { data = await res.json(); } catch { /* noop */ }
   if (!res.ok) {
-    if (res.status === 401) cache.clear();
-    const err: any = new Error(data?.message || data?.error || `Error ${res.status}`);
+    const unauthorized = res.status === 401;
+    if (unauthorized) {
+      cache.clear();
+      // /api/me handles its own 401 in refreshMe (for example right after an explicit sign-out).
+      if (path.split('?')[0] !== '/api/me') {
+        try { unauthorizedHandler?.(); } catch { /* noop */ }
+      }
+    }
+    const err: any = new Error(unauthorized ? 'unauthorized' : (data?.message || data?.error || `Error ${res.status}`));
     err.status = res.status;
-    err.code = data?.error;
+    err.code = unauthorized ? 'unauthorized' : data?.error;
     throw err;
   }
   if (method !== 'GET') cache.clear();

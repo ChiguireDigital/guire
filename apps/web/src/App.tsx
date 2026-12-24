@@ -1,26 +1,43 @@
 import { lazy, Suspense } from 'react';
-import type { ReactNode } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { useApp } from './store';
 import { useI18n } from './i18n';
 import Shell from './components/Shell';
+import ErrorBoundary from './components/ErrorBoundary';
 import { Loader } from './components/Bits';
 
-const Login = lazy(() => import('./pages/Login'));
-const Onboarding = lazy(() => import('./pages/Onboarding'));
-const HomePage = lazy(() => import('./pages/Home'));
-const AchievementsPage = lazy(() => import('./pages/Achievements'));
-const GamesPage = lazy(() => import('./pages/Games'));
-const GameDetail = lazy(() => import('./pages/GameDetail'));
-const ExternalDetail = lazy(() => import('./pages/ExternalDetail'));
-const FriendsPage = lazy(() => import('./pages/Friends'));
-const FriendProfile = lazy(() => import('./pages/FriendProfile'));
-const ReviewsFeed = lazy(() => import('./pages/ReviewsFeed'));
-const MyProfile = lazy(() => import('./pages/MyProfile'));
-const ChallengesPage = lazy(() => import('./pages/Challenges'));
-const GoalsPage = lazy(() => import('./pages/Goals'));
-const SettingsPage = lazy(() => import('./pages/Settings'));
-const GameWidget = lazy(() => import('./pages/Widget'));
+/**
+ * React.lazy with one retry: after an update the previous hashed chunk may be gone, and a
+ * transient failure should not leave the app blank. If the second attempt also fails, the
+ * nearest ErrorBoundary shows the localized reload screen.
+ */
+function lazyWithRetry<T extends ComponentType<any>>(factory: () => Promise<{ default: T }>) {
+  return lazy(async () => {
+    try {
+      return await factory();
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      return await factory();
+    }
+  });
+}
+
+const Login = lazyWithRetry(() => import('./pages/Login'));
+const Onboarding = lazyWithRetry(() => import('./pages/Onboarding'));
+const HomePage = lazyWithRetry(() => import('./pages/Home'));
+const AchievementsPage = lazyWithRetry(() => import('./pages/Achievements'));
+const GamesPage = lazyWithRetry(() => import('./pages/Games'));
+const GameDetail = lazyWithRetry(() => import('./pages/GameDetail'));
+const ExternalDetail = lazyWithRetry(() => import('./pages/ExternalDetail'));
+const FriendsPage = lazyWithRetry(() => import('./pages/Friends'));
+const FriendProfile = lazyWithRetry(() => import('./pages/FriendProfile'));
+const ReviewsFeed = lazyWithRetry(() => import('./pages/ReviewsFeed'));
+const MyProfile = lazyWithRetry(() => import('./pages/MyProfile'));
+const ChallengesPage = lazyWithRetry(() => import('./pages/Challenges'));
+const GoalsPage = lazyWithRetry(() => import('./pages/Goals'));
+const SettingsPage = lazyWithRetry(() => import('./pages/Settings'));
+const GameWidget = lazyWithRetry(() => import('./pages/Widget'));
 
 function FullLoader() {
   const { t } = useI18n();
@@ -39,9 +56,9 @@ export default function App() {
   return (
     <Suspense fallback={<FullLoader />}>
       <Routes>
-        <Route path="/widget" element={<GameWidget />} />
-        <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <Login />} />
-        <Route path="/onboarding" element={<Protected><Onboarding /></Protected>} />
+        <Route path="/widget" element={<ErrorBoundary><GameWidget /></ErrorBoundary>} />
+        <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <ErrorBoundary><Login /></ErrorBoundary>} />
+        <Route path="/onboarding" element={<Protected><ErrorBoundary><Onboarding /></ErrorBoundary></Protected>} />
         <Route element={<Protected><Shell /></Protected>}>
           <Route path="/" element={<HomePage />} />
           <Route path="/logros" element={<AchievementsPage />} />

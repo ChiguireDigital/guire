@@ -194,6 +194,10 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
             src={iframeSrc}
             title={t('map.iframeTitle', { game: game.name, map: map.name })}
             allowFullScreen
+            referrerPolicy="no-referrer"
+            // Map Genie needs scripts, same-origin storage (login/PRO progress) and popups for its Steam
+            // sign-in; the sandbox still blocks top navigation, plugins and arbitrary downloads.
+            sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals"
             onLoad={() => setLoaded(true)}
           />
         ) : null}
@@ -204,6 +208,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
           </div>
         )}
       </div>
+      <p className="fineprint map-note">{t('map.thirdPartyNote')}</p>
     </section>
   );
 }

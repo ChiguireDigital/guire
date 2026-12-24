@@ -12,11 +12,70 @@ import {
 } from './steam.ts';
 import type { SteamGameAchievements } from './steam.ts';
 
-const running = new Set<number>();
+// One per-user lock coordinates every path that reads or writes user_games, play_events or
+// achievements: full sync, light sync and the immediate refresh when a game closes. Callers never
+// block an HTTP request on it: light/close work is skipped when the user is busy, and a full sync
+// requested while a light sync runs is queued once and starts right after it.
+const syncBusy = new Set<number>();
+const fullRunning = new Set<number>();
+const fullQueued = new Set<number>();
 const lastLightPrices = new Map<number, number>();
 
 // Games that just closed (from the session tracker): their achievements are refreshed on the next light sync.
 const pendingClosedAchievements = new Map<number, Set<number>>();
+
+const closedRefreshInFlight = new Set<string>();
+
+function tryLockUser(userId: number): boolean {
+  if (syncBusy.has(userId)) return false;
+  syncBusy.add(userId);
+  return true;
+}
+
+function releaseUserLock(userId: number): void {
+  if (!syncBusy.has(userId)) return;
+  // Hand the lock straight to a queued full sync so no light sync can slip in between.
+  if (fullQueued.delete(userId)) {
+    fullRunning.add(userId);
+    void executeFullSync(userId);
+    return;
+  }
+  syncBusy.delete(userId);
+}
+
+async function executeFullSync(userId: number): Promise<void> {
+  try {
+    const current = get('SELECT id FROM users WHERE id = ?', userId);
+    if (!current) return;
+    await runSync(userId);
+    run('UPDATE users SET sync_status = ?, sync_progress = 100, sync_message = ?, sync_error = NULL, last_sync_at = ? WHERE id = ?', 'done', 'Ready', nowSec(), userId);
+  } catch (e: any) {
+    const msg = String(e?.message || e);
+    if (msg === 'PRIVATE_PROFILE') {
+      run('UPDATE users SET is_private = 1, sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Private profile', 'Your profile or game details are private. Set them to public on Steam and try again.', userId);
+    } else {
+      console.error('[sync] error', msg);
+      run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Sync error', 'Could not complete sync: ' + msg, userId);
+    }
+  } finally {
+    fullRunning.delete(userId);
+    releaseUserLock(userId);
+  }
+}
+
+function queueOrStartFullSync(userId: number): boolean {
+  const user = get('SELECT id, is_demo FROM users WHERE id = ?', userId) as any;
+  if (!user || Number(user.is_demo)) return false;
+  if (fullRunning.has(userId) || fullQueued.has(userId)) return false;
+  run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = NULL WHERE id = ?', 'running', 'Starting sync…', userId);
+  if (!tryLockUser(userId)) {
+    fullQueued.add(userId);
+    return true;
+  }
+  fullRunning.add(userId);
+  void executeFullSync(userId);
+  return true;
+}
 
 /** Marks a game that just closed and tries an immediate achievements refresh (1 Steam call; next light sync is the fallback). */
 export function noteClosedGame(userId: number, appid: number): void {
@@ -29,12 +88,12 @@ export function noteClosedGame(userId: number, appid: number): void {
   void refreshClosedGameNow(id, a).catch(() => {});
 }
 
-const closedRefreshInFlight = new Set<string>();
-
 /** Immediate refresh when a game closes so its unlocks show up right away; the pending queue remains as retry fallback. */
 async function refreshClosedGameNow(userId: number, appid: number): Promise<void> {
   const key = `${userId}:${appid}`;
-  if (closedRefreshInFlight.has(key) || running.has(userId)) return;
+  if (closedRefreshInFlight.has(key)) return;
+  // A full or light sync is running: keep the appid queued for the next light sync instead of racing it.
+  if (!tryLockUser(userId)) return;
   closedRefreshInFlight.add(key);
   try {
     const user = get('SELECT * FROM users WHERE id = ?', userId);
@@ -43,8 +102,11 @@ async function refreshClosedGameNow(userId: number, appid: number): Promise<void
     if (!ug || !Number(ug.has_stats)) return;
     const ok = await syncPlayerAchievements(userId, String(user.steamid64), appid, { refreshCatalog: false });
     if (ok) pendingClosedAchievements.get(userId)?.delete(appid);
+  } catch (e) {
+    console.warn('[sync] close refresh', e);
   } finally {
     closedRefreshInFlight.delete(key);
+    releaseUserLock(userId);
   }
 }
 
@@ -62,31 +124,40 @@ function eventDateFor(g: any, today: string, now: number): string {
   return today;
 }
 
+/**
+ * Records a positive playtime delta for one game and day. The table is unique on (user, appid, date)
+ * and the upsert adds to the day total, so even an unexpected duplicate writer cannot double count
+ * by overwriting: the stored value is always the sum of detected deltas for that day.
+ */
+function recordPlayEvent(userId: number, appid: number, date: string, delta: number): void {
+  if (delta <= 0) return;
+  run(
+    `INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, appid, date) DO UPDATE SET minutes_delta = play_events.minutes_delta + excluded.minutes_delta`,
+    userId, appid, date, delta
+  );
+}
+
 export function isSyncRunning(userId: number) {
-  return running.has(userId);
+  return fullRunning.has(userId) || fullQueued.has(userId);
 }
 
 export function startSync(userId: number) {
-  const user = get('SELECT * FROM users WHERE id = ?', userId);
-  if (!user || user.is_demo) return false;
-  if (running.has(userId)) return false;
-  running.add(userId);
-  run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = NULL WHERE id = ?', 'running', 'Starting sync…', userId);
-  runSync(userId)
-    .then(() => {
-      run('UPDATE users SET sync_status = ?, sync_progress = 100, sync_message = ?, sync_error = NULL, last_sync_at = ? WHERE id = ?', 'done', 'Ready', nowSec(), userId);
-    })
-    .catch((e: any) => {
-      const msg = String(e?.message || e);
-      if (msg === 'PRIVATE_PROFILE') {
-        run('UPDATE users SET is_private = 1, sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Private profile', 'Your profile or game details are private. Set them to public on Steam and try again.', userId);
-      } else {
-        console.error('[sync] error', msg);
-        run('UPDATE users SET sync_status = ?, sync_progress = 0, sync_message = ?, sync_error = ? WHERE id = ?', 'error', 'Sync error', 'Could not complete sync: ' + msg, userId);
-      }
-    })
-    .finally(() => running.delete(userId));
-  return true;
+  return queueOrStartFullSync(Number(userId));
+}
+
+/** Drops in-memory per-user sync state after an account is deleted. */
+export function forgetSyncUser(userId: number, steamid?: string): void {
+  const id = Number(userId);
+  fullQueued.delete(id);
+  lastLightPrices.delete(id);
+  pendingClosedAchievements.delete(id);
+  for (const key of [...closedRefreshInFlight]) {
+    if (key.startsWith(`${id}:`)) closedRefreshInFlight.delete(key);
+  }
+  if (steamid) familyLibCache.delete(String(steamid));
+  detailRefreshRunning.delete(id);
+  lastDetailRefresh.delete(id);
 }
 
 function upsertGameRow(appid: number, name: string, icon?: string | null) {
@@ -269,7 +340,10 @@ function resolvePaidIds(userId: number, steamid: string, freshPaid: any[] | null
   if (Array.isArray(freshPaid)) {
     // freshPaid is the GetOwnedGames list (game objects with appid); cached/DB fallbacks store plain appids.
     const list = freshPaid.map((x: any) => Number(x && typeof x === 'object' ? x.appid : x)).filter((n) => Number.isInteger(n) && n > 0);
-    try { cacheSet(`paidids:v1:${steamid}`, list); } catch { /* noop */ }
+    try {
+      // Do not recreate a user-bound cache key if the account was deleted while this sync was in flight.
+      if (get('SELECT 1 AS x FROM users WHERE id = ?', userId)) cacheSet(`paidids:v1:${steamid}`, list);
+    } catch { /* noop */ }
     return new Set(list);
   }
   const cached = cacheGet(`paidids:v1:${steamid}`, 30 * 86400);
@@ -570,7 +644,9 @@ export async function refreshFriends(user: any): Promise<boolean> {
           Number(user.id), id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null);
       }
     });
-    cacheSet(`friendsSync:${user.id}`, { syncedAt: nowSec(), count: ids.length });
+    if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) {
+      cacheSet(`friendsSync:${user.id}`, { syncedAt: nowSec(), count: ids.length });
+    }
     return true;
   } catch (e) {
     console.warn('[friends] refresh failed (private?)', e);
@@ -606,7 +682,8 @@ async function enrichGameDetails(appid: number, now: number): Promise<void> {
 /**
  * Existing installations stored metadata in Spanish before 0.16.0. Light sync quietly refreshes a
  * small batch of stale rows (top playtime first, max 15 every 5 minutes) so they move to English
- * without waiting for a manual full sync.
+ * without waiting for a manual full sync. It only writes shared `games` metadata (never user_games,
+ * play_events or achievements), so it stays outside the per-user sync lock and never delays playtime.
  */
 function queueStaleDetailRefresh(userId: number): void {
   const nowMs = Date.now();
@@ -737,7 +814,7 @@ async function runSync(userId: number) {
       // before === undefined (new game, e.g. shared in family): local hours are a baseline, not today's event.
       if (before !== undefined && after > before && !merge.skipLocalEvents) {
         const eventDate = eventDateFor(g, today, now);
-        run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
+        recordPlayEvent(userId, appid, eventDate, after - before);
       }
     }
     // Remove refunded/removed owned games and stale family games (keeps personal notes as external entries).
@@ -872,7 +949,8 @@ async function runSync(userId: number) {
 export async function lightSync(userId: number): Promise<boolean> {
   const user = get('SELECT * FROM users WHERE id = ?', userId);
   if (!user || user.is_demo) return false;
-  if (running.has(userId)) return false; // a full sync is in progress
+  if (fullRunning.has(userId) || fullQueued.has(userId)) return false; // a full sync is running or queued
+  if (!tryLockUser(userId)) return false; // another light sync (or a close refresh) is in progress
   const steamid = String(user.steamid64);
   try {
     const cachedPaid = cacheGet(`paidids:v1:${steamid}`, 2 * 3600);
@@ -928,7 +1006,7 @@ export async function lightSync(userId: number): Promise<boolean> {
         const after = Number(g.playtime_forever || 0);
         if (before !== undefined && after > before && !merge.skipLocalEvents) {
           const eventDate = eventDateFor(g, today, now);
-          run('INSERT INTO play_events (user_id, appid, date, minutes_delta) VALUES (?, ?, ?, ?)', userId, appid, eventDate, after - before);
+          recordPlayEvent(userId, appid, eventDate, after - before);
           changedAppids.set(appid, after - before);
         }
       }
@@ -1004,6 +1082,8 @@ export async function lightSync(userId: number): Promise<boolean> {
   } catch (e) {
     console.warn('[lightsync]', e);
     return false;
+  } finally {
+    releaseUserLock(userId);
   }
 }
 

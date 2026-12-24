@@ -3,6 +3,8 @@ import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, Send, Star, Swords, Trash2 } from 'lucide-react';
 import { api, peekCache } from '../api';
+import { friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
 import { openExternal } from '../external';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -55,6 +57,8 @@ export default function GameDetail() {
   const baseRevewsPath = `/api/games/${appid}/reviews`;
   const [d, setD] = useState<any>(() => peekCache(apiPath));
   const [err, setErr] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+  const reload = () => { setErr(null); setReloadTick((n) => n + 1); };
   const [expanded, setExpanded] = useState(false);
   const [achGroupSel, setAchGroupSel] = useState<string | null>(null);
   const planRef = useRef<HTMLDivElement>(null);
@@ -106,7 +110,7 @@ export default function GameDetail() {
       } else if (res.reviewsPending) {
         fetchReviews();
       }
-    }).catch((e) => setErr(e.message || t('common.error')));
+    }).catch((e) => setErr(friendlyError(e, t, 'detail.errorTitle')));
   }
   useEffect(() => {
     reviewsSeq.current += 1;
@@ -128,7 +132,7 @@ export default function GameDetail() {
     }
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [appid, lang]);
+  }, [appid, lang, reloadTick]);
 
   // Trading cards are not awaited when opening the page (the Steam Community page can take seconds);
   // they load in a second lightweight request once the detail is already visible. The request also
@@ -190,7 +194,16 @@ export default function GameDetail() {
 
   if (err && !d) return (
     <div className="panel">
-      <Empty title={t('detail.errorTitle')} text={err} action={<Link to="/juegos" className="btn btn-ghost btn-sm">{t('detail.errorBack')}</Link>} />
+      <Empty
+        title={t('detail.errorTitle')}
+        text={err}
+        action={(
+          <>
+            <button type="button" className="btn btn-primary btn-sm" onClick={reload}>{t('common.retry')}</button>
+            <Link to="/juegos" className="btn btn-ghost btn-sm">{t('detail.errorBack')}</Link>
+          </>
+        )}
+      />
     </div>
   );
   if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
@@ -229,6 +242,7 @@ export default function GameDetail() {
 
   return (
     <>
+      {err && <RetryBanner onRetry={() => { setErr(null); load(); }} />}
       <div className="crumbs">
         <button type="button" className="crumb-link" onClick={goBack}><ArrowLeft size={13} /> {t('detail.back')}</button>
         <span className="tb-sep">/</span>
