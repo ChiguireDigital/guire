@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { Avatar, Cover, Loader, Logo } from './Bits';
+import { Avatar, Loader, Logo } from './Bits';
 import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
@@ -65,7 +65,6 @@ export default function Shell() {
   menuOpenRef.current = menuOpen;
   const user = me.user;
   const crumb = t(crumbKey(location.pathname));
-  const vitrine: any[] = me.vitrine || [];
 
   useEffect(() => {
     setMenuOpen(false);
@@ -267,29 +266,6 @@ export default function Shell() {
             </NavLink>
           ))}
         </nav>
-
-        {vitrine.length > 0 && (
-          <Link to="/juegos" className="vitrine" onClick={() => setMenuOpen(false)} aria-label={t('shell.vitrineAria')}>
-            <div className="vitrine-head">
-              <span className="mono-label">{t('shell.vitrine')}</span>
-              <span className="vitrine-more">{t('shell.vitrineMore')} <ArrowUpRight size={11} /></span>
-            </div>
-            <div className="vitrine-row">
-              {vitrine.map((g, i) => (
-                <Cover
-                  key={g.appid}
-                  appid={g.appid}
-                  name={g.name}
-                  iconUrl={g.iconUrl}
-                  coverUrl={g.coverImage}
-                  headerImage={g.headerImage}
-                  className="vitrine-cover"
-                  style={{ zIndex: 10 - i, ['--r' as any]: `${(i - (vitrine.length - 1) / 2) * 3.2}deg`, ['--lift' as any]: `${i * 2}px` }}
-                />
-              ))}
-            </div>
-          </Link>
-        )}
 
         <div className="side-spacer" />
 

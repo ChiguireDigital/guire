@@ -102,7 +102,7 @@ ok('Home: no top-bar playing chip; focus card switches to "Jugando ahora" while 
 const sideText = await page.locator('.sidebar').innerText();
 ok('Menu: Home, Achievements, Friends, My games, Settings; no Cards, History, Backlog or My year', /Inicio/.test(sideText) && /Logros/.test(sideText) && /Amigos/.test(sideText) && /Mis juegos/.test(sideText) && /Ajustes/.test(sideText) && !/tarjetas|historial|backlog|mi año/i.test(sideText), sideText.replace(/\n+/g, ' | ').slice(0, 130));
 ok('Top bar: no bell and no menu button on desktop', (await page.locator('button[aria-label="Notificaciones"]').count()) === 0 && !(await page.locator('.menu-btn').isVisible()), 'búsqueda con atajo / visible: ' + (await page.locator('.topbar .search .kbd').innerText()));
-ok('Sidebar: showcase with covers and user chip', (await page.locator('.vitrine-cover').count()) === 5 && (await page.locator('.user-chip').count()) === 1);
+ok('Sidebar: showcase section removed and user chip remains', (await page.locator('.vitrine, .vitrine-cover').count()) === 0 && (await page.locator('.user-chip').count()) === 1 && !/vitrina|ver biblioteca/i.test(sideText));
 const updateBox = await page.evaluate(() => {
   const su = document.querySelector('.side-update');
   const ss = document.querySelector('.side-support');

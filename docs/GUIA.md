@@ -52,7 +52,6 @@ The left sidebar contains:
 
 - **Main:** Home, Achievements, Friends, Reviews, Challenges, **Metas** (goals), and **Listas** (custom lists, directly under Metas).
 - **Collection:** My games and Settings.
-- **Showcase:** the covers of your five most-played games.
 - **Invite friends:** bottom of the sidebar, just above Updates (copy the download link/message or share it on WhatsApp, Telegram, or X).
 - **Updates:** the **Update** button (see section 5).
 - **Support the project:** access to optional support.

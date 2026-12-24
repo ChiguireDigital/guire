@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Güire",
-  "version": "1.2.10-next.3",
+  "version": "1.2.10-next.4",
   "identifier": "com.guire.desktop",
   "build": {
     "frontendDist": "../ui"
