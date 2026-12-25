@@ -1,0 +1,18 @@
+/* Web-only adjustments on top of the shared desktop styles. Kept intentionally tiny: the goal is
+   that Güire Web looks and behaves exactly like the desktop app. */
+
+/* The desktop window drag strip has no meaning in a browser tab. */
+html.guire-web .access-drag,
+html.guire-web [data-tauri-drag-region] {
+  -webkit-app-region: no-drag;
+}
+
+/* On the web there are no native window controls, so the top bar never needs drag spacing. */
+html.guire-web .topbar {
+  padding-right: 14px;
+}
+
+/* Auth error variants shown on the shared login page (web-only codes). */
+.login-web-error {
+  margin-top: 16px;
+}

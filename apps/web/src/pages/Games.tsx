@@ -7,6 +7,7 @@ import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
+import { isWebApp } from '../version';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
 import NotesRush from '../components/NotesRush';
@@ -550,7 +551,7 @@ export default function GamesPage() {
                       {renderSteamReviewBadge(g)}
                     </div>
                     <div className="gc-title">{g.name}</div>
-                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || (g.platforms || []).slice(0, 2).join(' · ') || (isWebApp() ? '' : t('common.sinGenero'))}</div>
                     <div className="gc-meta">
                       <b>{g.hours != null ? fmtPlaytime(g.hours) : '—'}</b>
                     </div>
@@ -579,7 +580,7 @@ export default function GamesPage() {
                       {renderSteamReviewBadge(g)}
                     </div>
                     <div className="gc-title">{g.name}</div>
-                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || t('common.sinGenero')}</div>
+                    <div className="gc-sub">{(g.genres || []).slice(0, 2).map(localizeGenre).join(' · ') || (isWebApp() ? '' : t('common.sinGenero'))}</div>
                     {g.customHours != null ? (
                       <div className="gc-meta" title={t('collection.hoursModeCustom')}>
                         <b>{fmtPlaytime(g.customHours)}</b>

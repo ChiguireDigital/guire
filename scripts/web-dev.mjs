@@ -1,7 +1,8 @@
-// Local development server for Güire Web v1.
+// Local development server for Güire Web (shared desktop UI + web-worker API).
 // Serves apps/site/dist and runs cloudflare/web-worker.js on Node 24 with a SQLite-backed D1 shim.
 // Usage: npm run web:build && npm run web:dev   (http://127.0.0.1:8787)
 // Dev-only sign-in: GET /api/dev/login?steamid=76561199500439954&next=/
+// Optional seed: %TEMP%/opencode/web-dev-seed.json = { "<table>": [rows...] } (see scripts/web-dev-seed).
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -16,6 +17,7 @@ const DIST = path.join(ROOT, 'apps/site/dist');
 const WORKER_URL = pathToFileURL(path.join(ROOT, 'cloudflare/web-worker.js')).href;
 const STEAMID = /^\d{17}$/.test(process.env.WEB_DEV_STEAMID || '') ? process.env.WEB_DEV_STEAMID : '76561199500439954';
 const DB_FILE = process.env.WEB_DEV_DB || path.join(process.env.TEMP, 'opencode', 'guire-web-dev.sqlite');
+const SEED_FILE = process.env.WEB_DEV_SEED || path.join(process.env.TEMP, 'opencode', 'web-dev-seed.json');
 const PUBLIC_MODE = process.env.WEB_DEV_PUBLIC === '1';
 
 if (!process.env.WEB_DEV_KEEP && fs.existsSync(DB_FILE)) {
@@ -23,14 +25,28 @@ if (!process.env.WEB_DEV_KEEP && fs.existsSync(DB_FILE)) {
 }
 fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const sqlite = new DatabaseSync(DB_FILE);
-sqlite.exec(`
-  CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY AUTOINCREMENT, steamid TEXT NOT NULL UNIQUE, created_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS config (k TEXT PRIMARY KEY, v TEXT NOT NULL);
-  CREATE TABLE IF NOT EXISTS web_sessions (token_hash TEXT PRIMARY KEY, steamid TEXT NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS web_auth_states (state_hash TEXT PRIMARY KEY, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS web_cache (k TEXT PRIMARY KEY, v TEXT NOT NULL, expires_at INTEGER NOT NULL);
-  CREATE TABLE IF NOT EXISTS web_art (appid INTEGER PRIMARY KEY, name TEXT, cover TEXT, card TEXT, hero TEXT, header TEXT, summary TEXT, review_label TEXT, review_pct INTEGER, review_count INTEGER, fetched_at INTEGER NOT NULL);
-`);
+sqlite.exec(fs.readFileSync(path.join(ROOT, 'cloudflare/schema.sql'), 'utf8'));
+
+if (fs.existsSync(SEED_FILE)) {
+  try {
+    const seed = JSON.parse(fs.readFileSync(SEED_FILE, 'utf8'));
+    let total = 0;
+    for (const [table, rows] of Object.entries(seed)) {
+      if (!Array.isArray(rows) || !rows.length) continue;
+      if (!/^[a-z_][a-z0-9_]*$/i.test(table)) continue;
+      const cols = Object.keys(rows[0]);
+      if (!cols.length) continue;
+      const stmt = sqlite.prepare(`INSERT OR REPLACE INTO ${table} (${cols.map((c) => `"${c}"`).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`);
+      for (const row of rows) {
+        try { stmt.run(...cols.map((c) => row[c] === undefined ? null : row[c])); total++; } catch (e) { console.warn('[web-dev] seed row failed', table, e.message); }
+      }
+    }
+    console.log(`[web-dev] seeded ${total} rows from ${SEED_FILE}`);
+  } catch (e) {
+    console.warn('[web-dev] could not load seed:', e.message);
+  }
+}
+
 sqlite.prepare("INSERT INTO config (k, v) VALUES ('web_access', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
   .run(JSON.stringify(PUBLIC_MODE ? { mode: 'public', allowed: [] } : { mode: 'private', allowed: [STEAMID] }));
 
@@ -97,14 +113,16 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-function assetHeaders(contentType) {
+const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://mapgenie.io https://*.mapgenie.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
+
+function assetHeaders(contentType, isHtml) {
   return {
     'content-type': contentType,
-    'cache-control': contentType.startsWith('text/html') ? 'no-cache' : 'public, max-age=3600',
+    'cache-control': isHtml ? 'no-cache' : 'public, max-age=3600',
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
     'x-frame-options': 'DENY',
-    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net; font-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+    'content-security-policy': CSP,
   };
 }
 
@@ -121,7 +139,12 @@ async function serveStatic(pathname, res) {
   if (rel === '/') rel = '/index.html';
   const candidate = path.normalize(path.join(DIST, rel));
   const safe = candidate.startsWith(DIST) && fs.existsSync(candidate) && fs.statSync(candidate).isFile();
-  const file = safe ? candidate : path.join(DIST, 'index.html');
+  let file = safe ? candidate : path.join(DIST, 'index.html');
+  if (!safe && /\.[a-z0-9]{1,8}$/i.test(rel)) {
+    res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
+    res.end('Not found');
+    return;
+  }
   if (!fs.existsSync(file)) {
     res.writeHead(503, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('apps/site/dist is missing. Run "npm run web:build" first.');
@@ -129,7 +152,7 @@ async function serveStatic(pathname, res) {
   }
   const ext = path.extname(file).toLowerCase();
   const contentType = MIME[ext] || 'application/octet-stream';
-  res.writeHead(200, assetHeaders(contentType));
+  res.writeHead(200, assetHeaders(contentType, ext === '.html'));
   fs.createReadStream(file).pipe(res);
 }
 
@@ -142,6 +165,7 @@ const server = http.createServer(async (req, res) => {
       const hash = crypto.createHash('sha256').update(token).digest('hex');
       const now = Math.floor(Date.now() / 1000);
       sqlite.prepare('INSERT OR REPLACE INTO web_sessions (token_hash, steamid, created_at, expires_at) VALUES (?, ?, ?, ?)').run(hash, sid, now, now + 30 * 86400);
+      sqlite.prepare('INSERT OR IGNORE INTO users (steamid, created_at) VALUES (?, ?)').run(sid, now);
       const next = url.searchParams.get('next') || '/';
       const safeNext = next.startsWith('/') && !next.startsWith('//') ? next : '/';
       res.writeHead(302, {
@@ -171,6 +195,11 @@ const server = http.createServer(async (req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Method not allowed');
+      return;
+    }
+    if (url.pathname === '/biblioteca') {
+      res.writeHead(302, { location: '/juegos' + url.search, 'cache-control': 'no-store' });
+      res.end();
       return;
     }
     await serveStatic(url.pathname, res);

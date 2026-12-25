@@ -261,13 +261,27 @@ async function getSteamKey(env) {
 const TOKEN_TTL_SEC = 180 * 86400; // cloud tokens expire after 180 days
 
 async function authUser(request, env) {
+  const now = Math.floor(Date.now() / 1000);
   const auth = request.headers.get('authorization') || '';
   const token = auth.replace(/^Bearer\s+/i, '').trim();
-  if (!token || !token.startsWith(TOKEN_PREFIX)) return null;
-  const hash = await sha256Hex(token);
-  const now = Math.floor(Date.now() / 1000);
-  const row = await env.DB.prepare('SELECT steamid FROM tokens WHERE token = ? AND (expires_at IS NULL OR expires_at > ?)').bind(hash, now).first();
-  return row?.steamid || null;
+  if (token.startsWith(TOKEN_PREFIX)) {
+    const hash = await sha256Hex(token);
+    const row = await env.DB.prepare('SELECT steamid FROM tokens WHERE token = ? AND (expires_at IS NULL OR expires_at > ?)').bind(hash, now).first();
+    return row?.steamid || null;
+  }
+  // Güire Web (1.5.28+): the web Worker authenticates with the HttpOnly browser session cookie it
+  // stores hashed in D1 `web_sessions`. Used through the guire-web → guire-cloud service binding
+  // (or same-site requests), so the shared social endpoints work without desktop tokens.
+  const cookieHeader = request.headers.get('cookie') || '';
+  const match = /(?:^|;\s*)guire_web_session=(gws_[a-f0-9]+)/.exec(cookieHeader);
+  if (match) {
+    try {
+      const hash = await sha256Hex(match[1]);
+      const row = await env.DB.prepare('SELECT steamid, expires_at FROM web_sessions WHERE token_hash = ?').bind(hash).first();
+      if (row && Number(row.expires_at) > now && /^\d{17}$/.test(String(row.steamid || ''))) return String(row.steamid);
+    } catch { /* no web_sessions table or lookup failed */ }
+  }
+  return null;
 }
 
 // ---------- usage metering (Workers Paid monthly limits) ----------
@@ -3916,7 +3930,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.27' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.28' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);

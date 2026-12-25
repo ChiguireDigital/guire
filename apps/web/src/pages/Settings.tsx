@@ -11,7 +11,7 @@ import type { Lang } from '../i18n';
 import { fmtDate, fmtMoney, timeAgo } from '../format';
 import { Avatar, CountryFlag, Logo } from '../components/Bits';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
-import { APP_VERSION, REPO_URL, RELEASES_URL } from '../version';
+import { APP_VERSION, REPO_URL, RELEASES_URL, isWebApp } from '../version';
 import ImportModal from '../components/ImportModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 
@@ -290,6 +290,7 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        {tauri && (
         <section className="panel set-panel widget-panel">
           <div className="panel-head">
             <div>
@@ -317,6 +318,8 @@ export default function SettingsPage() {
             </button>
           </div>
         </section>
+
+        )}
 
         {tauri && (
           <section className="panel set-panel startup-panel">
@@ -513,7 +516,7 @@ export default function SettingsPage() {
           <p className="set-text">{t('settings.sessionText')}</p>
           <div className="panel-actions">
             <button className="btn btn-ghost" onClick={logout} disabled={busy === 'logout'}><LogOut size={13} /> {busy === 'logout' ? t('settings.loggingOut') : t('settings.logout')}</button>
-            {!user.isDemo && (
+            {!user.isDemo && tauri && (
               <button className="btn btn-danger" onClick={() => setConfirmDeleteOpen(true)} disabled={busy === 'delete'}>
                 <Trash2 size={13} /> {busy === 'delete' ? t('settings.deleting') : t('settings.deleteAccount')}
               </button>
@@ -537,9 +540,11 @@ export default function SettingsPage() {
             <button type="button" className="btn btn-ghost" onClick={() => exportData('json')} disabled={!!exporting}>
               <FileDown size={13} /> {exporting === 'json' ? t('settings.exporting') : t('settings.exportJson')}
             </button>
-            <button type="button" className="btn btn-accent" onClick={() => setImportOpen(true)}>
-              <Upload size={13} /> {t('settings.importBtn')}
-            </button>
+            {tauri && (
+              <button type="button" className="btn btn-accent" onClick={() => setImportOpen(true)}>
+                <Upload size={13} /> {t('settings.importBtn')}
+              </button>
+            )}
             {tauri && (
               <button type="button" className="btn btn-ghost" onClick={openDataFolder}>
                 <FolderOpen size={13} /> {t('settings.openDataFolder')}
@@ -547,6 +552,7 @@ export default function SettingsPage() {
             )}
           </div>
           <p className="fineprint">{t('settings.dataHint')}</p>
+          {tauri && (
           <div className="backups-block">
             <div className="backups-head">
               <div>
@@ -579,6 +585,7 @@ export default function SettingsPage() {
               <p className="fineprint">{backupsLoading ? t('settings.backupsLoading') : t('settings.backupsEmpty')}</p>
             )}
           </div>
+          )}
         </section>
 
         <footer className="settings-about">

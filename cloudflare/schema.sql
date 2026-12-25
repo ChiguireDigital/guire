@@ -375,5 +375,6 @@ CREATE TABLE IF NOT EXISTS web_art (
   review_label TEXT,
   review_pct INTEGER,
   review_count INTEGER,
+  review_score INTEGER,
   fetched_at INTEGER NOT NULL
 );

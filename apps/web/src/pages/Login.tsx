@@ -17,11 +17,20 @@ const SHELF = [
 
 export default function Login() {
   const { openFeedback } = useApp();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [params] = useSearchParams();
   const [localAccounts, setLocalAccounts] = useState<any[]>([]);
   const [showAllAccounts, setShowAllAccounts] = useState(false);
   const error = params.get('error');
+  // Web sign-in (Steam OpenID through the web Worker) can redirect back with extra error codes.
+  const WEB_ERRORS: Record<string, { es: string; en: string }> = {
+    steam: { es: 'No se pudo completar el inicio de sesión con Steam. Inténtalo de nuevo.', en: 'We could not complete Steam sign-in. Please try again.' },
+    steam_cancelled: { es: 'Cancelaste el inicio de sesión en Steam.', en: 'You cancelled the Steam sign-in.' },
+    steam_unavailable: { es: 'Steam no respondió a tiempo. Inténtalo de nuevo en unos segundos.', en: 'Steam did not answer in time. Please try again in a few seconds.' },
+    private: { es: 'Güire Web está en acceso privado. Esta cuenta de Steam todavía no tiene acceso.', en: 'Güire Web is in private access. This Steam account does not have access yet.' },
+    rate: { es: 'Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.', en: 'Too many attempts in a row. Please wait a few minutes and try again.' },
+  };
+  const errorText = error && WEB_ERRORS[error] ? (error === 'steam' ? t('login.steamError') : (WEB_ERRORS[error][lang === 'es' ? 'es' : 'en'])) : null;
 
   useEffect(() => {
     fetch('/api/local/steam-accounts').then((r) => r.json()).then((d) => {
@@ -54,8 +63,8 @@ export default function Login() {
           <h1 className="login-title">{t('login.title')}</h1>
           <p className="login-sub">{t('login.sub')}</p>
 
-          {error === 'steam' && (
-            <div className="alert err" role="alert" style={{ marginTop: 16 }}>{t('login.steamError')}</div>
+          {errorText && (
+            <div className="alert err login-web-error" role="alert">{errorText}</div>
           )}
 
           {localAccounts.length > 0 && (

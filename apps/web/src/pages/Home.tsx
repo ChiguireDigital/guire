@@ -14,6 +14,7 @@ import { getLadder } from '../ladder';
 import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 import { tabKeyNav } from '../components/Tabs';
+import { isWebApp } from '../version';
 
 type RangeKey = 'day' | 'week' | 'month' | 'year';
 type TFunc = (key: string, vars?: Record<string, string | number>) => string;
@@ -430,11 +431,13 @@ export default function HomePage() {
               <span className="v">{fmtInt(kpis.achievementsUnlocked)}</span>
               <span className="s">{firstYear ? <>{t('home.kpiAchSubPrefix')} <em>{firstYear}</em></> : t('home.kpiAchievementsSyncing')}</span>
             </div>
-            <div className="hl-item">
-              <span className="k">{t('home.kpiValue')}</span>
-              <span className="v">{fmtMoney(kpis.libraryValueCents, valueCurrency)}</span>
-              <span className="s">{kpis.costPerHourCents > 0 ? <>{t('home.kpiValueSub')} · <em>{fmtMoney(kpis.costPerHourCents, valueCurrency)}/h</em></> : t('home.kpiValueSub')}</span>
-            </div>
+            {(!isWebApp() || kpis.libraryValueCents > 0) && (
+              <div className="hl-item">
+                <span className="k">{t('home.kpiValue')}</span>
+                <span className="v">{fmtMoney(kpis.libraryValueCents, valueCurrency)}</span>
+                <span className="s">{kpis.costPerHourCents > 0 ? <>{t('home.kpiValueSub')} · <em>{fmtMoney(kpis.costPerHourCents, valueCurrency)}/h</em></> : t('home.kpiValueSub')}</span>
+              </div>
+            )}
           </div>
         </div>
 
