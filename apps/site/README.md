@@ -1,5 +1,7 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
+Current Worker version: **`guire-web` 0.2.1**.
+
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
@@ -12,7 +14,7 @@ Companion web app for Güire, **1:1 with the desktop app**: it compiles the same
 
 Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: window controls, updater, taskbar widget, autostart, local backups/restore, file import and account deletion. Home omits the library-value tile on web (no store prices) and empty genres are not shown as "Sin género". Settings hides those PC-only panels.
 
-## Backend (`guire-web` v0.2.0)
+## Backend (`guire-web` v0.2.1)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 
@@ -71,6 +73,6 @@ npm run web:worker     # bundles worker + embeds apps/site/dist -> .release/web-
 
 ## Security notes
 
-- Cookies `HttpOnly`, `SameSite=Lax`, `Secure` on https; sessions stored SHA-256 hashed in D1 (30 days, max 20 per account); OpenID state single-use + CSRF cookie, exact `return_to`/`realm` match and Steam `check_authentication`.
+- Cookies `HttpOnly`, `SameSite=Lax`, `Secure` on https; sessions stored SHA-256 hashed in D1 (30 days, max 20 per account); OpenID state single-use + CSRF cookie, exact `return_to`/`realm` match and Steam `check_authentication`. The callback sends the state-clear and session cookies as two separate `Set-Cookie` headers (never comma-folded) and failed sign-ins redirect to `/login?error=steam|private|rate|steam_cancelled|steam_unavailable` so the shared login page can show the reason.
 - All `/api/*` except health/me/auth/prefs/local steam-accounts require a valid session whose SteamID passes `web_access` (changing the allowlist revokes access immediately). State-changing requests reject cross-origin `Origin`. Per-session rate limit 300 req/min.
 - Steam API key stays in `guire-cloud` (web only uses `/steam/*` through the service binding; StoreBrowse art + public Steam store endpoints).

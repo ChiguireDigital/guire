@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.2.0';
+export const WEB_VERSION = '0.2.1';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -945,7 +945,7 @@ export async function handleAuthCallback(request, env, url) {
   const cookieState = cookies[STATE_COOKIE] || '';
   const queryState = query.get('state') || '';
   const clearState = cookie(STATE_COOKIE, '', { path: '/api/auth', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) });
-  const fail = (code) => redirect(`/?error=${encodeURIComponent(code)}`, { 'set-cookie': clearState });
+  const fail = (code) => redirect(`/login?error=${encodeURIComponent(code)}`, { 'set-cookie': clearState });
   if (query.get('openid.mode') === 'cancel') return fail('steam_cancelled');
   if (!cookieState || !queryState || cookieState.length !== queryState.length || cookieState !== queryState) return fail('steam');
   if (rateLimited(`auth-cb:${clientKey(request)}`, 40, 10 * 60 * 1000)) return fail('rate');
@@ -981,10 +981,12 @@ export async function handleAuthCallback(request, env, url) {
   if (!accessAllows(access, steamid)) return fail('private');
   const session = await createSession(env, steamid);
   const setSession = cookie(SESSION_COOKIE, session.token, { path: '/', maxAge: SESSION_TTL, sameSite: 'Lax', secure: isSecure(url) });
-  return new Response(null, {
-    status: 302,
-    headers: { location: '/', 'cache-control': 'no-store', 'set-cookie': [clearState, setSession].join(', '), ...SECURITY_HEADERS },
-  });
+  // Two separate Set-Cookie headers: folding them with a comma breaks cookie parsing in browsers
+  // (the session cookie was dropped and the login bounced back to the login screen).
+  const headers = new Headers({ location: '/', 'cache-control': 'no-store', ...SECURITY_HEADERS });
+  headers.append('set-cookie', clearState);
+  headers.append('set-cookie', setSession);
+  return new Response(null, { status: 302, headers });
 }
 
 export async function handleLogout(request, env, url) {

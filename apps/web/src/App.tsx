@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
 import type { ComponentType, ReactNode } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './store';
 import { useI18n } from './i18n';
 import Shell from './components/Shell';
@@ -47,8 +47,13 @@ function FullLoader() {
 
 function Protected({ children }: { children: ReactNode }) {
   const { me, loading } = useApp();
+  const location = useLocation();
   if (loading) return <FullLoader />;
-  if (!me) return <Navigate to="/login" replace />;
+  if (!me) {
+    // Keep Steam sign-in errors visible (for example /?error=private from the web callback).
+    const error = new URLSearchParams(location.search).get('error');
+    return <Navigate to={error ? `/login?error=${encodeURIComponent(error)}` : '/login'} replace />;
+  }
   return <>{children}</>;
 }
 
