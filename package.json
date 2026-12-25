@@ -15,7 +15,8 @@
   },
   "workspaces": [
     "apps/api",
-    "apps/web"
+    "apps/web",
+    "apps/site"
   ],
   "scripts": {
     "dev": "concurrently -k -n api,web -c cyan,magenta \"npm:dev:api\" \"npm:dev:web\"",
@@ -27,6 +28,9 @@
     "start:api": "npm run start -w apps/api",
     "desktop:build": "npm run build && npm run build:sidecar && cd apps/desktop && npx tauri build",
     "release:prepare": "node scripts/make-release-assets.mjs",
+    "web:dev": "node scripts/web-dev.mjs",
+    "web:build": "npm run build -w apps/site",
+    "web:worker": "node scripts/build-web-worker.mjs",
     "shots": "node scripts/shots.mjs"
   },
   "devDependencies": {
