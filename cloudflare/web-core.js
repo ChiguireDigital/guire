@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.2.1';
+export const WEB_VERSION = '0.2.2';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -67,9 +67,37 @@ export function parseCookies(request) {
     if (i < 0) continue;
     const key = part.slice(0, i).trim();
     if (!key) continue;
-    out[key] = part.slice(i + 1).trim();
+    // Browsers send longer-path cookies first (RFC 6265 §5.4). Keep the first value so a stale
+    // duplicate cookie at Path=/ cannot shadow the real one with the same name.
+    if (!Object.prototype.hasOwnProperty.call(out, key)) out[key] = part.slice(i + 1).trim();
   }
   return out;
+}
+
+/** Every value sent for one cookie name (in header order). */
+export function cookieValues(request, name) {
+  const values = [];
+  const header = request.headers.get('cookie') || '';
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() === name) values.push(part.slice(i + 1).trim());
+  }
+  return values;
+}
+
+/** Clears the OpenID state cookie on both the real path and a legacy duplicate path (see 0.2.1 notes). */
+function stateClearCookies(url) {
+  return [
+    cookie(STATE_COOKIE, '', { path: '/api/auth', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) }),
+    cookie(STATE_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) }),
+  ];
+}
+
+function redirectWithCookies(location, cookies) {
+  const headers = new Headers({ location, 'cache-control': 'no-store', ...SECURITY_HEADERS });
+  for (const c of cookies) headers.append('set-cookie', c);
+  return new Response(null, { status: 302, headers });
 }
 
 export function cookie(name, value, opts = {}) {
@@ -936,27 +964,46 @@ export async function handleAuthStart(request, env, url) {
     'openid.claimed_id': 'http://specs.openid.net/auth/2.0/identifier_select',
   });
   const setCookie = cookie(STATE_COOKIE, state, { path: '/api/auth', maxAge: STATE_TTL, sameSite: 'Lax', secure: isSecure(url) });
-  return redirect(`https://steamcommunity.com/openid/login?${params.toString()}`, { 'set-cookie': setCookie });
+  // Also remove a stale duplicate at Path=/ left by the old folded Set-Cookie header (v0.2.0).
+  const legacyClear = cookie(STATE_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) });
+  return redirectWithCookies(`https://steamcommunity.com/openid/login?${params.toString()}`, [legacyClear, setCookie]);
 }
 
 export async function handleAuthCallback(request, env, url) {
   const query = url.searchParams;
-  const cookies = parseCookies(request);
-  const cookieState = cookies[STATE_COOKIE] || '';
   const queryState = query.get('state') || '';
-  const clearState = cookie(STATE_COOKIE, '', { path: '/api/auth', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) });
-  const fail = (code) => redirect(`/login?error=${encodeURIComponent(code)}`, { 'set-cookie': clearState });
-  if (query.get('openid.mode') === 'cancel') return fail('steam_cancelled');
-  if (!cookieState || !queryState || cookieState.length !== queryState.length || cookieState !== queryState) return fail('steam');
+  // A browser may send more than one guire_web_state cookie (the real one at Path=/api/auth first,
+  // plus a stale empty duplicate at Path=/ from the old folded Set-Cookie bug). Use whichever value
+  // matches the state in the URL; the D1 row still has to exist and be unexpired below.
+  const stateValues = cookieValues(request, STATE_COOKIE);
+  const cookieState = stateValues.find((v) => v && queryState && v === queryState) || '';
+  const clears = stateClearCookies(url);
+  // On any failure keep one small diagnostic row (no tokens/values) in D1 config so silent login
+  // problems can be traced later: which check rejected the callback.
+  const diag = {
+    cookieCount: stateValues.length, nonEmptyCookies: stateValues.filter(Boolean).length,
+    stateMatch: !!cookieState, queryLen: queryState.length, hadDbRow: null, fieldsOk: null, steamOk: null, cancelled: false,
+  };
+  const fail = async (code) => {
+    try {
+      await env.DB.prepare("INSERT INTO config (k, v) VALUES ('web_auth_fail', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .bind(JSON.stringify({ code, at: nowSec(), ...diag })).run();
+    } catch { /* diagnostics are best effort */ }
+    return redirectWithCookies(`/login?error=${encodeURIComponent(code)}`, clears);
+  };
+  if (query.get('openid.mode') === 'cancel') { diag.cancelled = true; return fail('steam_cancelled'); }
+  if (!cookieState || !queryState) return fail('steam');
   if (rateLimited(`auth-cb:${clientKey(request)}`, 40, 10 * 60 * 1000)) return fail('rate');
   const stateHash = await sha256Hex(cookieState);
   const stateRow = await env.DB.prepare('SELECT expires_at FROM web_auth_states WHERE state_hash = ?').bind(stateHash).first().catch(() => null);
-  if (!stateRow || Number(stateRow.expires_at) <= nowSec()) return fail('steam');
+  diag.hadDbRow = !!(stateRow && Number(stateRow.expires_at) > nowSec());
+  if (!diag.hadDbRow) return fail('steam');
   await env.DB.prepare('DELETE FROM web_auth_states WHERE state_hash = ?').bind(stateHash).run().catch(() => {});
   const sp = new URLSearchParams();
   for (const [k, v] of query.entries()) if (k.startsWith('openid.')) sp.set(k, String(v).slice(0, 2048));
   const expectedReturnTo = `${url.origin}/api/auth/steam/callback?state=${cookieState}`;
-  if (!validOpenIdFields(sp, expectedReturnTo, url.origin)) return fail('steam');
+  diag.fieldsOk = validOpenIdFields(sp, expectedReturnTo, url.origin);
+  if (!diag.fieldsOk) return fail('steam');
   const verify = new URLSearchParams(sp);
   verify.set('openid.mode', 'check_authentication');
   let valid = false;
@@ -970,8 +1017,10 @@ export async function handleAuthCallback(request, env, url) {
     const text = await res.text();
     valid = /is_valid\s*:\s*true/i.test(text);
   } catch {
+    diag.steamOk = false;
     return fail('steam_unavailable');
   }
+  diag.steamOk = valid;
   if (!valid) return fail('steam');
   const claimed = sp.get('openid.claimed_id') || '';
   const m = claimed.match(/\/id\/(\d{17})$/);
@@ -981,12 +1030,9 @@ export async function handleAuthCallback(request, env, url) {
   if (!accessAllows(access, steamid)) return fail('private');
   const session = await createSession(env, steamid);
   const setSession = cookie(SESSION_COOKIE, session.token, { path: '/', maxAge: SESSION_TTL, sameSite: 'Lax', secure: isSecure(url) });
-  // Two separate Set-Cookie headers: folding them with a comma breaks cookie parsing in browsers
-  // (the session cookie was dropped and the login bounced back to the login screen).
-  const headers = new Headers({ location: '/', 'cache-control': 'no-store', ...SECURITY_HEADERS });
-  headers.append('set-cookie', clearState);
-  headers.append('set-cookie', setSession);
-  return new Response(null, { status: 302, headers });
+  // Separate Set-Cookie headers (never folded with commas): clear state on /api/auth, clear any
+  // legacy duplicate on /, and store the 30-day session cookie.
+  return redirectWithCookies('/', [...clears, setSession]);
 }
 
 export async function handleLogout(request, env, url) {
