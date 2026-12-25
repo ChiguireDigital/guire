@@ -327,3 +327,62 @@ function getGameName(appid: number): string | null {
   } catch { /* noop */ }
   return null;
 }
+
+/** Steam helper apps that are reported as RunningAppID while a real game runs in another launcher. */
+export const LAUNCHER_HELPER_APP_IDS = new Set<number>([1182480]); // EALink (EA app helper)
+
+export function isLauncherHelperApp(appid: any, name?: any): boolean {
+  const id = Math.trunc(Number(appid) || 0);
+  if (LAUNCHER_HELPER_APP_IDS.has(id)) return true;
+  return String(name || '').trim().toLowerCase() === 'ealink';
+}
+
+export type SteamInstalledGame = {
+  appid: number;
+  name: string;
+  installDir: string;
+  lastPlayed: number;
+};
+
+/**
+ * Installed Steam games from every library's appmanifest files. Used only for low-frequency
+ * maintenance (repairing historical sessions recorded under a launcher helper like EALink).
+ */
+export function getInstalledSteamGames(): SteamInstalledGame[] {
+  const out: SteamInstalledGame[] = [];
+  try {
+    const sp = getSteamPath();
+    if (!sp) return out;
+    const roots = [sp];
+    const libsFile = path.join(sp, 'steamapps', 'libraryfolders.vdf');
+    if (fs.existsSync(libsFile)) {
+      const txt = fs.readFileSync(libsFile, 'utf8');
+      const re = /"path"\s+"([^"]+)"/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(txt))) {
+        const p = m[1].replace(/\\\\/g, '\\');
+        if (!roots.includes(p)) roots.push(p);
+      }
+    }
+    for (const root of roots) {
+      const steamapps = path.join(root, 'steamapps');
+      let entries: fs.Dirent[];
+      try { entries = fs.readdirSync(steamapps, { withFileTypes: true }); } catch { continue; }
+      for (const entry of entries) {
+        if (!entry.isFile() || !/^appmanifest_\d+\.acf$/.test(entry.name)) continue;
+        const appid = Number(entry.name.slice('appmanifest_'.length, -'.acf'.length)) || 0;
+        if (!Number.isInteger(appid) || appid <= 0) continue;
+        let txt = '';
+        try { txt = fs.readFileSync(path.join(steamapps, entry.name), 'utf8'); } catch { continue; }
+        const name = (txt.match(/"name"\s+"([^"]+)"/) || [])[1] || '';
+        const installDir = (txt.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '';
+        const lastPlayed = Number((txt.match(/"LastPlayed"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        if (!name || !installDir) continue;
+        out.push({ appid, name, installDir: installDir.trim(), lastPlayed });
+      }
+    }
+  } catch (e) {
+    console.warn('[localsteam] could not scan installed Steam games', e);
+  }
+  return out;
+}

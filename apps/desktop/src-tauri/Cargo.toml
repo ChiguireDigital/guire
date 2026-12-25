@@ -1,6 +1,6 @@
 [package]
 name = "guire"
-version = "1.2.12-next.3"
+version = "1.2.12-next.4"
 description = "Güire — Steam playtime, achievements and library"
 authors = ["Chigüire"]
 license = "GPL-3.0-only"
@@ -27,7 +27,7 @@ regex = "1"
 winreg = "0.55"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.60", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_ToolHelp", "Win32_System_JobObjects", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 strip = true

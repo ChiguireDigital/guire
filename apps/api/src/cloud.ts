@@ -1,6 +1,7 @@
 import { CLOUD_URL } from './env.ts';
 import { get, all, run, tx, nowSec, todayInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 import { LIST_UID_RE, cleanListName, normalizeListItems, parseListData } from './listModel.ts';
+import { isLauncherHelperApp } from './localsteam.ts';
 
 /** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
 
@@ -760,6 +761,7 @@ async function doSyncCloudSessions(userId: number): Promise<boolean> {
       const startedAt = Math.trunc(Number((r as any).started_at || 0));
       const endedAt = Math.trunc(Number((r as any).ended_at || 0));
       if (appid <= 0 || appid >= 900000000 || startedAt < 1 || endedAt < startedAt) continue;
+      if (isLauncherHelperApp(appid, (r as any).game_name)) continue;
       const minutes = Math.max(1, Math.min(100000, Math.round(Number((r as any).minutes || 1))));
       const updatedAt = Math.max(1, Math.trunc(Number((r as any).updated_at || endedAt || startedAt)));
       const key = `${appid}|${startedAt}`;
@@ -794,6 +796,7 @@ async function doSyncCloudSessions(userId: number): Promise<boolean> {
       for (const raw of remoteSessions) {
         const s = normalizeCloudRecentSession(raw);
         if (!s) continue;
+        if (isLauncherHelperApp(s.appid, s.gameName)) continue;
         const localRow: any = get(
           'SELECT * FROM desktop_sessions WHERE user_id = ? AND appid = ? AND started_at = ? AND ended_at IS NOT NULL ORDER BY id LIMIT 1',
           userId, s.appid, s.startedAt

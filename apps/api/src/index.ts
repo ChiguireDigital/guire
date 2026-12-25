@@ -40,7 +40,7 @@ import {
   getDemoNotifications, getDemoNotificationSummary, seenDemoNotifications,
   getDemoTradingCards, getDemoCatalogReviews, saveDemoCatalogReview, deleteDemoCatalogReview,
 } from './social.ts';
-import { getLocalSteamAccounts, getRunningGame } from './localsteam.ts';
+import { getLocalSteamAccounts, getRunningGame, isLauncherHelperApp } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { startSessionTracker, setActiveTrackerUser, tickSessionsNow, forgetSessionUser } from './sessions.ts';
 import {
@@ -494,17 +494,19 @@ function getRecentSessions(user: any) {
        AND (ds.ended_at IS NULL OR COALESCE(ds.minutes, (ds.ended_at - ds.started_at) / 60.0) >= 5)
      ORDER BY ds.started_at DESC LIMIT 8`, userId
   );
-  return rows.map((r: any) => {
-    const active = r.ended_at == null;
-    const minutes = active ? Math.max(1, Math.round((now - Number(r.started_at || now)) / 60)) : Number(r.minutes || Math.max(1, Math.round((Number(r.ended_at || now) - Number(r.started_at || now)) / 60)));
-    return {
-      id: Number(r.id), appid: Number(r.appid), name: r.g_name || r.game_name || `App ${r.appid}`,
-      iconUrl: r.icon_url || null, coverImage: r.cover_image || null, cardImage: r.card_image || null,
-      headerImage: r.header_image || null, heroImage: r.hero_image || null,
-      playtimeHours: r.ug_playtime_forever != null ? Math.round((Number(r.ug_playtime_forever) / 60) * 10) / 10 : null,
-      startedAt: Number(r.started_at || 0), endedAt: r.ended_at == null ? null : Number(r.ended_at), minutes, active,
-    };
-  });
+  return rows
+    .filter((r: any) => !isLauncherHelperApp(r.appid, r.g_name || r.game_name))
+    .map((r: any) => {
+      const active = r.ended_at == null;
+      const minutes = active ? Math.max(1, Math.round((now - Number(r.started_at || now)) / 60)) : Number(r.minutes || Math.max(1, Math.round((Number(r.ended_at || now) - Number(r.started_at || now)) / 60)));
+      return {
+        id: Number(r.id), appid: Number(r.appid), name: r.g_name || r.game_name || `App ${r.appid}`,
+        iconUrl: r.icon_url || null, coverImage: r.cover_image || null, cardImage: r.card_image || null,
+        headerImage: r.header_image || null, heroImage: r.hero_image || null,
+        playtimeHours: r.ug_playtime_forever != null ? Math.round((Number(r.ug_playtime_forever) / 60) * 10) / 10 : null,
+        startedAt: Number(r.started_at || 0), endedAt: r.ended_at == null ? null : Number(r.ended_at), minutes, active,
+      };
+    });
 }
 
 function hasTradingCards(categories: string[]): boolean {

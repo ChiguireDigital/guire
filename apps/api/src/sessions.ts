@@ -2,6 +2,7 @@ import { all, get, run, nowSec } from './db.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { getCloudSync, kickCloudSessionsSync, pushCloudPresence } from './cloud.ts';
 import { noteClosedGame } from './sync.ts';
+import { getInstalledSteamGames, isLauncherHelperApp } from './localsteam.ts';
 
 /**
  * Local play-session tracker. The desktop tray writes now-playing.json every 5 s; this poller
@@ -130,10 +131,54 @@ function tick() {
   }
 }
 
+/**
+ * Repairs historical sessions recorded under a launcher helper app (for example EA's EALink
+ * appid 1182480 while EA SPORTS FC 27 actually ran as appid 4080220). Steam updates the real
+ * game's manifest LastPlayed when the game exits, so a helper session whose end timestamp is
+ * within 5 minutes of exactly one installed game's LastPlayed can be reassigned safely.
+ */
+function repairLauncherHelperSessions(): void {
+  try {
+    const rows = all(
+      "SELECT id, user_id, appid, game_name, ended_at, updated_at FROM desktop_sessions WHERE ended_at IS NOT NULL AND (appid IN (1182480) OR lower(game_name) = 'ealink')"
+    ) as any[];
+    const helpers = rows.filter((r) => isLauncherHelperApp(r.appid, r.game_name));
+    if (!helpers.length) return;
+    const installed = getInstalledSteamGames().filter((g) => g.appid > 0 && g.lastPlayed > 0 && !isLauncherHelperApp(g.appid, g.name));
+    if (!installed.length) return;
+    const kicked = new Set<number>();
+    for (const s of helpers) {
+      const ended = Number(s.ended_at || 0);
+      if (ended <= 0) continue;
+      let best: typeof installed[number] | null = null;
+      let bestDiff = Infinity;
+      let tie = false;
+      for (const g of installed) {
+        const diff = Math.abs(g.lastPlayed - ended);
+        if (diff > 300) continue;
+        if (diff < bestDiff) { best = g; bestDiff = diff; tie = false; }
+        else if (diff === bestDiff) tie = true;
+      }
+      if (!best || tie) continue;
+      const updatedAt = Math.max(nowSec(), Number(s.updated_at || 0) + 1);
+      run(
+        'UPDATE desktop_sessions SET appid = ?, game_name = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+        best.appid, best.name, updatedAt, Number(s.id), Number(s.user_id)
+      );
+      kicked.add(Number(s.user_id));
+      console.log(`[sessions] repaired launcher helper session ${s.id}: ${s.appid}/${s.game_name} -> ${best.appid}/${best.name}`);
+    }
+    for (const uid of kicked) kickCloudSessionsSync(uid);
+  } catch (e) {
+    console.warn('[sessions] launcher helper repair failed', e);
+  }
+}
+
 export function startSessionTracker(): void {
   if (started) return;
   started = true;
   try {
+    repairLauncherHelperSessions();
     const now = nowSec();
     // If the app restarted while the same game kept running, the desktop shell preserves the
     // original session start in now-playing.json. Resume that open session instead of cutting it

@@ -173,6 +173,18 @@ fn re_manifest_name() -> &'static Regex {
     R.get_or_init(|| Regex::new(r#""name"\s+"([^"]+)""#).unwrap())
 }
 
+#[cfg(windows)]
+fn re_manifest_installdir() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""installdir"\s+"([^"]+)""#).unwrap())
+}
+
+#[cfg(windows)]
+fn re_manifest_lastplayed() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""LastPlayed"\s+"(\d+)""#).unwrap())
+}
+
 fn local_accounts() -> Vec<SteamAccount> {
     let mut out: Vec<SteamAccount> = Vec::new();
     let active_id = active_account_id();
@@ -243,7 +255,20 @@ fn running_game() -> Option<(u32, String)> {
                 found?
             }
         };
-        let name = game_name(appid).unwrap_or_else(|| format!("App {}", appid));
+        // Some third-party integrations (for example EA's EASteamAuthHelper / "EALink",
+        // appid 1182480) make Steam report a helper app as RunningAppID while the real game
+        // executable runs from a Steam library (FC27.exe on EA SPORTS FC 27 -> appid 4080220).
+        // When the reported app has no installed manifest (or is a known helper), resolve the
+        // real game from running executables located inside a Steam library's common folder.
+        let manifest_name = manifest_game_name(appid);
+        if manifest_name.is_none() || appid == 1182480 {
+            if let Some((real_id, real_name)) = steam_game_from_running_processes() {
+                if real_id != appid {
+                    return Some((real_id, real_name));
+                }
+            }
+        }
+        let name = manifest_name.or_else(|| game_name(appid)).unwrap_or_else(|| format!("App {}", appid));
         return Some((appid, name));
     }
     #[cfg(not(windows))]
@@ -252,7 +277,8 @@ fn running_game() -> Option<(u32, String)> {
     }
 }
 
-fn game_name(appid: u32) -> Option<String> {
+/// Name only from an installed Steam appmanifest (no registry fallback).
+fn manifest_game_name(appid: u32) -> Option<String> {
     let sp = steam_path()?;
     let mut manifests = vec![sp
         .join("steamapps")
@@ -276,6 +302,13 @@ fn game_name(appid: u32) -> Option<String> {
             }
         }
     }
+    None
+}
+
+fn game_name(appid: u32) -> Option<String> {
+    if let Some(name) = manifest_game_name(appid) {
+        return Some(name);
+    }
     // Fallback: Steam also stores the app name in the registry for known apps.
     #[cfg(windows)]
     {
@@ -290,6 +323,184 @@ fn game_name(appid: u32) -> Option<String> {
         }
     }
     None
+}
+
+#[cfg(windows)]
+#[derive(Clone)]
+struct SteamInstallDir {
+    common_lower: String,
+    dir_lower: String,
+    appid: u32,
+    name: String,
+    last_played: u64,
+}
+
+#[cfg(windows)]
+fn steam_library_roots() -> Vec<PathBuf> {
+    let Some(sp) = steam_path() else { return Vec::new(); };
+    let mut roots = vec![sp.clone()];
+    if let Ok(txt) = fs::read_to_string(sp.join("steamapps").join("libraryfolders.vdf")) {
+        for c in re_library_path().captures_iter(&txt) {
+            let p = PathBuf::from(c[1].replace("\\\\", "\\"));
+            if !roots.iter().any(|r| r == &p) {
+                roots.push(p);
+            }
+        }
+    }
+    roots
+}
+
+#[cfg(windows)]
+fn scan_steam_install_dirs(roots: &[PathBuf]) -> Vec<SteamInstallDir> {
+    let mut out = Vec::new();
+    for root in roots {
+        let common_lower = root
+            .join("steamapps")
+            .join("common")
+            .to_string_lossy()
+            .replace('/', "\\")
+            .to_lowercase();
+        let steamapps = root.join("steamapps");
+        let Ok(rd) = fs::read_dir(&steamapps) else { continue; };
+        for entry in rd.flatten() {
+            let fname = entry.file_name().to_string_lossy().to_string();
+            if !(fname.starts_with("appmanifest_") && fname.ends_with(".acf")) {
+                continue;
+            }
+            let appid = fname
+                .trim_start_matches("appmanifest_")
+                .trim_end_matches(".acf")
+                .parse::<u32>()
+                .unwrap_or(0);
+            if appid == 0 {
+                continue;
+            }
+            let Ok(txt) = fs::read_to_string(entry.path()) else { continue; };
+            let name = re_manifest_name()
+                .captures(&txt)
+                .map(|c| c[1].to_string())
+                .unwrap_or_default();
+            let Some(installdir) = re_manifest_installdir()
+                .captures(&txt)
+                .map(|c| c[1].trim().replace('/', "\\").to_lowercase())
+            else {
+                continue;
+            };
+            if installdir.is_empty() {
+                continue;
+            }
+            let last_played = re_manifest_lastplayed()
+                .captures(&txt)
+                .and_then(|c| c[1].parse::<u64>().ok())
+                .unwrap_or(0);
+            out.push(SteamInstallDir {
+                common_lower: common_lower.clone(),
+                dir_lower: installdir,
+                appid,
+                name,
+                last_played,
+            });
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn steam_install_dirs() -> Vec<SteamInstallDir> {
+    static CACHE: OnceLock<Mutex<Option<(Instant, Vec<SteamInstallDir>)>>> = OnceLock::new();
+    let lock = CACHE.get_or_init(|| Mutex::new(None));
+    if let Ok(g) = lock.lock() {
+        if let Some((at, dirs)) = g.as_ref() {
+            if at.elapsed() < Duration::from_secs(30) {
+                return dirs.clone();
+            }
+        }
+    }
+    let dirs = scan_steam_install_dirs(&steam_library_roots());
+    if let Ok(mut g) = lock.lock() {
+        *g = Some((Instant::now(), dirs.clone()));
+    }
+    dirs
+}
+
+/// Finds the installed Steam app whose `steamapps/common/<installdir>` contains `exe_path`.
+#[cfg(windows)]
+fn match_steam_library_exe<'a>(exe_path: &str, dirs: &'a [SteamInstallDir]) -> Option<&'a SteamInstallDir> {
+    let norm = exe_path.replace('/', "\\").to_lowercase();
+    let mut best: Option<&SteamInstallDir> = None;
+    for d in dirs {
+        let prefix = format!("{}\\", d.common_lower);
+        if !norm.starts_with(&prefix) {
+            continue;
+        }
+        let rest = &norm[prefix.len()..];
+        let folder = rest.split('\\').next().unwrap_or("");
+        if folder != d.dir_lower {
+            continue;
+        }
+        if best.map_or(true, |b| d.last_played > b.last_played) {
+            best = Some(d);
+        }
+    }
+    best
+}
+
+#[cfg(windows)]
+fn list_running_process_images() -> Vec<String> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
+    };
+    use windows_sys::Win32::System::Threading::{
+        OpenProcess, QueryFullProcessImageNameW, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
+    let mut out = Vec::new();
+    unsafe {
+        let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        if snapshot.is_null() || snapshot == INVALID_HANDLE_VALUE {
+            return out;
+        }
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
+        if Process32FirstW(snapshot, &mut entry) != 0 {
+            loop {
+                let pid = entry.th32ProcessID;
+                if pid > 4 {
+                    let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+                    if !handle.is_null() {
+                        let mut buf = [0u16; 32768];
+                        let mut len = buf.len() as u32;
+                        if QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len) != 0 && len > 0 {
+                            out.push(String::from_utf16_lossy(&buf[..len as usize]));
+                        }
+                        CloseHandle(handle);
+                    }
+                }
+                if Process32NextW(snapshot, &mut entry) == 0 {
+                    break;
+                }
+            }
+        }
+        CloseHandle(snapshot);
+    }
+    out
+}
+
+#[cfg(windows)]
+fn steam_game_from_running_processes() -> Option<(u32, String)> {
+    let dirs = steam_install_dirs();
+    if dirs.is_empty() {
+        return None;
+    }
+    let mut best: Option<(u64, u32, String)> = None;
+    for exe in list_running_process_images() {
+        if let Some(d) = match_steam_library_exe(&exe, &dirs) {
+            if !d.name.is_empty() && best.as_ref().map_or(true, |b| d.last_played > b.0) {
+                best = Some((d.last_played, d.appid, d.name.clone()));
+            }
+        }
+    }
+    best.map(|(_, appid, name)| (appid, name))
 }
 
 fn load_tray_lang(dir: &Path) -> String {
@@ -1834,4 +2045,41 @@ pub fn run() {
             }
             _ => {}
         });
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matches_running_exe_inside_steam_install_dir() {
+        let root = std::env::temp_dir().join(format!("guire-launcher-test-{}", std::process::id()));
+        let steamapps = root.join("steamapps");
+        fs::create_dir_all(&steamapps).unwrap();
+        fs::write(
+            steamapps.join("appmanifest_4080220.acf"),
+            "\"AppState\"\n{\n\t\"appid\"\t\t\"4080220\"\n\t\"name\"\t\t\"EA SPORTS FC Test\"\n\t\"installdir\"\t\t\"EA SPORTS FC Test\"\n\t\"LastPlayed\"\t\t\"1798184411\"\n}\n",
+        ).unwrap();
+        let dirs = scan_steam_install_dirs(&[root.clone()]);
+        assert_eq!(dirs.len(), 1);
+        assert_eq!(dirs[0].appid, 4080220);
+        let exe = root.join("steamapps").join("common").join("EA SPORTS FC Test").join("FC27.exe");
+        let hit = match_steam_library_exe(&exe.to_string_lossy(), &dirs).expect("match");
+        assert_eq!(hit.appid, 4080220);
+        assert_eq!(hit.name, "EA SPORTS FC Test");
+        let helper = root.join("steamapps").join("common").join("Other Game").join("other.exe");
+        assert!(match_steam_library_exe(&helper.to_string_lossy(), &dirs).is_none());
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn real_steam_scan_finds_fc27_when_requested() {
+        if std::env::var("GUIRE_TEST_REAL_STEAM").ok().as_deref() != Some("1") {
+            return;
+        }
+        let dirs = steam_install_dirs();
+        let fc = dirs.iter().find(|d| d.appid == 4080220).expect("FC27 manifest");
+        assert!(fc.name.contains("EA SPORTS FC"));
+        assert_eq!(fc.dir_lower, "ea sports fc 27");
+    }
 }
