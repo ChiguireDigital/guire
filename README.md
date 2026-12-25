@@ -75,13 +75,17 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.11
+## What's new in 1.2.12
 
-This patch release fixes corrupted accented characters and punctuation that appeared as `?` in the notification center and review-likes texts in Spanish, Portuguese, French and German. Everything from 1.2.10 and earlier is included.
+This update brings the Phase 0–2 improvements: soundtracks on every game, total repertoire hours on Home, moving games between lists, updater temp cleanup, the Friends Counting-House Ledger redesign and launcher-helper session fixes (EA SPORTS FC / EALink). Everything from 1.2.11 and earlier is included.
 
-- **Notifications fixed:** challenge and review-like messages now show proper accents, ñ/ç and apostrophes (for example **A Cb4rba le gustó tu reseña de Alan Wake**, **Cb4rba completó tu reto de CONTROL Resonant: Protocolo de remate**, **Cb4rba respondió a tu reto de CONTROL Resonant** and **Zaxper te retó en Batman: Arkham City GOTY: Trofeo platino**).
-- **Notification center and likes modal:** **Marcar todas como leídas**, **Ver más**, **Ningún amigo ha dado me gusta**, empty states, errors and aria labels fixed across es/pt/fr/de; older corrupted strings for CSV export, the French map legend and the German restore prompt are fixed too.
-- **Everything from 1.2.10 included:** **custom lists**, **general reviews and likes**, the **notification center**, **Steam trophy verification for challenges**, on-demand achievements, up to 1,000 friends, and the accessibility, performance, backup and security improvements, with Güire Cloud Worker **1.5.27** (D1 migrations through `0008_notifications`).
+- **Soundtrack panel on every game:** the **Banda sonora** panel now appears on any Steam or external game, with direct Spotify, Apple Music and YouTube Music searches for its soundtrack; the five curated titles keep their canonical names.
+- **Repertoire hours on Home:** below the Steam total, Home shows **Repertorio total** (Steam + external games + custom hours), with a breakdown when extras exist.
+- **Move games between lists:** move a game from one list to another from the list page, with destination counts and no duplicates.
+- **Friends — Counting-House Ledger:** new masthead, friends/oldest-friendship summary, ledger-style rows with square avatars, tenure column, search, **Comparar bibliotecas** action and empty states.
+- **Launcher helpers (EA SPORTS FC):** when Steam reports a helper such as EALink, Güire resolves the real installed game executable (for example FC27.exe → EA SPORTS FC™ 27) and records the session under the right game; historical helper sessions are repaired too.
+- **Updater cleanup:** stale `%TEMP%\Güire-*-updater-*` folders are removed at startup.
+- **Backend:** Güire Cloud stays on **Worker 1.5.27** with D1 migrations through `0008_notifications` (creator panel login fix).
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
