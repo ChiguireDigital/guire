@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, GitCompareArrows, Loader2, RefreshCw, Search, Share2, Trophy, Users, X } from 'lucide-react';
+import { Download, Loader2, RefreshCw, Scale, Search, Share2, Trophy, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
@@ -84,81 +84,94 @@ export default function FriendsPage() {
   return (
     <>
       {err && <RetryBanner onRetry={refreshFriendsList} busy={refreshing} />}
-      <header className="masthead">
-        <div>
-          <div className="kicker">{t('friends.kicker')}</div>
-          <h1 className="mast-title">{t('friends.title')}</h1>
-        </div>
-        <div className="mast-side">
-          <span className="tag">{tp('friends.tag', d.count, { n: fmtInt(d.count) })}</span>
-        </div>
-      </header>
-
-      <div className="ledger cols-2">
-        <div className="led-cell">
-          <span className="k">{t('friends.kpiFriends')}</span>
-          <span className="v">{d.count}</span>
-        </div>
-        <div className="led-cell">
-          <span className="k">{t('friends.kpiOldest')}</span>
-          <span className="v">{d.oldest ? d.oldest.personaName : '—'}</span>
-          <span className="s">{d.oldest ? t('friends.oldestSince', { date: fmtDate(d.oldest.friendSince, { month: 'short', year: 'numeric' }), years: d.oldest.years != null ? fmtDecimal(d.oldest.years) : '' }) : t('friends.noDate')}</span>
-        </div>
-      </div>
-
-      <section className="panel roster-panel">
-        <div className="panel-head roster-head">
-          <div>
-            <div className="kicker">{t('friends.rosterKicker', { shown: friends.length, total: d.count })}</div>
-            <h2 className="panel-title">{t('friends.rosterTitle')}</h2>
+      <div className="friends-ledger">
+        <header className="fr-ledger-mast">
+          <div className="fr-ledger-mast-main">
+            <div className="fr-ledger-kicker">{t('friends.kicker')}</div>
+            <h1 className="fr-ledger-title">{t('friends.title')}</h1>
+            <span className="fr-ledger-count">{tp('friends.tag', d.count, { n: fmtInt(d.count) })}</span>
           </div>
-          <div className="roster-tools">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={refreshFriendsList} disabled={refreshing} title={t('friends.refreshHint')}>
-              <RefreshCw size={12} className={refreshing ? 'spin' : ''} /> {t('friends.refresh')}
-            </button>
-            <div className="lib-search roster-search">
-              <Search size={14} />
-              <input value={fq} onChange={(e) => setFq(e.target.value)} placeholder={t('friends.searchPlaceholder')} aria-label={t('friends.searchAria')} />
+          <div className="fr-ledger-summary">
+            <div className="fr-ledger-sum-cell">
+              <span className="fr-ledger-sum-k">{t('friends.kpiFriends')}</span>
+              <span className="fr-ledger-sum-v">{fmtInt(d.count)}</span>
+            </div>
+            <div className="fr-ledger-sum-cell fr-ledger-sum-oldest">
+              <span className="fr-ledger-sum-k">{t('friends.kpiOldest')}</span>
+              <span className="fr-ledger-sum-v fr-ledger-sum-name">{d.oldest ? d.oldest.personaName : '—'}</span>
+              <span className="fr-ledger-sum-s">
+                {d.oldest ? t('friends.oldestSince', { date: fmtDate(d.oldest.friendSince, { month: 'short', year: 'numeric' }), years: d.oldest.years != null ? fmtDecimal(d.oldest.years) : '' }) : t('friends.noDate')}
+              </span>
+            </div>
+          </div>
+        </header>
+
+        <div className="fr-ledger-toolbar">
+          <div>
+            <div className="fr-ledger-kicker">{t('friends.rosterKicker', { shown: Math.min(friends.length, visibleFriends), total: d.count })}</div>
+            <h2 className="fr-ledger-roster-title">{t('friends.rosterTitle')}</h2>
+          </div>
+          <div className="fr-ledger-tools">
+            <div className="fr-ledger-search">
+              <Search size={14} aria-hidden="true" />
+              <input
+                value={fq} onChange={(e) => setFq(e.target.value)}
+                placeholder={t('friends.searchPlaceholder')} aria-label={t('friends.searchAria')}
+              />
               {fq && <button type="button" className="icon-clear" onClick={() => setFq('')} aria-label={t('common.clearFilter')}><X size={13} /></button>}
             </div>
+            <button type="button" className="fr-ledger-refresh" onClick={refreshFriendsList} disabled={refreshing} title={t('friends.refreshHint')}>
+              <RefreshCw size={12} className={refreshing ? 'spin' : ''} /> {t('friends.refresh')}
+            </button>
           </div>
         </div>
 
         {d.friends.length === 0 ? (
-          <Empty icon={<Users size={20} />} title={t('friends.noFriendsTitle')} text={t('friends.noFriendsText')} />
+          <div className="fr-ledger-empty">
+            <Users size={20} aria-hidden="true" />
+            <b>{t('friends.noFriendsTitle')}</b>
+            <p>{t('friends.noFriendsText')}</p>
+          </div>
         ) : friends.length === 0 ? (
-          <Empty icon={<Search size={20} />} title={t('friends.emptyTitle')} text={t('friends.emptyText', { q: fq })} action={<button className="btn btn-ghost btn-sm" onClick={() => setFq('')}>{t('common.clearFilter')}</button>} />
+          <div className="fr-ledger-empty">
+            <Search size={20} aria-hidden="true" />
+            <p>{t('friends.emptyText', { q: fq })}</p>
+            <button type="button" className="fr-ledger-reset" onClick={() => setFq('')}>{t('common.clearFilter')}</button>
+          </div>
         ) : (
-          <div className="roster-list">
-            <div className="roster-row roster-th">
-              <span>#</span><span /><span>{t('friends.colFriend')}</span><span>{t('friends.colFriendship')}</span><span />
-            </div>
+          <div className="fr-ledger-list">
             {friends.slice(0, visibleFriends).map((f: any, i: number) => (
-              <div className="roster-row roster-item" key={f.steamid}>
-                <span className="roster-idx">{String(i + 1).padStart(2, '0')}</span>
-                <Link to={`/amigos/${f.steamid}`} className="fr-avatar-link" aria-label={t('profile.openFriend', { name: f.personaName || t('shell.steamUser') })}>
-                  <Avatar name={f.personaName} url={f.avatarUrl} size={32} />
+              <article className="fr-ledger-row" key={f.steamid}>
+                <span className="fr-ledger-idx" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
+                <Link to={`/amigos/${f.steamid}`} className="fr-ledger-avatar" aria-label={t('profile.openFriend', { name: f.personaName || t('shell.steamUser') })}>
+                  <Avatar name={f.personaName} url={f.avatarUrl} size={44} />
                 </Link>
-                <div className="fr-info">
-                  <Link to={`/amigos/${f.steamid}`} className="fr-name">{f.personaName}</Link>
-                  <div className="fr-meta">{f.friendSince ? t('friends.since', { date: fmtDate(f.friendSince, { month: 'short', year: 'numeric' }) }) : '—'}</div>
+                <div className="fr-ledger-info">
+                  <Link to={`/amigos/${f.steamid}`} className="fr-ledger-name">{f.personaName}</Link>
                 </div>
-                <span className="fr-since">{f.years ? t('friends.yearsAgo', { n: fmtDecimal(f.years) }) : '—'}</span>
-                <button className="btn btn-ghost btn-sm fr-compare" onClick={() => openCompare(f)}>
-                  <GitCompareArrows size={13} /> {t('friends.compareBtn')}
+                <div className="fr-ledger-tenure">
+                  <b>{f.years ? t('friends.yearsAgo', { n: fmtDecimal(f.years) }) : '—'}</b>
+                  <span>{f.friendSince ? t('friends.since', { date: fmtDate(f.friendSince, { month: 'short', year: 'numeric' }) }) : '—'}</span>
+                </div>
+                <button
+                  type="button"
+                  className="fr-ledger-compare"
+                  onClick={() => openCompare(f)}
+                  aria-label={t('friends.compareAria', { name: f.personaName || t('shell.steamUser') })}
+                >
+                  <Scale size={14} aria-hidden="true" />
+                  <span>{t('friends.compareBtn')}</span>
                 </button>
-              </div>
+              </article>
             ))}
           </div>
         )}
         {friends.length > visibleFriends && (
-          <div className="load-more-row">
-            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setVisibleFriends((n) => n + 40)}>
-              {t('common.loadMore')} ({friends.length - visibleFriends})
-            </button>
-          </div>
+          <button type="button" className="fr-ledger-loadmore" onClick={() => setVisibleFriends((n) => n + 40)}>
+            {t('common.loadMore')} ({friends.length - visibleFriends})
+          </button>
         )}
-      </section>
+      </div>
 
       {modal && <CompareModal state={modal} q={q} setQ={setQ} onClose={() => setModal(null)} />}
     </>
