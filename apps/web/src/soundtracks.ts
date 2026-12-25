@@ -1,8 +1,9 @@
 /**
- * Soundtrack search links (5 curated games).
+ * Soundtrack search links (all games).
  *
- * First version of the OST feature: no APIs or keys, just ready-made search links for
- * Spotify, Apple Music and YouTube Music. Only the games listed here show the panel.
+ * Curated entries normalize canonical names/aliases for well-known titles; any other game
+ * falls back to its own title. No APIs or keys, just ready-made search links for Spotify,
+ * Apple Music and YouTube Music.
  */
 import { normalizeGameTitle } from './mapgenie';
 
@@ -59,6 +60,14 @@ export function resolveSoundtrackGame(lookup: SoundtrackLookup): SoundtrackGame 
   return byTitle.get(title) || null;
 }
 
+/** Resolves the canonical name for curated games, or the cleaned game title for any other game. */
+export function resolveSoundtrackName(lookup: SoundtrackLookup): string | null {
+  const curated = resolveSoundtrackGame(lookup);
+  if (curated) return curated.name;
+  const title = String(lookup.title || '').replace(/\s+/g, ' ').trim();
+  return title || null;
+}
+
 export type SoundtrackSearchLinks = {
   spotify: string;
   appleMusic: string;
@@ -66,8 +75,9 @@ export type SoundtrackSearchLinks = {
 };
 
 /** Search URLs with "<game> Original Soundtrack" prefilled (no API keys, no runtime calls). */
-export function soundtrackSearchLinks(game: SoundtrackGame): SoundtrackSearchLinks {
-  const query = `${game.name} Original Soundtrack`;
+export function soundtrackSearchLinks(game: Pick<SoundtrackGame, 'name'>): SoundtrackSearchLinks {
+  const name = String(game?.name || '').replace(/\s+/g, ' ').trim();
+  const query = `${name || 'Original Soundtrack'} Original Soundtrack`;
   const encoded = encodeURIComponent(query);
   return {
     spotify: `https://open.spotify.com/search/${encoded}`,

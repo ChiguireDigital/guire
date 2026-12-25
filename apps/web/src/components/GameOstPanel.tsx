@@ -1,7 +1,7 @@
 import { Disc3, Music2, PlayCircle } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openExternal } from '../external';
-import { resolveSoundtrackGame, soundtrackSearchLinks } from '../soundtracks';
+import { resolveSoundtrackName, soundtrackSearchLinks } from '../soundtracks';
 
 type Props = {
   steamAppid?: number | string | null;
@@ -10,14 +10,14 @@ type Props = {
 };
 
 /**
- * "Banda sonora" panel (5 curated games).
- * Option 1: search buttons for Spotify, Apple Music and YouTube Music (no APIs, no playback).
+ * "Banda sonora" panel (every game).
+ * Search buttons for Spotify, Apple Music and YouTube Music (no APIs, no playback).
  */
 export default function GameOstPanel({ steamAppid, igdbId, title }: Props) {
   const { t } = useI18n();
-  const game = resolveSoundtrackGame({ steamAppid, igdbId, title });
-  if (!game) return null;
-  const links = soundtrackSearchLinks(game);
+  const name = resolveSoundtrackName({ steamAppid, igdbId, title });
+  if (!name) return null;
+  const links = soundtrackSearchLinks({ name });
   const items = [
     { key: 'spotify', label: t('ost.spotify'), url: links.spotify, icon: <Disc3 size={13} /> },
     { key: 'appleMusic', label: t('ost.appleMusic'), url: links.appleMusic, icon: <Music2 size={13} /> },

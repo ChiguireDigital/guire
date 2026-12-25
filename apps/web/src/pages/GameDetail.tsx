@@ -449,7 +449,7 @@ export default function GameDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} />
 
-      {/* Soundtrack search links (5 curated games) */}
+      {/* Soundtrack search links (all games) */}
       <GameOstPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
