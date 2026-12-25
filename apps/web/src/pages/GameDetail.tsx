@@ -15,6 +15,7 @@ import ChallengeModal from '../components/ChallengeModal';
 import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import GameOstPanel from '../components/GameOstPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
 
@@ -447,6 +448,9 @@ export default function GameDetail() {
 
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} />
+
+      {/* Soundtrack search links (5 curated games) */}
+      <GameOstPanel steamAppid={g.appid} title={g.name} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (

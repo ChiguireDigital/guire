@@ -1406,6 +1406,31 @@ fn set_autostart(app: AppHandle, enabled: bool) -> Result<bool, String> {
     Ok(al.is_enabled().unwrap_or(enabled))
 }
 
+/// Removes stale Tauri updater temp folders left in %TEMP% by previous automatic updates.
+/// The updater downloads each installer into `Güire-<version>-updater-*` and exits before
+/// cleaning it up, so old updates would otherwise accumulate forever. Keep only a freshly
+/// created folder (the installer that may still be finishing) and delete older leftovers.
+fn cleanup_stale_updater_dirs() {
+    let root = std::env::temp_dir();
+    let Ok(entries) = fs::read_dir(&root) else { return; };
+    let mut dirs: Vec<(SystemTime, PathBuf)> = Vec::new();
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() { continue; }
+        let name = entry.file_name().to_string_lossy().to_lowercase();
+        if !(name.starts_with("güire-") || name.starts_with("guire-")) || !name.contains("-updater-") { continue; }
+        let modified = entry.metadata().and_then(|m| m.modified()).unwrap_or(UNIX_EPOCH);
+        dirs.push((modified, path));
+    }
+    dirs.sort_by(|a, b| b.0.cmp(&a.0));
+    let now = SystemTime::now();
+    for (idx, (modified, path)) in dirs.into_iter().enumerate() {
+        let age = now.duration_since(modified).unwrap_or_default();
+        if idx == 0 && age < Duration::from_secs(3600) { continue; }
+        let _ = fs::remove_dir_all(&path);
+    }
+}
+
 /// Checks the signed update manifest configured in tauri.conf.json. Returns the advertised version
 /// and release notes, or null when the app is up to date. Only our signed manifest is trusted.
 #[tauri::command]
@@ -1493,6 +1518,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(Quitting(AtomicBool::new(false)))
         .setup(|app| {
+            cleanup_stale_updater_dirs();
             let handle = app.handle().clone();
             app.manage(MainOrigin(Arc::new(Mutex::new(None))));
 

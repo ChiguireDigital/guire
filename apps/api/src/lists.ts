@@ -184,6 +184,49 @@ export function removeListItem(userId: number, listId: number, keyRaw: any): Use
   return getList(userId, listId) as UserList;
 }
 
+export function moveListItem(userId: number, sourceId: number, payload: any): { source: UserList; target: UserList; item: ListGameItem; alreadyInTarget: boolean } {
+  const key = String(payload?.key || '').trim();
+  const targetId = Number(payload?.targetListId ?? payload?.targetId);
+  if (!key) throw new ListError('Invalid list game', 400);
+  if (!Number.isInteger(targetId) || targetId <= 0) throw new ListError('Invalid destination list', 400);
+  if (targetId === sourceId) throw new ListError('Choose a different list', 400);
+  const sourceRow = findListRow(userId, sourceId);
+  if (!sourceRow) throw new ListError('List not found', 404);
+  const targetRow = findListRow(userId, targetId);
+  if (!targetRow) throw new ListError('Destination list not found', 404);
+  const sourceItems = parseListData(sourceRow.data);
+  const item = sourceItems.find((x) => x.key === key);
+  if (!item) throw new ListError('Game not found in this list', 404);
+  const targetItems = parseListData(targetRow.data);
+  const alreadyInTarget = targetItems.some((x) => x.key === key);
+  if (!alreadyInTarget && targetItems.length >= MAX_LIST_ITEMS) {
+    throw new ListError(`A list can hold at most ${MAX_LIST_ITEMS} games`, 400);
+  }
+  const now = nowSec();
+  const sourceTomb: any = get('SELECT deleted_at FROM list_tombstones WHERE user_id = ? AND sync_id = ?', userId, String(sourceRow.sync_id || ''));
+  const targetTomb: any = get('SELECT deleted_at FROM list_tombstones WHERE user_id = ? AND sync_id = ?', userId, String(targetRow.sync_id || ''));
+  const sourceUpdatedAt = Math.max(now, Number(sourceRow.updated_at || 0) + 1, Number(sourceTomb?.deleted_at || 0) + 1);
+  const targetUpdatedAt = Math.max(now, Number(targetRow.updated_at || 0) + 1, Number(targetTomb?.deleted_at || 0) + 1);
+  const nextSource = sourceItems.filter((x) => x.key !== key);
+  const nextTarget = alreadyInTarget ? targetItems : [...targetItems, { ...item, addedAt: now }];
+  tx(() => {
+    run(
+      'UPDATE user_lists SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      JSON.stringify(nextSource), sourceUpdatedAt, sourceId, userId
+    );
+    run(
+      'UPDATE user_lists SET data = ?, updated_at = ? WHERE id = ? AND user_id = ?',
+      JSON.stringify(nextTarget), targetUpdatedAt, targetId, userId
+    );
+  });
+  return {
+    source: getList(userId, sourceId) as UserList,
+    target: getList(userId, targetId) as UserList,
+    item,
+    alreadyInTarget,
+  };
+}
+
 function normSearch(s: any): string {
   try { return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase(); }
   catch { return String(s || '').toLowerCase(); }

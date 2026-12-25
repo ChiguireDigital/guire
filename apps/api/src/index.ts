@@ -49,7 +49,7 @@ import {
 } from './collection.ts';
 import { GoalError, listGoals, createGoal, updateGoal, deleteGoal } from './goals.ts';
 import {
-  ListError, listLists, getList, createList, updateList, deleteList, addListItem, removeListItem, pickerLibrary,
+  ListError, listLists, getList, createList, updateList, deleteList, addListItem, removeListItem, moveListItem, pickerLibrary,
 } from './lists.ts';
 import { TransferError, buildCollectionCsv, buildExportJson, previewImport, applyImport } from './transfer.ts';
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
@@ -1012,6 +1012,12 @@ function getKpis(userId: number) {
     pricing.country, userId
   );
   const totalMinutes = Number(totals?.minutes || 0);
+  const extraHoursRow: any = get(
+    `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra
+     FROM collection_entries WHERE user_id = ?`, userId
+  );
+  const extraMinutes = Math.max(0, Math.round(Number(extraHoursRow?.extra || 0) * 60));
+  const repertoireMinutes = totalMinutes + extraMinutes;
   const valueCents = Number(val?.v || 0);
   const ownedRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_free = 0 AND is_family = 0', userId);
   const freeRow: any = get('SELECT COUNT(*) AS c FROM user_games WHERE user_id = ? AND is_free = 1', userId);
@@ -1019,6 +1025,9 @@ function getKpis(userId: number) {
   return {
     totalMinutes,
     totalHours: Math.round((totalMinutes / 60) * 10) / 10,
+    repertoireMinutes,
+    repertoireHours: Math.round((repertoireMinutes / 60) * 10) / 10,
+    repertoireExtraHours: Math.round((extraMinutes / 60) * 10) / 10,
     gameCount: Number(totals?.games || 0),
     ownedGameCount: Number(ownedRow?.c || 0),
     freeGameCount: Number(freeRow?.c || 0),
@@ -1940,6 +1949,25 @@ app.post('/api/lists/:id/items', async (c) => {
     const result = addListItem(userId, id, body?.item || body);
     if (result.added && !user.is_demo) kickCloudListsSync(userId);
     return c.json({ ok: true, list: result.list, item: result.item, added: result.added });
+  } catch (e: any) {
+    return listErrorResponse(c, e);
+  }
+});
+
+app.post('/api/lists/:id/move', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const id = Number(c.req.param('id'));
+  if (!Number.isInteger(id) || id <= 0) return c.json({ error: 'List not found', code: 'not_found' }, 404);
+  const body: any = await c.req.json().catch(() => ({}));
+  try {
+    const userId = Number(user.id);
+    const result = moveListItem(userId, id, body);
+    if (!user.is_demo) kickCloudListsSync(userId);
+    return c.json({
+      ok: true, moved: true, alreadyInTarget: result.alreadyInTarget,
+      list: result.source, targetList: result.target, lists: listLists(userId),
+    });
   } catch (e: any) {
     return listErrorResponse(c, e);
   }

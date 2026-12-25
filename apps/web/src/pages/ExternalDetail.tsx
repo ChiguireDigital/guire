@@ -14,6 +14,7 @@ import { BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import GameOstPanel from '../components/GameOstPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
@@ -272,6 +273,9 @@ export default function ExternalDetail() {
 
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
+
+      {/* Soundtrack search links (5 curated games) */}
+      <GameOstPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
 
       {/* Reviews: friends who use Güire + general reviews from all Güire users, with likes */}
       <section className="panel reviews-panel">

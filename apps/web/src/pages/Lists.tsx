@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, Check, Edit3, Globe2, Library, ListChecks, Loader2, Plus, Search, Trash2, X,
+  AlertCircle, ArrowLeft, ArrowRightLeft, Check, Edit3, Globe2, Library, ListChecks, Loader2, Plus, Search, Trash2, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
@@ -353,6 +353,72 @@ function AddGamesModal({ list, lang, onClose, onListChange }: {
   );
 }
 
+function MoveGameModal({ list, item, lists, onClose, onMoved }: {
+  list: any;
+  item: any;
+  lists: any[];
+  onClose: () => void;
+  onMoved: (res: any) => void;
+}) {
+  const { t, tp } = useI18n();
+  const { toast } = useApp();
+  const [movingId, setMovingId] = useState<number | null>(null);
+  const destinations = lists.filter((l: any) => Number(l.id) !== Number(list.id));
+
+  async function move(target: any) {
+    if (movingId != null) return;
+    const id = Number(target.id);
+    setMovingId(id);
+    try {
+      const res = await api<any>(`/api/lists/${list.id}/move`, {
+        method: 'POST',
+        body: { key: item.key || itemKey(item), targetListId: id },
+      });
+      toast(res?.alreadyInTarget
+        ? t('lists.movedAlreadyToast', { name: item.name, list: target.name })
+        : t('lists.movedToast', { name: item.name, list: target.name }), 'ok');
+      onMoved(res);
+    } catch (e: any) {
+      toast(errorText(e, t, 'lists.moveError'), 'err');
+      setMovingId(null);
+    }
+  }
+
+  return (
+    <Modal className="move-game-modal" labelledBy="move-game-title" onClose={movingId != null ? undefined : onClose} closeOnOverlay={movingId == null} closeOnEscape={movingId == null}>
+      <button type="button" className="icon-btn modal-close" onClick={onClose} disabled={movingId != null} aria-label={t('common.close')}><X size={17} /></button>
+      <div className="kicker gold"><ArrowRightLeft size={11} aria-hidden="true" /> {t('lists.moveKicker')}</div>
+      <h2 id="move-game-title" className="modal-title">{t('lists.moveTitle', { name: item.name })}</h2>
+      <p className="modal-lead">{t('lists.moveLead')}</p>
+      {destinations.length === 0 ? (
+        <div className="move-game-empty">{t('lists.moveEmpty')}</div>
+      ) : (
+        <div className="move-game-list">
+          {destinations.map((l: any) => {
+            const count = Array.isArray(l.items) ? l.items.length : 0;
+            const full = count >= 300;
+            return (
+              <button
+                key={l.id}
+                type="button"
+                className="move-game-option"
+                disabled={movingId != null || full}
+                title={full ? t('lists.moveFull') : l.name}
+                onClick={() => { void move(l); }}
+              >
+                <span className="move-game-option-name">{l.name}</span>
+                <span className="move-game-option-count">
+                  {movingId === Number(l.id) ? <Loader2 size={12} className="spin" /> : tp('lists.gamesCount', count, { n: fmtInt(count) })}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 export default function ListsPage() {
   const { t, tp, lang } = useI18n();
   const { toast } = useApp();
@@ -366,6 +432,7 @@ export default function ListsPage() {
   const [deleting, setDeleting] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [removingKey, setRemovingKey] = useState<string | null>(null);
+  const [moveTarget, setMoveTarget] = useState<{ list: any; item: any } | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -548,16 +615,28 @@ export default function ListsPage() {
                         <span>{it.external ? t('lists.externalTag') : t('lists.libraryTag')}</span>
                       </div>
                     </Link>
-                    <button
-                      type="button"
-                      className="icon-btn list-game-remove"
-                      onClick={() => { void removeGame(active, it); }}
-                      disabled={removingKey === key}
-                      aria-label={t('lists.removeGameAria', { name: it.name })}
-                      title={t('lists.removeGame')}
-                    >
-                      {removingKey === key ? <Loader2 size={13} className="spin" /> : <X size={14} />}
-                    </button>
+                    <div className="list-game-actions">
+                      <button
+                        type="button"
+                        className="icon-btn list-game-move"
+                        onClick={() => setMoveTarget({ list: active, item: it })}
+                        disabled={removingKey === key}
+                        aria-label={t('lists.moveGameAria', { name: it.name })}
+                        title={t('lists.moveGame')}
+                      >
+                        <ArrowRightLeft size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn list-game-remove"
+                        onClick={() => { void removeGame(active, it); }}
+                        disabled={removingKey === key}
+                        aria-label={t('lists.removeGameAria', { name: it.name })}
+                        title={t('lists.removeGame')}
+                      >
+                        {removingKey === key ? <Loader2 size={13} className="spin" /> : <X size={14} />}
+                      </button>
+                    </div>
                   </article>
                 );
               })}
@@ -587,6 +666,25 @@ export default function ListsPage() {
               ...(prev || {}),
               lists: (prev?.lists || []).map((l: any) => (l.id === updated.id ? updated : l)),
             }));
+          }}
+        />
+      )}
+      {moveTarget && (
+        <MoveGameModal
+          list={moveTarget.list}
+          item={moveTarget.item}
+          lists={lists}
+          onClose={() => setMoveTarget(null)}
+          onMoved={(res) => {
+            setData((prev: any) => ({
+              ...(prev || {}),
+              syncing: false,
+              lists: res.lists || (prev?.lists || []).map((l: any) => (
+                Number(l.id) === Number(res.list?.id) ? res.list
+                  : (Number(l.id) === Number(res.targetList?.id) ? res.targetList : l)
+              )),
+            }));
+            setMoveTarget(null);
           }}
         />
       )}

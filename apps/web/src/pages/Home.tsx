@@ -310,6 +310,8 @@ export default function HomePage() {
   const ownedCount = Number(kpis.ownedGameCount ?? kpis.gameCount ?? 0);
   const libraryCount = Number(kpis.gameCount ?? ownedCount);
   const valueCurrency = String(kpis.libraryValueCurrency || 'USD');
+  const repertoireHours = Number(kpis.repertoireHours ?? kpis.totalHours ?? 0);
+  const repertoireExtraHours = Number(kpis.repertoireExtraHours ?? 0);
 
   // Star game = the one with the most hours; its hero art decorates the main spread (a single image, without downloading 3 versions)
   const starGame = topGames?.[0] || null;
@@ -403,6 +405,17 @@ export default function HomePage() {
             <span className="hero-big-unit">h</span>
           </div>
           <div className="hero-big-cap">{t('home.heroCaption')}</div>
+          {repertoireHours > 0 && (
+            <div className="hero-repertoire" title={t('home.repertoireInfo')}>
+              <span>{t('home.repertoireLabel')}</span>
+              <b>{fmtPlaytime(repertoireHours)}</b>
+              {repertoireExtraHours > 0 && (
+                <span className="hero-repertoire-sub">
+                  {t('home.repertoireBreakdown', { steam: fmtPlaytime(kpis.totalHours), extra: fmtPlaytime(repertoireExtraHours) })}
+                </span>
+              )}
+            </div>
+          )}
           <div className="hero-ledger">
             <div className="hl-item">
               <span className="k">{t('home.kpiGames')}</span>
