@@ -81,7 +81,7 @@ This patch release fixes corrupted accented characters and punctuation that appe
 
 - **Notifications fixed:** challenge and review-like messages now show proper accents, ñ/ç and apostrophes (for example **A Cb4rba le gustó tu reseña de Alan Wake**, **Cb4rba completó tu reto de CONTROL Resonant: Protocolo de remate**, **Cb4rba respondió a tu reto de CONTROL Resonant** and **Zaxper te retó en Batman: Arkham City GOTY: Trofeo platino**).
 - **Notification center and likes modal:** **Marcar todas como leídas**, **Ver más**, **Ningún amigo ha dado me gusta**, empty states, errors and aria labels fixed across es/pt/fr/de; older corrupted strings for CSV export, the French map legend and the German restore prompt are fixed too.
-- **Everything from 1.2.10 included:** **custom lists**, **general reviews and likes**, the **notification center**, **Steam trophy verification for challenges**, on-demand achievements, up to 1,000 friends, and the accessibility, performance, backup and security improvements, with Güire Cloud Worker **1.5.26** (D1 migrations through `0008_notifications`).
+- **Everything from 1.2.10 included:** **custom lists**, **general reviews and likes**, the **notification center**, **Steam trophy verification for challenges**, on-demand achievements, up to 1,000 friends, and the accessibility, performance, backup and security improvements, with Güire Cloud Worker **1.5.27** (D1 migrations through `0008_notifications`).
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 
