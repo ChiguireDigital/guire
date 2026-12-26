@@ -1382,6 +1382,7 @@ const es: Record<string, string> = {
   'mobile.iosInstallStep3': 'Toca «Agregar». Güire se abrirá como una app.',
   'mobile.tabSummary': 'Resumen',
   'mobile.tabMap': 'Mapa',
+  'mobile.tabMapOst': 'Mapa y OST',
   'mobile.detailTabsAria': 'Secciones del juego',
   'mobile.filterAll': 'Todos',
   'mobile.filterUnlocked': 'Desbloqueados',

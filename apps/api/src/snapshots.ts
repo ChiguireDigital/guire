@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { CLOUD_URL } from './env.ts';
 import { all, get, run, cacheGet, cacheSet } from './db.ts';
 import { getCloudSync } from './cloud.ts';
+import { pricingOfUser } from './prices.ts';
 
 /**
  * Desktop → Güire Cloud snapshots for 1:1 parity with Güire Web.
@@ -53,8 +54,12 @@ export type LibrarySnapshotGame = {
 
 /** Static library metadata for every game the user owns (same rows the desktop library page uses). */
 export function buildLibrarySnapshot(userId: number): { games: LibrarySnapshotGame[]; currency: string } {
-  const user = get('SELECT pricing_currency FROM users WHERE id = ?', userId) as any;
-  const currency = String(user?.pricing_currency || 'USD');
+  // Prices must come from the user's pricing context (same JOIN as desktop getKpis()/game detail):
+  // game_prices for the user's store country, in that store's currency. games.price_cents is only the
+  // raw store fetch (another country/currency) and made the web Home value diverge from desktop.
+  const userRow = get('SELECT * FROM users WHERE id = ?', userId) as any;
+  const pricing = pricingOfUser(userRow || {});
+  const currency = pricing.currency;
   const reviews = new Map<number, { score: number; label: string; pct: number; total: number }>();
   try {
     const rows = all("SELECT key, payload FROM app_cache WHERE key LIKE 'steamreviews:%'");
@@ -73,11 +78,14 @@ export function buildLibrarySnapshot(userId: number): { games: LibrarySnapshotGa
   const rows = all(
     `SELECT ug.appid, ug.playtime_forever, ug.playtime_2weeks, ug.rtime_last_played, ug.has_stats, ug.is_free, ug.is_family,
             g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres, g.categories,
-            g.short_description, g.release_date, g.price_cents, g.price_currency, g.price_initial_cents, g.discount_percent
+            g.short_description, g.release_date,
+            gp.price_cents AS pricing_price_cents, gp.currency AS pricing_currency,
+            gp.price_initial_cents AS pricing_price_initial_cents, gp.discount_percent AS pricing_discount_percent
      FROM user_games ug JOIN games g ON g.appid = ug.appid
+     LEFT JOIN game_prices gp ON gp.appid = ug.appid AND gp.country = ?
      WHERE ug.user_id = ?
      ORDER BY ug.playtime_forever DESC, g.name COLLATE NOCASE ASC`,
-    userId
+    pricing.country, userId
   ) as any[];
   const games: LibrarySnapshotGame[] = rows.map((r) => ({
     appid: Number(r.appid),
@@ -94,10 +102,11 @@ export function buildLibrarySnapshot(userId: number): { games: LibrarySnapshotGa
     isFree: !!Number(r.is_free),
     isFamily: !!Number(r.is_family),
     hasStats: !!Number(r.has_stats),
-    priceCents: r.price_cents != null && Number(r.price_cents) > 0 ? Number(r.price_cents) : null,
-    priceCurrency: String(r.price_currency || currency),
-    priceInitialCents: r.price_initial_cents != null ? Number(r.price_initial_cents) : null,
-    discountPercent: Number(r.discount_percent || 0),
+    // Same value desktop receives for gp.price_cents: null = no price row for this country, 0 = free.
+    priceCents: r.pricing_price_cents != null ? Number(r.pricing_price_cents) : null,
+    priceCurrency: String(r.pricing_currency || currency),
+    priceInitialCents: r.pricing_price_initial_cents != null ? Number(r.pricing_price_initial_cents) : null,
+    discountPercent: Number(r.pricing_discount_percent || 0),
     playtimeMinutes: Number(r.playtime_forever || 0),
     playtime2WeeksMinutes: Number(r.playtime_2weeks || 0),
     lastPlayed: Number(r.rtime_last_played || 0) || null,

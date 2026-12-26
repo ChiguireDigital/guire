@@ -440,14 +440,14 @@
   .dossier-actions > .btn, .dossier-actions > button.btn, .dossier-actions > a.btn, .dossier-actions .top5-btn, .dossier-actions .top5-full-link { flex: 1 1 auto; height: 38px; justify-content: center; font-size: 12.5px; }
   .dossier-actions .dossier-challenge-btn { width: 100%; }
   .gd-tabs {
-    position: sticky; top: calc(50px + env(safe-area-inset-top, 0px)); z-index: 28; display: flex; gap: 4px;
-    margin: 0 -14px; padding: 7px 14px; background: rgba(9, 4, 5, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+    position: sticky; top: calc(50px + env(safe-area-inset-top, 0px)); z-index: 28; display: flex; gap: 3px;
+    margin: 0 -14px; padding: 7px 10px; background: rgba(9, 4, 5, .94); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     border-bottom: 1px solid var(--line); overflow-x: auto; scrollbar-width: none;
   }
   .gd-tabs::-webkit-scrollbar { display: none; }
-  .gd-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 38px; padding: 0 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-family: var(--font-body); font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; }
+  .gd-tab { flex: 1 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 38px; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--muted); font-family: var(--font-body); font-size: 12.5px; font-weight: 600; white-space: nowrap; cursor: pointer; }
   .gd-tab.on { color: var(--text); background: linear-gradient(90deg, rgba(110, 20, 40, .6), rgba(110, 20, 40, .16)); border-color: var(--line-gold); }
-  .gd-tab-badge { font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--gold-2); background: rgba(9, 4, 5, .5); border: 1px solid var(--line-gold); border-radius: 999px; padding: 1px 5px; line-height: 1.2; }
+  .gd-tab-badge { font-family: var(--font-mono); font-size: 9.5px; font-weight: 600; color: var(--gold-2); background: rgba(9, 4, 5, .5); border: 1px solid var(--line-gold); border-radius: 999px; padding: 1px 4px; line-height: 1.2; }
   .dossier-grid { grid-template-columns: 1fr; gap: 14px; }
   .plan-panel { position: static; }
   .plan-list.scroll { max-height: none; overflow: visible; padding-right: 0; }
@@ -478,6 +478,9 @@
   .ost-actions { width: 100%; }
   .ost-actions .btn { flex: 1 1 auto; justify-content: center; height: 38px; }
   .map-panel { margin-top: 0; }
+  .page .ost-panel, .page .cards-panel, .page .reviews-panel { margin-top: 0; }
+  .ost-panel .panel-head { margin-bottom: 0; }
+  .ost-panel .panel-sub { margin-top: 4px; }
   .map-panel .panel-head.map-head { flex-wrap: wrap; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
   .map-head-side { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; }
   .map-head-side .btn { flex: 1 1 auto; height: 38px; justify-content: center; }
@@ -740,9 +743,9 @@
   .pf-top5-card { flex-basis: 138px; }
   .prof-name { font-size: 25px; }
   .prof-avatar { width: 58px; height: 58px; border-radius: 13px; }
-  .gd-tab { padding: 0 8px; font-size: 12.5px; gap: 4px; }
-  .gd-tabs { gap: 3px; }
-  .page[data-route="/juegos"] .gd-tabs { padding-left: 10px; padding-right: 10px; margin-left: -14px; margin-right: -14px; }
+  .gd-tab { padding: 0 7px; font-size: 12px; gap: 3px; }
+  .gd-tabs { gap: 2px; padding-left: 8px; padding-right: 8px; }
+  .page[data-route="/juegos"] .gd-tabs { padding-left: 8px; padding-right: 8px; margin-left: -14px; margin-right: -14px; }
   .dossier-content { gap: 8px 10px; padding: 12px; }
   .dossier-cover { width: 74px; height: 104px; }
   .dossier-main { min-width: 118px; }

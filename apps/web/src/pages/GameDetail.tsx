@@ -20,6 +20,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
 import { useIsMobile } from '../components/MobileUI';
 import { resolveMapGenieGame } from '../mapgenie';
+import { resolveSoundtrackName } from '../soundtracks';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || '');
@@ -254,12 +255,14 @@ export default function GameDetail() {
   const myReview = rev.myReview || null;
   const cardsUrl = `https://steamcommunity.com/app/${g.appid}/tradingcards/`;
   const hasMap = !!resolveMapGenieGame({ steamAppid: g.appid, title: g.name });
+  // The soundtrack panel lives in the "Mapa y OST" tab on phones; every game has soundtrack search links.
+  const hasOst = !!resolveSoundtrackName({ steamAppid: g.appid, title: g.name });
   const tabClass = (id: 'resumen' | 'logros' | 'resenas' | 'mapa') => (isMobile && mtab !== id ? 'm-tab-hidden' : '');
   const gdTabs: { id: 'resumen' | 'logros' | 'resenas' | 'mapa'; label: string; badge?: string }[] = [
     { id: 'resumen', label: t('mobile.tabSummary') },
     { id: 'logros', label: t('nav.achievements'), badge: comp ? `${comp.earned}/${comp.total}` : undefined },
     { id: 'resenas', label: t('reviews.sectionTitle'), badge: rev.summary?.count ? fmtInt(rev.summary.count) : undefined },
-    ...(hasMap ? [{ id: 'mapa' as const, label: t('mobile.tabMap') }] : []),
+    ...(hasMap || hasOst ? [{ id: 'mapa' as const, label: t('mobile.tabMapOst') }] : []),
   ];
 
   return (
@@ -501,8 +504,8 @@ export default function GameDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
 
-      {/* Soundtrack search links (all games) */}
-      <GameOstPanel steamAppid={g.appid} title={g.name} className={tabClass('resumen')} />
+      {/* Soundtrack search links (all games) — on phones it shares the "Mapa y OST" tab */}
+      <GameOstPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (

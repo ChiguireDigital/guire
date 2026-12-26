@@ -511,7 +511,7 @@ async function buildWeeklyTopGames(env, steamid, lib, summary, events) {
 async function handleDashboard(env, request, steamid) {
   // Home reloads the dashboard every 30 s (and on focus): a short shared cache keeps it cheap while
   // live sessions/friends keep updating through /api/live every 4 s.
-  const dashKey = `dash:v1:${steamid}`;
+  const dashKey = `dash:v2:${steamid}`;
   const cachedDash = await cacheRead(env, dashKey);
   if (cachedDash && cachedDash.kpis) return json(cachedDash);
   const [profile, lib, prefs, createdRow] = await Promise.all([
@@ -558,7 +558,10 @@ async function handleDashboard(env, request, steamid) {
     sharePct: totalMinutes > 0 ? Math.round((g.playtimeMinutes / totalMinutes) * 100) : 0,
     completion: completionFor(summary, g.appid), priceCents: g.priceCents ?? null, priceCurrency: g.priceCurrency || valueCurrency,
   }));
-  const lastRow = lib.games.find((g) => Number(g.lastPlayed || 0) > 0) || null;
+  // Same rule as desktop getLastPlayedGame(): the game with the newest rtime_last_played.
+  // lib.games is ordered by playtime (DESC), so the first game with a timestamp is the most played
+  // game, not the most recently played one.
+  const lastRow = lib.games.reduce((best, g) => (Number(g.lastPlayed || 0) > Number(best?.lastPlayed || 0) ? g : best), null);
   const lastPlayed = lastRow ? {
     appid: lastRow.appid, name: lastRow.name, isFamily: !!lastRow.isFamily, iconUrl: lastRow.iconUrl, coverImage: lastRow.coverImage,
     cardImage: lastRow.cardImage, headerImage: lastRow.headerImage, heroImage: lastRow.heroImage, genres: lastRow.genres || [],

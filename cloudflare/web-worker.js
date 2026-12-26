@@ -16,7 +16,7 @@ import { handleAppApi, serializeUser, ageYears } from './web-api.js';
 
 async function handleHealth(env) {
   const access = await getAccess(env).catch(() => ({ mode: 'private', privateBeta: true }));
-  return json({ ok: true, name: 'Güire', version: '1.2.13-next.2', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
+  return json({ ok: true, name: 'Güire', version: '1.2.13-next.3', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
 }
 
 /** Desktop-compatible /api/me: 401 when signed out, full user payload when signed in. */

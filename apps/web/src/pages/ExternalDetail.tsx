@@ -18,6 +18,7 @@ import GameOstPanel from '../components/GameOstPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { useIsMobile } from '../components/MobileUI';
 import { resolveMapGenieGame } from '../mapgenie';
+import { resolveSoundtrackName } from '../soundtracks';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || '');
@@ -185,6 +186,8 @@ export default function ExternalDetail() {
   const igdbId = entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null);
   const mapAppid = steamAppid || (entry.source === 'steam' ? entry.sourceId : null);
   const hasMap = !!resolveMapGenieGame({ steamAppid: mapAppid, igdbId, title: entry.name });
+  // Same "Mapa y OST" tab as the Steam detail: soundtrack links no longer show under Reviews.
+  const hasOst = !!resolveSoundtrackName({ steamAppid: mapAppid, igdbId, title: entry.name });
   const tabClass = (id: 'resenas' | 'mapa') => (isMobile && mtab !== id ? 'm-tab-hidden' : '');
 
   return (
@@ -278,14 +281,14 @@ export default function ExternalDetail() {
         </div>
       </section>
 
-      {isMobile && hasMap && (
+      {isMobile && (hasMap || hasOst) && (
         <div className="gd-tabs" role="tablist" aria-label={t('mobile.detailTabsAria')}>
           <button type="button" role="tab" aria-selected={mtab === 'resenas'} className={`gd-tab ${mtab === 'resenas' ? 'on' : ''}`} onClick={() => setMtab('resenas')}>
             <span>{t('reviews.sectionTitle')}</span>
             {rev.summary?.count ? <span className="gd-tab-badge">{String(rev.summary.count)}</span> : null}
           </button>
           <button type="button" role="tab" aria-selected={mtab === 'mapa'} className={`gd-tab ${mtab === 'mapa' ? 'on' : ''}`} onClick={() => setMtab('mapa')}>
-            <span>{t('mobile.tabMap')}</span>
+            <span>{t('mobile.tabMapOst')}</span>
           </button>
         </div>
       )}
@@ -293,8 +296,8 @@ export default function ExternalDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} className={tabClass('mapa')} />
 
-      {/* Soundtrack search links (all games) */}
-      <GameOstPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} />
+      {/* Soundtrack search links (all games) — on phones it shares the "Mapa y OST" tab */}
+      <GameOstPanel steamAppid={mapAppid} igdbId={igdbId} title={entry.name} className={tabClass('mapa')} />
 
       {/* Reviews: friends who use Güire + general reviews from all Güire users, with likes */}
       <section className={`panel reviews-panel ${tabClass('resenas')}`}>
