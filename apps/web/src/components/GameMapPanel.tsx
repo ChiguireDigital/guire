@@ -9,6 +9,8 @@ type Props = {
   steamAppid?: number | string | null;
   igdbId?: number | string | null;
   title?: string | null;
+  /** Extra class for mobile tab visibility (ignored on desktop). */
+  className?: string;
 };
 
 const STORAGE_PREFIX = 'guire:mapgenie:';
@@ -19,7 +21,7 @@ const STORAGE_PREFIX = 'guire:mapgenie:';
  * Mounted lazily when the panel approaches the viewport; supports several maps per game
  * (e.g. base game + DLC) and a fullscreen overlay inside Güire.
  */
-export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
+export default function GameMapPanel({ steamAppid, igdbId, title, className = '' }: Props) {
   const { t } = useI18n();
   const game = useMemo(
     () => resolveMapGenieGame({ steamAppid, igdbId, title }),
@@ -147,7 +149,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title }: Props) {
   return (
     <section
       ref={fullscreenDialogRef}
-      className={`panel map-panel ${fullscreen ? 'is-fullscreen' : ''}`}
+      className={`panel map-panel ${fullscreen ? 'is-fullscreen' : ''} ${className}`.trim()}
       id="mapa"
       aria-label={fullscreen ? t('map.title') : t('map.title')}
       {...(fullscreen ? { role: 'dialog', 'aria-modal': true, tabIndex: -1 } : {})}

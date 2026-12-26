@@ -1,0 +1,27 @@
+{
+  "name": "Güire — Tu historia gamer",
+  "short_name": "Güire",
+  "description": "Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, también en el navegador.",
+  "lang": "es",
+  "dir": "ltr",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "any",
+  "background_color": "#090405",
+  "theme_color": "#0E0709",
+  "categories": ["games", "entertainment", "social"],
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Inicio", "short_name": "Inicio", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Mis juegos", "short_name": "Juegos", "url": "/juegos" },
+    { "name": "Amigos", "short_name": "Amigos", "url": "/amigos" },
+    { "name": "Reseñas", "short_name": "Reseñas", "url": "/resenas" }
+  ]
+}

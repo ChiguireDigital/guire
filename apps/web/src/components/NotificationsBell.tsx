@@ -7,6 +7,7 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtInt, timeAgo } from '../format';
 import { Avatar, Empty } from './Bits';
+import { Sheet, useIsMobile } from './MobileUI';
 
 const PAGE_SIZE = 30;
 
@@ -24,6 +25,7 @@ export default function NotificationsBell() {
   const [marking, setMarking] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [errAppend, setErrAppend] = useState(false);
+  const isMobile = useIsMobile();
   const wrapRef = useRef<HTMLDivElement>(null);
   const btnRef = useRef<HTMLButtonElement>(null);
   const seqRef = useRef(0);
@@ -66,6 +68,7 @@ export default function NotificationsBell() {
 
   useEffect(() => {
     if (!open) return;
+    // On phones the list is a bottom sheet (portal): outside clicks are not meaningful there.
     function onDown(e: MouseEvent) {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     }
@@ -75,13 +78,13 @@ export default function NotificationsBell() {
         btnRef.current?.focus();
       }
     }
-    document.addEventListener('mousedown', onDown);
+    if (!isMobile) document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [open]);
+  }, [open, isMobile]);
 
   async function loadPage(before: string | null, append: boolean) {
     const seq = ++seqRef.current;
@@ -173,6 +176,83 @@ export default function NotificationsBell() {
     ? tp('notifications.bellUnreadAria', unread, { n: fmtInt(unread) })
     : t('notifications.bellAria');
 
+  const markAllBtn = (
+    <button
+      type="button"
+      className="notif-readall"
+      disabled={marking || unread <= 0}
+      onClick={() => { void markAllRead(); }}
+    >
+      {marking ? <Loader2 size={12} className="spin" aria-hidden="true" /> : <CheckCheck size={13} aria-hidden="true" />}
+      <span>{t('notifications.markAllRead')}</span>
+    </button>
+  );
+
+  const notifBody = (
+    loading ? (
+          <div className="notif-state"><Loader2 size={15} className="spin" aria-hidden="true" /><span>{t('common.loading')}</span></div>
+        ) : err && items.length === 0 ? (
+          <div className="notif-state-err">
+            <div className="alert err" role="alert">
+              <span>{err}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadPage(null, false); }}>{t('common.retry')}</button>
+            </div>
+          </div>
+        ) : items.length === 0 ? (
+          <div className="notif-empty">
+            <Empty icon={<Bell size={18} />} title={t('notifications.emptyTitle')} text={t('notifications.emptyText')} />
+          </div>
+        ) : (
+          <>
+            <ul className="notif-list">
+              {items.map((n) => (
+                <li key={n.id}>
+                  <button
+                    type="button"
+                    className={`notif-item ${n.read ? '' : 'is-unread'}`}
+                    onClick={() => openItem(n)}
+                  >
+                    <span className="notif-avatar">
+                      <Avatar name={n.actorName || '?'} url={n.actorAvatar} size={32} />
+                      <span className={`notif-kind ${String(n.type || '').startsWith('challenge_') ? 'is-challenge' : 'is-like'}`} aria-hidden="true">
+                        {String(n.type || '').startsWith('challenge_') ? <Swords size={10} /> : <ThumbsUp size={10} />}
+                      </span>
+                    </span>
+                    <span className="notif-body">
+                      <span className="notif-text">{textFor(n)}</span>
+                      {n.message && n.type !== 'review_like' && <span className="notif-msg">{n.message}</span>}
+                      <span className="notif-time">{timeAgo(n.createdAt, t)}</span>
+                    </span>
+                    {!n.read && <span className="notif-dot" aria-label={t('notifications.unreadAria')} />}
+                  </button>
+                </li>
+              ))}
+            </ul>
+            {err && (
+              <div className="notif-more-err">
+                <div className="alert err" role="alert">
+                  <span>{err}</span>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadPage(nextBefore, errAppend); }}>{t('common.retry')}</button>
+                </div>
+              </div>
+            )}
+            {hasMore && (
+              <div className="notif-more">
+                <button
+                  type="button"
+                  className="btn btn-ghost btn-sm notif-more-btn"
+                  disabled={loadingMore}
+                  onClick={() => { void loadPage(nextBefore, true); }}
+                >
+                  {loadingMore && <Loader2 size={12} className="spin" aria-hidden="true" />}
+                  <span>{loadingMore ? t('common.loading') : t('notifications.loadMore')}</span>
+                </button>
+              </div>
+            )}
+          </>
+        )
+  );
+
   return (
     <div className="notif-wrap" ref={wrapRef}>
       <button
@@ -188,83 +268,27 @@ export default function NotificationsBell() {
         <Bell size={16} />
         {unread > 0 && <span className="tb-notif-badge">{unread > 99 ? '99+' : fmtInt(unread)}</span>}
       </button>
-      {open && (
+      {open && !isMobile && (
         <div className="notif-panel" role="dialog" aria-label={t('notifications.title')}>
           <div className="notif-head">
             <h2 className="notif-title">{t('notifications.title')}</h2>
-            <button
-              type="button"
-              className="notif-readall"
-              disabled={marking || unread <= 0}
-              onClick={() => { void markAllRead(); }}
-            >
-              {marking ? <Loader2 size={12} className="spin" aria-hidden="true" /> : <CheckCheck size={13} aria-hidden="true" />}
-              <span>{t('notifications.markAllRead')}</span>
-            </button>
+            {markAllBtn}
           </div>
-          {loading ? (
-            <div className="notif-state"><Loader2 size={15} className="spin" aria-hidden="true" /><span>{t('common.loading')}</span></div>
-          ) : err && items.length === 0 ? (
-            <div className="notif-state-err">
-              <div className="alert err" role="alert">
-                <span>{err}</span>
-                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadPage(null, false); }}>{t('common.retry')}</button>
-              </div>
-            </div>
-          ) : items.length === 0 ? (
-            <div className="notif-empty">
-              <Empty icon={<Bell size={18} />} title={t('notifications.emptyTitle')} text={t('notifications.emptyText')} />
-            </div>
-          ) : (
-            <>
-              <ul className="notif-list">
-                {items.map((n) => (
-                  <li key={n.id}>
-                    <button
-                      type="button"
-                      className={`notif-item ${n.read ? '' : 'is-unread'}`}
-                      onClick={() => openItem(n)}
-                    >
-                      <span className="notif-avatar">
-                        <Avatar name={n.actorName || '?'} url={n.actorAvatar} size={32} />
-                        <span className={`notif-kind ${String(n.type || '').startsWith('challenge_') ? 'is-challenge' : 'is-like'}`} aria-hidden="true">
-                          {String(n.type || '').startsWith('challenge_') ? <Swords size={10} /> : <ThumbsUp size={10} />}
-                        </span>
-                      </span>
-                      <span className="notif-body">
-                        <span className="notif-text">{textFor(n)}</span>
-                        {n.message && n.type !== 'review_like' && <span className="notif-msg">{n.message}</span>}
-                        <span className="notif-time">{timeAgo(n.createdAt, t)}</span>
-                      </span>
-                      {!n.read && <span className="notif-dot" aria-label={t('notifications.unreadAria')} />}
-                    </button>
-                  </li>
-                ))}
-              </ul>
-              {err && (
-                <div className="notif-more-err">
-                  <div className="alert err" role="alert">
-                    <span>{err}</span>
-                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void loadPage(nextBefore, errAppend); }}>{t('common.retry')}</button>
-                  </div>
-                </div>
-              )}
-              {hasMore && (
-                <div className="notif-more">
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm notif-more-btn"
-                    disabled={loadingMore}
-                    onClick={() => { void loadPage(nextBefore, true); }}
-                  >
-                    {loadingMore && <Loader2 size={12} className="spin" aria-hidden="true" />}
-                    <span>{loadingMore ? t('common.loading') : t('notifications.loadMore')}</span>
-                  </button>
-                </div>
-              )}
-            </>
-          )}
+          {notifBody}
         </div>
+      )}
+      {open && isMobile && (
+        <Sheet
+          open
+          onClose={() => { setOpen(false); btnRef.current?.focus(); }}
+          title={t('notifications.title')}
+          titleId="notif-sheet-title"
+          showClose={false}
+          className="notif-sheet"
+          action={markAllBtn}
+        >
+          {notifBody}
+        </Sheet>
       )}
     </div>
   );

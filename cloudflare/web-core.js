@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.3.1';
+export const WEB_VERSION = '0.4.0';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;

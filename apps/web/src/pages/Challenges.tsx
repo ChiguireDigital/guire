@@ -25,7 +25,7 @@ export default function ChallengesPage() {
   const [trophyTarget, setTrophyTarget] = useState<any>(null);
   const [cancelTarget, setCancelTarget] = useState<any>(null);
   const [canceling, setCanceling] = useState(false);
-  const [verifyingId, setVerifyingId] = useState<number | null>(null);
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null);
   const markingRef = useRef(false);
 
@@ -101,7 +101,7 @@ export default function ChallengesPage() {
 
   async function verifyChallenge(c: any) {
     if (verifyingId != null) return;
-    setVerifyingId(Number(c.id));
+    setVerifyingId(String(c.id));
     try {
       await api(`/api/challenges/${c.id}/verify`, { method: 'POST' });
       toast(t('challenges.verifiedToast'), 'ok');
@@ -185,7 +185,7 @@ export default function ChallengesPage() {
                       key={c.id} c={c}
                       onReply={c.status !== 'declined' ? () => setReplyTarget(c) : undefined}
                       onVerify={c.status === 'open' ? () => { void verifyChallenge(c); } : undefined}
-                      verifying={verifyingId === Number(c.id)}
+                      verifying={verifyingId === String(c.id)}
                       onTrophy={() => setTrophyTarget(c)}
                       onShot={setLightbox}
                     />

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Power, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Power, RefreshCw, Share, Smartphone, Trash2, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
 import { errorText } from '../errors';
@@ -14,6 +14,7 @@ import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../u
 import { APP_VERSION, REPO_URL, RELEASES_URL, isWebApp } from '../version';
 import ImportModal from '../components/ImportModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { usePwaInstall } from '../components/PwaInstall';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
 const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
@@ -32,6 +33,9 @@ export default function SettingsPage() {
   const [autostartSaving, setAutostartSaving] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const pwa = usePwaInstall();
+  const [pwaIosHelp, setPwaIosHelp] = useState(false);
+  const showPwaCard = isWebApp() && !pwa.standalone && (pwa.canInstall || pwa.ios);
   const [exporting, setExporting] = useState<string | null>(null);
   const [backups, setBackups] = useState<any | null>(null);
   const [backupsLoading, setBackupsLoading] = useState(false);
@@ -289,6 +293,36 @@ export default function SettingsPage() {
             </label>
           </div>
         </section>
+
+        {showPwaCard && (
+          <section className="panel set-panel pwa-panel">
+            <div className="panel-head">
+              <div>
+                <div className="kicker">{t('mobile.installApp')}</div>
+                <h2 className="panel-title">{t('mobile.installApp')}</h2>
+              </div>
+              <span className="tag gold"><Smartphone size={12} /> PWA</span>
+            </div>
+            <p className="set-text">{t('mobile.installHint')}</p>
+            {pwa.ios && pwaIosHelp && (
+              <ol className="steps pwa-ios-steps">
+                <li><span>01</span><p><Share size={13} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 4 }} />{t('mobile.iosInstallStep1')}</p></li>
+                <li><span>02</span><p>{t('mobile.iosInstallStep2')}</p></li>
+                <li><span>03</span><p>{t('mobile.iosInstallStep3')}</p></li>
+              </ol>
+            )}
+            <div className="panel-actions">
+              <button
+                type="button"
+                className="btn btn-accent"
+                onClick={() => { if (pwa.canInstall) { void pwa.promptInstall(); } else { setPwaIosHelp((v) => !v); } }}
+                aria-expanded={pwa.ios ? pwaIosHelp : undefined}
+              >
+                <Smartphone size={13} /> {t('mobile.installApp')}
+              </button>
+            </div>
+          </section>
+        )}
 
         {tauri && (
         <section className="panel set-panel widget-panel">

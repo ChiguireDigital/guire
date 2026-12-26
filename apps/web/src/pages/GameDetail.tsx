@@ -18,6 +18,8 @@ import GameMapPanel from '../components/GameMapPanel';
 import GameOstPanel from '../components/GameOstPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
+import { useIsMobile } from '../components/MobileUI';
+import { resolveMapGenieGame } from '../mapgenie';
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || '');
@@ -85,6 +87,9 @@ export default function GameDetail() {
   const [cards, setCards] = useState<any>(() => peekCache(apiPath)?.tradingCards || null);
   const [cardsLoading, setCardsLoading] = useState(false);
   const cardsTried = useRef('');
+  const isMobile = useIsMobile();
+  const [mtab, setMtab] = useState<'resumen' | 'logros' | 'resenas' | 'mapa'>('resumen');
+  const [achFilter, setAchFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
 
   function applyReviews(rev: any) {
     setReviews(rev || null);
@@ -125,6 +130,8 @@ export default function GameDetail() {
     setErr(null);
     setExpanded(false);
     setAchGroupSel(null);
+    setMtab('resumen');
+    setAchFilter('all');
     setChallengeOpen(false);
     setCards(cached?.tradingCards || null);
     setCardsLoading(false);
@@ -233,7 +240,8 @@ export default function GameDetail() {
   const scopedEarned = scopedAch.filter((a: any) => a.unlocked).length;
   const scopedPct = scopedAch.length > 0 ? Math.round((scopedEarned / scopedAch.length) * 1000) / 10 : 0;
   const pending = Math.max(0, scopedAch.length - scopedEarned);
-  const visible = expanded ? scopedAch : scopedAch.slice(0, 10);
+  const filteredAch = achFilter === 'all' ? scopedAch : scopedAch.filter((a: any) => (achFilter === 'unlocked' ? a.unlocked : !a.unlocked));
+  const visible = expanded ? filteredAch : filteredAch.slice(0, 10);
   const plan = d.plan || [];
   const hasPlan = comp && plan.length > 0;
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
@@ -245,6 +253,14 @@ export default function GameDetail() {
   const rev = reviews || d.reviews || { linked: false, demo: false, items: [], summary: { count: 0, average: 0 }, myReview: null };
   const myReview = rev.myReview || null;
   const cardsUrl = `https://steamcommunity.com/app/${g.appid}/tradingcards/`;
+  const hasMap = !!resolveMapGenieGame({ steamAppid: g.appid, title: g.name });
+  const tabClass = (id: 'resumen' | 'logros' | 'resenas' | 'mapa') => (isMobile && mtab !== id ? 'm-tab-hidden' : '');
+  const gdTabs: { id: 'resumen' | 'logros' | 'resenas' | 'mapa'; label: string; badge?: string }[] = [
+    { id: 'resumen', label: t('mobile.tabSummary') },
+    { id: 'logros', label: t('nav.achievements'), badge: comp ? `${comp.earned}/${comp.total}` : undefined },
+    { id: 'resenas', label: t('reviews.sectionTitle'), badge: rev.summary?.count ? fmtInt(rev.summary.count) : undefined },
+    ...(hasMap ? [{ id: 'mapa' as const, label: t('mobile.tabMap') }] : []),
+  ];
 
   return (
     <>
@@ -310,9 +326,27 @@ export default function GameDetail() {
         </div>
       </section>
 
+      {isMobile && (
+        <div className="gd-tabs" role="tablist" aria-label={t('mobile.detailTabsAria')}>
+          {gdTabs.map((tb) => (
+            <button
+              key={tb.id}
+              type="button"
+              role="tab"
+              aria-selected={mtab === tb.id}
+              className={`gd-tab ${mtab === tb.id ? 'on' : ''}`}
+              onClick={() => setMtab(tb.id)}
+            >
+              <span>{tb.label}</span>
+              {tb.badge ? <span className="gd-tab-badge">{tb.badge}</span> : null}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className={`dossier-grid ${hasPlan ? '' : 'single'}`}>
         {hasPlan && (
-          <aside className="panel plan-panel" ref={planRef} id="plan">
+          <aside className={`panel plan-panel ${tabClass('resumen')}`} ref={planRef} id="plan">
             <div className="panel-head">
               <div>
                 <h2 className="panel-title">{t('detail.planTitle')}</h2>
@@ -343,7 +377,7 @@ export default function GameDetail() {
           </aside>
         )}
 
-        <section className="panel ach-panel">
+        <section className={`panel ach-panel ${tabClass('logros')}`}>
           <div className="panel-head">
             <div>
               <div className="kicker">{t('detail.collectionKicker')}</div>
@@ -410,9 +444,27 @@ export default function GameDetail() {
             </div>
           )}
 
+          {isMobile && scopedAch.length > 0 && (
+            <div className="m-chips gd-ach-filter" role="group" aria-label={t('mobile.tabAchievements')}>
+              {(['all', 'unlocked', 'locked'] as const).map((f) => (
+                <button
+                  key={f}
+                  type="button"
+                  className={`m-chip ${achFilter === f ? 'on' : ''}`}
+                  aria-pressed={achFilter === f}
+                  onClick={() => { setAchFilter(f); setExpanded(false); }}
+                >
+                  {t(f === 'all' ? 'mobile.filterAll' : f === 'unlocked' ? 'mobile.filterUnlocked' : 'mobile.filterLocked')}
+                </button>
+              ))}
+            </div>
+          )}
+
           <div {...(isGrouped ? { role: 'tabpanel', id: 'ach-group-panel', 'aria-labelledby': `ach-group-tab-${activeGroupKey}` } : {})}>
           {ach.length === 0 ? (
             <Empty title={t('detail.noAchTitle')} text={t('detail.noAchText')} />
+          ) : filteredAch.length === 0 ? (
+            <div className="inline-empty gd-ach-empty">{t('mobile.noAchFiltered')}</div>
           ) : (
             <>
               <div className="ach-grid">
@@ -435,9 +487,9 @@ export default function GameDetail() {
                   );
                 })}
               </div>
-              {scopedAch.length > 10 && (
+              {filteredAch.length > 10 && (
                 <button className="btn btn-ghost btn-sm ach-more" onClick={() => setExpanded((v) => !v)}>
-                  {expanded ? t('detail.seeLess') : <>{t('detail.seeAllAch', { n: scopedAch.length })} <ArrowRight size={13} /></>}
+                  {expanded ? t('detail.seeLess') : <>{t('detail.seeAllAch', { n: filteredAch.length })} <ArrowRight size={13} /></>}
                 </button>
               )}
             </>
@@ -447,14 +499,14 @@ export default function GameDetail() {
       </div>
 
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
-      <GameMapPanel steamAppid={g.appid} title={g.name} />
+      <GameMapPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
 
       {/* Soundtrack search links (all games) */}
-      <GameOstPanel steamAppid={g.appid} title={g.name} />
+      <GameOstPanel steamAppid={g.appid} title={g.name} className={tabClass('resumen')} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (
-        <section className="panel cards-panel">
+        <section className={`panel cards-panel ${tabClass('resumen')}`}>
           <div className="panel-head cards-head">
             <div>
               <h2 className="panel-title">{t('cards.title')}</h2>
@@ -498,7 +550,7 @@ export default function GameDetail() {
       )}
 
       {/* Reviews: friends who use Güire + general reviews from all Güire users, with likes */}
-      <section className="panel reviews-panel">
+      <section className={`panel reviews-panel ${tabClass('resenas')}`}>
         <div className="panel-head">
           <div>
             <h2 className="panel-title">{t('reviews.sectionTitle')}</h2>

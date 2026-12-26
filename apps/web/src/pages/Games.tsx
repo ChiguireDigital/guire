@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { AlertCircle, FileUp, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
+import { AlertCircle, ArrowUpDown, Check, ChevronDown, FileUp, Globe2, Library, Lock, NotebookPen, Search, Star, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
 import { Cover, Empty, Loader } from '../components/Bits';
+import { Sheet, useIsMobile } from '../components/MobileUI';
 import { isWebApp } from '../version';
 import CatalogPanel from '../components/CatalogPanel';
 import EntryEditor from '../components/EntryEditor';
@@ -28,6 +29,10 @@ function gameReviewKey(g: any): string {
 }
 
 const SORTS = ['hours', 'name', 'completion', 'recent', 'reviews_desc', 'reviews_asc'];
+const SORT_KEYS: Record<string, string> = {
+  hours: 'games.sortHours', name: 'games.sortName', completion: 'games.sortCompletion',
+  recent: 'games.sortRecent', reviews_desc: 'games.sortReviewsDesc', reviews_asc: 'games.sortReviewsAsc',
+};
 const GAMES_UI_KEY = 'guire_games_ui_v2';
 function loadGamesUi(): any {
   try { return JSON.parse(sessionStorage.getItem(GAMES_UI_KEY) || '{}') || {}; } catch { return {}; }
@@ -63,6 +68,8 @@ function effectiveCustomHours(entry: any, steamHours: number): number | null {
 
 export default function GamesPage() {
   const { t, tp, lang } = useI18n();
+  const isMobile = useIsMobile();
+  const [sortOpen, setSortOpen] = useState(false);
   const [params, setParams] = useSearchParams();
   const rawTab = params.get('tab');
   const tab: 'mine' | 'externos' | 'rush' | 'export' = rawTab === 'externos' ? 'externos' : rawTab === 'rush' ? 'rush' : (rawTab === 'export' || rawTab === 'import') ? 'export' : 'mine';
@@ -497,7 +504,7 @@ export default function GamesPage() {
                 </button>
               ))}
             </div>
-            <label className="sort-box">
+            <label className="sort-box desktop-sort">
               <span className="k">{t('games.sortLabel')}</span>
               <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label={t('games.sortAria')}>
                 <option value="hours">{t('games.sortHours')}</option>
@@ -508,7 +515,34 @@ export default function GamesPage() {
                 <option value="reviews_asc">{t('games.sortReviewsAsc')}</option>
               </select>
             </label>
+            {isMobile && (
+              <button type="button" className="m-sort-btn" onClick={() => setSortOpen(true)} aria-haspopup="dialog" aria-label={t('mobile.sortOpen')}>
+                <ArrowUpDown size={13} aria-hidden="true" />
+                <span>{t(SORT_KEYS[sort] || 'games.sortHours')}</span>
+                <ChevronDown size={13} aria-hidden="true" />
+              </button>
+            )}
           </div>
+
+          {isMobile && (
+            <Sheet open={sortOpen} onClose={() => setSortOpen(false)} title={t('mobile.sortTitle')} className="sort-sheet">
+              <div className="m-option-list" role="listbox" aria-label={t('mobile.sortTitle')}>
+                {SORTS.map((s) => (
+                  <button
+                    key={s}
+                    type="button"
+                    role="option"
+                    aria-selected={sort === s}
+                    className={`m-option ${sort === s ? 'on' : ''}`}
+                    onClick={() => { setSort(s); setSortOpen(false); }}
+                  >
+                    <span>{t(SORT_KEYS[s])}</span>
+                    {sort === s && <Check size={16} aria-hidden="true" />}
+                  </button>
+                ))}
+              </div>
+            </Sheet>
+          )}
 
           <div className="lib-summary">
             <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(totalAll) })}</span>

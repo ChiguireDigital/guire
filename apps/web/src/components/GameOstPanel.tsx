@@ -7,13 +7,14 @@ type Props = {
   steamAppid?: number | string | null;
   igdbId?: number | string | null;
   title?: string | null;
+  className?: string;
 };
 
 /**
  * "Banda sonora" panel (every game).
  * Search buttons for Spotify, Apple Music and YouTube Music (no APIs, no playback).
  */
-export default function GameOstPanel({ steamAppid, igdbId, title }: Props) {
+export default function GameOstPanel({ steamAppid, igdbId, title, className = '' }: Props) {
   const { t } = useI18n();
   const name = resolveSoundtrackName({ steamAppid, igdbId, title });
   if (!name) return null;
@@ -24,7 +25,7 @@ export default function GameOstPanel({ steamAppid, igdbId, title }: Props) {
     { key: 'youtubeMusic', label: t('ost.youtubeMusic'), url: links.youtubeMusic, icon: <PlayCircle size={13} /> },
   ];
   return (
-    <section className="panel ost-panel" id="banda-sonora" aria-label={t('ost.title')}>
+    <section className={`panel ost-panel ${className}`.trim()} id="banda-sonora" aria-label={t('ost.title')}>
       <div className="panel-head ost-head">
         <div>
           <h2 className="panel-title">{t('ost.title')}</h2>

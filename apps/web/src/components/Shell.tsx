@@ -11,6 +11,8 @@ import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
 import NotificationsBell from './NotificationsBell';
+import { useIsMobile } from './MobileUI';
+import { MobileTabBar, MobileMoreSheet, MobileSearchOverlay } from './MobileNav';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { api } from '../api';
 import { APP_VERSION, RELEASES_URL } from '../version';
@@ -54,8 +56,13 @@ export default function Shell() {
   const navigate = useNavigate();
   const [q, setQ] = useState('');
   const [menuOpen, setMenuOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [unreadChallenges, setUnreadChallenges] = useState(0);
+  const narrow = useIsMobile();
+  const narrowRef = useRef(narrow);
+  narrowRef.current = narrow;
   const [isMobile, setIsMobile] = useState(() => typeof window !== 'undefined' && window.matchMedia('(max-width: 1024px)').matches);
   const lastUnreadRef = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -69,6 +76,7 @@ export default function Shell() {
 
   useEffect(() => {
     setMenuOpen(false);
+    setMoreOpen(false);
     // Start each route at the top of the page; My games restores its own saved library position.
     if (location.pathname !== '/juegos') window.scrollTo(0, 0);
   }, [location.pathname]);
@@ -214,8 +222,12 @@ export default function Shell() {
       const typing = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
       if (e.key === '/' && !typing && !e.metaKey && !e.ctrlKey && !e.altKey && !hasOpenModal() && !menuOpenRef.current) {
         e.preventDefault();
-        searchRef.current?.focus();
-        searchRef.current?.select();
+        if (narrowRef.current) {
+          setSearchOpen(true);
+        } else {
+          searchRef.current?.focus();
+          searchRef.current?.select();
+        }
       }
       if (e.key === 'Escape') {
         setMenuOpen(false);
@@ -292,28 +304,57 @@ export default function Shell() {
 
       <main className="main">
         <header className="topbar" data-tauri-drag-region="">
-          <div className="tb-left" data-tauri-drag-region="">
-            <button ref={menuBtnRef} className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={t('shell.openMenu')} aria-expanded={menuOpen} aria-controls="app-sidebar">
-              <Menu size={17} />
-            </button>
-            <div className="tb-crumb">
-              <span className="tb-brand">GÜIRE</span>
-              <span className="tb-sep">/</span>
-              <span className="tb-here">{crumb}</span>
-            </div>
-          </div>
-          <div className="tb-right">
-            <form className="search" onSubmit={(e) => { e.preventDefault(); navigate(`/juegos${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); }}>
-              <Search size={14} />
-              <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('shell.searchPlaceholder')} aria-label={t('shell.searchAria')} />
-              <kbd className="kbd">/</kbd>
-            </form>
-            <NotificationsBell />
-            <Link to="/ajustes" className="tb-user" aria-label={t('shell.settingsAria')}>
-              <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
-            </Link>
-            <WindowControls />
-          </div>
+          {narrow ? (
+            <>
+              <div className="tb-left">
+                <Link to="/" className="m-top-logo" aria-label="Güire">
+                  <img src="/logo-mark.png" alt="" width={26} height={26} draggable={false} />
+                </Link>
+                <span className="m-top-title">{crumb}</span>
+              </div>
+              <div className="tb-right">
+                <button type="button" className="icon-btn m-top-search" onClick={() => setSearchOpen(true)} aria-label={t('mobile.searchAria')}>
+                  <Search size={17} />
+                </button>
+                <NotificationsBell />
+                <button
+                  type="button"
+                  className="m-top-avatar"
+                  onClick={() => setMenuOpen(true)}
+                  aria-label={t('shell.openMenu')}
+                  aria-expanded={menuOpen}
+                  aria-controls="app-sidebar"
+                >
+                  <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={28} />
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="tb-left" data-tauri-drag-region="">
+                <button ref={menuBtnRef} className="icon-btn menu-btn" onClick={() => setMenuOpen(true)} aria-label={t('shell.openMenu')} aria-expanded={menuOpen} aria-controls="app-sidebar">
+                  <Menu size={17} />
+                </button>
+                <div className="tb-crumb">
+                  <span className="tb-brand">GÜIRE</span>
+                  <span className="tb-sep">/</span>
+                  <span className="tb-here">{crumb}</span>
+                </div>
+              </div>
+              <div className="tb-right">
+                <form className="search" onSubmit={(e) => { e.preventDefault(); navigate(`/juegos${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`); }}>
+                  <Search size={14} />
+                  <input ref={searchRef} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('shell.searchPlaceholder')} aria-label={t('shell.searchAria')} />
+                  <kbd className="kbd">/</kbd>
+                </form>
+                <NotificationsBell />
+                <Link to="/ajustes" className="tb-user" aria-label={t('shell.settingsAria')}>
+                  <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
+                </Link>
+                <WindowControls />
+              </div>
+            </>
+          )}
         </header>
 
         <div className="page" key={location.pathname} data-route={location.pathname}>
@@ -324,6 +365,16 @@ export default function Shell() {
           </ErrorBoundary>
         </div>
       </main>
+      {narrow && <MobileTabBar unreadChallenges={unreadChallenges} moreOpen={moreOpen} onMore={() => setMoreOpen(true)} />}
+      {narrow && (
+        <MobileMoreSheet
+          open={moreOpen}
+          onClose={() => setMoreOpen(false)}
+          unreadChallenges={unreadChallenges}
+          onInvite={() => setInviteOpen(true)}
+        />
+      )}
+      {narrow && <MobileSearchOverlay open={searchOpen} onClose={() => setSearchOpen(false)} />}
       {inviteOpen && <InviteModal onClose={() => setInviteOpen(false)} />}
     </div>
   );

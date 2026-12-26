@@ -806,7 +806,8 @@ export async function catalogSearch(env, request, q, lang) {
   const query = String(q || '').trim().slice(0, 100);
   const sources = {
     steam: { ok: true, count: 0 },
-    igdb: { linked: true, configured: false, ok: false, count: 0 },
+    // No search yet: do not claim IGDB is unconfigured (that note is only meaningful after a real search).
+    igdb: { linked: true, configured: null, ok: true, count: 0 },
   };
   if (!query) return { ok: true, games: [], sources };
 

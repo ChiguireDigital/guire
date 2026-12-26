@@ -3,6 +3,7 @@ import type { PointerEvent as ReactPointerEvent, ReactNode } from 'react';
 import { Check, Image as ImageIcon, Loader2, Minus, Plus, RotateCcw, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { errorText } from '../errors';
+import { useIsMobile } from './MobileUI';
 
 export type CoverValue = { url: string; zoom: number; x: number; y: number; video?: string | null };
 export type HeroKpi = { key?: string; k: string; value: ReactNode; sub?: ReactNode };
@@ -28,6 +29,7 @@ export default function ProfileHero({
   onSaveCover?: (cover: CoverValue) => Promise<void>;
 }) {
   const { t } = useI18n();
+  const isMobile = useIsMobile();
   const coverRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ px: number; py: number; panX: number; panY: number; overflowX: number; overflowY: number } | null>(null);
   const [editing, setEditing] = useState(false);
@@ -229,7 +231,7 @@ export default function ProfileHero({
 
           {editing && (
             <>
-              <div className="prof-cover-edit-hint">{t('profile.coverEditHint')}</div>
+              <div className="prof-cover-edit-hint">{isMobile ? t('mobile.coverEditHint') : t('profile.coverEditHint')}</div>
               <div className="prof-cover-controls">
                 <div className="prof-zoom-group">
                   <button type="button" className="prof-zoom-btn" onClick={() => setZoom((draft?.zoom || 1) - 0.1)} disabled={saving || (draft?.zoom || 1) <= 1} aria-label={t('profile.coverZoomOut')}>

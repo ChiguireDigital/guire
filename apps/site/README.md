@@ -1,6 +1,6 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.3.1** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.1+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.0** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.2+ syncing snapshots).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
@@ -14,7 +14,15 @@ Companion web app for Güire, **1:1 with the desktop app**: it compiles the same
 
 Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: window controls, updater, taskbar widget, autostart, local backups/restore, file import and account deletion. Home omits the library-value tile on web (no store prices) and empty genres are not shown as "Sin género". Settings hides those PC-only panels.
 
-## Backend (`guire-web` v0.3.1)
+## Mobile layout (≤ 720 px) + installable app (PWA)
+
+- **Same renderer, phone layout:** `apps/web/src/styles-mobile.css` is imported last in both entries and contains every mobile override inside `@media (max-width: 720px)` (plus base styles for components that only render on phones). Desktop (> 720 px) is untouched.
+- **Shell:** `components/MobileNav.tsx` + `components/MobileUI.tsx`: fixed bottom tab bar (Inicio · Juegos · Amigos · Reseñas · Más), More bottom sheet, full-screen search and a reusable draggable `Sheet` (portal + `useDialogA11y` focus trap + scroll lock + Escape/backdrop/drag close). `useIsMobile()` is the single 720 px media query hook.
+- **Pages:** Home (2-col KPIs, snap carousel for Top games, segmented time ranges), My games (2-col grid, filter chips, sort bottom sheet, 2-col external catalog), Game/External detail (sticky mobile tabs Resumen · Logros · Reseñas · Mapa, achievement chips, big map button), Friends ledger as a contact list, profiles (Top 5 snap carousel, touch cover editing), reviews feed (16:9 art), Challenges, Goals, Lists, Settings compact panels. All modals become bottom sheets through CSS.
+- **PWA:** `apps/site/public/manifest.webmanifest`, `apps/site/public/sw.js`, `apps/site/public/icons/*`, `components/PwaInstall.tsx`. `apps/site/vite.config.ts` copies `apps/site/public` into `dist` and emits `sw-assets.json` (list of hashed chunks) that the service worker precaches in the background after activation. The service worker is registered only in production builds (`apps/site/src/main.tsx`); `/api/*` is never cached. The install button lives in the More sheet and Settings (`beforeinstallprompt`, or Share → Add to Home Screen steps on iPhone/iPad).
+- **Locale keys:** new `mobile.*` strings in all five locales.
+
+## Backend (`guire-web` v0.4.0)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 

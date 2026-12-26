@@ -362,17 +362,19 @@ function MoveGameModal({ list, item, lists, onClose, onMoved }: {
 }) {
   const { t, tp } = useI18n();
   const { toast } = useApp();
-  const [movingId, setMovingId] = useState<number | null>(null);
-  const destinations = lists.filter((l: any) => Number(l.id) !== Number(list.id));
+  const [movingId, setMovingId] = useState<string | null>(null);
+  // List ids are auto-increment integers on the desktop SQLite and hex strings on Güire Web:
+  // always compare them as strings so opening, moving and deleting work in both apps.
+  const destinations = lists.filter((l: any) => String(l.id) !== String(list.id));
 
   async function move(target: any) {
     if (movingId != null) return;
-    const id = Number(target.id);
+    const id = String(target.id);
     setMovingId(id);
     try {
       const res = await api<any>(`/api/lists/${list.id}/move`, {
         method: 'POST',
-        body: { key: item.key || itemKey(item), targetListId: id },
+        body: { key: item.key || itemKey(item), targetListId: target.id },
       });
       toast(res?.alreadyInTarget
         ? t('lists.movedAlreadyToast', { name: item.name, list: target.name })
@@ -408,7 +410,7 @@ function MoveGameModal({ list, item, lists, onClose, onMoved }: {
               >
                 <span className="move-game-option-name">{l.name}</span>
                 <span className="move-game-option-count">
-                  {movingId === Number(l.id) ? <Loader2 size={12} className="spin" /> : tp('lists.gamesCount', count, { n: fmtInt(count) })}
+                  {String(movingId) === String(l.id) ? <Loader2 size={12} className="spin" /> : tp('lists.gamesCount', count, { n: fmtInt(count) })}
                 </span>
               </button>
             );
@@ -423,7 +425,7 @@ export default function ListsPage() {
   const { t, tp, lang } = useI18n();
   const { toast } = useApp();
   const [params, setParams] = useSearchParams();
-  const selectedId = Number(params.get('list') || 0) || null;
+  const selectedId = params.get('list') || null;
   const [data, setData] = useState<any>(() => peekCache('/api/lists'));
   const [err, setErr] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -459,13 +461,13 @@ export default function ListsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadTick]);
 
-  function selectList(id: number | null) {
+  function selectList(id: string | number | null) {
     const p = new URLSearchParams(params);
-    if (id) p.set('list', String(id)); else p.delete('list');
+    if (id != null && id !== '') p.set('list', String(id)); else p.delete('list');
     setParams(p, { replace: true });
   }
 
-  function applyLists(lists: any[], keepSelected?: number | null) {
+  function applyLists(lists: any[], keepSelected?: string | number | null) {
     setData((prev: any) => ({ ...(prev || {}), lists, syncing: false }));
     if (keepSelected === null) selectList(null);
   }
@@ -478,7 +480,7 @@ export default function ListsPage() {
       const res = await api<any>(`/api/lists/${list.id}/items/${encodeURIComponent(key)}`, { method: 'DELETE' });
       setData((prev: any) => ({
         ...(prev || {}),
-        lists: (prev?.lists || []).map((l: any) => (l.id === list.id ? res.list : l)),
+        lists: (prev?.lists || []).map((l: any) => (String(l.id) === String(list.id) ? res.list : l)),
       }));
       toast(t('lists.removedToast', { name: item.name }), 'ok');
     } catch (e: any) {
@@ -511,7 +513,7 @@ export default function ListsPage() {
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
   const lists: any[] = data.lists || [];
-  const active = selectedId ? lists.find((l: any) => Number(l.id) === Number(selectedId)) || null : null;
+  const active = selectedId ? lists.find((l: any) => String(l.id) === String(selectedId)) || null : null;
 
   return (
     <>
@@ -680,8 +682,8 @@ export default function ListsPage() {
               ...(prev || {}),
               syncing: false,
               lists: res.lists || (prev?.lists || []).map((l: any) => (
-                Number(l.id) === Number(res.list?.id) ? res.list
-                  : (Number(l.id) === Number(res.targetList?.id) ? res.targetList : l)
+                String(l.id) === String(res.list?.id) ? res.list
+                  : (String(l.id) === String(res.targetList?.id) ? res.targetList : l)
               )),
             }));
             setMoveTarget(null);
