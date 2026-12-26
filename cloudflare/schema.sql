@@ -378,3 +378,22 @@ CREATE TABLE IF NOT EXISTS web_art (
   review_score INTEGER,
   fetched_at INTEGER NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS library_snapshots (
+  steamid TEXT PRIMARY KEY,
+  hash TEXT NOT NULL,
+  data TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS achievement_state (
+  steamid TEXT NOT NULL,
+  appid INTEGER NOT NULL,
+  hash TEXT NOT NULL,
+  total INTEGER NOT NULL DEFAULT 0,
+  earned INTEGER NOT NULL DEFAULT 0,
+  last_unlock INTEGER,
+  next_json TEXT,
+  unlocks_json TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY (steamid, appid)
+);

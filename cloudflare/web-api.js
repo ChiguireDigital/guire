@@ -11,7 +11,7 @@ import {
   cacheRead, cacheWrite, cloudCall, cloudJson, getProfileLoose, getOwned, resolveArt, getAppDetails,
   getGameAchievements, getAchievementCatalog, getPlayerAchievements, getAchSummary, getAchSummaryCached,
   completionFor, getFriends, getFriendIds, getLibrary, getPrefs, effectiveTz, tzToday, tzDate, tzYear,
-  UI_LANGS, libGameFromOwned, fallbackArt, APP_VERSION, savePrefs,
+  UI_LANGS, libGameFromOwned, fallbackArt, APP_VERSION, savePrefs, getSteamBgInfo, effectiveCover,
 } from './web-core.js';
 import {
   DataError, mapCollectionRow, listCollectionRows, listCollectionEntries, getCollectionRow, getCollectionEntry,
@@ -19,6 +19,7 @@ import {
   listLists, createList, updateList, deleteList, addListItem, removeListItem, moveListItem, pickerLibrary,
   loadFavorites, saveFavorites, catalogSearch, normalizeListItem,
 } from './web-data.js';
+import { handleReviewImport } from './web-import.js';
 
 // =====================================================================
 // Small helpers
@@ -258,7 +259,13 @@ async function buildNearComplete(env, steamid, lib, summary, limit) {
   }
   items.sort((a, b) => b.pct - a.pct);
   const top = items.slice(0, limit);
-  for (const it of top) it.nextAchievement = await nextAchievementFor(env, steamid, it.appid).catch(() => null);
+  // Snapshot rows already carry the desktop-computed next achievement (localized); only the legacy
+  // Steam-computed summary needs an extra catalog lookup.
+  for (const it of top) {
+    const a = summary?.apps?.[it.appid];
+    if (a && Object.prototype.hasOwnProperty.call(a, 'nextAchievement')) it.nextAchievement = a.nextAchievement || null;
+    else it.nextAchievement = await nextAchievementFor(env, steamid, it.appid).catch(() => null);
+  }
   return top;
 }
 
@@ -270,22 +277,38 @@ async function buildAchYearDetail(env, steamid, lib, summary, year, tz) {
     const mine = (a.unlocked || []).filter((pair) => Number(pair[1]) > 0 && tzYear(pair[1], tz) === year);
     if (!mine.length) continue;
     const g = lmap.get(appid);
-    const cat = await getAchievementCatalog(env, appid).catch(() => null);
-    const byName = new Map((cat?.achievements || []).map((x) => [x.apiname, x]));
     const item = {
       appid, name: g?.name || `App ${appid}`, iconUrl: g?.iconUrl || null, coverImage: g?.coverImage || null,
       cardImage: g?.cardImage || null, headerImage: g?.headerImage || null, minutes: 0, unlocked: 0, achievements: [],
     };
-    for (const [apiname, t] of mine) {
-      const c = byName.get(apiname);
-      item.unlocked++;
-      item.achievements.push({
-        apiname, name: c?.name || apiname, description: c?.hidden ? '' : (c?.description || ''),
-        iconUrl: c?.icon || null, iconGrayUrl: c?.iconGray || null, globalPercent: c?.globalPercent ?? null,
-        hidden: !!c?.hidden, unlockTime: Number(t),
-      });
+    if (Array.isArray(a.unlockItems) && a.unlockItems.length) {
+      // Desktop snapshot: items already carry localized names, descriptions, icons and percentages.
+      const mineItems = a.unlockItems
+        .filter((u) => Number(u?.unlockTime || 0) > 0 && tzYear(u.unlockTime, tz) === year)
+        .sort((x, y) => Number(y.unlockTime) - Number(x.unlockTime));
+      for (const u of mineItems) {
+        item.unlocked++;
+        item.achievements.push({
+          apiname: String(u.apiname || ''), name: String(u.name || u.apiname || ''),
+          description: u.hidden ? '' : String(u.description || ''),
+          iconUrl: u.iconUrl || null, iconGrayUrl: u.iconGrayUrl || null,
+          globalPercent: u.globalPercent ?? null, hidden: !!u.hidden, unlockTime: Number(u.unlockTime || 0),
+        });
+      }
+    } else {
+      const cat = await getAchievementCatalog(env, appid).catch(() => null);
+      const byName = new Map((cat?.achievements || []).map((x) => [x.apiname, x]));
+      for (const [apiname, t] of mine) {
+        const c = byName.get(apiname);
+        item.unlocked++;
+        item.achievements.push({
+          apiname, name: c?.name || apiname, description: c?.hidden ? '' : (c?.description || ''),
+          iconUrl: c?.icon || null, iconGrayUrl: c?.iconGray || null, globalPercent: c?.globalPercent ?? null,
+          hidden: !!c?.hidden, unlockTime: Number(t),
+        });
+      }
+      item.achievements.sort((x, y) => y.unlockTime - x.unlockTime);
     }
-    item.achievements.sort((x, y) => y.unlockTime - x.unlockTime);
     map.set(appid, item);
   }
   try {
@@ -515,24 +538,32 @@ async function handleDashboard(env, request, steamid) {
   const extraMinutes = Math.round(extraHours * 60);
   const repertoireMinutes = totalMinutes + extraMinutes;
   const unlocked = Object.values(summary.apps || {}).reduce((sum, a) => sum + Number(a.earned || 0), 0);
+  // Same KPI formulas as the desktop getKpis(): owned = not free and not family; value = current
+  // store price of owned (non-family) games; cost/hour = value / total hours.
+  const ownedGameCount = lib.games.filter((g) => !g.isFree && !g.isFamily).length;
+  const freeGameCount = lib.games.filter((g) => g.isFree).length;
+  const familyGameCount = lib.games.filter((g) => g.isFamily).length;
+  const valueCents = lib.games.reduce((sum, g) => sum + ((!g.isFamily && g.priceCents && Number(g.priceCents) > 0) ? Number(g.priceCents) : 0), 0);
+  const valueCurrency = String(lib.currency || 'USD');
   const kpis = {
     totalMinutes, totalHours: round1(totalMinutes / 60),
     repertoireMinutes, repertoireHours: round1(repertoireMinutes / 60), repertoireExtraHours: round1(extraMinutes / 60),
-    gameCount: lib.games.length, ownedGameCount: lib.games.length, freeGameCount: 0, familyGameCount: 0,
-    achievementsUnlocked: unlocked, libraryValueCents: 0, libraryValueCurrency: 'USD', costPerHourCents: 0,
+    gameCount: lib.games.length, ownedGameCount, freeGameCount, familyGameCount,
+    achievementsUnlocked: unlocked, libraryValueCents: valueCents, libraryValueCurrency: valueCurrency,
+    costPerHourCents: totalMinutes > 0 ? Math.round(valueCents / (totalMinutes / 60)) : 0,
   };
   const topGames = lib.games.slice(0, 5).map((g) => ({
-    appid: g.appid, name: g.name, isFamily: false, iconUrl: g.iconUrl, coverImage: g.coverImage, cardImage: g.cardImage,
+    appid: g.appid, name: g.name, isFamily: !!g.isFamily, iconUrl: g.iconUrl, coverImage: g.coverImage, cardImage: g.cardImage,
     headerImage: g.headerImage, heroImage: g.heroImage, genres: g.genres || [], playtimeHours: g.playtimeHours,
     sharePct: totalMinutes > 0 ? Math.round((g.playtimeMinutes / totalMinutes) * 100) : 0,
-    completion: completionFor(summary, g.appid), priceCents: null, priceCurrency: 'USD',
+    completion: completionFor(summary, g.appid), priceCents: g.priceCents ?? null, priceCurrency: g.priceCurrency || valueCurrency,
   }));
   const lastRow = lib.games.find((g) => Number(g.lastPlayed || 0) > 0) || null;
   const lastPlayed = lastRow ? {
-    appid: lastRow.appid, name: lastRow.name, isFamily: false, iconUrl: lastRow.iconUrl, coverImage: lastRow.coverImage,
+    appid: lastRow.appid, name: lastRow.name, isFamily: !!lastRow.isFamily, iconUrl: lastRow.iconUrl, coverImage: lastRow.coverImage,
     cardImage: lastRow.cardImage, headerImage: lastRow.headerImage, heroImage: lastRow.heroImage, genres: lastRow.genres || [],
     playtimeHours: lastRow.playtimeHours, sharePct: totalMinutes > 0 ? Math.round((lastRow.playtimeMinutes / totalMinutes) * 100) : 0,
-    lastPlayed: Number(lastRow.lastPlayed), completion: completionFor(summary, lastRow.appid), priceCurrency: 'USD',
+    lastPlayed: Number(lastRow.lastPlayed), completion: completionFor(summary, lastRow.appid), priceCurrency: lastRow.priceCurrency || valueCurrency,
   } : null;
   const user = serializeUser(profile, createdTs);
   const payload = {
@@ -632,16 +663,23 @@ async function handleGamesList(env, steamid) {
   for (const row of rows) {
     if (row.source === 'steam' && !row.external) entryByAppid.set(Number(row.source_id), mapCollectionRow(row));
   }
+  const currency = String(lib.currency || 'USD');
   const games = lib.games.map((g) => ({
     appid: g.appid, name: g.name, iconUrl: g.iconUrl, coverImage: g.coverImage, headerImage: g.headerImage,
-    isFree: false, isFamily: false, genres: g.genres || [],
+    isFree: !!g.isFree, isFamily: !!g.isFamily, genres: g.genres || [],
     playtimeHours: g.playtimeHours, playtime2WeeksMinutes: g.playtime2WeeksMinutes,
     lastPlayed: g.lastPlayed || null, completion: completionFor(summary, g.appid),
-    priceCents: null, priceCurrency: 'USD', discountPercent: 0, entry: entryByAppid.get(g.appid) || null,
+    priceCents: g.priceCents ?? null, priceCurrency: g.priceCurrency || currency,
+    discountPercent: Number(g.discountPercent || 0), entry: entryByAppid.get(g.appid) || null,
   }));
   return json({
     games, total: games.length,
-    meta: { total: games.length, ownedCount: games.length, freeCount: 0, familyCount: 0 },
+    meta: {
+      total: games.length,
+      ownedCount: games.filter((g) => !g.isFree && !g.isFamily).length,
+      freeCount: games.filter((g) => g.isFree).length,
+      familyCount: games.filter((g) => g.isFamily).length,
+    },
     syncing: false,
   });
 }
@@ -739,7 +777,6 @@ async function loadCatalogReviews(env, request, steamid, gameKey, general = fals
       name: author.name, avatarUrl: author.avatarUrl, isMe: author.isMe,
     };
   });
-  void isGameKey;
   const out = summarizeReviewItems(items, steamid);
   if (general) {
     out.scope = 'general';
@@ -794,16 +831,12 @@ async function enrichProfileReviews(env, request, steamid, reviews, lib) {
   });
 }
 
-function coverFromCloud(cover) {
-  if (!cover || !cover.url) return null;
-  return {
-    url: String(cover.url), video: cover.video || null,
-    zoom: Number(cover.zoom ?? 1), x: Number(cover.x ?? 0), y: Number(cover.y ?? 0), saved: true,
-  };
-}
-
 async function friendCommon(env, steamid, friendId, lib) {
-  const key = `fcommon:v1:${steamid}:${friendId}`;
+  // The viewer's library must be known before computing common games; without it we return an
+  // empty result WITHOUT caching (a previous version cached this empty result for 6 h, making
+  // every friend show "Sin juegos en común").
+  const key = `fcommon:v2:${steamid}:${friendId}`;
+  if (!lib || !Array.isArray(lib.games) || !lib.games.length) return { private: true, count: null, hours: null, games: [] };
   const hit = await cacheRead(env, key);
   if (hit && hit.games) return hit;
   const fOwned = await getOwned(env, friendId).catch(() => null);
@@ -856,6 +889,38 @@ async function handleOwnProfile(env, request, steamid, url) {
   const totalMinutes = (lib?.games || []).reduce((s, g) => s + Number(g.playtimeMinutes || 0), 0);
   const unlocked = Object.values(summary.apps || {}).reduce((s, a) => s + Number(a.earned || 0), 0);
   const favorites = cloud?.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : favState;
+  const paging = !!url.searchParams.get('before');
+  const [steamBg, friendsData] = await Promise.all([
+    getSteamBgInfo(env, steamid, { force: !paging }).catch(() => ({ url: null, video: null })),
+    getFriends(env, steamid).catch(() => ({ friends: [] })),
+  ]);
+  let savedCover = cloud?.cover || null;
+  const urlPath = (u) => { try { return new URL(String(u)).pathname; } catch { return String(u || ''); } };
+  const savedPath = savedCover?.url ? urlPath(savedCover.url) : '';
+  const freshPath = steamBg.url ? urlPath(steamBg.url) : '';
+  // A different Steam background resets the framing (the old zoom/pan was for another image; keeping
+  // it can push the new image out of view). Same image on another Steam CDN host keeps the framing.
+  const backgroundChanged = !!(savedCover?.url && steamBg.url && savedPath !== freshPath);
+  const hostChanged = !!(savedCover?.url && steamBg.url && savedPath === freshPath && String(savedCover.url) !== steamBg.url);
+  if (backgroundChanged) {
+    const zoom = 1; const x = 0; const y = 0;
+    try {
+      const upd = await cloudJson(env, request, '/social/profile/cover', { method: 'PUT', body: { coverUrl: steamBg.url, zoom, x, y } });
+      if (upd.ok && upd.data?.cover) savedCover = { ...savedCover, ...upd.data.cover };
+      else {
+        await env.DB.prepare(
+          `INSERT INTO profile_covers (steamid, cover_url, zoom, offset_x, offset_y, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(steamid) DO UPDATE SET cover_url = excluded.cover_url, zoom = excluded.zoom, offset_x = excluded.offset_x, offset_y = excluded.offset_y, updated_at = excluded.updated_at`
+        ).bind(steamid, steamBg.url, zoom, x, y, nowSec()).run().catch(() => {});
+        savedCover = { ...savedCover, url: steamBg.url, zoom, x, y };
+      }
+    } catch { /* the fresh background still shows below */ }
+  } else if (hostChanged) {
+    // Same picture on another Steam CDN host: keep framing, just refresh the stored URL quietly.
+    try { await env.DB.prepare('UPDATE profile_covers SET cover_url = ? WHERE steamid = ?').bind(steamBg.url, steamid).run(); } catch { /* ignore */ }
+    savedCover = { ...savedCover, url: steamBg.url };
+  }
+  const cover = effectiveCover(savedCover, steamBg.url, steamBg.video);
   return json({
     ok: true,
     linked: true,
@@ -864,10 +929,10 @@ async function handleOwnProfile(env, request, steamid, url) {
       steamid, personaName: String(cloud?.profile?.personaName || profile.personaName || 'Steam user'),
       avatarUrl: cloud?.profile?.avatarUrl || profile.avatarUrl || null,
       steamAgeYears: ageYears(profile.accountCreated),
-      friendsCount: (await getFriends(env, steamid).catch(() => ({ friends: [] }))).friends.length,
+      friendsCount: (friendsData.friends || []).length,
       steamUrl: `https://steamcommunity.com/profiles/${steamid}`,
     },
-    cover: coverFromCloud(cloud?.cover),
+    cover,
     favorites,
     reviews,
     reviewStats: cloud?.stats || { count: 0, average: 0 },
@@ -891,18 +956,20 @@ async function handleFriendProfile(env, request, steamid, friendId, url) {
   if (!friend) return apiError('Friend not found', 404, 'friend_not_found');
   const limit = cleanInt(url.searchParams.get('limit') || 20, 1, 50, 20);
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999, 9999999999);
-  const [lib, cloudRes, common] = await Promise.all([
+  const [lib, cloudRes, steamBg] = await Promise.all([
     getLibrary(env, steamid).catch(() => null),
     cloudJson(env, request, `/social/profile/${friendId}?limit=${limit}&before=${before}`).catch(() => null),
-    friendCommon(env, steamid, friendId, null).catch(() => null),
+    getSteamBgInfo(env, friendId, { force: !url.searchParams.get('before') }).catch(() => ({ url: null, video: null })),
   ]);
-  void common;
-  const commonData = lib ? await friendCommon(env, steamid, friendId, lib).catch(() => ({ private: true, count: null, hours: null, games: [] })) : { private: true, count: null, hours: null, games: [] };
   if (cloudRes && (cloudRes.status === 403 || cloudRes.status === 401)) {
     return apiError(cloudRes.status === 403 ? 'Esta persona no está en tu lista de amigos de Steam.' : 'No tienes permiso para ver este perfil.', cloudRes.status);
   }
+  const commonData = lib
+    ? await friendCommon(env, steamid, friendId, lib).catch(() => ({ private: true, count: null, hours: null, games: [] }))
+    : { private: true, count: null, hours: null, games: [] };
   const cloud = cloudRes?.ok && cloudRes.data ? cloudRes.data : null;
   const reviews = await enrichProfileReviews(env, request, steamid, cloud?.reviews || [], lib);
+  const cover = effectiveCover(cloud?.cover || null, steamBg?.url || null, steamBg?.video || null);
   return json({
     ok: true, linked: true, cloudError: cloud ? null : (cloudRes?.data?.error || null),
     profile: {
@@ -912,7 +979,7 @@ async function handleFriendProfile(env, request, steamid, friendId, url) {
       years: ageYears(friend.friendSince),
       steamUrl: `https://steamcommunity.com/profiles/${friendId}`,
     },
-    cover: coverFromCloud(cloud?.cover),
+    cover,
     favorites: cloud?.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : { items: [], favoriteKey: null, updatedAt: 0 },
     reviews,
     reviewStats: cloud?.stats || { count: 0, average: 0 },
@@ -1071,12 +1138,16 @@ async function handleGameDetail(env, request, steamid, appid, url) {
   const g = lib.games.find((x) => x.appid === appid);
   if (!g) return apiError('Game not found in your library', 404, 'not_found');
   const lazy = url.searchParams.get('lazy') === '1';
+  // Snapshot rows already include Steam details (genres, categories, description, release date,
+  // prices); only ask the Steam store when the snapshot lacks them.
+  const needsDetails = !g.fromSnapshot || !(g.genres && g.genres.length) || !g.shortDescription;
   const [details, ach, summary, colRow] = await Promise.all([
-    getAppDetails(env, appid).catch(() => null),
+    needsDetails ? getAppDetails(env, appid).catch(() => null) : Promise.resolve(null),
     getGameAchievements(env, steamid, appid).catch(() => ({ available: false, earned: 0, total: 0, percent: 0, items: [], groups: [] })),
     getAchSummaryCached(env, steamid),
     getCollectionRow(env, steamid, 'steam', String(appid), 0).catch(() => null),
   ]);
+  void summary;
   // Reviews: include when available quickly; in lazy mode use the short-lived web cache only.
   let reviews = null;
   let reviewsPending = false;
@@ -1123,18 +1194,22 @@ async function handleGameDetail(env, request, steamid, appid, url) {
     const id = Number(grp.groupId);
     if (id !== 0 && groupAgg.has(id)) achievementGroups.push(groupAgg.get(id));
   }
-  void summary;
   const reviewSummary = g.reviewScore && g.reviewPct != null && g.reviewCount
     ? { score: g.reviewScore, label: g.reviewLabel || '', pct: g.reviewPct, total: g.reviewCount }
     : null;
   const collectionEntry = colRow && !colRow.deleted ? mapCollectionRow(colRow) : null;
+  const categories = (details?.categories && details.categories.length ? details.categories : (g.categories || []));
+  const hasTradingCards = categories.some((c) => /cromos de steam|steam trading cards|cartes à échanger|sammelkarten|trading cards/i.test(String(c)));
   return json({
     game: {
       appid, name: details?.name || g.name, iconUrl: g.iconUrl, coverImage: g.coverImage, cardImage: g.cardImage,
-      headerImage: g.headerImage, heroImage: g.heroImage, genres: details?.genres || g.genres || [],
-      categories: details?.categories || [], hasTradingCards: false,
-      priceCents: null, priceCurrency: 'USD', priceInitialCents: null, discountPercent: 0,
-      releaseDate: details?.releaseDate || null, shortDescription: details?.shortDescription || g.summary || '',
+      headerImage: g.headerImage, heroImage: g.heroImage,
+      genres: (details?.genres && details.genres.length ? details.genres : (g.genres || [])),
+      categories, hasTradingCards,
+      priceCents: g.priceCents ?? null, priceCurrency: g.priceCurrency || lib.currency || 'USD',
+      priceInitialCents: g.priceInitialCents ?? null, discountPercent: Number(g.discountPercent || 0),
+      releaseDate: g.releaseDate || details?.releaseDate || null,
+      shortDescription: g.shortDescription || details?.shortDescription || g.summary || '',
     },
     reviewSummary,
     language: 'es',
@@ -1784,8 +1859,14 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   if (path === '/api/backups' && method === 'GET') return json({ backups: [], dir: null });
   if (path === '/api/backups/restore' && method === 'POST') return apiError('Local backups are only available in the desktop app.', 400, 'web_not_supported');
   if (path === '/api/account' && method === 'DELETE') return apiError('Account deletion is not available on the web yet. Use the desktop app.', 400, 'web_not_supported');
-  if (path.startsWith('/api/import/') || path.startsWith('/api/review-import/')) {
-    return apiError('Importing files is only available in the desktop app.', 400, 'web_not_supported');
+  if (path.startsWith('/api/review-import/')) {
+    const out = await handleReviewImport(env, request, steamid, url, path, prefs.language);
+    if (out && out.__error) return apiError(out.__error, out.__status || 400, 'invalid_input');
+    if (out) return json(out);
+    return apiError('Not found', 404, 'not_found');
+  }
+  if (path.startsWith('/api/import/')) {
+    return apiError('Collection file import is only available in the desktop app.', 400, 'web_not_supported');
   }
   if (path === '/api/support/thanks' && method === 'POST') return apiError('Support contributions are handled through Ko-fi and are no longer recorded by the app.', 410, 'support_retired');
 

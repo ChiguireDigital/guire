@@ -1,5 +1,6 @@
 import { db, get, all, run, tx, nowSec, todayInTz, dateInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudLists, syncCloudSessions, hasCloudSync } from './cloud.ts';
+import { syncCloudSnapshots } from './snapshots.ts';
 import { recordCollectionTombstone, migrateLegacyOwnedCustomHours } from './collection.ts';
 import { getLocalSteamContext } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
@@ -982,6 +983,7 @@ async function runSync(userId: number) {
   await syncCloudGoals(userId).catch(() => false);
   await syncCloudLists(userId).catch(() => false);
   await syncCloudSessions(userId).catch(() => false);
+  await syncCloudSnapshots(userId).catch(() => false);
   await sleep(50);
 }
 
@@ -1117,6 +1119,7 @@ export async function lightSync(userId: number): Promise<boolean> {
     await syncCloudGoals(userId).catch(() => false);
     await syncCloudLists(userId).catch(() => false);
     await syncCloudSessions(userId).catch(() => false);
+  await syncCloudSnapshots(userId).catch(() => false);
     run('UPDATE users SET is_private = 0 WHERE id = ?', userId);
     // Refresh the friends list at most every 2 hours even if Amigos is never opened, so an ended
     // friendship stops showing up in compare/social data. Failures back off for 15 minutes.

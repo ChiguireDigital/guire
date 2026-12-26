@@ -228,6 +228,9 @@ export async function getSteamProfileBackgroundInfo(steamid: string, opts: { for
     if (cachedBg.url || cachedBg.video) return cachedBg;
     if (age <= 600) return EMPTY_PROFILE_BG;
   }
+  // force=true (the profile was just opened) must WAIT for the fresh Steam page, otherwise a
+  // changed Steam background would keep showing the cached image until the next visit.
+  if (opts.force) return await fetchNow();
   // Stale-while-revalidate: a cached background is returned instantly and refreshed in the background
   // (opening the profile never waits on steamcommunity.com). Only the very first fetch awaits.
   if (cachedBg.url || cachedBg.video) {
@@ -502,11 +505,14 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
   const steamBgInfo = await getSteamProfileBackgroundInfo(steamid, { force: !opts.before });
   const steamBg = steamBgInfo.url;
   if (cloud.cover?.url && steamBg && String(cloud.cover.url) !== steamBg) {
-    // Steam background changed: keep the saved framing (zoom/x/y) and point the Cloud cover row at
-    // the new background so friends get it too without waiting for a manual re-save.
-    const zoom = Math.round(clampNum(cloud.cover.zoom, 1, 2.5, 1) * 1000) / 1000;
-    const x = Math.round(clampNum(cloud.cover.x, -1, 1, 0) * 1000) / 1000;
-    const y = Math.round(clampNum(cloud.cover.y, -1, 1, 0) * 1000) / 1000;
+    // Steam background changed: point the Cloud cover row at the new background so friends get it
+    // too without waiting for a manual re-save. Same picture on another Steam CDN host keeps the
+    // saved framing; a different background resets it (old zoom/pan can push the new image out of view).
+    const pathOf = (u: any): string => { try { return new URL(String(u)).pathname; } catch { return String(u || ''); } };
+    const changedBg = pathOf(cloud.cover.url) !== pathOf(steamBg);
+    const zoom = changedBg ? 1 : Math.round(clampNum(cloud.cover.zoom, 1, 2.5, 1) * 1000) / 1000;
+    const x = changedBg ? 0 : Math.round(clampNum(cloud.cover.x, -1, 1, 0) * 1000) / 1000;
+    const y = changedBg ? 0 : Math.round(clampNum(cloud.cover.y, -1, 1, 0) * 1000) / 1000;
     try {
       const updated = await saveCloudProfileCover(userId, { coverUrl: steamBg, zoom, x, y });
       if (updated.ok && updated.data?.cover) {

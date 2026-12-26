@@ -285,10 +285,20 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
     const tombstones = all('SELECT * FROM collection_tombstones WHERE user_id = ?', userId).map((r: any) => ({
       source: r.source === 'igdb' ? 'igdb' : 'steam', sourceId: String(r.source_id), external: !!Number(r.external), deletedAt: Number(r.deleted_at || 0),
     }));
+    // Incremental sync: push only entries/tombstones changed since the last successful push, and ask
+    // the cloud only for rows changed after our cursor (`since`, with a 5 s overlap). The cloud charges
+    // only rows that really change, so frequent light syncs no longer burn the daily sync quota.
+    const ckey = (e: any) => `${e.source}:${e.sourceId}:${e.external ? 1 : 0}`;
+    const prevPush: Record<string, number> = (cacheGet(`collpush:v1:${userId}`, 400 * 86400) as any) || {};
+    const prevTomb: Record<string, number> = (cacheGet(`colltombpush:v1:${userId}`, 400 * 86400) as any) || {};
+    const changedEntries = entries.filter((e: any) => Number(prevPush[ckey(e)] || 0) !== Number(e.updatedAt || 0));
+    const changedTombs = tombstones.filter((t: any) => Number(prevTomb[ckey(t)] || 0) !== Number(t.deletedAt || 0));
+    const cursorRaw = cacheGet(`collcursor:v1:${userId}`, 400 * 86400);
+    const since = typeof cursorRaw === 'number' && cursorRaw > 0 ? Math.max(0, Math.floor(cursorRaw) - 5) : null;
     const res = await fetch(CLOUD_URL + '/sync/collection', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
-      body: JSON.stringify({ entries, tombstones }),
+      body: JSON.stringify({ entries: changedEntries, tombstones: changedTombs, ...(since != null ? { since } : {}) }),
       // Large imports can carry hundreds of entries; give the Worker enough time to persist and merge them.
       signal: AbortSignal.timeout(25000),
     });
@@ -359,6 +369,28 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
         );
       }
     });
+    // Old desktop builds (1.2.12 and earlier) always get the full merged collection (no `since`),
+    // which still works; this client gets only changed rows after `since` and advances its cursor.
+    // Remember exactly what the cloud has now (local rows incl. remote changes just applied) so the
+    // next sync only uploads real local edits.
+    try {
+      const pushMap: Record<string, number> = {};
+      for (const r of all('SELECT source, source_id, external, updated_at FROM collection_entries WHERE user_id = ?', userId) as any[]) {
+        pushMap[ckey({ source: r.source === 'igdb' ? 'igdb' : 'steam', sourceId: String(r.source_id), external: !!Number(r.external) })] = Number(r.updated_at || 0);
+      }
+      cacheSet(`collpush:v1:${userId}`, pushMap);
+      const tombMap: Record<string, number> = {};
+      for (const r of tombstones as any[]) tombMap[ckey(r)] = Number(r.deletedAt || 0);
+      cacheSet(`colltombpush:v1:${userId}`, tombMap);
+      if (j?.incremental === true && Number.isFinite(Number(j.cursor))) {
+        cacheSet(`collcursor:v1:${userId}`, Number(j.cursor));
+      } else {
+        let maxTs = 0;
+        for (const e of remoteEntries) maxTs = Math.max(maxTs, Number(e.updatedAt || 0));
+        for (const t of remoteTombstones) maxTs = Math.max(maxTs, Number(t.deletedAt || 0));
+        if (maxTs > 0) cacheSet(`collcursor:v1:${userId}`, maxTs);
+      }
+    } catch { /* push cursors are best effort */ }
     lastCollectionSyncAt.set(userId, Date.now());
     markSynced('coll', userId);
     if (changed > 0) console.log(`[cloud] collection synced (${changed} local changes)`);

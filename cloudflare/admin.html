@@ -507,6 +507,12 @@
   .hist-wrap.full { border-top:1px solid var(--line); margin-top:18px; padding-top:13px; }
   .limit-foot { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; margin:12px 0 0; font-size:10.5px; color:var(--faint); line-height:1.55; }
   @media (max-width: 980px) { .limit-grid { grid-template-columns:1fr; } }
+  .sync-row { display:grid; grid-template-columns:minmax(220px,2fr) 110px 130px 1.1fr 120px; gap:10px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .sync-row:last-child { border-bottom:0; }
+  .sync-panel .limit-grid { grid-template-columns:repeat(3, minmax(0,1fr)); margin-bottom:14px; }
+  .sync-panel .acc-table { margin-top: 4px; }
+  @media (max-width: 980px) { .sync-panel .limit-grid { grid-template-columns:1fr; } }
+  @media (max-width: 760px) { .sync-row.acc-head { display:none; } .sync-row { grid-template-columns:1fr 1fr; } }
 </style>
 </head>
 <body>
@@ -591,6 +597,11 @@
         <a class="nav-item" href="#usage" data-nav="usage" data-label="USO Y LÍMITES">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
           <span>Uso y límites</span>
+        </a>
+        <a class="nav-item" href="#sync" data-nav="sync" data-label="SINCRONIZACIÓN">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12a9 9 0 0 1 15.5-6.2"/><path d="M3 19v-5h5"/><path d="M21 5v5h-5"/></svg>
+          <span>Sincronización</span>
+          <span class="nav-count" id="navSyncCount" hidden>0</span>
         </a>
         <a class="nav-item" href="#accounts" data-nav="accounts" data-label="CUENTAS VINCULADAS">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 19v-1.5a3.5 3.5 0 0 0-3.5-3.5h-5A3.5 3.5 0 0 0 4 17.5V19"/><circle cx="10" cy="8" r="3.2"/><path d="M20 19v-1a3 3 0 0 0-2.2-2.9"/><path d="M15.5 5.2a3.2 3.2 0 0 1 0 5.6"/></svg>
@@ -710,6 +721,25 @@
             <div class="hist" id="history" aria-label="Solicitudes en los últimos 14 días"></div>
           </div>
           <p class="limit-foot"><span>Límites mensuales incluidos en Workers Paid. El excedente se cobra por consumo; el spending limit de Workers solo aplica a solicitudes y CPU, no a D1.</span><span id="usageWindowLabel">Últimos 30 días (UTC)</span></p>
+        </section>
+
+        <section class="panel sync-panel" id="sync" aria-labelledby="syncTitle">
+          <div class="panel-head">
+            <div>
+              <div class="kicker">SINCRONIZACI?N ? TOPE DIARIO POR CUENTA</div>
+              <h2 class="panel-title" id="syncTitle">Cuota de sincronizaci?n de hoy</h2>
+              <p class="panel-sub">Cada cuenta vinculada tiene su propio tope diario para sincronizar con G?ire Cloud (solicitudes y filas escritas). Es un l?mite interno contra abusos, no un l?mite de Cloudflare. Desde la 1.5.29 solo cuentan las filas que realmente cambian, as? que lo normal es un consumo bajo.</p>
+            </div>
+            <span class="tag gold" id="syncDayTag">?</span>
+          </div>
+          <div class="limit-grid" id="syncTotals"></div>
+          <div class="acc-table">
+            <div class="sync-row acc-head">
+              <span>Cuenta de Steam</span><span>Solicitudes</span><span>Filas escritas</span><span>Uso del tope</span><span>?ltima sync</span>
+            </div>
+            <div id="syncList" class="acc-list"><div class="loading"><span class="mini-spinner"></span> Cargando sincronizaci?n?</div></div>
+          </div>
+          <p class="limit-foot"><span>D?a UTC: el contador se reinicia a las 00:00 UTC. Topes independientes por cuenta.</span><span id="syncLimitsLabel"></span></p>
         </section>
 
         <!-- ============ LINKED STEAM ACCOUNTS ============ -->
@@ -1237,6 +1267,62 @@
     return wrap;
   }
 
+  function renderSync(d) {
+    var s = d && d.sync;
+    var box = $('syncList');
+    if (!box) return;
+    var dayTag = $('syncDayTag');
+    if (dayTag) dayTag.textContent = s ? (s.day + ' ? ' + nf.format(s.totals.users) + ' cuentas') : '?';
+    var limits = $('syncLimitsLabel');
+    if (limits) limits.textContent = s ? ('Tope por cuenta: ' + nf.format(s.requestLimit) + ' solicitudes ? ' + nf.format(s.rowLimit) + ' filas/d?a') : '';
+    var navCount = $('navSyncCount');
+    if (navCount) { navCount.textContent = s ? nf.format(s.totals.overLimit) : '0'; navCount.hidden = !s || s.totals.overLimit === 0; }
+    var totals = $('syncTotals');
+    if (totals) {
+      totals.textContent = '';
+      if (s) {
+        var cards = [
+          ['Solicitudes hoy', nf.format(s.totals.requests), 'entre todas las cuentas'],
+          ['Filas escritas hoy', nf.format(s.totals.rowsWritten), 'solo cambios reales'],
+          ['Cuentas en el tope', nf.format(s.totals.overLimit), nf.format(s.totals.nearLimit) + ' cerca del tope (?80 %)'],
+        ];
+        cards.forEach(function (c) {
+          var card = document.createElement('article'); card.className = 'limit-card';
+          var head = document.createElement('div'); head.className = 'lc-head';
+          var name = document.createElement('span'); name.className = 'lc-name'; name.textContent = c[0]; head.appendChild(name);
+          var val = document.createElement('span'); val.className = 'lc-pct'; val.textContent = c[1]; head.appendChild(val);
+          var vals = document.createElement('div'); vals.className = 'lc-values';
+          var sub = document.createElement('span'); sub.textContent = c[2]; vals.appendChild(sub);
+          card.appendChild(head); card.appendChild(vals); totals.appendChild(card);
+        });
+      }
+    }
+    box.textContent = '';
+    if (!s || !Array.isArray(s.top) || !s.top.length) {
+      box.appendChild(emptyState('<path d="M3 12h4l3-8 4 16 3-8h4"/>', 'Sin sincronizaciones hoy', 'Cuando las apps de escritorio sincronicen con G?ire Cloud aparecer?n aqu?.'));
+      return;
+    }
+    s.top.forEach(function (u) {
+      var row = document.createElement('div'); row.className = 'sync-row acc-item';
+      var who = document.createElement('div'); who.className = 'acc-who';
+      var initial = (String(u.name || u.steamid || '?').trim().charAt(0) || '?').toUpperCase();
+      var av = document.createElement('span'); av.className = 'acc-av'; av.setAttribute('aria-hidden', 'true'); av.textContent = initial;
+      who.appendChild(av);
+      var names = document.createElement('div'); names.className = 'acc-names';
+      var nm = document.createElement('span'); nm.className = 'acc-name'; nm.textContent = u.name || 'Steam user'; names.appendChild(nm);
+      var sid = document.createElement('a'); sid.className = 'acc-steamid'; sid.href = 'https://steamcommunity.com/profiles/' + encodeURIComponent(u.steamid || ''); sid.target = '_blank'; sid.rel = 'noopener noreferrer'; sid.textContent = u.steamid || '?'; names.appendChild(sid);
+      who.appendChild(names); row.appendChild(who);
+      var req = document.createElement('span'); req.textContent = nf.format(u.requests || 0); row.appendChild(req);
+      var rw = document.createElement('span'); rw.textContent = nf.format(u.rowsWritten || 0); row.appendChild(rw);
+      var pctRow = Math.max(s.rowLimit ? (u.rowsWritten / s.rowLimit) * 100 : 0, s.requestLimit ? (u.requests / s.requestLimit) * 100 : 0);
+      var usageCell = document.createElement('span'); usageCell.textContent = fmtPct(pctRow) + (pctRow >= 100 ? ' ? TOPE' : pctRow >= 80 ? ' ? cerca' : '');
+      if (pctRow >= 80) usageCell.style.color = 'var(--gold-2)';
+      row.appendChild(usageCell);
+      var last = document.createElement('span'); last.textContent = u.updatedAt ? timeAgo(u.updatedAt) : '?'; row.appendChild(last);
+      box.appendChild(row);
+    });
+  }
+
   function renderFeedback() {
     var list = (state.data && state.data.feedback) || [];
     var all = list.length;
@@ -1425,6 +1511,7 @@
       showApp();
       renderStats(data);
       renderUsage(data);
+      renderSync(data);
       // Only rebuild the reports list when the data really changed (keeps open screenshot lightboxes untouched and avoids reloading images every poll).
       var feedbackJson = JSON.stringify(data.feedback || []);
       if (feedbackJson !== state.feedbackJson) {

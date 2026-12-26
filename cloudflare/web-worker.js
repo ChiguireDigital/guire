@@ -9,7 +9,7 @@
  */
 import {
   WEB_VERSION, SESSION_COOKIE, SECURITY_HEADERS, json, apiError, nowSec, validSteamId, clientKey, rateLimited,
-  getAccess, accessAllows, sessionSteamId, getProfileLoose, getOwned, getFriends, resolveArt, libGameFromOwned,
+  getAccess, accessAllows, sessionSteamId, getProfileLoose, getLibrary, getFriends,
   getPrefs, handleAuthStart, handleAuthCallback, handleLogout, validOpenIdFields,
 } from './web-core.js';
 import { handleAppApi, serializeUser, ageYears } from './web-api.js';
@@ -25,18 +25,16 @@ async function handleMe(request, env) {
   if (!steamid) return apiError('Not authenticated', 401, 'auth_required');
   const access = await getAccess(env);
   if (!accessAllows(access, steamid)) return apiError('Not authenticated', 401, 'auth_required');
-  const [profile, owned, friends, createdRow] = await Promise.all([
+  // Snapshot-backed library (same 375 rows, flags and art as desktop); falls back to Steam live.
+  const [profile, lib, friends, createdRow] = await Promise.all([
     getProfileLoose(env, steamid),
-    getOwned(env, steamid).catch(() => null),
+    getLibrary(env, steamid).catch(() => null),
     getFriends(env, steamid).catch(() => ({ friends: [] })),
     env.DB.prepare('SELECT created_at FROM users WHERE steamid = ?').bind(steamid).first().catch(() => null),
   ]);
-  const top = (owned?.games || []).slice().sort((a, b) => b.playtimeMinutes - a.playtimeMinutes).slice(0, 5);
-  const art = top.length ? await resolveArt(env, top.map((g) => g.appid)).catch(() => new Map()) : new Map();
-  const vitrine = top.map((g) => {
-    const item = libGameFromOwned(g, art.get(g.appid));
-    return { appid: item.appid, name: item.name, iconUrl: item.iconUrl, coverImage: item.coverImage, headerImage: item.headerImage };
-  });
+  const vitrine = (lib?.games || []).slice(0, 5).map((item) => ({
+    appid: item.appid, name: item.name, iconUrl: item.iconUrl, coverImage: item.coverImage, headerImage: item.headerImage,
+  }));
   const createdAt = Number(createdRow?.created_at || nowSec());
   return json({
     user: serializeUser(profile, createdAt),

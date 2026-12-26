@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.2.2';
+export const WEB_VERSION = '0.3.1';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -796,12 +796,79 @@ export async function getGameAchievements(env, steamid, appid) {
   };
 }
 
+// ---- Desktop snapshots (guire-cloud 1.5.29): canonical library + achievements data from the desktop ----
+// The desktop app is the sync engine: it uploads a library snapshot (genres, flags, art, prices,
+// review summaries) and per-game achievement state. Reading these makes the web 1:1 with desktop.
+// An isolate memory cache avoids re-reading the (large) JSON on every request; a tiny metadata
+// query checks whether the snapshot changed.
+const LIB_SNAP_MEM = new Map();
+const ACH_STATE_MEM = new Map();
+
+export async function getLibrarySnapshot(env, steamid) {
+  try {
+    const meta = await env.DB.prepare('SELECT hash, updated_at, length(data) AS len FROM library_snapshots WHERE steamid = ?').bind(steamid).first();
+    if (!meta || !meta.hash) { LIB_SNAP_MEM.delete(steamid); return null; }
+    const mem = LIB_SNAP_MEM.get(steamid);
+    if (mem && mem.hash === meta.hash) return mem.data;
+    const row = await env.DB.prepare('SELECT data FROM library_snapshots WHERE steamid = ?').bind(steamid).first();
+    if (!row?.data) return null;
+    let data = null;
+    try { data = JSON.parse(row.data); } catch { data = null; }
+    if (!data || !Array.isArray(data.games)) return null;
+    if (LIB_SNAP_MEM.size > 200) LIB_SNAP_MEM.clear();
+    LIB_SNAP_MEM.set(steamid, { hash: meta.hash, data });
+    return data;
+  } catch { return null; }
+}
+
+export async function getAchState(env, steamid) {
+  try {
+    const meta = await env.DB.prepare(
+      'SELECT COUNT(*) AS n, COALESCE(SUM(earned), 0) AS e, COALESCE(SUM(total), 0) AS t, COALESCE(MAX(updated_at), 0) AS mx FROM achievement_state WHERE steamid = ?'
+    ).bind(steamid).first();
+    if (!meta || !Number(meta.n)) return null;
+    const sig = `${meta.n}:${meta.e}:${meta.t}:${meta.mx}`;
+    const mem = ACH_STATE_MEM.get(steamid);
+    if (mem && mem.sig === sig) return mem.state;
+    const res = await env.DB.prepare(
+      'SELECT appid, total, earned, last_unlock, next_json, unlocks_json FROM achievement_state WHERE steamid = ?'
+    ).bind(steamid).all();
+    const apps = {};
+    for (const r of res.results || []) {
+      const appid = Number(r.appid);
+      if (!appid) continue;
+      const total = Number(r.total || 0);
+      const earned = Math.min(total, Number(r.earned || 0));
+      let nextAchievement = null;
+      try { nextAchievement = r.next_json ? JSON.parse(r.next_json) : null; } catch { nextAchievement = null; }
+      let items = [];
+      try { items = r.unlocks_json ? JSON.parse(r.unlocks_json) : []; } catch { items = []; }
+      if (!Array.isArray(items)) items = [];
+      const unlocked = items
+        .filter((u) => u && u.apiname && Number(u.unlockTime || 0) > 0)
+        .map((u) => [String(u.apiname), Number(u.unlockTime)]);
+      apps[appid] = {
+        earned, total, pct: total > 0 ? Math.round((earned / total) * 1000) / 10 : 0,
+        lastUnlock: Number(r.last_unlock || 0) || null,
+        nextAchievement, unlocked, unlockItems: items,
+      };
+    }
+    const state = { apps, snapshot: true };
+    if (ACH_STATE_MEM.size > 200) ACH_STATE_MEM.clear();
+    ACH_STATE_MEM.set(steamid, { sig, state });
+    return state;
+  } catch { return null; }
+}
+
 /**
- * Cached achievement summary for the user's top played games (the Steam API requires one player
- * achievements call per game, so the web computes the top played games and caches the aggregate).
- * Shape: { apps: { [appid]: { earned, total, pct, lastUnlock, unlocked: [[apiname, unlockTime]] } } }
+ * Achievement summary for the user. Prefers the desktop snapshot (exact 1:1 with the desktop app,
+ * every game with achievements). Only when no snapshot exists (desktop never synced) it falls back
+ * to computing the top played games live from Steam.
+ * Shape: { apps: { [appid]: { earned, total, pct, lastUnlock, unlocked: [[apiname, unlockTime]], nextAchievement, unlockItems } } }
  */
 export async function getAchSummary(env, steamid, lib) {
+  const snap = await getAchState(env, steamid);
+  if (snap && Object.keys(snap.apps).length) return snap;
   const key = `achsum:v1:${steamid}`;
   const hit = await cacheRead(env, key);
   if (hit && hit.apps) return hit;
@@ -837,6 +904,8 @@ export async function getAchSummary(env, steamid, lib) {
 }
 
 export async function getAchSummaryCached(env, steamid) {
+  const snap = await getAchState(env, steamid);
+  if (snap && Object.keys(snap.apps).length) return snap;
   const hit = await cacheRead(env, `achsum:v1:${steamid}`, true);
   return hit && hit.apps ? hit : { apps: {} };
 }
@@ -917,14 +986,135 @@ export function libGameFromOwned(g, art) {
   };
 }
 
-/** Full Steam library with official StoreBrowse art, sorted by playtime (like the desktop library). */
+/**
+ * Full library sorted by playtime (like the desktop library). Prefers the desktop snapshot (same
+ * 375 rows with genres, flags, official art, prices and review summaries as the desktop app);
+ * without a snapshot it falls back to the live Steam library + StoreBrowse art.
+ */
 export async function getLibrary(env, steamid) {
+  const snap = await getLibrarySnapshot(env, steamid).catch(() => null);
+  if (snap && Array.isArray(snap.games) && snap.games.length) {
+    const currency = String(snap.currency || 'USD');
+    const games = snap.games.map((s) => {
+      const minutes = Math.max(0, Number(s.playtimeMinutes || 0));
+      return {
+        appid: Number(s.appid), name: s.name || `App ${s.appid}`, iconUrl: s.iconUrl || null,
+        coverImage: s.coverImage || null, cardImage: s.cardImage || null, headerImage: s.headerImage || null, heroImage: s.heroImage || null,
+        genres: Array.isArray(s.genres) ? s.genres : [], categories: Array.isArray(s.categories) ? s.categories : [],
+        shortDescription: s.shortDescription || '', releaseDate: s.releaseDate || null,
+        isFree: !!s.isFree, isFamily: !!s.isFamily, hasStats: !!s.hasStats,
+        priceCents: s.priceCents == null ? null : Number(s.priceCents), priceCurrency: s.priceCurrency || currency,
+        priceInitialCents: s.priceInitialCents == null ? null : Number(s.priceInitialCents), discountPercent: Number(s.discountPercent || 0),
+        playtimeMinutes: minutes, playtime2WeeksMinutes: Math.max(0, Number(s.playtime2WeeksMinutes || 0)),
+        playtimeHours: round1(minutes / 60), lastPlayed: Number(s.lastPlayed || 0) || null,
+        summary: s.shortDescription || '',
+        reviewLabel: s.review?.label || null, reviewPct: s.review && s.review.pct != null ? Number(s.review.pct) : null,
+        reviewCount: s.review && s.review.total != null ? Number(s.review.total) : null,
+        reviewScore: s.review && s.review.score != null ? Number(s.review.score) : null,
+        fromSnapshot: true,
+      };
+    });
+    games.sort((a, b) => b.playtimeMinutes - a.playtimeMinutes || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
+    return { games, gameCount: games.length, snapshot: true, currency };
+  }
   const owned = await getOwned(env, steamid);
   if (!owned) return null;
   const art = await resolveArt(env, owned.games.map((g) => g.appid));
   const games = owned.games.map((g) => libGameFromOwned(g, art.get(g.appid)));
   games.sort((a, b) => b.playtimeMinutes - a.playtimeMinutes || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
   return { games, gameCount: owned.gameCount || games.length };
+}
+
+// ---------- Steam profile background (same extraction as the desktop profile.ts) ----------
+function cleanSteamBgUrl(raw) {
+  const s = String(raw || '').replace(/&amp;/g, '&').replace(/\\\//g, '/').trim().replace(/^['"]|['"]$/g, '');
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 600 ? s : null;
+}
+
+export function extractSteamProfileBackgroundInfo(html) {
+  const source = String(html || '');
+  const inlineUrls = [];
+  for (const m of source.matchAll(/background-image\s*:\s*url\(\s*(['"]?)([^)'"]+)\1\s*\)/gi)) inlineUrls.push(m[2]);
+  const pickStatic = () => {
+    for (const raw of inlineUrls) {
+      const u = cleanSteamBgUrl(raw);
+      if (u && /community_assets|community\.fastly|\/images\/items\/|steamuserimages/i.test(u)) return u;
+    }
+    for (const raw of inlineUrls) {
+      const u = cleanSteamBgUrl(raw);
+      if (u) return u;
+    }
+    const bgStyle = source.match(/<div[^>]*class="[^"]*\bhas_profile_background\b[^"]*"[^>]*style="([^"]+)"/i);
+    if (bgStyle) {
+      const m = bgStyle[1].match(/background-image\s*:\s*url\(\s*(['"]?)([^)'"]+)\1\s*\)/i);
+      if (m) { const u = cleanSteamBgUrl(m[2]); if (u) return u; }
+    }
+    return null;
+  };
+  const animIdx = source.search(/<div[^>]*class="[^"]*\bprofile_animated_background\b[^"]*"[^>]*>/i);
+  if (animIdx >= 0) {
+    const block = source.slice(animIdx, animIdx + 6000);
+    const videoMatch = block.match(/<video\b[^>]*>[\s\S]*?<\/video>/i);
+    if (videoMatch) {
+      const tag = videoMatch[0];
+      const posterMatch = tag.match(/\bposter="([^"]+)"/i);
+      const poster = posterMatch ? cleanSteamBgUrl(posterMatch[1]) : null;
+      const sources = [];
+      for (const m of tag.matchAll(/<source\b[^>]*\bsrc="([^"]+)"/gi)) sources.push(m[1]);
+      const direct = tag.match(/<video\b[^>]*\bsrc="([^"]+)"/i);
+      if (direct) sources.push(direct[1]);
+      const valid = sources.map((u) => cleanSteamBgUrl(u)).filter(Boolean);
+      const video = valid.find((u) => /\.webm(\?|#|$)/i.test(u)) || valid.find((u) => /\.mp4(\?|#|$)/i.test(u)) || valid[0] || null;
+      if (poster || video) return { url: poster || pickStatic(), video };
+    }
+  }
+  return { url: pickStatic(), video: null };
+}
+
+const STEAM_BG_TTL = 15 * 60;
+const STEAM_BG_KEEP = 30 * 86400;
+
+/** Public Steam profile background (image + optional animated video), cached in web_cache. */
+export async function getSteamBgInfo(env, steamid, opts = {}) {
+  const key = `steambg:v1:${steamid}`;
+  const cached = await cacheRead(env, key, true);
+  const age = cached ? nowSec() - Number(cached.fetchedAt || 0) : Infinity;
+  const cachedBg = { url: cached?.url || null, video: cached?.video || null };
+  if (cachedBg.url && !opts.force && age <= STEAM_BG_TTL) return cachedBg;
+  try {
+    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire-Web/0.2', 'accept-language': 'en-US,en;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (res.ok) {
+      const info = extractSteamProfileBackgroundInfo(await res.text());
+      if (info.url || info.video) await cacheWrite(env, key, { url: info.url || '', video: info.video || '', fetchedAt: nowSec() }, STEAM_BG_KEEP);
+      return info;
+    }
+  } catch { /* fall back to the cached/known cover */ }
+  return cachedBg;
+}
+
+function clampNum(v, min, max, fallback) {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+}
+
+/** Same cover composition as the desktop effectiveCover(): fresh Steam background + saved framing. */
+export function effectiveCover(saved, steamBg, steamVideo = null) {
+  const url = steamBg || (saved?.url ? String(saved.url) : null);
+  if (!url) return null;
+  const video = steamBg ? (steamVideo || null) : null;
+  if (saved?.url) {
+    return {
+      url, video,
+      zoom: Math.round(clampNum(saved.zoom, 1, 2.5, 1) * 1000) / 1000,
+      x: Math.round(clampNum(saved.x, -1, 1, 0) * 1000) / 1000,
+      y: Math.round(clampNum(saved.y, -1, 1, 0) * 1000) / 1000,
+      saved: true,
+    };
+  }
+  return { url, video, zoom: 1, x: 0, y: 0, saved: false };
 }
 
 // ---------- Steam OpenID 2.0 ----------
