@@ -40,7 +40,7 @@ import {
   getDemoNotifications, getDemoNotificationSummary, seenDemoNotifications,
   getDemoTradingCards, getDemoCatalogReviews, saveDemoCatalogReview, deleteDemoCatalogReview,
 } from './social.ts';
-import { getLocalSteamAccounts, getRunningGame, isLauncherHelperApp } from './localsteam.ts';
+import { getLocalSteamAccounts, getRunningGame, isLauncherHelperApp, isSuspiciousLastPlayed } from './localsteam.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { startSessionTracker, setActiveTrackerUser, tickSessionsNow, forgetSessionUser } from './sessions.ts';
 import {
@@ -439,12 +439,14 @@ function getLastPlayedGame(userId: number) {
   const pricing = getUserPricing(userId);
   const totalMin = getKpis(userId).totalMinutes || 1;
   const pm = progressMap(userId);
-  const r: any = get(
+  const candidates: any[] = all(
     `SELECT ug.appid, ug.playtime_forever, ug.rtime_last_played, ug.is_family, g.name, g.icon_url, g.cover_image, g.card_image, g.header_image, g.hero_image, g.genres
      FROM user_games ug JOIN games g ON g.appid = ug.appid
      WHERE ug.user_id = ? AND ug.rtime_last_played > 0
-     ORDER BY ug.rtime_last_played DESC LIMIT 1`, userId
+     ORDER BY ug.rtime_last_played DESC LIMIT 16`, userId
   );
+  // Skip timestamps that came from a download/update/first-run applet instead of a real play session.
+  const r: any = candidates.find((row) => !isSuspiciousLastPlayed(Number(row.appid), Number(row.rtime_last_played), Number(row.playtime_forever || 0)));
   if (!r) return null;
   return {
     appid: Number(r.appid), name: r.name, isFamily: !!r.is_family,

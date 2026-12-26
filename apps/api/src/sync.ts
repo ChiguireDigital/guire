@@ -2,7 +2,7 @@ import { db, get, all, run, tx, nowSec, todayInTz, dateInTz, effectiveTz, cacheG
 import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudLists, syncCloudSessions, hasCloudSync } from './cloud.ts';
 import { syncCloudSnapshots } from './snapshots.ts';
 import { recordCollectionTombstone, migrateLegacyOwnedCustomHours } from './collection.ts';
-import { getLocalSteamContext } from './localsteam.ts';
+import { getLocalSteamContext, getSteamInstallState, isSuspiciousLastPlayed, markBusyRun } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
 import { ensurePrices, getUserPricing } from './prices.ts';
@@ -195,14 +195,24 @@ function mergeLocalPlaytime(
   user: any,
   owned: any[],
   prevInfo: { hadRows: boolean; prevTotal: number },
-  local: Map<number, LocalAppPlaytime> | null
+  local: Map<number, LocalAppPlaytime> | null,
+  sessionLast: Map<number, number> | null = null
 ): LocalPlaytimeMerge {
   const apiTotal = owned.reduce((s, g) => s + Math.max(0, Math.trunc(Number(g.playtime_forever || 0))), 0);
   let localTotal = 0;
   let localUsed = 0;
+  // Steam's localconfig LastPlayed is the freshest "last played" (the Web API rtime_last_played
+  // lags behind for days on some games, so it cannot be the only source). Downloads/updates bump
+  // both too, so applyLastPlayedGuards() drops timestamps that belong to install activity.
+  const useLocalLast = true;
   const games = owned.map((g) => {
     const loc = local?.get(Number(g.appid));
-    if (!loc) return g;
+    const sessLast = Number(sessionLast?.get(Number(g.appid)) || 0);
+    if (!loc) {
+      if (!sessLast) return g;
+      const apiLastOnly = Math.max(0, Math.trunc(Number(g.rtime_last_played || 0)));
+      return { ...g, rtime_last_played: Math.max(apiLastOnly, sessLast) };
+    }
     localTotal += loc.minutes;
     const apiMinutes = Math.max(0, Math.trunc(Number(g.playtime_forever || 0)));
     const apiLast = Math.max(0, Math.trunc(Number(g.rtime_last_played || 0)));
@@ -211,7 +221,7 @@ function mergeLocalPlaytime(
       ...g,
       playtime_forever: Math.max(apiMinutes, loc.minutes),
       playtime_2weeks: Math.max(Math.max(0, Math.trunc(Number(g.playtime_2weeks || 0))), loc.twoWeeks),
-      rtime_last_played: Math.max(apiLast, loc.lastPlayed),
+      rtime_last_played: useLocalLast ? Math.max(apiLast, loc.lastPlayed, sessLast) : Math.max(apiLast, sessLast),
     };
   });
   const effectiveTotal = games.reduce((s, g) => s + Math.max(0, Math.trunc(Number(g.playtime_forever || 0))), 0);
@@ -284,24 +294,60 @@ async function getFamilyLibrary(selfSteamId: string, family: LocalFamilyGroup | 
   return { games: [...byApp.values()], complete };
 }
 
-function buildFamilyGames(familyGames: any[], ownedIds: Set<number>, local: Map<number, LocalAppPlaytime> | null): any[] {
+function buildFamilyGames(familyGames: any[], ownedIds: Set<number>, local: Map<number, LocalAppPlaytime> | null, sessionLast: Map<number, number> | null = null): any[] {
   const out: any[] = [];
   for (const g of familyGames) {
     const appid = Number(g.appid);
     if (!Number.isInteger(appid) || appid <= 0 || ownedIds.has(appid)) continue;
     const loc = local?.get(appid);
+    const sessLast = Number(sessionLast?.get(appid) || 0);
     out.push({
       appid,
       name: String(g.name || `App ${appid}`),
       img_icon_url: g.img_icon_url || null,
       playtime_forever: loc?.minutes || 0,
       playtime_2weeks: loc?.twoWeeks || 0,
-      rtime_last_played: loc?.lastPlayed || 0,
+      rtime_last_played: Math.max(Number(loc?.lastPlayed || 0), sessLast),
       has_community_visible_stats: !!g.has_community_visible_stats,
       is_family: true,
     });
   }
   return out;
+}
+
+/** Last real (≥ 90 s) session end tracked by Güire per app; brief flickers are ignored. */
+function trackedSessionLastPlayed(userId: number): Map<number, number> {
+  const out = new Map<number, number>();
+  try {
+    const rows = all(
+      `SELECT appid, MAX(COALESCE(ended_at, started_at + COALESCE(minutes, 1) * 60)) AS last
+       FROM desktop_sessions
+       WHERE user_id = ? AND appid > 0 AND (ended_at IS NULL OR ended_at - started_at >= 90)
+       GROUP BY appid`,
+      userId
+    ) as any[];
+    for (const r of rows) {
+      const appid = Number(r.appid);
+      const last = Number(r.last || 0);
+      if (appid > 0 && last > 0) out.set(appid, last);
+    }
+  } catch { /* no sessions table yet */ }
+  return out;
+}
+
+/** Heals download/install noise: downloads, updates and first-run applets do not count as "last played". */
+function applyLastPlayedGuards(games: any[]): void {
+  const install = getSteamInstallState();
+  for (const g of games) {
+    const appid = Number(g.appid);
+    const info = install.get(appid) || null;
+    // Remember the whole window in which Steam had this app downloading/updating (so timestamps it
+    // stamped during that time stay ignored even after the download finishes).
+    if (info && !info.idle) markBusyRun(appid);
+    const rt = Number(g.rtime_last_played || 0);
+    if (!rt) continue;
+    if (isSuspiciousLastPlayed(appid, rt, Number(g.playtime_forever || 0))) g.rtime_last_played = 0;
+  }
 }
 
 type BuiltLibrary = {
@@ -319,10 +365,13 @@ async function buildLibrary(
   opts: { freshFamily?: boolean } = {}
 ): Promise<BuiltLibrary> {
   const ctx = getLocalSteamContext(String(user.steamid64));
-  const merge = mergeLocalPlaytime(user, ownedRaw, prevInfo, ctx.playtime);
+  const sessionLast = trackedSessionLastPlayed(Number(user.id));
+  const merge = mergeLocalPlaytime(user, ownedRaw, prevInfo, ctx.playtime, sessionLast);
   const ownedIds = new Set<number>(merge.games.map((g: any) => Number(g.appid)));
   const family = await getFamilyLibrary(String(user.steamid64), ctx.family, !!opts.freshFamily);
-  const familyGames = buildFamilyGames(family.games, ownedIds, ctx.playtime);
+  const familyGames = buildFamilyGames(family.games, ownedIds, ctx.playtime, sessionLast);
+  applyLastPlayedGuards(merge.games);
+  applyLastPlayedGuards(familyGames);
   return {
     merge,
     games: [...merge.games.map((g: any) => ({ ...g, is_family: false })), ...familyGames],
@@ -832,7 +881,7 @@ async function runSync(userId: number) {
            playtime_mac = excluded.playtime_mac,
            playtime_linux = excluded.playtime_linux,
            playtime_deck = excluded.playtime_deck,
-           rtime_last_played = MAX(COALESCE(user_games.rtime_last_played, 0), COALESCE(excluded.rtime_last_played, 0)),
+           rtime_last_played = excluded.rtime_last_played,
            has_stats = excluded.has_stats,
            is_free = excluded.is_free,
            is_family = excluded.is_family`,
@@ -1028,7 +1077,7 @@ export async function lightSync(userId: number): Promise<boolean> {
              playtime_mac = excluded.playtime_mac,
              playtime_linux = excluded.playtime_linux,
              playtime_deck = excluded.playtime_deck,
-             rtime_last_played = MAX(COALESCE(user_games.rtime_last_played, 0), COALESCE(excluded.rtime_last_played, 0)),
+             rtime_last_played = excluded.rtime_last_played,
              has_stats = excluded.has_stats,
              is_free = excluded.is_free,
              is_family = excluded.is_family`,

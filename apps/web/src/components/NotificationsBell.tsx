@@ -8,6 +8,7 @@ import { useI18n } from '../i18n';
 import { fmtInt, timeAgo } from '../format';
 import { Avatar, Empty } from './Bits';
 import { Sheet, useIsMobile } from './MobileUI';
+import { isWebApp } from '../version';
 
 const PAGE_SIZE = 30;
 
@@ -49,7 +50,7 @@ export default function NotificationsBell() {
       finally { inFlight = false; }
     }
     void poll();
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void poll(); }, 30000);
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void poll(); }, isWebApp() ? 60000 : 30000);
     const onFocus = () => { if (document.visibilityState === 'visible') void poll(); };
     const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
     const onRefresh = () => { void poll(); };

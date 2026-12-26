@@ -12,6 +12,7 @@ import {
   getGameAchievements, getAchievementCatalog, getPlayerAchievements, getAchSummary, getAchSummaryCached,
   completionFor, getFriends, getFriendIds, getLibrary, getPrefs, effectiveTz, tzToday, tzDate, tzYear,
   UI_LANGS, libGameFromOwned, fallbackArt, APP_VERSION, savePrefs, getSteamBgInfo, effectiveCover,
+  hotRead, hotWrite, hotDelete, hotInvalidate, edgeGetJson, edgeSetJson,
 } from './web-core.js';
 import {
   DataError, mapCollectionRow, listCollectionRows, listCollectionEntries, getCollectionRow, getCollectionEntry,
@@ -95,33 +96,32 @@ function daysBetweenInclusive(a, b) {
 // =====================================================================
 export async function nowPlaying(env, steamid) {
   const now = nowSec();
-  try {
-    const pres = await env.DB.prepare('SELECT appid, game_name, started_at, updated_at, active FROM presence WHERE steamid = ?').bind(steamid).first();
-    if (pres && Number(pres.active) === 1 && Number(pres.updated_at) >= now - 300 && Number(pres.appid) > 0) {
-      return { appid: Number(pres.appid), name: String(pres.game_name || `App ${pres.appid}`), startedAt: Number(pres.started_at || now) };
-    }
-  } catch { /* ignore */ }
-  try {
-    const act = await env.DB.prepare(
+  // Presence + open session in parallel (one D1 round trip instead of two sequential lookups).
+  const [pres, act] = await Promise.all([
+    env.DB.prepare('SELECT appid, game_name, started_at, updated_at, active FROM presence WHERE steamid = ?').bind(steamid).first().catch(() => null),
+    env.DB.prepare(
       'SELECT appid, game_name, started_at, updated_at FROM recent_sessions WHERE steamid = ? AND ended_at = 0 AND started_at >= ? ORDER BY started_at DESC LIMIT 1'
-    ).bind(steamid, now - 18 * 3600).first();
-    if (act && Number(act.appid) > 0 && Number(act.updated_at || act.started_at) >= now - 420) {
-      return { appid: Number(act.appid), name: String(act.game_name || `App ${act.appid}`), startedAt: Number(act.started_at || now) };
-    }
-  } catch { /* ignore */ }
+    ).bind(steamid, now - 18 * 3600).first().catch(() => null),
+  ]);
+  if (pres && Number(pres.active) === 1 && Number(pres.updated_at) >= now - 300 && Number(pres.appid) > 0) {
+    return { appid: Number(pres.appid), name: String(pres.game_name || `App ${pres.appid}`), startedAt: Number(pres.started_at || now) };
+  }
+  if (act && Number(act.appid) > 0 && Number(act.updated_at || act.started_at) >= now - 420) {
+    return { appid: Number(act.appid), name: String(act.game_name || `App ${act.appid}`), startedAt: Number(act.started_at || now) };
+  }
   return null;
 }
 
 async function buildRecentSessions(env, steamid, lib, now) {
   const lmap = libMapOf(lib);
-  let rows = [];
-  try {
-    const res = await env.DB.prepare(
+  // Recent sessions and now-playing are independent: run both D1 lookups at the same time.
+  const [res, np] = await Promise.all([
+    env.DB.prepare(
       'SELECT appid, started_at, ended_at, minutes, game_name FROM recent_sessions WHERE steamid = ? AND (ended_at = 0 OR minutes >= 5) ORDER BY started_at DESC LIMIT 12'
-    ).bind(steamid).all();
-    rows = res.results || [];
-  } catch { rows = []; }
-  const np = await nowPlaying(env, steamid);
+    ).bind(steamid).all().catch(() => ({ results: [] })),
+    nowPlaying(env, steamid).catch(() => null),
+  ]);
+  const rows = res.results || [];
   const extraIds = rows.map((r) => Number(r.appid)).filter((id) => { const g = lmap.get(id); return id > 0 && (!g || !g.coverImage); });
   if (np && !(lmap.get(np.appid) && lmap.get(np.appid).coverImage)) extraIds.push(np.appid);
   const extraArt = extraIds.length ? await resolveArt(env, [...new Set(extraIds)]).catch(() => new Map()) : new Map();
@@ -172,12 +172,35 @@ async function buildRecentSessions(env, steamid, lib, now) {
   return out.slice(0, 8);
 }
 
-async function getLiveCloud(env, request, lib) {
+/** Cloud /social/live (friends' sessions + challenge unread) cached briefly: Home and the Shell poll it often. */
+async function socialLiveCached(env, request, steamid, ttlSec = 12) {
+  const key = `slive:v1:${steamid}`;
+  const memTtl = Math.min(ttlSec, 6);
+  const hit = await hotRead(env, key, memTtl);
+  if (hit && hit.at && Date.now() - Number(hit.at) < ttlSec * 1000) return hit.data;
   const r = await cloudJson(env, request, '/social/live', { timeoutMs: 8000 }).catch(() => null);
-  const unread = r?.ok && r.data?.unread ? r.data.unread : { incoming: 0, replies: 0, total: 0 };
-  const fs = r?.ok && r.data?.friendsSessions ? r.data.friendsSessions : { active: [], recent: [] };
+  const d = r && r.ok && r.data
+    ? {
+      friendsSessions: r.data.friendsSessions || { active: [], recent: [] },
+      unread: r.data.unread || { incoming: 0, replies: 0, total: 0 },
+    }
+    : (hit?.data || null);
+  if (d) await hotWrite(env, key, { at: Date.now(), data: d }, ttlSec, memTtl, false);
+  return d;
+}
+
+/** Drops the cached cloud live snapshot (after marking challenges seen, etc.). */
+export async function invalidateSocialLive(steamid) {
+  await hotInvalidate(`slive:v1:${steamid}`);
+}
+
+async function getLiveCloud(env, request, steamid, lib) {
+  const live = await socialLiveCached(env, request, steamid, 12).catch(() => null);
+  const unread = live?.unread || { incoming: 0, replies: 0, total: 0 };
+  const fs = live?.friendsSessions || { active: [], recent: [] };
   const activeRows = Array.isArray(fs.active) ? fs.active : [];
-  const recentRows = (Array.isArray(fs.recent) ? fs.recent : []).filter((s) => Number(s?.minutes || 0) >= 5);
+  // Home shows at most 5 recent friend sessions: send a few instead of the whole list (saves ~30 KB per payload).
+  const recentRows = (Array.isArray(fs.recent) ? fs.recent : []).filter((s) => Number(s?.minutes || 0) >= 5).slice(0, 6);
   const lmap = libMapOf(lib);
   const appids = [...new Set([...activeRows, ...recentRows].map((s) => Number(s.appid)).filter((id) => id > 0))];
   const artMap = appids.length ? await resolveArt(env, appids).catch(() => new Map()) : new Map();
@@ -512,7 +535,9 @@ async function handleDashboard(env, request, steamid) {
   // Home reloads the dashboard every 30 s (and on focus): a short shared cache keeps it cheap while
   // live sessions/friends keep updating through /api/live every 4 s.
   const dashKey = `dash:v2:${steamid}`;
-  const cachedDash = await cacheRead(env, dashKey);
+  // Hot cache: isolate memory (20 s) -> colo Cache API (45 s) -> D1 (45 s). Repeat polls and
+  // re-opens no longer rebuild the dashboard (or touch D1) on every request.
+  const cachedDash = await hotRead(env, dashKey, 20);
   if (cachedDash && cachedDash.kpis) return json(cachedDash);
   const [profile, lib, prefs, createdRow] = await Promise.all([
     getProfileLoose(env, steamid),
@@ -527,7 +552,7 @@ async function handleDashboard(env, request, steamid) {
     getAchSummary(env, steamid, lib).catch(() => ({ apps: {} })),
     loadPlayEvents(env, steamid),
     buildRecentSessions(env, steamid, lib, nowSec()),
-    getLiveCloud(env, request, lib),
+    getLiveCloud(env, request, steamid, lib),
     env.DB.prepare(
       "SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra FROM collection_entries WHERE steamid = ? AND deleted = 0"
     ).bind(steamid).first().catch(() => null),
@@ -578,17 +603,21 @@ async function handleDashboard(env, request, steamid) {
     friendSessions: live.friendSessions,
     year: tzYear(nowSec(), tz), trackedSince: createdTs, syncing: false,
   };
-  await cacheWrite(env, dashKey, payload, 15);
+  await hotWrite(env, dashKey, payload, 45, 20);
   return json(payload);
 }
 
 async function handleLive(env, request, steamid) {
   const now = nowSec();
-  // Polled every 4 s by Home: use the cached owned list (no full-library art pass) and only resolve
+  // Home polls this every few seconds: a small memory/edge cache coalesces rapid polls and open tabs.
+  const liveKey = `live:v2:${steamid}`;
+  const cachedLive = await hotRead(env, liveKey, 3);
+  if (cachedLive && cachedLive.now && now - Number(cachedLive.now) <= 4) return json(cachedLive);
+  // Polled every few seconds: use the cached owned list (no full-library art pass) and only resolve
   // art for the handful of games that actually appear in the recent sessions / friend sessions.
   // Recent sessions and the cloud live snapshot (friends + unread) run in parallel.
   const ownedPromise = getOwned(env, steamid).catch(() => null);
-  const cloudPromise = getLiveCloud(env, request, null);
+  const livePromise = getLiveCloud(env, request, steamid, null);
   const owned = await ownedPromise;
   const lightLib = {
     games: (owned?.games || []).map((g) => ({
@@ -598,14 +627,18 @@ async function handleLive(env, request, steamid) {
       iconUrl: g.iconHash ? `https://media.steampowered.com/steamcommunity/public/images/apps/${g.appid}/${g.iconHash}.jpg` : null,
     })),
   };
-  const recentSessions = await buildRecentSessions(env, steamid, lightLib, now);
-  const live = await cloudPromise;
-  return json({
+  const [recentSessions, live] = await Promise.all([
+    buildRecentSessions(env, steamid, lightLib, now),
+    livePromise,
+  ]);
+  const payload = {
     recentSessions,
     friendSessions: live.friendSessions,
     challengeSummary: { linked: true, unread: live.unread },
     now,
-  });
+  };
+  await hotWrite(env, liveKey, payload, 4, 3, false);
+  return json(payload);
 }
 
 async function handleAchievements(env, request, steamid) {
@@ -838,16 +871,18 @@ async function friendCommon(env, steamid, friendId, lib) {
   // The viewer's library must be known before computing common games; without it we return an
   // empty result WITHOUT caching (a previous version cached this empty result for 6 h, making
   // every friend show "Sin juegos en común").
-  const key = `fcommon:v2:${steamid}:${friendId}`;
-  if (!lib || !Array.isArray(lib.games) || !lib.games.length) return { private: true, count: null, hours: null, games: [] };
+  const key = `fcommon:v3:${steamid}:${friendId}`;
+  if (!lib || !Array.isArray(lib.games) || !lib.games.length) return { private: true, count: null, hours: null, friendHours: null, games: [] };
   const hit = await cacheRead(env, key);
   if (hit && hit.games) return hit;
   const fOwned = await getOwned(env, friendId).catch(() => null);
   if (!fOwned || !fOwned.games.length) {
-    const val = { private: true, count: null, hours: null, games: [] };
+    const val = { private: true, count: null, hours: null, friendHours: null, games: [] };
     await cacheWrite(env, key, val, 900);
     return val;
   }
+  // Total Steam hours of the friend's own library (shown as their repertoire on the profile).
+  const friendMinutes = fOwned.games.reduce((s, g) => s + Math.max(0, Number(g.playtimeMinutes || 0)), 0);
   const fmap = new Map(fOwned.games.map((g) => [Number(g.appid), g]));
   const lmap = libMapOf(lib);
   const common = [];
@@ -867,7 +902,7 @@ async function friendCommon(env, steamid, friendId, lib) {
   }
   common.sort((a, b) => b.overlap - a.overlap || b.total - a.total || a.name.localeCompare(b.name));
   const val = {
-    private: false, count: common.length, hours: round1(minutesOverlap / 60),
+    private: false, count: common.length, hours: round1(minutesOverlap / 60), friendHours: round1(friendMinutes / 60),
     games: common.slice(0, 3).map(({ overlap, total, ...g }) => g),
   };
   await cacheWrite(env, key, val, 6 * 3600);
@@ -877,12 +912,16 @@ async function friendCommon(env, steamid, friendId, lib) {
 async function handleOwnProfile(env, request, steamid, url) {
   const limit = cleanInt(url.searchParams.get('limit') || 20, 1, 50, 20);
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999, 9999999999);
-  const [profile, lib, cloudRes, favState, goals] = await Promise.all([
+  const [profile, lib, cloudRes, favState, goals, extraRow] = await Promise.all([
     getProfileLoose(env, steamid),
     getLibrary(env, steamid).catch(() => null),
     cloudJson(env, request, `/social/profile/${steamid}?limit=${limit}&before=${before}`).catch(() => null),
     loadFavorites(env, steamid).catch(() => ({ items: [], favoriteKey: null, updatedAt: 0 })),
     listGoals(env, steamid, tzToday('UTC')).catch(() => []),
+    env.DB.prepare(
+      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra
+       FROM collection_entries WHERE steamid = ? AND deleted = 0`
+    ).bind(steamid).first().catch(() => null),
   ]);
   const summary = await getAchSummary(env, steamid, lib || { games: [] }).catch(() => ({ apps: {} }));
   const cloud = cloudRes?.ok && cloudRes.data ? cloudRes.data : null;
@@ -890,6 +929,9 @@ async function handleOwnProfile(env, request, steamid, url) {
   const colCount = await env.DB.prepare('SELECT COUNT(*) AS c FROM collection_entries WHERE steamid = ? AND deleted = 0').bind(steamid).first().then((r) => Number(r?.c || 0)).catch(() => 0);
   const activeGoal = goals.find((g) => g.status === 'active' || g.status === 'upcoming') || goals[0] || null;
   const totalMinutes = (lib?.games || []).reduce((s, g) => s + Number(g.playtimeMinutes || 0), 0);
+  // Repertoire = Steam hours + extra hours from the personal collection (same total as Home).
+  const extraHours = Math.max(0, Number(extraRow?.extra || 0));
+  const repertoireMinutes = totalMinutes + Math.round(extraHours * 60);
   const unlocked = Object.values(summary.apps || {}).reduce((s, a) => s + Number(a.earned || 0), 0);
   const favorites = cloud?.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : favState;
   const paging = !!url.searchParams.get('before');
@@ -943,6 +985,7 @@ async function handleOwnProfile(env, request, steamid, url) {
     nextBefore: cloud?.nextBefore ?? null,
     library: {
       games: lib?.games.length || 0, minutes: totalMinutes, hours: round1(totalMinutes / 60),
+      repertoireMinutes, repertoireHours: round1(repertoireMinutes / 60), repertoireExtraHours: round1(extraHours),
       achievements: unlocked, collectionCount: colCount,
       activeGoal: activeGoal ? { title: activeGoal.title, targetCount: activeGoal.targetCount } : null,
       topGames: (lib?.games || []).slice(0, 3).map((g) => ({
@@ -988,7 +1031,9 @@ async function handleFriendProfile(env, request, steamid, friendId, url) {
     reviewStats: cloud?.stats || { count: 0, average: 0 },
     hasMore: !!cloud?.hasMore,
     nextBefore: cloud?.nextBefore ?? null,
-    common: commonData.private ? { private: true, count: null, hours: null, games: [] } : { private: false, count: commonData.count, hours: commonData.hours, games: commonData.games },
+    common: commonData.private
+      ? { private: true, count: null, hours: null, friendHours: null, games: [] }
+      : { private: false, count: commonData.count, hours: commonData.hours, friendHours: commonData.friendHours ?? null, games: commonData.games },
   });
 }
 
@@ -1589,8 +1634,13 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   // ---- notifications ----
   if (path === '/api/notifications' && method === 'GET') return handleNotifications(env, request, steamid, url);
   if (path === '/api/notifications/summary' && method === 'GET') {
-    const r = await cloudJson(env, request, '/social/notifications?summary=1').catch(() => null);
-    const unread = r?.ok ? Math.max(0, Math.trunc(Number(r.data?.unread || 0))) : 0;
+    const nKey = `nsum:v1:${steamid}`;
+    let unread = await hotRead(env, nKey, 25);
+    if (typeof unread !== 'number') {
+      const r = await cloudJson(env, request, '/social/notifications?summary=1').catch(() => null);
+      unread = r?.ok ? Math.max(0, Math.trunc(Number(r.data?.unread || 0))) : 0;
+      if (r?.ok) await hotWrite(env, nKey, unread, 30, 25, false);
+    }
     return json({ ok: true, linked: true, unread });
   }
   if (path === '/api/notifications/seen' && method === 'POST') {
@@ -1600,6 +1650,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!all && !ids.length) return apiError('Invalid input', 400, 'invalid_input');
     const r = await cloudJson(env, request, '/social/notifications/seen', { method: 'POST', body: all ? { all: true } : { ids } });
     if (!r.ok) return cloudFail(r, 'Could not update notifications');
+    await hotInvalidate(`nsum:v1:${steamid}`);
     return json({ ok: true, unread: Math.max(0, Math.trunc(Number(r.data?.unread || 0))) });
   }
 
@@ -1607,14 +1658,16 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   if (path === '/api/challenges' && method === 'GET') return handleChallenges(env, request, steamid, url, 'GET');
   if (path === '/api/challenges' && method === 'POST') return handleChallenges(env, request, steamid, url, 'POST');
   if (path === '/api/challenges/summary' && method === 'GET') {
-    const r = await cloudJson(env, request, '/social/challenges?summary=1').catch(() => null);
-    const unread = r?.ok && r.data?.unread ? r.data.unread : { incoming: 0, replies: 0, total: 0 };
+    // Shared with /api/live (same briefly cached cloud live call) instead of a second cloud round trip.
+    const live = await socialLiveCached(env, request, steamid, 12).catch(() => null);
+    const unread = live?.unread || { incoming: 0, replies: 0, total: 0 };
     return json({ linked: true, unread: { incoming: Number(unread.incoming || 0), replies: Number(unread.replies || 0), total: Number(unread.total || 0) } });
   }
   if (path === '/api/challenges/seen' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const r = await cloudJson(env, request, '/social/challenges/seen', { method: 'POST', body: body || {} });
     if (!r.ok) return cloudFail(r, 'Could not update challenges');
+    await Promise.all([invalidateSocialLive(steamid), hotInvalidate(`live:v2:${steamid}`)]);
     return json({ ok: true });
   }
   {

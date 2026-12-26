@@ -976,6 +976,7 @@ const de: Record<string, string> = {
   'profile.commonUnavailable': 'Private oder nicht verfügbare Bibliothek',
   'profile.kpiCommonHours': 'Gemeinsame Stunden',
   'profile.kpiCommonHoursSub': 'Von beiden gespielt',
+  'profile.friendRepertoire': 'Steam-Repertoire',
   'profile.kpiLibrary': 'Bibliothek',
   'profile.kpiLibraryOwnSub': '{n} Erfolge freigeschaltet',
   'profile.kpiHours': 'Gespielte Stunden',

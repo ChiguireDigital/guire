@@ -525,7 +525,7 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
   const cover = effectiveCover(cloud.cover, steamBg, steamBgInfo.video);
   const cloudFavorites = cloud.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : null;
   const favorites = cloudFavorites ? (applyCloudFavorites(userId, cloudFavorites) || loadLocalFavorites(userId)) : loadLocalFavorites(userId);
-  const [reviews, lib, topRows, goal] = await Promise.all([
+  const [reviews, lib, topRows, goal, extraRow] = await Promise.all([
     enrichReviews(cloud.reviews, userId, steamid),
     Promise.resolve(get('SELECT COUNT(*) AS c, COALESCE(SUM(playtime_forever), 0) AS m FROM user_games WHERE user_id = ?', userId) as any),
     Promise.resolve(all(
@@ -534,11 +534,19 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
        WHERE ug.user_id = ? ORDER BY ug.playtime_forever DESC LIMIT 3`, userId
     ) as any[]),
     Promise.resolve(get('SELECT title, target_count, start_date, end_date FROM goals WHERE user_id = ? ORDER BY id DESC LIMIT 1', userId) as any),
+    Promise.resolve(get(
+      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra
+       FROM collection_entries WHERE user_id = ?`, userId
+    ) as any),
   ]);
   const ach: any = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId);
   const col: any = get('SELECT COUNT(*) AS c FROM collection_entries WHERE user_id = ?', userId);
   const fr: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', userId);
   const minutes = Number(lib?.m || 0);
+  // Repertoire = Steam hours + extra hours from the personal collection (external games + custom extra
+  // hours), the same total the Home page shows as "Repertorio total".
+  const extraHours = Math.max(0, Number(extraRow?.extra || 0));
+  const repertoireMinutes = minutes + Math.round(extraHours * 60);
   const cloudProfile = cloud.profile || {};
   return {
     ok: true,
@@ -562,6 +570,9 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
       games: Number(lib?.c || 0),
       minutes,
       hours: Math.round((minutes / 60) * 10) / 10,
+      repertoireMinutes,
+      repertoireHours: Math.round((repertoireMinutes / 60) * 10) / 10,
+      repertoireExtraHours: Math.round(extraHours * 10) / 10,
       achievements: Number(ach?.c || 0),
       collectionCount: Number(col?.c || 0),
       activeGoal: goal?.title ? { title: String(goal.title), targetCount: Number(goal.target_count || 0) } : null,
@@ -580,20 +591,23 @@ type FriendCommon = {
   private: boolean;
   count: number | null;
   hours: number | null;
+  /** Total Steam hours in the friend's own library (public profile); null when private. */
+  friendHours?: number | null;
   games: Array<{ appid: number; name: string; coverImage: string; headerImage: string; yourHours: number; friendHours: number }>;
   fetchedAt: number;
 };
 
 async function loadFriendCommon(userId: number, friendSteamid: string): Promise<FriendCommon> {
-  const key = `friendcommon:v1:${userId}:${friendSteamid}`;
+  const key = `friendcommon:v2:${userId}:${friendSteamid}`;
   const cached = cacheGet(key, 6 * 3600) as FriendCommon | null;
   if (cached && (!cached.private || nowSec() - Number(cached.fetchedAt || 0) < 900)) return cached;
   const friendGames = await getOwnedGames(friendSteamid, true).catch(() => null);
   if (!friendGames) {
-    const val: FriendCommon = { private: true, count: null, hours: null, games: [], fetchedAt: nowSec() };
+    const val: FriendCommon = { private: true, count: null, hours: null, friendHours: null, games: [], fetchedAt: nowSec() };
     cacheSet(key, val);
     return val;
   }
+  const friendMinutes = friendGames.reduce((sum, g: any) => sum + Math.max(0, Number(g.playtime_forever || 0)), 0);
   const mine = all(
     `SELECT ug.appid, ug.playtime_forever, g.name, g.cover_image, g.header_image
      FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?`, userId
@@ -626,6 +640,7 @@ async function loadFriendCommon(userId: number, friendSteamid: string): Promise<
     private: false,
     count: common.length,
     hours: Math.round((minutesOverlap / 60) * 10) / 10,
+    friendHours: Math.round((friendMinutes / 60) * 10) / 10,
     games: common.slice(0, 3).map(({ overlap, total, ...g }) => g),
     fetchedAt: nowSec(),
   };
@@ -681,7 +696,9 @@ export async function getFriendProfileData(user: any, friendSteamid: string, opt
     reviewStats: cloud.stats || { count: 0, average: 0 },
     hasMore: !!cloud.hasMore,
     nextBefore: cloud.nextBefore ?? null,
-    common: common.private ? { private: true, count: null, hours: null, games: [] } : { private: false, count: common.count, hours: common.hours, games: common.games },
+    common: common.private
+      ? { private: true, count: null, hours: null, friendHours: null, games: [] }
+      : { private: false, count: common.count, hours: common.hours, friendHours: common.friendHours ?? null, games: common.games },
   };
 }
 

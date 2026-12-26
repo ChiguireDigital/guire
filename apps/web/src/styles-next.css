@@ -368,3 +368,7 @@
   .friends-ledger .fr-ledger-compare { grid-column: 3; grid-row: 3; justify-self: start; margin-top: 5px; height: 28px; padding: 0 9px; font-size: 11px; }
   .friends-ledger .fr-ledger-name { white-space: normal; }
 }
+
+/* Profile KPIs: total repertoire line (Steam + extra collection hours), same look as Home */
+.prof-kpi .prof-kpi-rep { margin-top: 6px; font-size: 10px; gap: 2px 5px; line-height: 1.45; }
+.prof-kpi .prof-kpi-rep b { font-size: 11px; }

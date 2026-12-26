@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { DATA_DIR } from './env.ts';
+import { cacheGet, cacheSet } from './db.ts';
 
 function regQuery(args: string[]): string | null {
   try {
@@ -274,6 +275,7 @@ export function getRunningGame(): { appid: number; name: string } | null {
     if (m) {
       const appid = Number(m[1]);
       if (!Number.isFinite(appid) || appid <= 0) return null;
+      if (isSteamAppBusy(appid)) return null; // downloading/updating: Steam can report it as RunningAppID
       return { appid, name: getGameName(appid) || `App ${appid}` };
     }
   } catch { /* fall back to Apps\<id>\Running scan */ }
@@ -290,7 +292,7 @@ export function getRunningGame(): { appid: number; name: string } | null {
         if (am) {
           const appid = Number(am[1]);
           const name = appid > 0 ? getGameName(appid) : null;
-          if (appid > 0 && name) return { appid, name };
+          if (appid > 0 && name && !isSteamAppBusy(appid)) return { appid, name };
         }
       }
     }
@@ -342,11 +344,28 @@ export type SteamInstalledGame = {
   name: string;
   installDir: string;
   lastPlayed: number;
+  stateFlags: number;
+  bytesDownloaded: number;
+  bytesToDownload: number;
+  lastUpdated: number;
+  /** Fully installed and idle: not downloading, updating, paused, queued or being verified. */
+  idle: boolean;
 };
 
+/** appmanifest StateFlags bits that mean Steam is busy with the app (update/download/uninstall/backup). */
+const STEAM_BUSY_FLAGS = 2 | 8 | 16 | 32 | 128 | 256 | 512 | 1024 | 2048 | 4096;
+
+export function steamManifestIdle(stateFlags: number, bytesDownloaded: number, bytesToDownload: number): boolean {
+  if ((stateFlags & 4) === 0) return false; // not fully installed
+  if ((stateFlags & STEAM_BUSY_FLAGS) !== 0) return false;
+  if (bytesToDownload > 0 && bytesDownloaded < bytesToDownload) return false;
+  return true;
+}
+
 /**
- * Installed Steam games from every library's appmanifest files. Used only for low-frequency
- * maintenance (repairing historical sessions recorded under a launcher helper like EALink).
+ * Installed Steam games from every library's appmanifest files. Used for low-frequency
+ * maintenance (repairing historical sessions recorded under a launcher helper like EALink) and to
+ * tell real play sessions apart from Steam's download/update/install activity.
  */
 export function getInstalledSteamGames(): SteamInstalledGame[] {
   const out: SteamInstalledGame[] = [];
@@ -378,11 +397,84 @@ export function getInstalledSteamGames(): SteamInstalledGame[] {
         const installDir = (txt.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '';
         const lastPlayed = Number((txt.match(/"LastPlayed"\s+"(\d+)"/) || [])[1] || 0) || 0;
         if (!name || !installDir) continue;
-        out.push({ appid, name, installDir: installDir.trim(), lastPlayed });
+        const stateFlags = Number((txt.match(/"StateFlags"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        const bytesDownloaded = Number((txt.match(/"BytesDownloaded"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        const bytesToDownload = Number((txt.match(/"BytesToDownload"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        const lastUpdated = Number((txt.match(/"LastUpdated"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        out.push({
+          appid, name, installDir: installDir.trim(), lastPlayed,
+          stateFlags, bytesDownloaded, bytesToDownload, lastUpdated,
+          idle: steamManifestIdle(stateFlags, bytesDownloaded, bytesToDownload),
+        });
       }
     }
   } catch (e) {
     console.warn('[localsteam] could not scan installed Steam games', e);
   }
   return out;
+}
+
+let installStateCache: { at: number; map: Map<number, SteamInstalledGame> } | null = null;
+
+/** Installed-state per appid (cached 3 s: read by the 2.5 s session tracker and syncs). */
+export function getSteamInstallState(): Map<number, SteamInstalledGame> {
+  if (installStateCache && Date.now() - installStateCache.at < 3000) return installStateCache.map;
+  const map = new Map<number, SteamInstalledGame>();
+  for (const g of getInstalledSteamGames()) {
+    const prev = map.get(g.appid);
+    // Duplicated manifests across libraries: a busy copy wins (never treat a download as idle).
+    if (!prev || (!g.idle && prev.idle)) map.set(g.appid, g);
+  }
+  installStateCache = { at: Date.now(), map };
+  return map;
+}
+
+/** True when Steam is downloading, updating, verifying or paused on this app right now. */
+export function isSteamAppBusy(appid: number): boolean {
+  const info = getSteamInstallState().get(Number(appid));
+  return !!info && !info.idle;
+}
+
+/**
+ * Remembers the period in which Steam reported an app as "running" while its manifest was busy
+ * (downloading / updating / paused). Keeps the first and last observation so timestamps stamped by
+ * Steam during that window can be ignored even after the download finishes.
+ */
+export function markBusyRun(appid: number, atSec = Math.floor(Date.now() / 1000)): void {
+  const id = Number(appid);
+  if (!Number.isInteger(id) || id <= 0) return;
+  try {
+    const prev = cacheGet(`busyRun:v1:${id}`, 14 * 86400);
+    const first = Number(prev?.at || 0);
+    const last = Number(prev?.last || first || 0);
+    if (!first || atSec - first > 14 * 86400) { cacheSet(`busyRun:v1:${id}`, { at: atSec, last: atSec }); return; }
+    if (atSec - last > 300) cacheSet(`busyRun:v1:${id}`, { at: first, last: atSec });
+  } catch { /* best effort */ }
+}
+
+/**
+ * True when a last-played timestamp looks like Steam download/install/update noise instead of a
+ * real play session. Steam bumps LastPlayed/rtime_last_played while downloading, updating or
+ * running first-time setup applets, which used to show unopened games as "Último jugado".
+ * Real plays are timestamped from localconfig/Steam API, so everything else is accepted.
+ */
+export function isSuspiciousLastPlayed(appid: number, rtime: number, playtimeMinutes: number): boolean {
+  const rt = Number(rtime || 0);
+  if (!rt) return false;
+  const id = Number(appid);
+  const info = getSteamInstallState().get(id) || null;
+  // Downloading / updating / paused right now: any timestamp came from the install activity.
+  if (info && !info.idle) return true;
+  try {
+    const busy = cacheGet(`busyRun:v1:${id}`, 14 * 86400);
+    const first = Number(busy?.at || 0);
+    const last = Number(busy?.last || first || 0);
+    // Timestamp stamped by Steam at some point during the observed busy (download/update) window.
+    if (first && rt >= first - 600 && rt <= last + 900) return true;
+  } catch { /* ignore */ }
+  // First-run / bonus-content applets that Steam "plays" for a minute right after installing.
+  if (info && info.lastUpdated > 0 && rt >= info.lastUpdated - 10 && rt <= info.lastUpdated + 900 && Number(playtimeMinutes || 0) <= 3) {
+    return true;
+  }
+  return false;
 }

@@ -32,9 +32,31 @@ initPwaInstall();
 
 // The service worker makes Güire installable and keeps the last app shell for offline launches.
 // Only production builds register it (Vite dev server has no /sw.js).
+// Updates: navigation is network-first (a reopen online always gets the new index.html + chunks) and
+// updateViaCache:'none' + reg.update() on foreground make a new /sw.js activate without any button.
 if (import.meta.env.PROD && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
-    navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => { /* PWA is an enhancement, never a blocker */ });
+    navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' }).then((reg) => {
+      const askPrecache = () => {
+        // serviceWorker.ready resolves even when the worker was still installing at page load.
+        navigator.serviceWorker.ready.then((ready) => {
+          const sw = ready.active || navigator.serviceWorker.controller;
+          if (!sw) return;
+          try { sw.postMessage({ type: 'GUIRA_PRECACHE' }); } catch { /* noop */ }
+        }).catch(() => {});
+      };
+      const later = () => { if (navigator.onLine) askPrecache(); };
+      // Precache only after the page is loaded and idle: the first screen is never slowed down by it.
+      const w = window as any;
+      if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(later, { timeout: 6000 });
+      else w.setTimeout(later, 3500);
+      // Reopening the installed app from the background checks for a new version right away.
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState !== 'visible') return;
+        reg.update().catch(() => {});
+        if (navigator.onLine) askPrecache();
+      });
+    }).catch(() => { /* PWA is an enhancement, never a blocker */ });
   });
 }
 

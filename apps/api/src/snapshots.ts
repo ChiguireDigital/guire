@@ -3,6 +3,7 @@ import { CLOUD_URL } from './env.ts';
 import { all, get, run, cacheGet, cacheSet } from './db.ts';
 import { getCloudSync } from './cloud.ts';
 import { pricingOfUser } from './prices.ts';
+import { isSuspiciousLastPlayed } from './localsteam.ts';
 
 /**
  * Desktop → Güire Cloud snapshots for 1:1 parity with Güire Web.
@@ -109,7 +110,10 @@ export function buildLibrarySnapshot(userId: number): { games: LibrarySnapshotGa
     discountPercent: Number(r.pricing_discount_percent || 0),
     playtimeMinutes: Number(r.playtime_forever || 0),
     playtime2WeeksMinutes: Number(r.playtime_2weeks || 0),
-    lastPlayed: Number(r.rtime_last_played || 0) || null,
+    // Downloads/updates bump Steam's LastPlayed without opening the game; never expose those as "last played".
+    lastPlayed: Number(r.rtime_last_played || 0) > 0 && !isSuspiciousLastPlayed(Number(r.appid), Number(r.rtime_last_played || 0), Number(r.playtime_forever || 0))
+      ? Number(r.rtime_last_played)
+      : null,
     review: reviews.get(Number(r.appid)) || null,
   }));
   return { games, currency };

@@ -1,6 +1,6 @@
 /* Güire Web service worker: offline app shell + immutable asset cache.
  * Live API calls (/api/*) and cross-origin requests are never intercepted or cached. */
-const VERSION = 'guire-web-v1';
+const VERSION = 'guire-web-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const PRECACHE = [
@@ -51,9 +51,16 @@ self.addEventListener('activate', (event) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key)));
     await self.clients.claim();
-    // Background precache after the worker is already controlling the page; never blocks a launch.
-    await precacheAssets();
   })());
+});
+
+// Background precache on demand: the page asks for it once it is loaded and idle, so the first
+// visit's data requests never compete with ~1.6 MB of asset downloads (repeat visits skip cached files).
+self.addEventListener('message', (event) => {
+  const data = event.data || {};
+  if (data && data.type === 'GUIRA_PRECACHE') {
+    event.waitUntil(precacheAssets());
+  }
 });
 
 async function networkFirstNavigation(request) {

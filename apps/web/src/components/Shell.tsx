@@ -15,7 +15,7 @@ import { useIsMobile } from './MobileUI';
 import { MobileTabBar, MobileMoreSheet, MobileSearchOverlay } from './MobileNav';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { api } from '../api';
-import { APP_VERSION, RELEASES_URL } from '../version';
+import { APP_VERSION, RELEASES_URL, isWebApp } from '../version';
 import { openExternal } from '../external';
 import { hasOpenModal } from './Modal';
 
@@ -145,8 +145,8 @@ export default function Shell() {
     // Home's live snapshot already carries the unread counts; reuse it for instant badges/toast.
     const onLiveData = (e: Event) => applyUnread((e as CustomEvent).detail, true, false);
     poll(true);
-    // Backed by the shared live cache on the server; 30 s is enough and keeps cloud requests low.
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 30000);
+    // Backed by the shared live cache on the server; 60 s on web/phone (30 s desktop) is plenty.
+    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, isWebApp() ? 60000 : 30000);
     const onRefresh = () => { void poll(false); };
     const onWake = () => { if (document.visibilityState === 'visible') void poll(true); };
     window.addEventListener('guire:challenges-data', onLiveData);
@@ -181,7 +181,10 @@ export default function Shell() {
 
   // Watches whether Steam has a game running and tells the pages (the Home focus card switches to
   // "Jugando ahora" while playing and back to "Último jugado" when the game closes). No top-bar chip.
+  // Desktop-only: in the browser there is no local Steam, and Home already gets the live active
+  // session from /api/live (this poll only wasted a request every 4 s on every web page).
   useEffect(() => {
+    if (isWebApp()) return;
     let alive = true;
     let lastKey = '';
     let inFlight = false;

@@ -253,6 +253,8 @@ export default function MyProfile() {
       </Link>
     </>
   );
+  const repHours = Number(lib.repertoireHours ?? 0);
+  const repExtra = Number(lib.repertoireExtraHours ?? 0);
   const kpis = [
     { key: 'reviews', k: t('profile.kpiReviews'), value: fmtInt(stats.count), sub: t('profile.kpiReviewsOwnSub') },
     {
@@ -268,7 +270,20 @@ export default function MyProfile() {
     {
       key: 'hours', k: t('profile.kpiHours'),
       value: fmtPlaytime(lib.hours),
-      sub: t('profile.kpiHoursOwnSub', { n: fmtInt(lib.minutes) }),
+      sub: (
+        <>
+          {t('profile.kpiHoursOwnSub', { n: fmtInt(lib.minutes) })}
+          {repHours > 0 && (
+            <span className="hero-repertoire prof-kpi-rep" title={t('home.repertoireInfo')}>
+              <span>{t('home.repertoireLabel')}</span>
+              <b>{fmtPlaytime(repHours)}</b>
+              {repExtra > 0 && (
+                <span className="hero-repertoire-sub">{t('home.repertoireBreakdown', { steam: fmtPlaytime(lib.hours), extra: fmtPlaytime(repExtra) })}</span>
+              )}
+            </span>
+          )}
+        </>
+      ),
     },
   ];
 

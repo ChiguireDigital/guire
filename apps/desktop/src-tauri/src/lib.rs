@@ -185,6 +185,24 @@ fn re_manifest_lastplayed() -> &'static Regex {
     R.get_or_init(|| Regex::new(r#""LastPlayed"\s+"(\d+)""#).unwrap())
 }
 
+#[cfg(windows)]
+fn re_manifest_state_flags() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""StateFlags"\s+"(\d+)""#).unwrap())
+}
+
+#[cfg(windows)]
+fn re_manifest_bytes_downloaded() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""BytesDownloaded"\s+"(\d+)""#).unwrap())
+}
+
+#[cfg(windows)]
+fn re_manifest_bytes_to_download() -> &'static Regex {
+    static R: OnceLock<Regex> = OnceLock::new();
+    R.get_or_init(|| Regex::new(r#""BytesToDownload"\s+"(\d+)""#).unwrap())
+}
+
 fn local_accounts() -> Vec<SteamAccount> {
     let mut out: Vec<SteamAccount> = Vec::new();
     let active_id = active_account_id();
@@ -268,6 +286,12 @@ fn running_game() -> Option<(u32, String)> {
                 }
             }
         }
+        // A game that Steam is downloading, updating or verifying is not being played: Steam briefly
+        // reports such apps as RunningAppID, which used to start ghost sessions and mark unopened
+        // games as "Último jugado".
+        if manifest_is_idle(appid) == Some(false) {
+            return None;
+        }
         let name = manifest_name.or_else(|| game_name(appid)).unwrap_or_else(|| format!("App {}", appid));
         return Some((appid, name));
     }
@@ -303,6 +327,51 @@ fn manifest_game_name(appid: u32) -> Option<String> {
         }
     }
     None
+}
+
+/// True when the app's appmanifest says it is fully installed and idle. Some(false) while Steam is
+/// downloading, updating, paused, queued, verifying or uninstalling it; None when no manifest exists.
+#[cfg(windows)]
+fn manifest_is_idle(appid: u32) -> Option<bool> {
+    let sp = steam_path()?;
+    let mut manifests = vec![sp
+        .join("steamapps")
+        .join(format!("appmanifest_{}.acf", appid))];
+    if let Ok(txt) = fs::read_to_string(sp.join("steamapps").join("libraryfolders.vdf")) {
+        for c in re_library_path().captures_iter(&txt) {
+            let p = c[1].replace("\\\\", "\\");
+            manifests.push(
+                PathBuf::from(p)
+                    .join("steamapps")
+                    .join(format!("appmanifest_{}.acf", appid)),
+            );
+        }
+    }
+    let mut found = false;
+    let re_flags = re_manifest_state_flags();
+    let re_done = re_manifest_bytes_downloaded();
+    let re_total = re_manifest_bytes_to_download();
+    let num = |re: &Regex, txt: &str| -> u64 {
+        re.captures(txt)
+            .and_then(|c| c[1].parse::<u64>().ok())
+            .unwrap_or(0)
+    };
+    for m in manifests {
+        let Ok(txt) = fs::read_to_string(&m) else { continue; };
+        found = true;
+        let flags = num(re_flags, &txt);
+        let downloaded = num(re_done, &txt);
+        let to_download = num(re_total, &txt);
+        // 4 = fully installed; 2/8/16/32/128/256/512/1024/2048/4096 = update/download/verify/uninstall flags.
+        let busy_flags: u64 = 2 | 8 | 16 | 32 | 128 | 256 | 512 | 1024 | 2048 | 4096;
+        let idle = (flags & 4) != 0
+            && (flags & busy_flags) == 0
+            && !(to_download > 0 && downloaded < to_download);
+        if !idle {
+            return Some(false);
+        }
+    }
+    if found { Some(true) } else { None }
 }
 
 fn game_name(appid: u32) -> Option<String> {

@@ -146,7 +146,10 @@ export default function HomePage() {
     try { dashAbort.current?.abort(); } catch { /* noop */ }
     const ctrl = new AbortController();
     dashAbort.current = ctrl;
-    api(fresh ? '/api/dashboard?fresh=1' : '/api/dashboard', { ...(fresh ? { fresh: true } : {}), signal: ctrl.signal }).then((d) => {
+    // The initial load has no abort signal so it shares the /api/dashboard request that AppProvider
+    // prefetched at boot (in-flight dedupe / 15 s cache). Fresh refreshes keep their own abort signal.
+    const req = fresh ? api('/api/dashboard?fresh=1', { fresh: true, signal: ctrl.signal }) : api('/api/dashboard');
+    req.then((d) => {
       if (ctrl.signal.aborted) return;
       setData(d); setErr(null);
       // Lightweight sync runs in the background: if it was active, refresh until it finishes.
@@ -256,7 +259,9 @@ export default function HomePage() {
       void pollLive();
     };
     pollLive();
-    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, 4000);
+    // Desktop: 4 s for a snappy "playing now" from the local engine. Web/phone: 9 s keeps friends'
+    // sessions fresh while cutting background requests (and mobile data/battery) by more than half.
+    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, isWebApp() ? 9000 : 4000);
     const onLiveWake = () => { if (document.visibilityState === 'visible') pollLive(); };
     document.addEventListener('visibilitychange', onLiveWake);
     window.addEventListener('focus', onLiveWake);

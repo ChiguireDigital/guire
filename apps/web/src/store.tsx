@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { api, clearApiCache, setUnauthorizedHandler } from './api';
+import { api, clearApiCache, prefetchApi, setUnauthorizedHandler } from './api';
 import { AlertCircle, Check, ExternalLink, X } from 'lucide-react';
 import { useI18n } from './i18n';
 import { openExternal, syncWidgetAuth } from './external';
@@ -21,9 +21,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<any[]>([]);
 
   const hadSessionRef = useRef(false);
-  const refreshMe = useCallback(async () => {
+  const refreshMe = useCallback(async (fresh = true) => {
     try {
-      const d = await api('/api/me', { fresh: true });
+      // First boot call passes fresh=false so it can reuse the /api/me request prefetched while the
+      // preferences were loading; explicit refreshes (fresh=true) always bypass the 15 s cache.
+      const d = await api('/api/me', fresh ? { fresh: true } : {});
       setMe(d);
       hadSessionRef.current = true;
       syncWidgetAuth(true);
@@ -40,7 +42,10 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshMe().finally(() => setLoading(false));
+    refreshMe(false).then((d) => {
+      // Landing on Home: start the dashboard right away so its compute overlaps the lazy Home chunk.
+      if (d && typeof window !== 'undefined' && window.location.pathname === '/') prefetchApi('/api/dashboard');
+    }).finally(() => setLoading(false));
   }, [refreshMe]);
 
   const toastTimers = useRef<Map<string, number>>(new Map());

@@ -16,7 +16,7 @@ import { handleAppApi, serializeUser, ageYears } from './web-api.js';
 
 async function handleHealth(env) {
   const access = await getAccess(env).catch(() => ({ mode: 'private', privateBeta: true }));
-  return json({ ok: true, name: 'Güire', version: '1.2.13-next.3', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
+  return json({ ok: true, name: 'Güire', version: '1.2.13-next.4', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
 }
 
 /** Desktop-compatible /api/me: 401 when signed out, full user payload when signed in. */
@@ -146,7 +146,7 @@ function embeddedAssetResponse(request, url) {
     headers: {
       'content-type': asset.t || 'application/octet-stream',
       'content-length': String(bytes.length),
-      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') ? 'no-cache' : (immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
+      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') || pathname === '/sw.js' || pathname === '/sw-assets.json' ? 'no-cache' : (immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
       ...SECURITY_HEADERS,
       'content-security-policy': EMBEDDED_CSP,
     },

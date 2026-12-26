@@ -2,7 +2,7 @@ import { all, get, run, nowSec } from './db.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { getCloudSync, kickCloudSessionsSync, pushCloudPresence } from './cloud.ts';
 import { noteClosedGame } from './sync.ts';
-import { getInstalledSteamGames, isLauncherHelperApp } from './localsteam.ts';
+import { getInstalledSteamGames, isLauncherHelperApp, isSteamAppBusy, markBusyRun } from './localsteam.ts';
 
 /**
  * Local play-session tracker. The desktop tray writes now-playing.json every 5 s; this poller
@@ -62,13 +62,19 @@ export function tickSessionsNow(): void {
 function tick() {
   try {
     const now = nowSec();
-    const game = getNowPlayingInfo();
+    let game = getNowPlayingInfo();
     if (!activeUserId) return;
     const userId = activeUserId;
     const open: any = get(
       'SELECT * FROM desktop_sessions WHERE user_id = ? AND ended_at IS NULL ORDER BY started_at DESC LIMIT 1',
       userId
     );
+    // A game that is downloading/updating (Steam briefly reports it as RunningAppID) is not being
+    // played: do not open a session, and remember the moment so its last-played timestamp can be ignored.
+    if (game && isSteamAppBusy(game.appid)) {
+      markBusyRun(game.appid, now);
+      game = null;
+    }
     if (!game) {
       if (open) {
         const closed = closeOpenSessions(userId, now);

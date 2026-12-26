@@ -45,6 +45,19 @@ export function clearApiCache(): void {
   cache.clear();
 }
 
+/**
+ * Starts a GET request in the background (and remembers it in the in-flight/cache maps) so the boot
+ * sequence can overlap independent requests (prefs + session + home dashboard) instead of chaining them.
+ */
+export function prefetchApi(path: string): void {
+  const cacheable = !NO_CACHE.some((re) => re.test(path));
+  if (cacheable) {
+    const hit = cache.get(path);
+    if (hit && Date.now() - hit.at < 15000) return;
+  }
+  void api(path).catch(() => { /* the real caller handles errors */ });
+}
+
 /** Invalidates only the cached GET paths that start with any of the given prefixes. */
 export function invalidateCache(prefixes: string[]): void {
   if (!prefixes.length) return;

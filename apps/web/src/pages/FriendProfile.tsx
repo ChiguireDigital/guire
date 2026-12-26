@@ -226,6 +226,7 @@ export default function FriendProfile() {
       </Link>
     </>
   );
+  const friendHours = Number(common?.friendHours ?? 0);
   const kpis = [
     { key: 'reviews', k: t('profile.kpiReviews'), value: fmtInt(stats.count), sub: t('profile.kpiReviewsSub') },
     {
@@ -241,7 +242,17 @@ export default function FriendProfile() {
     {
       key: 'hours', k: t('profile.kpiCommonHours'),
       value: hasCommon ? fmtPlaytime(common.hours) : '—',
-      sub: t('profile.kpiCommonHoursSub'),
+      sub: hasCommon ? (
+        <>
+          {t('profile.kpiCommonHoursSub')}
+          {friendHours > 0 && (
+            <span className="hero-repertoire prof-kpi-rep">
+              <span>{t('profile.friendRepertoire')}</span>
+              <b>{fmtPlaytime(friendHours)}</b>
+            </span>
+          )}
+        </>
+      ) : t('profile.commonUnavailable'),
     },
   ];
 

@@ -1,6 +1,6 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.1** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.3+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.2** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.4+ syncing snapshots).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
@@ -22,7 +22,7 @@ Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: wi
 - **PWA:** `apps/site/public/manifest.webmanifest`, `apps/site/public/sw.js`, `apps/site/public/icons/*`, `components/PwaInstall.tsx`. `apps/site/vite.config.ts` copies `apps/site/public` into `dist` and emits `sw-assets.json` (list of hashed chunks) that the service worker precaches in the background after activation. The service worker is registered only in production builds (`apps/site/src/main.tsx`); `/api/*` is never cached. The install button lives in the More sheet and Settings (`beforeinstallprompt`, or Share → Add to Home Screen steps on iPhone/iPad).
 - **Locale keys:** new `mobile.*` strings in all five locales.
 
-## Backend (`guire-web` v0.4.1)
+## Backend (`guire-web` v0.4.2)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 

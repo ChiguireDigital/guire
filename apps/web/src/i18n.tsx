@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { getSystemTimeZone, isValidTimeZone, setFormatLocale, setFormatTimeZone } from './format';
 import { LANGS, LOCALE_LOADERS, MESSAGES_EN } from './locales';
 import type { Lang } from './locales';
+import { prefetchApi } from './api';
 
 export { LANGS };
 export type { Lang };
@@ -101,6 +102,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let alive = true;
+    // The session check does not depend on translations: start /api/me in parallel with /api/prefs
+    // so the app boots one network round trip faster (AppProvider reuses this in-flight request).
+    prefetchApi('/api/me');
     (async () => {
       // Saved preference (default English for fresh installs; existing installs keep Spanish) wins over localStorage.
       const prefs = await fetchPrefs();

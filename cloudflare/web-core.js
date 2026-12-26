@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.4.1';
+export const WEB_VERSION = '0.4.2';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -182,12 +182,79 @@ export async function cacheWrite(env, key, value, ttlSec) {
   } catch { /* cache is best effort */ }
 }
 
-/** Reads a fresh cached value or fetches, caches and falls back to stale data on failure. */
+// ---------- in-isolate memory + edge cache (hot path; keeps repeated reads off D1) ----------
+const HOT_MEM = new Map();
+function hotMemGet(key) {
+  const e = HOT_MEM.get(key);
+  if (!e) return undefined;
+  if (Date.now() > e.exp) { HOT_MEM.delete(key); return undefined; }
+  return e.v;
+}
+function hotMemSet(key, value, ttlSec) {
+  if (HOT_MEM.size > 400) HOT_MEM.clear();
+  HOT_MEM.set(key, { v: value, exp: Date.now() + Math.max(1, Number(ttlSec) || 1) * 1000 });
+}
+/** Drops hot entries by exact key or prefix (call after mutations that change cached values). */
+export function hotDelete(prefix) {
+  for (const k of [...HOT_MEM.keys()]) if (k === prefix || k.startsWith(prefix)) HOT_MEM.delete(k);
+}
+function edgeStore() {
+  try { return typeof caches !== 'undefined' && caches.default ? caches.default : null; } catch { return null; }
+}
+export async function edgeGetJson(key) {
+  const store = edgeStore();
+  if (!store) return undefined;
+  try {
+    const res = await store.match(new Request('https://guire-cache.internal/' + key));
+    if (!res) return undefined;
+    return await res.json();
+  } catch { return undefined; }
+}
+export async function edgeSetJson(key, value, ttlSec) {
+  const store = edgeStore();
+  if (!store) return;
+  try {
+    await store.put(new Request('https://guire-cache.internal/' + key), new Response(JSON.stringify(value), {
+      headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `max-age=${Math.max(1, Math.round(ttlSec))}` },
+    }));
+  } catch { /* best effort */ }
+}
+/** Memory -> edge cache -> D1 cache read for hot payloads (dashboard, live, summaries). */
+export async function hotRead(env, key, memTtlSec) {
+  const mk = 'h:' + key;
+  const mem = hotMemGet(mk);
+  if (mem !== undefined) return mem;
+  const edge = await edgeGetJson(mk);
+  if (edge !== undefined) { hotMemSet(mk, edge, memTtlSec); return edge; }
+  const d1 = await cacheRead(env, key);
+  if (d1 !== undefined && d1 !== null) { hotMemSet(mk, d1, memTtlSec); return d1; }
+  return undefined;
+}
+/** Writes a hot payload to memory + edge cache (+ optional D1 web_cache). */
+export async function hotWrite(env, key, value, ttlSec, memTtlSec = ttlSec, d1 = true) {
+  hotMemSet('h:' + key, value, memTtlSec);
+  await edgeSetJson('h:' + key, value, ttlSec);
+  if (d1) await cacheWrite(env, key, value, ttlSec);
+}
+/** Deletes a hot payload from memory and the local edge cache (D1 copy expires by TTL). */
+export async function hotInvalidate(key) {
+  const mk = 'h:' + key;
+  HOT_MEM.delete(mk);
+  const store = edgeStore();
+  if (store) { try { await store.delete(new Request('https://guire-cache.internal/' + mk)); } catch { /* noop */ } }
+}
+
+/** Reads a fresh cached value or fetches, caches and falls back to stale data on failure.
+ *  A short in-isolate memory layer sits in front of D1 so hot Steam proxies do not pay a D1 read per request. */
 export async function cached(env, key, ttlSec, fetcher, staleOk = true) {
+  const mk = 'c:' + key;
+  const mem = hotMemGet(mk);
+  if (mem !== undefined) return { data: mem, cached: true, stale: false };
   const hit = await cacheRead(env, key);
-  if (hit !== undefined && hit !== null) return { data: hit, cached: true, stale: false };
+  if (hit !== undefined && hit !== null) { hotMemSet(mk, hit, ttlSec); return { data: hit, cached: true, stale: false }; }
   const fresh = await fetcher();
   if (fresh !== undefined && fresh !== null) {
+    hotMemSet(mk, fresh, ttlSec);
     await cacheWrite(env, key, fresh, ttlSec);
     return { data: fresh, cached: false, stale: false };
   }
@@ -199,7 +266,10 @@ export async function cached(env, key, ttlSec, fetcher, staleOk = true) {
 }
 
 // ---------- access control (private beta / public launch) ----------
+const ACCESS_MEM_MS = 30 * 1000;
+let accessMem = null;
 export async function getAccess(env) {
+  if (accessMem && Date.now() - accessMem.at < ACCESS_MEM_MS) return accessMem.value;
   let mode = 'private';
   let allowed = [];
   try {
@@ -210,7 +280,9 @@ export async function getAccess(env) {
       if (Array.isArray(parsed?.allowed)) allowed = parsed.allowed.map(String).filter(validSteamId);
     }
   } catch { /* defaults to private */ }
-  return { mode, allowed, privateBeta: mode !== 'public' };
+  const value = { mode, allowed, privateBeta: mode !== 'public' };
+  accessMem = { at: Date.now(), value };
+  return value;
 }
 
 export function accessAllows(access, steamid) {
@@ -234,14 +306,22 @@ export async function createSession(env, steamid) {
   return { token, expires };
 }
 
+const SESSION_MEM_MS = 30 * 1000;
+const SESSION_MEM = new Map();
 export async function sessionSteamId(request, env) {
   const cookies = parseCookies(request);
   const token = cookies[SESSION_COOKIE];
   if (!token || !token.startsWith('gws_')) return null;
   const hash = await sha256Hex(token);
+  const now = nowSec();
+  // Short in-isolate cache: every API call used to pay a D1 lookup for the same session hash.
+  const mem = SESSION_MEM.get(hash);
+  if (mem && mem.expires_at > now && Date.now() - mem.at < SESSION_MEM_MS) return mem.steamid;
   try {
     const row = await env.DB.prepare('SELECT steamid, expires_at FROM web_sessions WHERE token_hash = ?').bind(hash).first();
-    if (!row || Number(row.expires_at) <= nowSec() || !validSteamId(row.steamid)) return null;
+    if (!row || Number(row.expires_at) <= now || !validSteamId(row.steamid)) { SESSION_MEM.delete(hash); return null; }
+    if (SESSION_MEM.size > 600) SESSION_MEM.clear();
+    SESSION_MEM.set(hash, { steamid: String(row.steamid), expires_at: Number(row.expires_at), at: Date.now() });
     return String(row.steamid);
   } catch {
     return null;
@@ -286,13 +366,22 @@ export function defaultLanguage(request) {
   return 'en';
 }
 
+const PREFS_MEM_MS = 60 * 1000;
+const PREFS_MEM = new Map();
 export async function getPrefs(env, request, steamid) {
   const key = `web_prefs:${steamid || 'anon'}`;
-  let stored = {};
-  try {
-    const row = await env.DB.prepare('SELECT v FROM config WHERE k = ?').bind(key).first();
-    if (row?.v) stored = JSON.parse(row.v) || {};
-  } catch { /* defaults */ }
+  let stored = null;
+  const mem = PREFS_MEM.get(key);
+  if (mem && Date.now() - mem.at < PREFS_MEM_MS) stored = mem.value;
+  if (!stored) {
+    stored = {};
+    try {
+      const row = await env.DB.prepare('SELECT v FROM config WHERE k = ?').bind(key).first();
+      if (row?.v) stored = JSON.parse(row.v) || {};
+    } catch { /* defaults */ }
+    if (PREFS_MEM.size > 600) PREFS_MEM.clear();
+    PREFS_MEM.set(key, { at: Date.now(), value: stored });
+  }
   const reqTz = request?.cf?.timezone;
   const fallbackTz = validTimeZone(reqTz) ? reqTz : 'UTC';
   return {
@@ -315,6 +404,7 @@ export async function savePrefs(env, steamid, patch) {
   if (patch.timezone !== undefined) stored.timezone = patch.timezone || '';
   if (patch.widgetEnabled !== undefined) stored.widgetEnabled = !!patch.widgetEnabled;
   await env.DB.prepare('INSERT INTO config (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(key, JSON.stringify(stored)).run();
+  PREFS_MEM.set(key, { at: Date.now(), value: stored });
   return stored;
 }
 
@@ -1232,6 +1322,7 @@ export async function handleLogout(request, env, url) {
   const token = cookies[SESSION_COOKIE];
   if (token && token.startsWith('gws_')) {
     const hash = await sha256Hex(token);
+    SESSION_MEM.delete(hash);
     await env.DB.prepare('DELETE FROM web_sessions WHERE token_hash = ?').bind(hash).run().catch(() => {});
   }
   const clear = cookie(SESSION_COOKIE, '', { path: '/', maxAge: 0, sameSite: 'Lax', secure: isSecure(url) });
