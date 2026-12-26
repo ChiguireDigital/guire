@@ -756,7 +756,7 @@ const pt: Record<string, string> = {
   'catalog.igdbUnlinked': 'Vincule sua conta ao Güire Cloud para pesquisar no catálogo global (IGDB). Enquanto isso, você pode adicionar jogos do Steam.',
   'catalog.igdbUnavailable': 'O catálogo global (IGDB) não respondeu. Mostrando resultados do Steam.',
   'catalog.steamUnavailable': 'A loja do Steam não respondeu. Mostrando resultados do IGDB.',
-  'catalog.sourceCredits': 'Dados dos jogos: IGDB.com · Steam',
+  'catalog.igdbPowered': 'Os metadados dos jogos são fornecidos por IGDB.com',
   'catalog.add': 'Adicionar a Meus jogos',
   'catalog.addExternalCopy': 'Adicionar cópia externa',
   'catalog.openSteamDetail': 'Ver página na Steam',

@@ -769,6 +769,9 @@
   .ob-panel { padding: 18px 14px 16px; }
   .ob-title { font-size: 22px; }
   .ob-actions .btn { flex: 1 1 auto; height: 42px; }
+  /* Global footer sits inside the page's bottom clearance so it ends just above the fixed tab bar. */
+  .app-foot { margin-top: -70px; padding: 0 14px calc(70px + env(safe-area-inset-bottom, 0px)); font-size: 9.5px; letter-spacing: .04em; }
+  .app-foot-inner { padding-top: 10px; }
 }
 
 @media (max-width: 380px) {

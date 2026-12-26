@@ -6,6 +6,7 @@ import { errorText } from '../errors';
 import { useI18n } from '../i18n';
 import { fmtInt, localizeGenre } from '../format';
 import { Cover, Empty, Loader } from './Bits';
+import IgdbAttribution from './IgdbAttribution';
 import type { EntryInitial } from './EntryEditor';
 
 function findEntry(result: any, entries: any[]): any | null {
@@ -112,7 +113,10 @@ export default function CatalogPanel({ entries, lang, onEdit }: {
 
       <div className="catalog-meta">
         <span className="catalog-count">{countLabel}</span>
-        <span className="catalog-credits">{t('catalog.sourceCredits')}</span>
+        <span className="catalog-credits">
+          <IgdbAttribution />
+          <span aria-hidden="true"> · </span>Steam
+        </span>
       </div>
 
       {notes.map((n, i) => (

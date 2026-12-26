@@ -1,6 +1,6 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.3** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.5+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.4** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.6+ syncing snapshots).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
@@ -21,8 +21,9 @@ Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: wi
 - **Pages:** Home (2-col KPIs, snap carousel for Top games, segmented time ranges), My games (2-col grid, filter chips, sort bottom sheet, 2-col external catalog), Game/External detail (square “Cartel” hero card: poster art with tags and title overlaid, 3-column body `62px | 1fr | 58px` with cover, facts and 58 px completion ring, 2-line description, two square buttons in one row; adapts to 3–4 external actions and compacts to 11 px buttons at 360–389 px; sticky mobile tabs Resumen · Logros · Reseñas · Mapa, achievement chips, big map button), Friends ledger as a contact list, profiles (Top 5 snap carousel, touch cover editing), reviews feed (16:9 art), Challenges, Goals, Lists, Settings compact panels. All modals become bottom sheets through CSS.
 - **PWA:** `apps/site/public/manifest.webmanifest`, `apps/site/public/sw.js`, `apps/site/public/icons/*`, `components/PwaInstall.tsx`. `apps/site/vite.config.ts` copies `apps/site/public` into `dist` and emits `sw-assets.json` (list of hashed chunks) that the service worker precaches in the background after activation. The service worker is registered only in production builds (`apps/site/src/main.tsx`); `/api/*` is never cached. The install button lives in the More sheet and Settings (`beforeinstallprompt`, or Share → Add to Home Screen steps on iPhone/iPad).
 - **Locale keys:** new `mobile.*` strings in all five locales.
+- **IGDB attribution (Commercial Usage Addendum):** the shared `IgdbAttribution` component renders “Games metadata is powered by IGDB.com” linked to `https://www.igdb.com/` (localized in the 5 locales) in the global footer of every page (`Shell.tsx`) and in the external catalog meta (`CatalogPanel.tsx`); external detail keeps its `IGDB` tag + `View on IGDB` action and also shows the global footer. On phones the footer ends 12 px above the fixed tab bar.
 
-## Backend (`guire-web` v0.4.3)
+## Backend (`guire-web` v0.4.4)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 

@@ -11,6 +11,7 @@ import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
 import NotificationsBell from './NotificationsBell';
+import IgdbAttribution from './IgdbAttribution';
 import { useIsMobile } from './MobileUI';
 import { MobileTabBar, MobileMoreSheet, MobileSearchOverlay } from './MobileNav';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
@@ -367,6 +368,12 @@ export default function Shell() {
             </Suspense>
           </ErrorBoundary>
         </div>
+
+        <footer className="app-foot">
+          <div className="app-foot-inner">
+            <IgdbAttribution />
+          </div>
+        </footer>
       </main>
       {narrow && <MobileTabBar unreadChallenges={unreadChallenges} moreOpen={moreOpen} onMore={() => setMoreOpen(true)} />}
       {narrow && (
