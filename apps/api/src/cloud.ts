@@ -1132,6 +1132,10 @@ export function getCloudOstSagas(userId: number): Promise<CloudResult> {
   return socialRequest(userId, '/social/playground/ost/sagas', { timeoutMs: 10000 });
 }
 
+export function getCloudSagaGames(userId: number, sagaId: string): Promise<CloudResult> {
+  return socialRequest(userId, `/social/playground/sagas/${encodeURIComponent(sagaId)}/games`, { timeoutMs: 20000 });
+}
+
 export function saveCloudPlaygroundOst(userId: number, payload: Record<string, any>): Promise<CloudResult> {
   return socialRequest(userId, '/social/playground/ost', { method: 'POST', body: payload, timeoutMs: 15000 });
 }

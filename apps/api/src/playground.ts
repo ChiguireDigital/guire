@@ -5,7 +5,7 @@ import {
   saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
   getCloudPlaygroundRatings, saveCloudPlaygroundGotys, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
   shareCloudTierList, deleteCloudTierListShare, redeemCloudTierList,
-  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop, getCloudOstSagas,
+  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop, getCloudOstSagas, getCloudSagaGames,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
 
@@ -1095,6 +1095,29 @@ export async function getOstSagaCovers(userId: number): Promise<{ sagas: { id: s
     if (covers.length) sagas.push({ id, covers });
   }
   return { sagas };
+}
+
+/** Cached IGDB games for one pre-established saga (same pools as Guerra de OSTs), used by preset Tier Lists. */
+export async function getSagaGames(userId: number, rawSagaId: any): Promise<{ saga: { id: string }; games: PlaygroundGame[] }> {
+  const sagaId = String(rawSagaId ?? '');
+  if (!/^[a-z0-9_]{2,32}$/.test(sagaId)) throw new PlaygroundError('Invalid saga', 400, 'invalid_input');
+  if (!hasCloudSync(userId)) return { saga: { id: sagaId }, games: [] };
+  const r = await getCloudSagaGames(userId, sagaId).catch(() => null);
+  if (!r?.ok) {
+    if (r?.status === 404) throw new PlaygroundError('Unknown saga', 404, 'not_found');
+    throw new PlaygroundError('Could not load saga games', 502, 'saga_games_failed');
+  }
+  const rawGames = Array.isArray(r.data?.games) ? r.data.games : [];
+  const seen = new Set<string>();
+  const games: PlaygroundGame[] = [];
+  for (const raw of rawGames) {
+    const g = normalizeFavoriteItem(raw);
+    if (!g || seen.has(g.key)) continue;
+    seen.add(g.key);
+    games.push(g);
+    if (games.length >= 50) break;
+  }
+  return { saga: { id: sagaId }, games };
 }
 
 /** Creates or refreshes the unlisted share code for a tier list (pushes the latest local version first). */

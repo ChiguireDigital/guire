@@ -55,7 +55,7 @@ import { TransferError, buildCollectionCsv, buildExportJson, previewImport, appl
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
-  PlaygroundError, loadPlayground, saveGotyBallot, saveGotysBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, shareTierList, revokeTierListShare, redeemTierListShare, drawOstSongs, getOstSagaCovers, saveOstTournament, deleteOstTournament, createSuggestion, randomRepertoireGames,
+  PlaygroundError, loadPlayground, saveGotyBallot, saveGotysBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, shareTierList, revokeTierListShare, redeemTierListShare, drawOstSongs, getOstSagaCovers, getSagaGames, saveOstTournament, deleteOstTournament, createSuggestion, randomRepertoireGames,
   getPlaygroundScreenshots,
 } from './playground.ts';
 import {
@@ -2856,6 +2856,16 @@ app.get('/api/playground/ost/sagas', async (c) => {
   if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
   try {
     return c.json({ ok: true, ...(await getOstSagaCovers(Number(user.id))) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.get('/api/playground/sagas/:sagaId/games', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  try {
+    return c.json({ ok: true, ...(await getSagaGames(Number(user.id), c.req.param('sagaId'))) });
   } catch (e: any) {
     return playgroundErrorResponse(c, e);
   }

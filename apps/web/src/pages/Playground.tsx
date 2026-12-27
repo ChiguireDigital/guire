@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, ExternalLink, Gamepad2,
+  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, Download, ExternalLink, Gamepad2,
   GripVertical, Image as ImageIcon, KeyRound, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
   Plus, RotateCcw, Send, Share2, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
@@ -18,6 +18,7 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import Modal from '../components/Modal';
 import PlaygroundPicker, { toPlaygroundGame } from '../components/PlaygroundPicker';
 import type { PlaygroundGame } from '../components/PlaygroundPicker';
+import { downloadTierListImage } from '../tierlistImage';
 
 /* ------------------------------------------------------------------ */
 /* Types and helpers                                                   */
@@ -38,7 +39,7 @@ type TierList = {
   id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[];
   placements: Record<string, string>; order?: Record<string, string[]>; createdAt: number; updatedAt: number;
 };
-type TierDraft = TierList & { isNew?: boolean };
+type TierDraft = TierList & { isNew?: boolean; presetSaga?: string | null };
 type TierPhase = 'pick' | 'tiers' | 'board';
 type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top' | 'saga';
 type OstSaga = { id: string; name: string };
@@ -109,12 +110,79 @@ function ostModeLabel(filter: OstFilter | undefined, saga: string | null | undef
   if (f === 'saga') return ostSagaById(saga)?.name || t('playground.ost.filter.saga');
   return t(`playground.ost.filter.${f}`);
 }
+
+/** Random cover per saga: one of up to 6 IGDB covers from the cached saga pool, picked once per mount. */
+function useSagaCoverPicks(): Record<string, string> {
+  const [picks, setPicks] = useState<Record<string, string>>({});
+  useEffect(() => {
+    let alive = true;
+    api<any>('/api/playground/ost/sagas').then((res) => {
+      if (!alive) return;
+      const map: Record<string, string[]> = {};
+      for (const raw of (Array.isArray(res?.sagas) ? res.sagas : [])) {
+        const id = String(raw?.id || '');
+        if (!id || !Array.isArray(raw?.covers)) continue;
+        const urls = raw.covers.filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u)).slice(0, 6);
+        if (urls.length) map[id] = urls;
+      }
+      setPicks((prev) => {
+        const next = { ...prev };
+        for (const s of OST_SAGAS) {
+          const list = map[s.id];
+          if (!list || !list.length) continue;
+          if (!next[s.id] || !list.includes(next[s.id])) next[s.id] = list[Math.floor(Math.random() * list.length)];
+        }
+        return next;
+      });
+    }).catch(() => { /* fallback: initials plate */ });
+    return () => { alive = false; };
+  }, []);
+  return picks;
+}
+
+/** Shared "Collector's Vault" catalogue of the 30 pre-established sagas (OST battles and preset Tier Lists). */
+function SagaVault({ kicker, countLabel, title, goLabel, coverPick, onPick, loadingId }: {
+  kicker: string; countLabel: string; title: string; goLabel: string;
+  coverPick: Record<string, string>; onPick: (saga: OstSaga) => void; loadingId?: string | null;
+}) {
+  return (
+    <section className="pg-ost-sagas" aria-label={title}>
+      <div className="pg-ost-sagas-top">
+        <span><Swords size={12} aria-hidden="true" /> {kicker}</span>
+        <span>{countLabel}</span>
+      </div>
+      <div className="pg-ost-sagas-head">
+        <h3 className="pg-ost-sagas-title">{title}</h3>
+      </div>
+      <div className={`pg-ost-sagas-grid ${loadingId ? 'is-busy' : ''}`}>
+        {OST_SAGAS.map((s, i) => (
+          <button
+            key={s.id} type="button"
+            className={`pg-ost-saga ${loadingId === s.id ? 'is-loading' : ''}`}
+            style={{ '--i': i } as CSSProperties}
+            onClick={() => onPick(s)} title={s.name}
+            disabled={!!loadingId}
+            aria-busy={loadingId === s.id || undefined}
+          >
+            <Cover appid={0} name={s.name} coverUrl={coverPick[s.id] || null} className="pg-ost-saga-cover" />
+            <span className="pg-ost-saga-name">{s.name}</span>
+            <span className="pg-ost-saga-go" aria-hidden="true">
+              {loadingId === s.id ? <Loader2 size={10} className="spin" /> : null}
+              {goLabel} <ChevronRight size={10} />
+            </span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
 const MIN_YEAR = 1970;
 const OST_MAX_SAVED = 12;
 
 const TIER_MAX = 10;
 const TIER_MIN = 2;
 const TIER_MAX_GAMES = 500;
+const TIERLIST_MAX_SAVED = 40;
 const TIER_PALETTE = ['#C42B4C', '#D9822B', '#D9B36C', '#3F927E', '#5F6FA8', '#8D5FA8', '#B25B7C', '#6C7A89'];
 
 /** Ordered game keys per tier (also heals lists saved before custom in-tier ordering existed). */
@@ -1513,6 +1581,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   const [phase, setPhase] = useState<TierPhase>('pick');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [downloadingImage, setDownloadingImage] = useState(false);
   const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
@@ -1535,6 +1604,9 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   const [redeemCode, setRedeemCode] = useState('');
   const [redeemError, setRedeemError] = useState<string | null>(null);
   const [redeemBusy, setRedeemBusy] = useState(false);
+  const [sagaLoadingId, setSagaLoadingId] = useState<string | null>(null);
+  const [sagaNotice, setSagaNotice] = useState<string | null>(null);
+  const sagaCoverPick = useSagaCoverPicks();
   const draftRef = useRef<TierDraft | null>(null);
   const savedNameRef = useRef('');
   const pendingRef = useRef<TierDraft | null>(null);
@@ -1614,6 +1686,48 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setPickerOpen(false);
     setAddPickerOpen(false);
     setSavedState(null);
+    setSagaNotice(null);
+  }
+
+  /** Preset Tier List from a saga: loads the saga's cached IGDB games and jumps to the categories step. */
+  async function openSagaPreset(saga: OstSaga) {
+    if (sagaLoadingId) return;
+    if (tierlists.length >= TIERLIST_MAX_SAVED) {
+      setSagaNotice(t('playground.tierlists.sagasLimit', { max: String(TIERLIST_MAX_SAVED) }));
+      return;
+    }
+    setSagaLoadingId(saga.id);
+    setSagaNotice(null);
+    try {
+      const res = await api<any>(`/api/playground/sagas/${saga.id}/games`, { timeoutMs: 30000 });
+      const seen = new Set<string>();
+      const games: PlaygroundGame[] = [];
+      for (const raw of (Array.isArray(res?.games) ? res.games : [])) {
+        const g = toPlaygroundGame(raw);
+        if (!g || seen.has(g.key)) continue;
+        seen.add(g.key);
+        games.push(g);
+        if (games.length >= TIER_MAX_GAMES) break;
+      }
+      if (!aliveRef.current) return;
+      if (games.length < 2) { setSagaNotice(t('playground.tierlists.sagasLoadError')); return; }
+      const fresh: TierDraft = {
+        id: randomTierListId(), name: saga.name.slice(0, 60), tiers: defaultTiers(), games,
+        placements: {}, order: {}, createdAt: 0, updatedAt: 0, isNew: true, presetSaga: saga.id,
+      };
+      pendingRef.current = null;
+      savedNameRef.current = '';
+      setDraftBoth(fresh);
+      setPhase('tiers');
+      setSelectedKey(null);
+      setPickerOpen(false);
+      setAddPickerOpen(false);
+      setSavedState(null);
+    } catch (e: any) {
+      if (aliveRef.current) setSagaNotice(errorText(e, t, 'playground.tierlists.sagasLoadError'));
+    } finally {
+      if (aliveRef.current) setSagaLoadingId(null);
+    }
   }
 
   function openExisting(list: TierList) {
@@ -1628,6 +1742,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setPickerOpen(false);
     setAddPickerOpen(false);
     setSavedState(null);
+    setSagaNotice(null);
   }
 
   function closeDraft() {
@@ -1640,6 +1755,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setDragOver(null);
     setDropTarget(null); dropTargetRef.current = null;
     setPhase('pick');
+    setSagaNotice(null);
   }
 
   function applyDraftChange(next: TierDraft) {
@@ -1912,6 +2028,28 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     }
   }
 
+  async function downloadImage() {
+    const cur = draftRef.current;
+    if (!cur || downloadingImage) return;
+    setDownloadingImage(true);
+    try {
+      await downloadTierListImage({
+        name: cur.name.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List',
+        tiers: cur.tiers.map((tier, i) => ({
+          id: tier.id,
+          name: tier.name.trim() || t('playground.tierlists.newTierName', { n: String(i + 1) }),
+          color: tier.color,
+          games: tierGamesInOrder(cur, tier.id),
+        })),
+      });
+      if (aliveRef.current) toast(t('playground.tierlists.imageSaved'), 'ok', { id: 'pg-tier-image' });
+    } catch {
+      if (aliveRef.current) toast(t('playground.tierlists.imageError'), 'err', { id: 'pg-tier-image' });
+    } finally {
+      if (aliveRef.current) setDownloadingImage(false);
+    }
+  }
+
   const shareModals = (
     <>
       {shareTarget && (
@@ -2005,6 +2143,20 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             </button>
           </div>
         </section>
+
+        <SagaVault
+          kicker={t('playground.tierlists.sagasKicker')}
+          countLabel={tp('playground.tierlists.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}
+          title={t('playground.tierlists.sagasTitle')}
+          goLabel={t('playground.tierlists.sagasGo')}
+          coverPick={sagaCoverPick}
+          onPick={(s) => { void openSagaPreset(s); }}
+          loadingId={sagaLoadingId}
+        />
+
+        {sagaNotice && (
+          <div className="alert err" role="alert"><AlertCircle size={14} aria-hidden="true" /><span>{sagaNotice}</span></div>
+        )}
 
         {tierlists.length === 0 ? (
           <div className="panel pg-empty-panel">
@@ -2172,12 +2324,18 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           </div>
         ) : (
           <div className="pg-sub-heading">
-            <h2 className="pg-sub-title">{phase === 'pick' ? t('playground.tierlists.stepPickTitle') : t('playground.tierlists.stepTiersTitle')}</h2>
+            <h2 className="pg-sub-title">{draft.presetSaga && draft.isNew ? draft.name : phase === 'pick' ? t('playground.tierlists.stepPickTitle') : t('playground.tierlists.stepTiersTitle')}</h2>
           </div>
         )}
         {phase === 'board' && (
           <div className="pg-versus-head-actions">
             <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
+            <button
+              type="button" className="btn btn-ghost btn-sm pg-tier-download-btn"
+              onClick={() => { void downloadImage(); }} disabled={downloadingImage}
+            >
+              {downloadingImage ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <Download size={13} aria-hidden="true" />} {downloadingImage ? t('playground.tierlists.downloadingImage') : t('playground.tierlists.downloadImage')}
+            </button>
             <button
               type="button" className="btn btn-ghost btn-sm pg-tier-share-btn"
               onClick={() => { void shareCurrentDraft(); }} disabled={saving || draft.isNew}
@@ -2644,7 +2802,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OstTournament | null>(null);
   const [deleting, setDeleting] = useState(false);
-  const [sagaCoverPick, setSagaCoverPick] = useState<Record<string, string>>({});
+  const sagaCoverPick = useSagaCoverPicks();
 
   const active = activeId ? ost.find((o) => o.id === activeId) || null : null;
   const atOstLimit = ost.length >= OST_MAX_SAVED;
@@ -2676,31 +2834,6 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   useEffect(() => {
     setPlayingSide(null);
   }, [shownMatch?.id]);
-
-  // Random game cover per saga (one of the saga's cached IGDB games), picked once per visit.
-  useEffect(() => {
-    let alive = true;
-    api<any>('/api/playground/ost/sagas').then((res) => {
-      if (!alive) return;
-      const map: Record<string, string[]> = {};
-      for (const raw of (Array.isArray(res?.sagas) ? res.sagas : [])) {
-        const id = String(raw?.id || '');
-        if (!id || !Array.isArray(raw?.covers)) continue;
-        const urls = raw.covers.filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u)).slice(0, 6);
-        if (urls.length) map[id] = urls;
-      }
-      setSagaCoverPick((prev) => {
-        const next = { ...prev };
-        for (const s of OST_SAGAS) {
-          const list = map[s.id];
-          if (!list || !list.length) continue;
-          if (!next[s.id] || !list.includes(next[s.id])) next[s.id] = list[Math.floor(Math.random() * list.length)];
-        }
-        return next;
-      });
-    }).catch(() => { /* fallback: initials plate */ });
-    return () => { alive = false; };
-  }, []);
 
   function openNew(preset?: { filter?: OstFilter; games?: PlaygroundGame[]; size?: 16 | 32; saga?: OstSaga | null }) {
     setActiveId(null);
@@ -2899,28 +3032,14 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           </div>
         </section>
 
-        <section className="pg-ost-sagas" aria-label={t('playground.ost.sagasTitle')}>
-          <div className="pg-ost-sagas-top">
-            <span><Swords size={12} aria-hidden="true" /> {t('playground.ost.sagasKicker')}</span>
-            <span>{tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}</span>
-          </div>
-          <div className="pg-ost-sagas-head">
-            <h3 className="pg-ost-sagas-title">{t('playground.ost.sagasTitle')}</h3>
-          </div>
-          <div className="pg-ost-sagas-grid">
-            {OST_SAGAS.map((s, i) => (
-              <button
-                key={s.id} type="button" className="pg-ost-saga" style={{ '--i': i } as CSSProperties}
-                onClick={() => openSaga(s)} title={s.name}
-              >
-                <Cover appid={0} name={s.name} coverUrl={sagaCoverPick[s.id] || null} className="pg-ost-saga-cover" />
-                <span className="pg-ost-saga-lot">{String(i + 1).padStart(2, '0')}</span>
-                <span className="pg-ost-saga-name">{s.name}</span>
-                <span className="pg-ost-saga-go" aria-hidden="true">{t('playground.ost.sagasGo')} <ChevronRight size={10} /></span>
-              </button>
-            ))}
-          </div>
-        </section>
+        <SagaVault
+          kicker={t('playground.ost.sagasKicker')}
+          countLabel={tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}
+          title={t('playground.ost.sagasTitle')}
+          goLabel={t('playground.ost.sagasGo')}
+          coverPick={sagaCoverPick}
+          onPick={openSaga}
+        />
 
         {ost.length === 0 ? (
           <div className="panel pg-empty-panel">

@@ -1739,6 +1739,14 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!r.ok) return cloudFail(r, 'No se pudieron cargar las portadas de las sagas.');
     return json(r.data || { ok: true, sagas: [] });
   }
+  {
+    const sagaGamesMatch = /^\/api\/playground\/sagas\/([a-z0-9_]{2,32})\/games$/.exec(path);
+    if (sagaGamesMatch && method === 'GET') {
+      const r = await cloudJson(env, request, `/social/playground/sagas/${sagaGamesMatch[1]}/games`, { timeoutMs: 20000 });
+      if (!r.ok) return cloudFail(r, 'No se pudieron cargar los juegos de la saga.');
+      return json(r.data || { ok: true, games: [] });
+    }
+  }
   if (path === '/api/playground/ost/draw' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const filterParam = String(body?.filter || 'manual');
