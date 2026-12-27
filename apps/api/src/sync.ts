@@ -2,14 +2,14 @@ import { db, get, all, run, tx, nowSec, todayInTz, dateInTz, effectiveTz, cacheG
 import { syncCloudPlaytime, syncCloudCollection, syncCloudGoals, syncCloudLists, syncCloudSessions, hasCloudSync } from './cloud.ts';
 import { syncCloudSnapshots } from './snapshots.ts';
 import { recordCollectionTombstone, migrateLegacyOwnedCustomHours } from './collection.ts';
-import { getLocalSteamContext, getSteamInstallState, isSuspiciousLastPlayed, markBusyRun } from './localsteam.ts';
+import { getLocalSteamContext, getLocalOnlySteamApps, getSteamInstallState, isSuspiciousLastPlayed, markBusyRun } from './localsteam.ts';
 import type { LocalAppPlaytime, LocalFamilyGroup } from './localsteam.ts';
 import { ensureGameArt, queueGameArt } from './art.ts';
 import { ensurePrices, getUserPricing } from './prices.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
   getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails, getGameAchievements,
-  mapLimit, sleep,
+  getStoreItems, mapLimit, sleep,
 } from './steam.ts';
 import type { SteamGameAchievements } from './steam.ts';
 
@@ -350,6 +350,12 @@ function applyLastPlayedGuards(games: any[]): void {
   }
 }
 
+// Store-resolved names for local-only Steam apps (private/family-shared) absent from the games table.
+// Resolved names are persisted by the sync upsert; unknown/skipped ids are cached too, so the store
+// is not queried again on every light sync.
+const localOnlyStoreNames = new Map<number, { name: string | null; at: number }>();
+const LOCAL_ONLY_STORE_TTL = 12 * 60 * 60 * 1000;
+
 type BuiltLibrary = {
   merge: LocalPlaytimeMerge;
   games: any[];
@@ -369,7 +375,51 @@ async function buildLibrary(
   const merge = mergeLocalPlaytime(user, ownedRaw, prevInfo, ctx.playtime, sessionLast);
   const ownedIds = new Set<number>(merge.games.map((g: any) => Number(g.appid)));
   const family = await getFamilyLibrary(String(user.steamid64), ctx.family, !!opts.freshFamily);
-  const familyGames = buildFamilyGames(family.games, ownedIds, ctx.playtime, sessionLast);
+  // Steam's GetOwnedGames omits games marked private in Steam, and family members with private game
+  // details hide their shared games from the Web API. This account's local Steam data still knows
+  // recently cached and played apps, so merge those as shared entries (resolving names from known
+  // game rows or the Steam store) to keep them visible in Mis juegos.
+  const familyIds = new Set<number>(family.games.map((g: any) => Number(g.appid)));
+  const localOnly = getLocalOnlySteamApps(String(user.steamid64));
+  const extraIds = [...localOnly.keys()].filter((id) => !ownedIds.has(id) && !familyIds.has(id)).slice(0, 600);
+  let localShared: any[] = [];
+  if (extraIds.length) {
+    const names = new Map<number, string>();
+    for (const id of extraIds) { const nm = localOnly.get(id)?.name; if (nm) names.set(id, nm); }
+    for (let i = 0; i < extraIds.length; i += 200) {
+      const chunk = extraIds.slice(i, i + 200);
+      const rows = all(`SELECT appid, name FROM games WHERE appid IN (${chunk.map(() => '?').join(',')}) AND name NOT LIKE 'App %'`, ...chunk) as any[];
+      for (const r of rows) { const id = Number(r.appid); if (!names.has(id) && r.name) names.set(id, String(r.name)); }
+    }
+    const missing = extraIds.filter((id) => !names.has(id));
+    const nowMs = Date.now();
+    const toLookup: number[] = [];
+    for (const id of missing) {
+      const hit = localOnlyStoreNames.get(id);
+      if (hit && nowMs - hit.at < LOCAL_ONLY_STORE_TTL) {
+        if (hit.name) names.set(id, hit.name);
+        continue;
+      }
+      toLookup.push(id);
+    }
+    if (toLookup.length) {
+      const items = await getStoreItems(toLookup.slice(0, 200), { assets: false, basic: true, country: 'PE' }).catch(() => null);
+      if (items) {
+        for (const id of toLookup.slice(0, 200)) {
+          const item = items.get(id);
+          // Store type: 0/absent = game; skip demos (1), tools/software (6), betas (12)…
+          const kind = Number((item as any)?.type ?? 0);
+          const nm = item && (!kind) ? String((item as any)?.name || '').replace(/\s+/g, ' ').trim() : '';
+          if (nm) names.set(id, nm);
+          localOnlyStoreNames.set(id, { name: nm || null, at: nowMs });
+        }
+      }
+    }
+    localShared = extraIds.filter((id) => names.has(id)).map((id) => ({
+      appid: id, name: names.get(id), img_icon_url: null, has_community_visible_stats: false, is_family: true,
+    }));
+  }
+  const familyGames = buildFamilyGames([...family.games, ...localShared], ownedIds, ctx.playtime, sessionLast);
   applyLastPlayedGuards(merge.games);
   applyLastPlayedGuards(familyGames);
   return {

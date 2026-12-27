@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 13;
+const SCHEMA_VERSION = 14;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -661,6 +661,13 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     PRIMARY KEY (user_id, year)
   );
   CREATE TABLE IF NOT EXISTS playground_favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, year)
+  );
+  CREATE TABLE IF NOT EXISTS playground_gotys (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     year INTEGER NOT NULL,
     data TEXT NOT NULL DEFAULT '{}',

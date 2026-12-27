@@ -1080,6 +1080,10 @@ export function saveCloudPlaygroundGoty(userId: number, payload: Record<string, 
   return socialRequest(userId, '/social/playground/goty', { method: 'POST', body: payload, timeoutMs: 10000 });
 }
 
+export function saveCloudPlaygroundGotys(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/gotys', { method: 'POST', body: payload, timeoutMs: 10000 });
+}
+
 export function saveCloudPlaygroundFavorite(userId: number, payload: Record<string, any>): Promise<CloudResult> {
   return socialRequest(userId, '/social/playground/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
 }
@@ -1161,12 +1165,19 @@ export function deleteCloudChallenge(userId: number, challengeId: number): Promi
 }
 
 // ---------- Global catalog (IGDB via Worker proxy; credentials stay in the Worker) ----------
-export function searchCloudIgdb(userId: number, q: string, limit = 24): Promise<CloudResult> {
-  return socialRequest(userId, '/igdb/search', { method: 'POST', body: { q, limit }, timeoutMs: 12000 });
+export function searchCloudIgdb(userId: number, q: string, limit = 24, year?: number | null): Promise<CloudResult> {
+  const body: any = { q, limit };
+  if (year) body.year = Number(year);
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body, timeoutMs: 12000 });
 }
 
 export function getCloudIgdbGame(userId: number, id: number): Promise<CloudResult> {
   return socialRequest(userId, '/igdb/search', { method: 'POST', body: { id: Number(id) }, timeoutMs: 12000 });
+}
+
+/** Highest-rated IGDB games (for the "Mejores OSTs" Guerra de OSTs mode). */
+export function searchCloudIgdbTop(userId: number, limit = 40): Promise<CloudResult> {
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body: { top: true, limit }, timeoutMs: 15000 });
 }
 
 export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {

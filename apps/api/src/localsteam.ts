@@ -344,6 +344,7 @@ export type SteamInstalledGame = {
   name: string;
   installDir: string;
   lastPlayed: number;
+  lastOwner: string;
   stateFlags: number;
   bytesDownloaded: number;
   bytesToDownload: number;
@@ -360,6 +361,55 @@ export function steamManifestIdle(stateFlags: number, bytesDownloaded: number, b
   if ((stateFlags & STEAM_BUSY_FLAGS) !== 0) return false;
   if (bytesToDownload > 0 && bytesDownloaded < bytesToDownload) return false;
   return true;
+}
+
+/**
+ * Steam apps known to this account's local client that may be invisible to the public Web API:
+ * games marked private in Steam, or family-shared games from members with private game details.
+ * Uses account-specific sources only: localconfig playtime, recent librarycache entries (≤45 days)
+ * and installed manifests whose LastOwner is this account.
+ */
+export function getLocalOnlySteamApps(steamid64: string): Map<number, { appid: number; name: string | null }> {
+  const out = new Map<number, { appid: number; name: string | null }>();
+  try {
+    if (!/^\d{17}$/.test(steamid64)) return out;
+    const sp = getSteamPath();
+    if (!sp) return out;
+    const add = (id: number, name?: string | null) => {
+      if (!Number.isInteger(id) || id <= 0 || id >= 900000000) return;
+      const prev = out.get(id);
+      if (!prev) out.set(id, { appid: id, name: name || null });
+      else if (!prev.name && name) prev.name = name;
+    };
+    const ctx = getLocalSteamContext(steamid64);
+    if (ctx.playtime) for (const id of ctx.playtime.keys()) add(id, null);
+    // Installed manifests are PC-wide: only take the ones last owned/installed by this account.
+    // Skip Steam runtimes/tools that ship with the client (redistributables, Linux runtimes, Proton…).
+    const NON_GAME_APPIDS = new Set([228980, 1070560, 1391110, 1628350, 2180100, 1826330, 250820, 1493710]);
+    const NON_GAME_NAME_RE = /redistributables|steam linux runtime|steamvr|steamworks|proton |dedicated server|benchmark tool/i;
+    for (const g of getSteamInstallState().values()) {
+      if (g.lastOwner !== steamid64) continue;
+      if (NON_GAME_APPIDS.has(g.appid) || NON_GAME_NAME_RE.test(g.name)) continue;
+      add(g.appid, g.name);
+    }
+    const accountId = (BigInt(steamid64) - 76561197960265728n).toString();
+    const cacheDir = path.join(sp, 'userdata', accountId, 'config', 'librarycache');
+    try {
+      const now = Date.now();
+      for (const file of fs.readdirSync(cacheDir)) {
+        const m = /^(\d+)\.json$/.exec(file);
+        if (!m) continue;
+        try {
+          const st = fs.statSync(path.join(cacheDir, file));
+          if (now - st.mtimeMs > 45 * 86400 * 1000) continue;
+        } catch { continue; }
+        add(Number(m[1]), null);
+      }
+    } catch { /* no library cache */ }
+  } catch (e) {
+    console.warn('[localsteam] local library supplement failed', e);
+  }
+  return out;
 }
 
 /**
@@ -396,13 +446,14 @@ export function getInstalledSteamGames(): SteamInstalledGame[] {
         const name = (txt.match(/"name"\s+"([^"]+)"/) || [])[1] || '';
         const installDir = (txt.match(/"installdir"\s+"([^"]+)"/) || [])[1] || '';
         const lastPlayed = Number((txt.match(/"LastPlayed"\s+"(\d+)"/) || [])[1] || 0) || 0;
+        const lastOwner = (txt.match(/"LastOwner"\s+"(\d+)"/) || [])[1] || '';
         if (!name || !installDir) continue;
         const stateFlags = Number((txt.match(/"StateFlags"\s+"(\d+)"/) || [])[1] || 0) || 0;
         const bytesDownloaded = Number((txt.match(/"BytesDownloaded"\s+"(\d+)"/) || [])[1] || 0) || 0;
         const bytesToDownload = Number((txt.match(/"BytesToDownload"\s+"(\d+)"/) || [])[1] || 0) || 0;
         const lastUpdated = Number((txt.match(/"LastUpdated"\s+"(\d+)"/) || [])[1] || 0) || 0;
         out.push({
-          appid, name, installDir: installDir.trim(), lastPlayed,
+          appid, name, installDir: installDir.trim(), lastPlayed, lastOwner,
           stateFlags, bytesDownloaded, bytesToDownload, lastUpdated,
           idle: steamManifestIdle(stateFlags, bytesDownloaded, bytesToDownload),
         });

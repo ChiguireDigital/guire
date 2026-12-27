@@ -304,9 +304,10 @@ export default function GamesPage() {
   }, [allGames, myReviews]);
 
   const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
+    const searchNorm = (s: any) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+    const needle = searchNorm(q);
     const list = allGames.filter((g: any) => {
-      if (needle && !String(g.name).toLowerCase().includes(needle)) return false;
+      if (needle && !searchNorm(g.name).includes(needle)) return false;
       if (filter === 'played' && !isPlayedGame(g)) return false;
       if (filter === 'unplayed' && !isUnplayedGame(g)) return false;
       if (filter === 'achievements' && (g.isExternal || !g.completion)) return false;

@@ -2,8 +2,8 @@ import { all, get, run, nowSec, cacheGet, cacheSet } from './db.ts';
 import {
   hasCloudSync, getCloudPlayground, saveCloudPlaygroundGoty, saveCloudPlaygroundFavorite,
   saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
-  getCloudPlaygroundRatings, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
-  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst,
+  getCloudPlaygroundRatings, saveCloudPlaygroundGotys, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
+  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
 
@@ -49,6 +49,7 @@ export type PlaygroundTierList = {
   tiers: TierListTier[];
   games: PlaygroundGame[];
   placements: Record<string, string>;
+  order: Record<string, string[]>;
   createdAt: number;
   updatedAt: number;
 };
@@ -61,7 +62,7 @@ export type OstSong = {
   gameKey: string;
 };
 
-export type OstFilter = 'manual' | 'random' | 'hours' | 'rating';
+export type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top';
 
 export type OstTournament = {
   id: string;
@@ -89,6 +90,7 @@ export type PlaygroundState = {
   linked: boolean;
   cloudOk: boolean;
   goty: GotyBallot[];
+  gotys: GotyBallot[];
   favorites: YearFavorite[];
   versus: VersusTournament[];
   tierlists: PlaygroundTierList[];
@@ -112,11 +114,11 @@ export const PLAYGROUND_MAX_YEAR = 2100;
 export const PLAYGROUND_VERSUS_LIMIT = 12;
 export const PLAYGROUND_VERSUS_FILTERS: readonly VersusFilter[] = ['random', 'hours', 'rating'];
 export const PLAYGROUND_TIERLIST_LIMIT = 40;
-export const PLAYGROUND_TIERLIST_MAX_GAMES = 100;
+export const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
 export const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
 export const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 export const PLAYGROUND_OST_LIMIT = 12;
-export const PLAYGROUND_OST_FILTERS: readonly OstFilter[] = ['manual', 'random', 'hours', 'rating'];
+export const PLAYGROUND_OST_FILTERS: readonly OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top'];
 export const OST_AUTO_GAMES = 10;
 
 function parseJson<T>(text: any, fallback: T): T {
@@ -200,8 +202,30 @@ function mapVersusRow(row: any): VersusTournament | null {
 
 const TIER_ID_RE = /^[a-z0-9_]{1,16}$/;
 
+/** Ordered game keys per tier (same game can be dragged to any position inside a tier). */
+function normalizeTierOrder(rawOrder: any, tiers: TierListTier[], games: PlaygroundGame[], placements: Record<string, string>): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const raw = rawOrder && typeof rawOrder === 'object' ? rawOrder : {};
+  for (const t of tiers) {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    const src = Array.isArray(raw[t.id]) ? raw[t.id] : [];
+    for (const k of src) {
+      const key = String(k || '');
+      if (seen.has(key) || placements[key] !== t.id) continue;
+      seen.add(key);
+      list.push(key);
+    }
+    for (const g of games) {
+      if (placements[g.key] === t.id && !seen.has(g.key)) { seen.add(g.key); list.push(g.key); }
+    }
+    out[t.id] = list;
+  }
+  return out;
+}
+
 /** Validates and normalizes a tier list payload (create/update), matching the Worker rules. */
-function normalizeTierListInput(body: any): { id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[]; placements: Record<string, string> } {
+function normalizeTierListInput(body: any): { id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[]; placements: Record<string, string>; order: Record<string, string[]> } {
   const id = String(body?.id ?? '');
   if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tier list id', 400, 'invalid_input');
   const name = String(body?.name ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List';
@@ -222,7 +246,7 @@ function normalizeTierListInput(body: any): { id: string; name: string; tiers: T
     });
   }
   const rawGames = Array.isArray(body?.games) ? body.games : [];
-  if (rawGames.length > PLAYGROUND_TIERLIST_MAX_GAMES) throw new PlaygroundError('Too many games (max 100)', 400, 'invalid_input');
+  if (rawGames.length > PLAYGROUND_TIERLIST_MAX_GAMES) throw new PlaygroundError(`Too many games (max ${PLAYGROUND_TIERLIST_MAX_GAMES})`, 400, 'invalid_input');
   const games: PlaygroundGame[] = [];
   const keys = new Set<string>();
   for (const raw of rawGames) {
@@ -237,7 +261,8 @@ function normalizeTierListInput(body: any): { id: string; name: string; tiers: T
   for (const [key, value] of Object.entries(rawPlacements)) {
     if (keys.has(key) && tierIds.has(String(value))) placements[key] = String(value);
   }
-  return { id, name, tiers, games, placements };
+  const order = normalizeTierOrder(body?.order, tiers, games, placements);
+  return { id, name, tiers, games, placements, order };
 }
 
 function mapTierListRow(row: any): PlaygroundTierList | null {
@@ -279,6 +304,7 @@ function mapTierListRow(row: any): PlaygroundTierList | null {
     tiers,
     games,
     placements,
+    order: normalizeTierOrder(raw?.order, tiers, games, placements),
     createdAt: Math.trunc(Number(row?.created_at || 0)),
     updatedAt: Math.trunc(Number(row?.updated_at || 0)),
   };
@@ -288,7 +314,7 @@ function mapCloudTierList(raw: any): PlaygroundTierList | null {
   if (!raw || typeof raw !== 'object') return null;
   return mapTierListRow({
     uid: raw.id,
-    data: JSON.stringify({ name: raw.name, tiers: raw.tiers, games: raw.games, placements: raw.placements }),
+    data: JSON.stringify({ name: raw.name, tiers: raw.tiers, games: raw.games, placements: raw.placements, order: raw.order }),
     created_at: raw.createdAt,
     updated_at: raw.updatedAt,
   });
@@ -399,8 +425,10 @@ function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: Playg
   return { id, size: size as 16 | 32, games, songs, picks, champion, filter };
 }
 
-function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[]; tierlists: PlaygroundTierList[]; ost: OstTournament[] } {
+function loadLocal(userId: number): { goty: GotyBallot[]; gotys: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[]; tierlists: PlaygroundTierList[]; ost: OstTournament[] } {
   const goty = (all('SELECT year, data, updated_at FROM playground_goty WHERE user_id = ? ORDER BY year DESC', userId) as any[])
+    .map(mapBallotRow).filter(Boolean) as GotyBallot[];
+  const gotys = (all('SELECT year, data, updated_at FROM playground_gotys WHERE user_id = ? ORDER BY year DESC', userId) as any[])
     .map(mapBallotRow).filter(Boolean) as GotyBallot[];
   const favorites = (all('SELECT year, data, updated_at FROM playground_favorites WHERE user_id = ? ORDER BY year DESC', userId) as any[])
     .map(mapFavoriteRow).filter(Boolean) as YearFavorite[];
@@ -410,12 +438,12 @@ function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorit
     .map(mapTierListRow).filter(Boolean) as PlaygroundTierList[];
   const ost = (all('SELECT uid, size, data, champion, completed, created_at, updated_at FROM playground_ost WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?', userId, PLAYGROUND_OST_LIMIT) as any[])
     .map(mapOstRow).filter(Boolean) as OstTournament[];
-  return { goty, favorites, versus, tierlists, ost };
+  return { goty, gotys, favorites, versus, tierlists, ost };
 }
 
-type PlaygroundTombKind = 'goty' | 'fav' | 'tier' | 'ost';
+type PlaygroundTombKind = 'goty' | 'gotys' | 'fav' | 'tier' | 'ost';
 function isPlaygroundTombKind(v: any): v is PlaygroundTombKind {
-  return v === 'goty' || v === 'fav' || v === 'tier' || v === 'ost';
+  return v === 'goty' || v === 'gotys' || v === 'fav' || v === 'tier' || v === 'ost';
 }
 
 function clearTombstone(userId: number, kind: PlaygroundTombKind, ref: string): void {
@@ -437,6 +465,15 @@ function writeLocalBallot(userId: number, ballot: GotyBallot): void {
     userId, ballot.year, JSON.stringify(ballot.categories), ballot.updatedAt
   );
   clearTombstone(userId, 'goty', String(ballot.year));
+}
+
+function writeLocalGotysBallot(userId: number, ballot: GotyBallot): void {
+  run(
+    `INSERT INTO playground_gotys (user_id, year, data, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(user_id, year) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+    userId, ballot.year, JSON.stringify(ballot.categories), ballot.updatedAt
+  );
+  clearTombstone(userId, 'gotys', String(ballot.year));
 }
 
 function writeLocalFavorite(userId: number, fav: YearFavorite): void {
@@ -462,7 +499,7 @@ function writeLocalTierList(userId: number, t: PlaygroundTierList): void {
   run(
     `INSERT INTO playground_tierlists (user_id, uid, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(user_id, uid) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
-    userId, t.id, JSON.stringify({ name: t.name, tiers: t.tiers, games: t.games, placements: t.placements }), t.createdAt, t.updatedAt
+    userId, t.id, JSON.stringify({ name: t.name, tiers: t.tiers, games: t.games, placements: t.placements, order: t.order }), t.createdAt, t.updatedAt
   );
   clearTombstone(userId, 'tier', t.id);
 }
@@ -543,6 +580,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   }
   const cloud = res.data || {};
   const cloudGoty: any[] = Array.isArray(cloud.goty) ? cloud.goty : [];
+  const cloudGotys: any[] = Array.isArray(cloud.gotys) ? cloud.gotys : [];
   const cloudFavs: any[] = Array.isArray(cloud.favorites) ? cloud.favorites : [];
   const cloudVersusRaw: any[] = Array.isArray(cloud.versus) ? cloud.versus : [];
   const cloudTiersRaw: any[] = Array.isArray(cloud.tierlists) ? cloud.tierlists : [];
@@ -584,6 +622,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     const ref = tkey.slice(sep + 1);
     let r: any = null;
     if (kind === 'goty') r = await saveCloudPlaygroundGoty(userId, { year: Number(ref), categories: {}, deletedAt: at }).catch(() => null);
+    else if (kind === 'gotys') r = await saveCloudPlaygroundGotys(userId, { year: Number(ref), categories: {}, deletedAt: at }).catch(() => null);
     else if (kind === 'fav') r = await saveCloudPlaygroundFavorite(userId, { year: Number(ref), game: null, deletedAt: at }).catch(() => null);
     else if (kind === 'tier') r = await deleteCloudPlaygroundTierList(userId, ref, at).catch(() => null);
     else if (kind === 'ost') r = await deleteCloudPlaygroundOst(userId, ref, at).catch(() => null);
@@ -599,16 +638,12 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     const sep = tkey.indexOf(':');
     const kind = tkey.slice(0, sep) as PlaygroundTombKind;
     const ref = tkey.slice(sep + 1);
-    if (kind === 'goty' || kind === 'fav') {
+    if (kind === 'goty' || kind === 'gotys' || kind === 'fav') {
       const year = Number(ref);
       if (!Number.isInteger(year)) continue;
-      const row = (kind === 'goty'
-        ? get('SELECT updated_at FROM playground_goty WHERE user_id = ? AND year = ?', userId, year)
-        : get('SELECT updated_at FROM playground_favorites WHERE user_id = ? AND year = ?', userId, year)) as any;
-      if (row && Number(row.updated_at || 0) <= at) {
-        if (kind === 'goty') run('DELETE FROM playground_goty WHERE user_id = ? AND year = ?', userId, year);
-        else run('DELETE FROM playground_favorites WHERE user_id = ? AND year = ?', userId, year);
-      }
+      const table = kind === 'goty' ? 'playground_goty' : (kind === 'gotys' ? 'playground_gotys' : 'playground_favorites');
+      const row = get(`SELECT updated_at FROM ${table} WHERE user_id = ? AND year = ?`, userId, year) as any;
+      if (row && Number(row.updated_at || 0) <= at) run(`DELETE FROM ${table} WHERE user_id = ? AND year = ?`, userId, year);
     } else {
       const row = (kind === 'tier'
         ? get('SELECT updated_at FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, ref)
@@ -639,6 +674,27 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     if (updatedAt > Number(cur?.updatedAt || 0)) {
       writeLocalBallot(userId, { year, categories, updatedAt });
       localGoty.set(year, { year, categories, updatedAt });
+      if (tomb != null) tombstones.delete(tkey);
+    }
+  }
+
+  const localGotys = new Map<number, GotyBallot>(local.gotys.map((b) => [b.year, b]));
+  const cloudGotysMap = new Map<number, any>();
+  for (const raw of cloudGotys) {
+    const year = cleanPlaygroundYear(raw?.year);
+    if (!year) continue;
+    cloudGotysMap.set(year, raw);
+    const tkey = `gotys:${year}`;
+    if (gone.has(tkey)) continue;
+    const updatedAt = Math.trunc(Number(raw?.updatedAt || 0));
+    const tomb = tombstones.get(tkey);
+    if (tomb != null && updatedAt <= tomb) continue;
+    const categories = parseCategories(raw?.categories);
+    if (!hasAnyCategory(categories)) continue;
+    const cur = localGotys.get(year);
+    if (updatedAt > Number(cur?.updatedAt || 0)) {
+      writeLocalGotysBallot(userId, { year, categories, updatedAt });
+      localGotys.set(year, { year, categories, updatedAt });
       if (tomb != null) tombstones.delete(tkey);
     }
   }
@@ -741,6 +797,28 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
       tombstones.delete(tkey);
     }
   }
+  for (const ballot of [...localGotys.values()]) {
+    const tkey = `gotys:${ballot.year}`;
+    if (tombBlocked(tkey, ballot.updatedAt)) continue;
+    const cloudItem = cloudGotysMap.get(ballot.year);
+    if (ballot.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
+    const r = await saveCloudPlaygroundGotys(userId, { year: ballot.year, categories: ballot.categories }).catch(() => null);
+    const cb = r?.ok ? r.data?.ballot : null;
+    if (!cb) continue;
+    const saved: GotyBallot = {
+      year: ballot.year,
+      categories: parseCategories(cb.categories ?? ballot.categories),
+      updatedAt: Math.trunc(Number(cb.updatedAt || ballot.updatedAt)),
+    };
+    if (!hasAnyCategory(saved.categories)) {
+      run('DELETE FROM playground_gotys WHERE user_id = ? AND year = ?', userId, ballot.year);
+      localGotys.delete(ballot.year);
+    } else {
+      writeLocalGotysBallot(userId, saved);
+      localGotys.set(ballot.year, saved);
+      tombstones.delete(tkey);
+    }
+  }
   for (const fav of [...localFavs.values()]) {
     const tkey = `fav:${fav.year}`;
     if (tombBlocked(tkey, fav.updatedAt)) continue;
@@ -773,7 +851,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     if (tombBlocked(tkey, t.updatedAt)) continue;
     const cloudItem = cloudTiersMap.get(t.id);
     if (t.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
-    const r = await saveCloudPlaygroundTierList(userId, { id: t.id, name: t.name, tiers: t.tiers, games: t.games, placements: t.placements }).catch(() => null);
+    const r = await saveCloudPlaygroundTierList(userId, { id: t.id, name: t.name, tiers: t.tiers, games: t.games, placements: t.placements, order: t.order }).catch(() => null);
     const ct = r?.ok ? mapCloudTierList(r.data?.tierlist) : null;
     if (ct) { writeLocalTierList(userId, ct); tombstones.delete(tkey); }
   }
@@ -829,6 +907,47 @@ export async function saveGotyBallot(userId: number, body: any): Promise<{ ballo
     }
   }
   writeLocalBallot(userId, ballot);
+  return { ballot, synced };
+}
+
+/** "GOTYs" reto: same 5 categories as Personal GOTY but the picker restricts games to the chosen release year. */
+export async function saveGotysBallot(userId: number, body: any): Promise<{ ballot: GotyBallot | null; cleared?: boolean; synced: boolean }> {
+  const year = cleanPlaygroundYear(body?.year);
+  if (!year) throw new PlaygroundError('Invalid year', 400, 'invalid_input');
+  const rawCats = body?.categories && typeof body.categories === 'object' ? body.categories : {};
+  const categories = parseCategories(rawCats);
+  const filled = PLAYGROUND_GOTY_CATEGORIES.filter((k) => !!categories[k]).length;
+  const existing = get('SELECT updated_at FROM playground_gotys WHERE user_id = ? AND year = ?', userId, year) as any;
+  const linked = hasCloudSync(userId);
+
+  if (!filled) {
+    const deletedAt = nextTs(existing?.updated_at);
+    run('DELETE FROM playground_gotys WHERE user_id = ? AND year = ?', userId, year);
+    let synced = false;
+    if (linked) {
+      const r = await saveCloudPlaygroundGotys(userId, { year, categories: {}, deletedAt }).catch(() => null);
+      synced = !!r?.ok;
+    }
+    if (linked && !synced) setTombstone(userId, 'gotys', String(year), deletedAt);
+    else clearTombstone(userId, 'gotys', String(year));
+    return { ballot: null, cleared: true, synced };
+  }
+
+  let ballot: GotyBallot = { year, categories, updatedAt: nextTs(existing?.updated_at) };
+  let synced = false;
+  if (linked) {
+    const r = await saveCloudPlaygroundGotys(userId, { year, categories }).catch(() => null);
+    const cb = r?.ok ? r.data?.ballot : null;
+    if (cb) {
+      ballot = {
+        year,
+        categories: parseCategories(cb.categories ?? categories),
+        updatedAt: Math.trunc(Number(cb.updatedAt || ballot.updatedAt)),
+      };
+      synced = true;
+    }
+  }
+  writeLocalGotysBallot(userId, ballot);
   return { ballot, synced };
 }
 
@@ -914,7 +1033,7 @@ export async function saveTierList(userId: number, body: any): Promise<{ tierlis
   let synced = false;
   if (hasCloudSync(userId)) {
     const r = await saveCloudPlaygroundTierList(userId, {
-      id: input.id, name: input.name, tiers: input.tiers, games: input.games, placements: input.placements,
+      id: input.id, name: input.name, tiers: input.tiers, games: input.games, placements: input.placements, order: input.order,
     }).catch(() => null);
     const ct = r?.ok ? mapCloudTierList(r.data?.tierlist) : null;
     if (ct) {
@@ -1188,10 +1307,28 @@ export async function randomRepertoireGames(userId: number, rawSize: any, rawFil
   return { games: chosen.slice(0, size), total, eligible: eligibleTotal, size, filter };
 }
 
-/** Priority list of up to 32 candidate games for Guerra de OSTs auto modes (random / hours / rating). */
+/** Priority list of up to 32 candidate games for Guerra de OSTs auto modes (random / hours / rating / top). */
 export async function ostAutoCandidates(userId: number, rawFilter: any): Promise<PlaygroundGame[]> {
-  const filter = rawFilter === 'random' ? 'random' : (rawFilter === 'hours' ? 'hours' : (rawFilter === 'rating' ? 'rating' : null));
+  const filter = rawFilter === 'random' ? 'random' : (rawFilter === 'hours' ? 'hours' : (rawFilter === 'rating' ? 'rating' : (rawFilter === 'top' ? 'top' : null)));
   if (!filter) return [];
+  if (filter === 'top') {
+    // "Mejores OSTs": the highest-rated IGDB games of all time, in rating order. Each device keeps
+    // its own candidate order; the cloud draw walks it and skips games with no YouTube songs.
+    if (!hasCloudSync(userId)) return [];
+    const r = await searchCloudIgdbTop(userId, 40).catch(() => null);
+    const rawGames: any[] = Array.isArray(r?.data?.games) ? r.data.games : [];
+    const out: PlaygroundGame[] = [];
+    for (const raw of rawGames) {
+      const g = normalizeFavoriteItem({
+        source: 'igdb', sourceId: String(raw?.sourceId ?? raw?.igdbId ?? ''), owned: false,
+        name: raw?.name, coverImage: raw?.coverImage ?? null, headerImage: raw?.headerImage ?? null, iconUrl: raw?.iconUrl ?? null,
+        steamAppid: raw?.steamAppid ?? null, igdbId: raw?.igdbId ?? raw?.sourceId ?? null,
+      });
+      if (g) out.push(g);
+      if (out.length >= 32) break;
+    }
+    return out;
+  }
   const ratings: PersonalRatings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
   const unique = buildRepertoirePool(userId, ratings);
   let list: RepertoirePoolEntry[];

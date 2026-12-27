@@ -559,9 +559,11 @@ function entryForResult(result: any, lookup: EntryLookup): CollectionEntry | nul
   return null;
 }
 
-export async function searchCatalog(user: any, rawQuery: string, lang: string, country: string) {
+export async function searchCatalog(user: any, rawQuery: string, lang: string, country: string, rawYear?: any) {
   const userId = Number(user.id);
   const q = safeText(rawQuery, 100);
+  const yearNum = Number(rawYear);
+  const year = Number.isInteger(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? yearNum : null;
   const entries = listCollection(userId);
   const ownedRows = all('SELECT appid FROM user_games WHERE user_id = ?', userId);
   const owned = new Set<number>(ownedRows.map((r: any) => Number(r.appid)));
@@ -580,7 +582,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
         }
         return { linked: false, configured: !!st.configured, ok: false, games: [] as any[], error: user.is_demo ? 'demo' : 'cloud_unlinked' };
       }
-      const res = await searchCloudIgdb(userId, q, 24);
+      const res = await searchCloudIgdb(userId, q, 24, year);
       if (res.ok) {
         const games = Array.isArray(res.data?.games) ? res.data.games : [];
         return { linked: true, configured: true, ok: true, games, cached: !!res.data?.cached };
@@ -591,7 +593,10 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
     })(),
   ]);
 
-  const steamGames: any[] = steamRes.status === 'fulfilled' ? steamRes.value : [];
+  const steamGamesRaw: any[] = steamRes.status === 'fulfilled' ? steamRes.value : [];
+  const steamGames: any[] = year != null
+    ? steamGamesRaw.filter((g) => Number(g?.releaseYear) === year || /\b(19|20)\d{2}\b/.exec(String(g?.releaseDate || ''))?.[0] === String(year))
+    : steamGamesRaw;
   const steamSource = steamRes.status === 'fulfilled'
     ? { ok: true, count: steamGames.length }
     : { ok: false, count: 0, error: String((steamRes.reason as any)?.message || 'Steam store error') };

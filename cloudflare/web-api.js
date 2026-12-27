@@ -1644,6 +1644,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({
       ok: true, linked: true, cloudOk: true,
       goty: Array.isArray(d.goty) ? d.goty : [],
+      gotys: Array.isArray(d.gotys) ? d.gotys : [],
       favorites: Array.isArray(d.favorites) ? d.favorites : [],
       versus: Array.isArray(d.versus) ? d.versus : [],
       ost: Array.isArray(d.ost) ? d.ost : [],
@@ -1673,6 +1674,12 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
     return json(r.data || { ok: true });
   }
+  if (path === '/api/playground/gotys' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/gotys', { method: 'POST', body: { year: body?.year, categories: body?.categories, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
+    return json(r.data || { ok: true });
+  }
   if (path === '/api/playground/favorites' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const r = await cloudJson(env, request, '/social/playground/favorites', { method: 'POST', body: { year: body?.year, game: body?.game ?? null, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
@@ -1689,7 +1696,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const body = await request.json().catch(() => ({}));
     const r = await cloudJson(env, request, '/social/playground/tierlists', {
       method: 'POST', timeoutMs: 15000,
-      body: { id: body?.id, name: body?.name, tiers: body?.tiers, games: body?.games, placements: body?.placements },
+      body: { id: body?.id, name: body?.name, tiers: body?.tiers, games: body?.games, placements: body?.placements, order: body?.order },
     });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la tier list.');
     return json(r.data || { ok: true });
@@ -1703,7 +1710,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   if (path === '/api/playground/ost/draw' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const filterParam = String(body?.filter || 'manual');
-    const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' ? filterParam : 'manual';
+    const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' || filterParam === 'top' ? filterParam : 'manual';
     const exclude = Array.isArray(body?.exclude)
       ? body.exclude.map((v) => String(v || '')).filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v)).slice(0, 100)
       : [];
@@ -1711,6 +1718,20 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     let drawBody;
     if (filter === 'manual') {
       drawBody = { games: body?.games, size: body?.size, filter, ...drawBase };
+    } else if (filter === 'top') {
+      // "Mejores OSTs": highest-rated IGDB games of all time (top 40 → up to 32 candidates).
+      const tr = await cloudJson(env, request, '/igdb/search', { method: 'POST', timeoutMs: 15000, body: { top: true, limit: 40 } });
+      if (!tr.ok) return cloudFail(tr, 'No se pudieron cargar los juegos mejor valorados.');
+      const rawGames = Array.isArray(tr.data?.games) ? tr.data.games : [];
+      // Keep only the canonical PlaygroundGame fields: the cloud draw request has a 64 KB limit.
+      const games = rawGames.slice(0, 32).map((g) => ({
+        key: `ext:igdb:${String(g.igdbId ?? g.sourceId)}`, owned: false, source: 'igdb',
+        sourceId: String(g.sourceId ?? g.igdbId), name: g.name,
+        coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
+        steamAppid: g.steamAppid ?? null, igdbId: g.igdbId ?? g.sourceId ?? null,
+      })).filter((g) => g.sourceId && g.name);
+      if (!games.length) return apiError('No hay juegos disponibles para este modo.', 400, 'ost_no_games');
+      drawBody = { games, size: body?.size, filter, ...drawBase };
     } else {
       const lib = await loadLibOr502();
       if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
@@ -1878,7 +1899,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const lib = await loadLibOr502();
     if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
     const entries = await listCollectionEntries(env, steamid);
-    const out = await pickerLibrary(lib, entries, url.searchParams.get('q'));
+    const out = await pickerLibrary(lib, entries, url.searchParams.get('q'), url.searchParams.get('year'));
     return json({ ok: true, ...out });
   }
   if (path === '/api/lists' && method === 'POST') {
@@ -2017,7 +2038,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
 
   // ---- catalog search ----
   if (path === '/api/catalog/search' && method === 'GET') {
-    const out = await catalogSearch(env, request, url.searchParams.get('q'), UI_LANGS.includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : prefs.language);
+    const out = await catalogSearch(env, request, url.searchParams.get('q'), UI_LANGS.includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : prefs.language, url.searchParams.get('year'));
     return json(out);
   }
 

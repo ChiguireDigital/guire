@@ -23,7 +23,7 @@ import type { PlaygroundGame } from '../components/PlaygroundPicker';
 /* Types and helpers                                                   */
 /* ------------------------------------------------------------------ */
 
-type RetoKey = 'goty' | 'favoritos' | 'versus' | 'tierlists' | 'ost';
+type RetoKey = 'goty' | 'gotys' | 'favoritos' | 'versus' | 'tierlists' | 'ost';
 type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack';
 type VersusFilter = 'random' | 'hours' | 'rating';
 
@@ -36,11 +36,11 @@ type VersusTournament = {
 type TierListTier = { id: string; name: string; color: string };
 type TierList = {
   id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[];
-  placements: Record<string, string>; createdAt: number; updatedAt: number;
+  placements: Record<string, string>; order?: Record<string, string[]>; createdAt: number; updatedAt: number;
 };
 type TierDraft = TierList & { isNew?: boolean };
 type TierPhase = 'pick' | 'tiers' | 'board';
-type OstFilter = 'manual' | 'random' | 'hours' | 'rating';
+type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top';
 type OstSong = { v: string; title: string; channel: string; duration: number; gameKey: string };
 type OstTournament = {
   id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>;
@@ -66,14 +66,46 @@ const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art',
 const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, art: Palette, soundtrack: Music2 } as const;
 const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating'];
 const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star } as const;
-const OST_FILTERS: OstFilter[] = ['manual', 'random', 'hours', 'rating'];
-const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star } as const;
+const OST_FILTERS: OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top'];
+const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star, top: Trophy } as const;
 const MIN_YEAR = 1970;
 
 const TIER_MAX = 10;
 const TIER_MIN = 2;
-const TIER_MAX_GAMES = 100;
+const TIER_MAX_GAMES = 500;
 const TIER_PALETTE = ['#C42B4C', '#D9822B', '#D9B36C', '#3F927E', '#5F6FA8', '#8D5FA8', '#B25B7C', '#6C7A89'];
+
+/** Ordered game keys per tier (also heals lists saved before custom in-tier ordering existed). */
+function normalizeTierOrder(tiers: TierListTier[], games: PlaygroundGame[], placements: Record<string, string>, rawOrder?: Record<string, string[]> | null): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const raw = rawOrder && typeof rawOrder === 'object' ? rawOrder : {};
+  for (const t of tiers) {
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const key of (Array.isArray(raw[t.id]) ? raw[t.id] : [])) {
+      if (seen.has(key) || placements[key] !== t.id) continue;
+      seen.add(key);
+      list.push(key);
+    }
+    for (const g of games) {
+      if (placements[g.key] === t.id && !seen.has(g.key)) { seen.add(g.key); list.push(g.key); }
+    }
+    out[t.id] = list;
+  }
+  return out;
+}
+
+function tierGamesInOrder(list: TierList, tierId: string): PlaygroundGame[] {
+  const placed = list.games.filter((g) => list.placements[g.key] === tierId);
+  const byKey = new Map(placed.map((g) => [g.key, g]));
+  const out: PlaygroundGame[] = [];
+  for (const key of (list.order?.[tierId] || [])) {
+    const g = byKey.get(key);
+    if (g) { out.push(g); byKey.delete(key); }
+  }
+  for (const g of placed) if (byKey.has(g.key)) out.push(g);
+  return out;
+}
 
 function defaultTiers(): TierListTier[] {
   return [
@@ -376,14 +408,17 @@ function YearStepper({ year, min, max, onChange, label, disabled }: {
 /* Reto 1: Personal GOTYS                                                */
 /* ------------------------------------------------------------------ */
 
-function GotyView({ ballots, onBallotChange, onBack, lang }: {
+function GotyView({ ballots, onBallotChange, onBack, lang, variant = 'personal' }: {
   ballots: GotyBallot[];
   onBallotChange: (year: number, ballot: GotyBallot | null) => void;
   onBack: () => void;
   lang: string;
+  variant?: 'personal' | 'year';
 }) {
   const { t, tp } = useI18n();
   const { toast } = useApp();
+  const isYearMode = variant === 'year';
+  const apiPath = isYearMode ? '/api/playground/gotys' : '/api/playground/goty';
   const maxYear = maxAllowedYear();
   const [year, setYear] = useState<number>(() => {
     const saved = ballots.map((b) => Number(b.year)).filter((y) => y >= MIN_YEAR && y <= maxYear);
@@ -423,7 +458,7 @@ function GotyView({ ballots, onBallotChange, onBack, lang }: {
     onBallotChange(targetYear, optimistic);
     setSaving(true);
     try {
-      const res = await api<any>('/api/playground/goty', { method: 'POST', body: { year: targetYear, categories: nextCategories } });
+      const res = await api<any>(apiPath, { method: 'POST', body: { year: targetYear, categories: nextCategories } });
       const saved: GotyBallot | null = res?.ballot || null;
       if (nextFilled === 0) {
         onBallotChange(targetYear, null);
@@ -461,7 +496,8 @@ function GotyView({ ballots, onBallotChange, onBack, lang }: {
           <ArrowLeft size={12} /> {t('playground.back')}
         </button>
         <div className="pg-sub-heading">
-          <h2 className="pg-sub-title">{t('playground.goty.title')}</h2>
+          <h2 className="pg-sub-title">{t(isYearMode ? 'playground.gotys.title' : 'playground.goty.title')}</h2>
+          {isYearMode && <p className="pg-sub-lead">{t('playground.gotys.lead', { year: String(selectedYear) })}</p>}
         </div>
       </div>
 
@@ -548,6 +584,7 @@ function GotyView({ ballots, onBallotChange, onBack, lang }: {
           title={t('playground.picker.titleFor', { label: pickerLabel })}
           selectedKey={pickerSelected}
           lang={lang}
+          releaseYear={isYearMode ? picker.year : null}
           onPick={(g) => pickGame(picker.year, picker.cat, g)}
           onClose={() => setPicker(null)}
         />
@@ -638,7 +675,6 @@ function FavoritesView({ favorites, onFavoriteChange, onBack, lang }: {
         <div className="pg-fav-add-main">
           <div>
             <h3 className="panel-title">{t('playground.fav.pickYear')}</h3>
-            <p className="panel-sub">{t('playground.fav.pickLead')}</p>
           </div>
           <div className="pg-fav-controls">
             <YearStepper year={year} min={MIN_YEAR} max={maxYear} onChange={(y) => setYear(clampYear(y))} label={t('playground.goty.yearLabel')} disabled={busy} />
@@ -1161,9 +1197,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
             <div className="pg-duel-arena">
               {renderSide(shownMatch.left, 'left', shownMatch)}
               <div className="pg-duel-vs" aria-hidden="true">
-                <span className="pg-duel-vs-line" />
-                <span className="pg-duel-vs-txt">VS</span>
-                <span className="pg-duel-vs-line" />
+                <span className="pg-duel-vs-txt">vs</span>
               </div>
               {renderSide(shownMatch.right, 'right', shownMatch)}
             </div>
@@ -1367,7 +1401,7 @@ type TierSavedCard = {
 function TierSavedListCard({ list, onOpen, onDelete, t, tp }: TierSavedCard) {
   const placed = list.tiers.map((tier) => ({
     tier,
-    games: list.games.filter((g) => list.placements[g.key] === tier.id),
+    games: tierGamesInOrder(list, tier.id),
   }));
   const preview = placed.slice(0, 3);
   return (
@@ -1422,6 +1456,10 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [dragKey, setDragKey] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{ tierId: string; index: number } | null>(null);
+  const [addPickerOpen, setAddPickerOpen] = useState(false);
+  const dragKeyRef = useRef<string | null>(null);
+  const dropTargetRef = useRef<{ tierId: string; index: number } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<TierList | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
@@ -1452,7 +1490,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     try {
       const res = await api<any>('/api/playground/tierlists', {
         method: 'POST',
-        body: { id: item.id, name: item.name, tiers: item.tiers, games: item.games, placements: item.placements },
+        body: { id: item.id, name: item.name, tiers: item.tiers, games: item.games, placements: item.placements, order: item.order || {} },
       });
       const saved: TierList | null = res?.tierlist || null;
       if (saved) {
@@ -1494,7 +1532,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   function startNew() {
     const fresh: TierDraft = {
       id: randomTierListId(), name: t('playground.tierlists.defaultName'), tiers: defaultTiers(), games: [],
-      placements: {}, createdAt: 0, updatedAt: 0, isNew: true,
+      placements: {}, order: {}, createdAt: 0, updatedAt: 0, isNew: true,
     };
     pendingRef.current = null;
     savedNameRef.current = '';
@@ -1502,16 +1540,21 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setPhase('pick');
     setSelectedKey(null);
     setPickerOpen(false);
+    setAddPickerOpen(false);
     setSavedState(null);
   }
 
   function openExisting(list: TierList) {
+    const tiers = list.tiers.map((x) => ({ ...x }));
+    const games = [...list.games];
+    const placements = { ...list.placements };
     pendingRef.current = null;
     savedNameRef.current = list.name;
-    setDraftBoth({ ...list, tiers: list.tiers.map((x) => ({ ...x })), games: [...list.games], placements: { ...list.placements }, isNew: false });
+    setDraftBoth({ ...list, tiers, games, placements, order: normalizeTierOrder(tiers, games, placements, list.order), isNew: false });
     setPhase('board');
     setSelectedKey(null);
     setPickerOpen(false);
+    setAddPickerOpen(false);
     setSavedState(null);
   }
 
@@ -1520,9 +1563,16 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setDraftBoth(null);
     setSelectedKey(null);
     setPickerOpen(false);
-    setDragKey(null);
+    setAddPickerOpen(false);
+    setDragKey(null); dragKeyRef.current = null;
     setDragOver(null);
+    setDropTarget(null); dropTargetRef.current = null;
     setPhase('pick');
+  }
+
+  function applyDraftChange(next: TierDraft) {
+    if (next.isNew) setDraftBoth(next);
+    else queueSave(next);
   }
 
   function togglePickGame(g: PlaygroundGame) {
@@ -1531,14 +1581,15 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     if (cur.games.some((x) => x.key === g.key)) {
       const placements = { ...cur.placements };
       delete placements[g.key];
-      setDraftBoth({ ...cur, games: cur.games.filter((x) => x.key !== g.key), placements });
+      const games = cur.games.filter((x) => x.key !== g.key);
+      applyDraftChange({ ...cur, games, placements, order: normalizeTierOrder(cur.tiers, games, placements, cur.order) });
       return;
     }
     if (cur.games.length >= TIER_MAX_GAMES) {
       toast(t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) }), 'err');
       return;
     }
-    setDraftBoth({ ...cur, games: [...cur.games, g] });
+    applyDraftChange({ ...cur, games: [...cur.games, g] });
   }
 
   function removePickGame(key: string) {
@@ -1546,7 +1597,8 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     if (!cur) return;
     const placements = { ...cur.placements };
     delete placements[key];
-    setDraftBoth({ ...cur, games: cur.games.filter((x) => x.key !== key), placements });
+    const games = cur.games.filter((x) => x.key !== key);
+    applyDraftChange({ ...cur, games, placements, order: normalizeTierOrder(cur.tiers, games, placements, cur.order) });
   }
 
   function updateTier(id: string, patch: Partial<TierListTier>) {
@@ -1562,7 +1614,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
       id: nextTierId(cur.tiers), name: t('playground.tierlists.newTierName', { n: String(cur.tiers.length + 1) }),
       color: TIER_PALETTE[cur.tiers.length % TIER_PALETTE.length],
     };
-    setDraftBoth({ ...cur, tiers: [...cur.tiers, next] });
+    setDraftBoth({ ...cur, tiers: [...cur.tiers, next], order: { ...(cur.order || {}), [next.id]: [] } });
   }
 
   function moveTier(index: number, delta: -1 | 1) {
@@ -1581,22 +1633,24 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     const tiers = cur.tiers.filter((x) => x.id !== id);
     const placements: Record<string, string> = {};
     for (const [k, v] of Object.entries(cur.placements)) if (v !== id) placements[k] = v;
-    setDraftBoth({ ...cur, tiers, placements });
+    setDraftBoth({ ...cur, tiers, placements, order: normalizeTierOrder(tiers, cur.games, placements, cur.order) });
   }
 
   async function createTierList() {
     const cur = draftRef.current;
     if (!cur || savingRef.current) return;
     const now = Math.floor(Date.now() / 1000);
+    const cleanTiersList = cleanTiers(cur.tiers);
     const clean: TierDraft = {
-      ...cur, name: cur.name.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List', tiers: cleanTiers(cur.tiers), isNew: false,
+      ...cur, name: cur.name.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List', tiers: cleanTiersList, isNew: false,
+      order: normalizeTierOrder(cleanTiersList, cur.games, cur.placements, cur.order),
     };
     savingRef.current = true;
     setSaving(true);
     try {
       const res = await api<any>('/api/playground/tierlists', {
         method: 'POST',
-        body: { id: clean.id, name: clean.name, tiers: clean.tiers, games: clean.games, placements: clean.placements },
+        body: { id: clean.id, name: clean.name, tiers: clean.tiers, games: clean.games, placements: clean.placements, order: clean.order },
       });
       const saved: TierList | null = res?.tierlist || null;
       const next: TierDraft = saved
@@ -1604,7 +1658,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
         : { ...clean, createdAt: now, updatedAt: now };
       setDraftBoth(next);
       savedNameRef.current = next.name;
-      onTierListSaved(saved || { id: next.id, name: next.name, tiers: next.tiers, games: next.games, placements: next.placements, createdAt: next.createdAt, updatedAt: next.updatedAt });
+      onTierListSaved(saved || { id: next.id, name: next.name, tiers: next.tiers, games: next.games, placements: next.placements, order: next.order, createdAt: next.createdAt, updatedAt: next.updatedAt });
       setSavedState(res?.synced === false ? 'local' : 'saved');
       setPhase('board');
       setSelectedKey(null);
@@ -1643,17 +1697,33 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     if (name !== savedNameRef.current) queueSave(next);
   }
 
-  function placeGame(gameKey: string | null | undefined, tierId: string | null) {
+  /** Moves a game to a tier (appending when index is null) or to the pool, keeping in-tier order. */
+  function moveGameToTier(gameKey: string | null | undefined, tierId: string | null, index?: number | null) {
     const cur = draftRef.current;
     if (!cur || !gameKey) return;
     if (!cur.games.some((g) => g.key === gameKey)) return;
     if (tierId && !cur.tiers.some((x) => x.id === tierId)) return;
-    const prev = cur.placements[gameKey] || null;
-    setSelectedKey(null);
-    if (prev === (tierId || null)) return;
+    const prevTier = cur.placements[gameKey] || null;
+    if (prevTier === (tierId || null) && (index == null || !tierId)) { setSelectedKey(null); return; }
+    const order = normalizeTierOrder(cur.tiers, cur.games, cur.placements, cur.order);
+    let fromIndex = -1;
+    for (const tier of cur.tiers) {
+      const arr = order[tier.id];
+      const at = arr.indexOf(gameKey);
+      if (at >= 0) { if (tier.id === tierId) fromIndex = at; arr.splice(at, 1); }
+    }
     const placements = { ...cur.placements };
-    if (tierId) placements[gameKey] = tierId; else delete placements[gameKey];
-    queueSave({ ...cur, placements });
+    if (tierId) {
+      placements[gameKey] = tierId;
+      const arr = order[tierId];
+      let at = index == null ? arr.length : Math.max(0, Math.min(arr.length, index));
+      if (prevTier === tierId && fromIndex >= 0 && fromIndex < at) at = Math.max(0, at - 1);
+      arr.splice(at, 0, gameKey);
+    } else {
+      delete placements[gameKey];
+    }
+    setSelectedKey(null);
+    queueSave({ ...cur, placements, order: normalizeTierOrder(cur.tiers, cur.games, placements, order) });
   }
 
   function clearResetPlacements() {
@@ -1661,7 +1731,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     if (!cur) return;
     setResetOpen(false);
     setSelectedKey(null);
-    queueSave({ ...cur, placements: {} });
+    queueSave({ ...cur, placements: {}, order: normalizeTierOrder(cur.tiers, cur.games, {}, {}) });
   }
 
   async function confirmDelete() {
@@ -1698,7 +1768,6 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           <div className="pg-tier-hero-copy">
             <span className="kicker gold"><ListOrdered size={11} aria-hidden="true" /> {t('playground.tierlists.kicker')}</span>
             <h3 className="panel-title">{t('playground.tierlists.heroTitle')}</h3>
-            <p className="panel-sub">{t('playground.tierlists.heroLead')}</p>
           </div>
           <button type="button" className="btn btn-accent pg-tier-new" onClick={startNew}>
             <Plus size={14} aria-hidden="true" /> {t('playground.tierlists.new')}
@@ -1767,8 +1836,13 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     closeDraft();
   }
 
-  function renderTierGame(g: PlaygroundGame) {
+  function renderTierGame(g: PlaygroundGame, tierId: string | null, idx: number, count: number) {
     const selected = selectedKey === g.key;
+    const activeKey = dragKey || dragKeyRef.current;
+    const isTierTile = tierId != null;
+    const dt = dropTarget;
+    const dropBefore = isTierTile && dt != null && dt.tierId === tierId && dt.index === idx && activeKey !== g.key;
+    const dropAfter = isTierTile && dt != null && dt.tierId === tierId && idx === count - 1 && dt.index === count && activeKey !== g.key;
     return (
       <button
         type="button" key={g.key}
@@ -1776,11 +1850,48 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
         onDragStart={(e) => {
           e.stopPropagation();
           try { e.dataTransfer.setData('text/plain', g.key); e.dataTransfer.effectAllowed = 'move'; } catch { /* noop */ }
+          dragKeyRef.current = g.key;
           setDragKey(g.key);
+          dropTargetRef.current = null;
+          setDropTarget(null);
         }}
-        onDragEnd={() => { setDragKey(null); setDragOver(null); }}
+        onDragEnd={() => {
+          dragKeyRef.current = null;
+          setDragKey(null);
+          setDragOver(null);
+          dropTargetRef.current = null;
+          setDropTarget(null);
+        }}
+        onDragOver={isTierTile ? (e) => {
+          if (!dragKey && !dragKeyRef.current) return;
+          e.preventDefault();
+          e.stopPropagation();
+          try { e.dataTransfer.dropEffect = 'move'; } catch { /* noop */ }
+          const rect = e.currentTarget.getBoundingClientRect();
+          const after = e.clientX > rect.left + rect.width / 2;
+          const next = { tierId, index: idx + (after ? 1 : 0) };
+          if (!dropTargetRef.current || dropTargetRef.current.tierId !== next.tierId || dropTargetRef.current.index !== next.index) {
+            dropTargetRef.current = next;
+            setDropTarget(next);
+          }
+          if (dragOver !== tierId) setDragOver(tierId);
+        } : undefined}
+        onDrop={isTierTile ? (e) => {
+          e.preventDefault();
+          e.stopPropagation();
+          const key = e.dataTransfer.getData('text/plain') || dragKeyRef.current || dragKey;
+          const rect = e.currentTarget.getBoundingClientRect();
+          const after = e.clientX > rect.left + rect.width / 2;
+          const index = idx + (after ? 1 : 0);
+          dragKeyRef.current = null;
+          dropTargetRef.current = null;
+          setDropTarget(null);
+          setDragKey(null);
+          setDragOver(null);
+          moveGameToTier(key, tierId, index);
+        } : undefined}
         onClick={(e) => { e.stopPropagation(); setSelectedKey((prev) => (prev === g.key ? null : g.key)); }}
-        className={`pg-tier-game ${selected ? 'is-selected' : ''} ${dragKey === g.key ? 'is-dragging' : ''}`}
+        className={`pg-tier-game ${selected ? 'is-selected' : ''} ${dragKey === g.key ? 'is-dragging' : ''} ${dropBefore ? 'is-drop-before' : ''} ${dropAfter ? 'is-drop-after' : ''}`}
         aria-pressed={selected}
         aria-label={t('playground.tierlists.gameTileAria', { name: g.name })}
         title={g.name}
@@ -1835,6 +1946,12 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           <div className="pg-versus-head-actions">
             <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
             <button
+              type="button" className="btn btn-ghost btn-sm pg-tier-add-toggle"
+              onClick={() => { commitName(); setSelectedKey(null); setAddPickerOpen(true); }}
+            >
+              <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+            </button>
+            <button
               type="button" className="btn btn-ghost btn-sm pg-tier-edit-toggle"
               onClick={() => { commitName(); setSelectedKey(null); setPhase('tiers'); }}
             >
@@ -1859,6 +1976,19 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
 
       {phase === 'pick' && (
         <section className="panel pg-tier-pick">
+          <div className="pg-tier-name-row">
+            <label className="kicker gold" htmlFor="pg-tier-name-input">{t('playground.tierlists.nameLabel')}</label>
+            <input
+              id="pg-tier-name-input"
+              className="pg-tier-name-input"
+              value={draft.name}
+              maxLength={60}
+              placeholder={t('playground.tierlists.defaultName')}
+              aria-label={t('playground.tierlists.nameAria')}
+              spellCheck={false}
+              onChange={(e) => { const cur = draftRef.current; if (cur) setDraftBoth({ ...cur, name: e.target.value }); }}
+            />
+          </div>
           <div className="pg-tier-pick-head">
             <div>
               <h3 className="panel-title">{t('playground.tierlists.pickTitle')}</h3>
@@ -1999,9 +2129,10 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                   <span className="pg-tier-selbar-ic" aria-hidden="true"><Check size={13} /></span>
                   {t('playground.tierlists.selectedHint', { name: selectedGame.name })}
                 </span>
+
                 <div className="pg-tier-selbar-actions">
                   <button
-                    type="button" className="btn btn-ghost btn-sm" onClick={() => placeGame(selectedGame.key, null)}
+                    type="button" className="btn btn-ghost btn-sm" onClick={() => moveGameToTier(selectedGame.key, null)}
                     disabled={!draft.placements[selectedGame.key]}
                   ><RotateCcw size={12} aria-hidden="true" /> {t('playground.tierlists.moveToPool')}</button>
                   <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedKey(null)}>
@@ -2016,15 +2147,20 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
 
           <div className="pg-tier-board" role="list" aria-label={t('playground.tierlists.boardAria')}>
             {draft.tiers.map((tier) => {
-              const games = draft.games.filter((g) => draft.placements[g.key] === tier.id);
+              const games = tierGamesInOrder(draft, tier.id);
               return (
                 <div
                   key={tier.id} role="listitem"
                   className={`pg-tier-row ${dragOver === tier.id ? 'is-over' : ''} ${selectedGame ? 'is-target' : ''}`}
                   onDragOver={(e) => {
-                    if (!dragKey) return;
+                    if (!dragKey && !dragKeyRef.current) return;
                     e.preventDefault();
-                    e.dataTransfer.dropEffect = 'move';
+                    try { e.dataTransfer.dropEffect = 'move'; } catch { /* noop */ }
+                    const next = { tierId: tier.id, index: games.length };
+                    if (!dropTargetRef.current || dropTargetRef.current.tierId !== tier.id || dropTargetRef.current.index !== next.index) {
+                      dropTargetRef.current = next;
+                      setDropTarget(next);
+                    }
                     if (dragOver !== tier.id) setDragOver(tier.id);
                   }}
                   onDragLeave={(e) => {
@@ -2033,12 +2169,17 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                   }}
                   onDrop={(e) => {
                     e.preventDefault();
-                    const key = e.dataTransfer.getData('text/plain') || dragKey;
+                    const key = e.dataTransfer.getData('text/plain') || dragKeyRef.current || dragKey;
+                    const dt = dropTargetRef.current;
+                    const index = dt && dt.tierId === tier.id ? dt.index : games.length;
+                    dragKeyRef.current = null;
+                    dropTargetRef.current = null;
+                    setDropTarget(null);
                     setDragOver(null);
                     setDragKey(null);
-                    placeGame(key, tier.id);
+                    moveGameToTier(key, tier.id, index);
                   }}
-                  onClick={() => { if (selectedGame) placeGame(selectedGame.key, tier.id); }}
+                  onClick={() => { if (selectedGame) moveGameToTier(selectedGame.key, tier.id); }}
                 >
                   <div className="pg-tier-label" style={{ background: tier.color, color: tierInk(tier.color) }}>
                     <span className="pg-tier-label-name">{tier.name}</span>
@@ -2047,7 +2188,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                   <div className="pg-tier-drop">
                     {games.length === 0 ? (
                       <span className="pg-tier-drop-hint">{selectedGame ? t('playground.tierlists.placeHere') : t('playground.tierlists.dropHere')}</span>
-                    ) : games.map((g) => renderTierGame(g))}
+                    ) : games.map((g, i) => renderTierGame(g, tier.id, i, games.length))}
                   </div>
                 </div>
               );
@@ -2057,9 +2198,9 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           <section
             className={`panel pg-tier-pool ${dragOver === 'pool' ? 'is-over' : ''} ${selectedGame ? 'is-target' : ''}`}
             onDragOver={(e) => {
-              if (!dragKey) return;
+              if (!dragKey && !dragKeyRef.current) return;
               e.preventDefault();
-              e.dataTransfer.dropEffect = 'move';
+              try { e.dataTransfer.dropEffect = 'move'; } catch { /* noop */ }
               if (dragOver !== 'pool') setDragOver('pool');
             }}
             onDragLeave={(e) => {
@@ -2068,12 +2209,15 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             }}
             onDrop={(e) => {
               e.preventDefault();
-              const key = e.dataTransfer.getData('text/plain') || dragKey;
+              const key = e.dataTransfer.getData('text/plain') || dragKeyRef.current || dragKey;
+              dragKeyRef.current = null;
+              dropTargetRef.current = null;
+              setDropTarget(null);
               setDragOver(null);
               setDragKey(null);
-              placeGame(key, null);
+              moveGameToTier(key, null);
             }}
-            onClick={() => { if (selectedGame) placeGame(selectedGame.key, null); }}
+            onClick={() => { if (selectedGame) moveGameToTier(selectedGame.key, null); }}
           >
             <div className="pg-tier-pool-head">
               <div>
@@ -2101,7 +2245,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
               </div>
             ) : (
               <div className="pg-tier-pool-grid">
-                {unplaced.map((g) => renderTierGame(g))}
+                {unplaced.map((g, i) => renderTierGame(g, null, i, unplaced.length))}
               </div>
             )}
           </section>
@@ -2132,6 +2276,20 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             max: TIER_MAX_GAMES,
           }}
           onClose={() => setPickerOpen(false)}
+        />
+      )}
+      {addPickerOpen && phase === 'board' && (
+        <PlaygroundPicker
+          title={t('playground.tierlists.pickerTitle')}
+          lang={lang}
+          selectedKey={null}
+          multi={{
+            selectedKeys: draft.games.map((g) => g.key),
+            onToggle: togglePickGame,
+            onDone: () => { setAddPickerOpen(false); commitName(); },
+            max: TIER_MAX_GAMES,
+          }}
+          onClose={() => { setAddPickerOpen(false); commitName(); }}
         />
       )}
     </div>
@@ -2513,7 +2671,6 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <div>
               <span className="kicker gold"><Disc3 size={11} aria-hidden="true" /> {t('playground.ost.kicker')}</span>
               <h3 className="panel-title">{t('playground.ost.setupTitle')}</h3>
-              <p className="panel-sub">{t('playground.ost.setupLead')}</p>
             </div>
             <Disc3 size={26} className="pg-vs-setup-ic" aria-hidden="true" />
           </div>
@@ -2619,7 +2776,6 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           )}
 
           <div className="pg-ost-foot">
-            <p className="pg-ost-hint"><Shuffle size={13} aria-hidden="true" /> <span>{t('playground.ost.surpriseNote')}</span></p>
             <button
               type="button" className="btn btn-accent pg-vs-draw pg-ost-draw" onClick={() => { void drawSongs(); }}
               disabled={drawing || (draft.filter === 'manual' && (draft.games.length === 0 || tooMany))}
@@ -2902,9 +3058,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           <div className="pg-duel-arena pg-ost-arena">
             {renderOstSide(shownMatch.left, 'left', shownMatch)}
             <div className="pg-duel-vs" aria-hidden="true">
-              <span className="pg-duel-vs-line" />
-              <span className="pg-duel-vs-txt">VS</span>
-              <span className="pg-duel-vs-line" />
+              <span className="pg-duel-vs-txt">vs</span>
             </div>
             {renderOstSide(shownMatch.right, 'right', shownMatch)}
           </div>
@@ -3022,7 +3176,7 @@ export default function PlaygroundPage() {
   const { toast } = useApp();
   const [params, setParams] = useSearchParams();
   const rawReto = params.get('reto');
-  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' || rawReto === 'tierlists' || rawReto === 'ost' ? rawReto : null;
+  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'gotys' || rawReto === 'favoritos' || rawReto === 'versus' || rawReto === 'tierlists' || rawReto === 'ost' ? rawReto : null;
   const [data, setData] = useState<any>(() => peekCache('/api/playground'));
   const [err, setErr] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -3086,6 +3240,14 @@ export default function PlaygroundPage() {
       const rest = (prev?.goty || []).filter((b: GotyBallot) => Number(b.year) !== Number(year));
       const next = ballot ? [ballot, ...rest].sort((a: GotyBallot, b: GotyBallot) => b.year - a.year) : rest;
       return { ...(prev || {}), goty: next };
+    });
+  }
+
+  function handleGotysChange(year: number, ballot: GotyBallot | null) {
+    setData((prev: any) => {
+      const rest = (prev?.gotys || []).filter((b: GotyBallot) => Number(b.year) !== Number(year));
+      const next = ballot ? [ballot, ...rest].sort((a: GotyBallot, b: GotyBallot) => b.year - a.year) : rest;
+      return { ...(prev || {}), gotys: next };
     });
   }
 
@@ -3164,6 +3326,7 @@ export default function PlaygroundPage() {
   if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
 
   const ballots: GotyBallot[] = Array.isArray(data.goty) ? data.goty : [];
+  const gotysBallots: GotyBallot[] = Array.isArray(data.gotys) ? data.gotys : [];
   const favorites: YearFavorite[] = Array.isArray(data.favorites) ? data.favorites : [];
   const versus: VersusTournament[] = Array.isArray(data.versus) ? data.versus : [];
   const tierlists: TierList[] = Array.isArray(data.tierlists) ? data.tierlists : [];
@@ -3175,6 +3338,9 @@ export default function PlaygroundPage() {
   // Card previews come from the user's own saved picks; when a reto has no picks yet, each card
   // shows a cover collage built from the user's repertoire instead of a generic emblem icon.
   const gotyPreview = ballots
+    .map((b) => b.categories?.goty || null)
+    .filter(Boolean) as PlaygroundGame[];
+  const gotysPreview = gotysBallots
     .map((b) => b.categories?.goty || null)
     .filter(Boolean) as PlaygroundGame[];
   const favPreview = [...favorites].sort((a, b) => b.year - a.year).slice(0, 3);
@@ -3216,6 +3382,8 @@ export default function PlaygroundPage() {
 
       {reto === 'goty' ? (
         <GotyView ballots={ballots} onBallotChange={handleBallotChange} onBack={() => selectReto(null)} lang={lang} />
+      ) : reto === 'gotys' ? (
+        <GotyView ballots={gotysBallots} onBallotChange={handleGotysChange} onBack={() => selectReto(null)} lang={lang} variant="year" />
       ) : reto === 'favoritos' ? (
         <FavoritesView favorites={favorites} onFavoriteChange={handleFavoriteChange} onBack={() => selectReto(null)} lang={lang} />
       ) : reto === 'versus' ? (
@@ -3258,6 +3426,29 @@ export default function PlaygroundPage() {
                 </div>
                 <div className="list-card-body pg-card-body">
                   <h2 className="list-card-title">{t('playground.goty.title')}</h2>
+                </div>
+              </button>
+            </article>
+
+            <article className="list-card pg-card pg-card-goty pg-card-gotys">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('gotys')}>
+                <div className="pg-card-art">
+                  {gotysPreview.length > 0 ? (
+                    <div className="pg-card-stack">
+                      {gotysPreview.slice(0, 3).map((g, i) => (
+                        <Cover key={g.key} appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`pg-card-stack-cover pg-stack-${i}`} />
+                      ))}
+                      <span className="pg-card-stack-crown" aria-hidden="true"><Crown size={15} /></span>
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-goty">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><CalendarHeart size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">GOTYs</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <h2 className="list-card-title">{t('playground.gotys.title')}</h2>
                 </div>
               </button>
             </article>

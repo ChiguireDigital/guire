@@ -646,8 +646,11 @@ export async function moveListItem(env, steamid, sourceUid, payload) {
 }
 
 /** Local picker for the "Añadir juegos" modal: owned Steam library + external collection entries. */
-export async function pickerLibrary(lib, entries, rawQuery) {
+export async function pickerLibrary(lib, entries, rawQuery, rawYear) {
   const q = normSearch(String(rawQuery || '').trim().slice(0, 100));
+  const yearNum = Number(rawYear);
+  const year = Number.isInteger(yearNum) && yearNum >= 1970 && yearNum <= 2100 ? yearNum : null;
+  const yearOf = (v) => { const m = /\b(19|20)\d{2}\b/.exec(String(v || '')); return m ? Number(m[0]) : null; };
   const now = nowSec();
   const ownedAppids = new Set();
   const items = [];
@@ -657,7 +660,7 @@ export async function pickerLibrary(lib, entries, rawQuery) {
       source: 'steam', sourceId: String(g.appid), external: false, steamAppid: g.appid, igdbId: null,
       name: g.name || `App ${g.appid}`, coverImage: g.coverImage, headerImage: g.headerImage, iconUrl: g.iconUrl, addedAt: now,
     }, now, now);
-    if (item) items.push(item);
+    if (item) items.push({ ...item, releaseYear: g.releaseYear != null ? Number(g.releaseYear) : yearOf(g.releaseDate) });
   }
   for (const e of entries || []) {
     if (!e.external) continue;
@@ -667,11 +670,12 @@ export async function pickerLibrary(lib, entries, rawQuery) {
       source: e.source, sourceId: e.sourceId, external: true, steamAppid: e.steamAppid, igdbId: e.igdbId,
       name: e.name, coverImage: e.coverImage, headerImage: e.headerImage, iconUrl: e.iconUrl, addedAt: now,
     }, now, now);
-    if (item) items.push(item);
+    if (item) items.push({ ...item, releaseYear: e.releaseYear != null ? Number(e.releaseYear) : null });
   }
   const seen = new Set();
   const unique = items.filter((it) => (seen.has(it.key) ? false : (seen.add(it.key), true)));
-  const filtered = q ? unique.filter((it) => normSearch(it.name).includes(q)) : unique;
+  const byYear = year != null ? unique.filter((it) => it.releaseYear === year) : unique;
+  const filtered = q ? byYear.filter((it) => normSearch(it.name).includes(q)) : byYear;
   filtered.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true }));
   return { games: filtered.slice(0, 80), total: filtered.length };
 }
@@ -907,8 +911,10 @@ async function steamStoreSearch(env, q, lang) {
   }
 }
 
-export async function catalogSearch(env, request, q, lang) {
+export async function catalogSearch(env, request, q, lang, rawYear) {
   const query = String(q || '').trim().slice(0, 100);
+  const yearNum = Number(rawYear);
+  const year = Number.isInteger(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? yearNum : null;
   const sources = {
     steam: { ok: true, count: 0 },
     // No search yet: do not claim IGDB is unconfigured (that note is only meaningful after a real search).
@@ -916,10 +922,11 @@ export async function catalogSearch(env, request, q, lang) {
   };
   if (!query) return { ok: true, games: [], sources };
 
-  const [steamGames, igdbRes] = await Promise.all([
+  const [steamGamesAll, igdbRes] = await Promise.all([
     steamStoreSearch(env, query, lang),
-    cloudJson(env, request, '/igdb/search', { method: 'POST', body: { q: query, limit: 24 } }),
+    cloudJson(env, request, '/igdb/search', { method: 'POST', body: { q: query, limit: 24, ...(year ? { year } : {}) } }),
   ]);
+  const steamGames = year != null ? steamGamesAll.filter((g) => Number(g?.releaseYear) === year) : steamGamesAll;
   sources.steam = { ok: true, count: steamGames.length };
   let igdbGames = [];
   if (igdbRes.status === 503) {

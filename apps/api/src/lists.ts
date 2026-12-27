@@ -236,16 +236,22 @@ function normSearch(s: any): string {
  * Local picker for the "Añadir juegos" modal: owned Steam library games + external entries from
  * Mis juegos, deduplicated and searchable without any network call.
  */
-export function pickerLibrary(userId: number, rawQuery: any): { games: ListGameItem[]; total: number } {
+export function pickerLibrary(userId: number, rawQuery: any, rawYear?: any): { games: (ListGameItem & { releaseYear: number | null })[]; total: number } {
   const q = normSearch(String(rawQuery || '').trim().slice(0, 100));
+  const yearNum = Number(rawYear);
+  const year = Number.isInteger(yearNum) && yearNum >= 1970 && yearNum <= 2100 ? yearNum : null;
+  const yearOf = (v: any): number | null => {
+    const m = /\b(19|20)\d{2}\b/.exec(String(v || ''));
+    return m ? Number(m[0]) : null;
+  };
   const now = nowSec();
   const ownedRows = all(
-    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url
+    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url, g.release_date
      FROM user_games ug JOIN games g ON g.appid = ug.appid
      WHERE ug.user_id = ? ORDER BY g.name COLLATE NOCASE ASC`, userId
   );
   const ownedAppids = new Set<number>();
-  const items: ListGameItem[] = [];
+  const items: (ListGameItem & { releaseYear: number | null })[] = [];
   for (const row of ownedRows) {
     const appid = Number((row as any).appid);
     ownedAppids.add(appid);
@@ -255,10 +261,10 @@ export function pickerLibrary(userId: number, rawQuery: any): { games: ListGameI
       coverImage: (row as any).cover_image, headerImage: (row as any).header_image, iconUrl: (row as any).icon_url,
       addedAt: now,
     }, now, now);
-    if (item) items.push(item);
+    if (item) items.push({ ...item, releaseYear: yearOf((row as any).release_date) });
   }
   const externalRows = all(
-    'SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url FROM collection_entries WHERE user_id = ? AND external = 1',
+    'SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, release_year FROM collection_entries WHERE user_id = ? AND external = 1',
     userId
   );
   for (const row of externalRows) {
@@ -269,11 +275,12 @@ export function pickerLibrary(userId: number, rawQuery: any): { games: ListGameI
       source: r.source, sourceId: r.source_id, external: true, steamAppid: r.steam_appid, igdbId: r.igdb_id,
       name: r.name, coverImage: r.cover_url, headerImage: r.header_url, iconUrl: r.icon_url, addedAt: now,
     }, now, now);
-    if (item) items.push(item);
+    if (item) items.push({ ...item, releaseYear: r.release_year ? Number(r.release_year) : null });
   }
   const seen = new Set<string>();
   const unique = items.filter((it) => (seen.has(it.key) ? false : (seen.add(it.key), true)));
-  const filtered = q ? unique.filter((it) => normSearch(it.name).includes(q)) : unique;
+  const byYear = year != null ? unique.filter((it) => it.releaseYear === year) : unique;
+  const filtered = q ? byYear.filter((it) => normSearch(it.name).includes(q)) : byYear;
   filtered.sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base', numeric: true }));
   return { games: filtered.slice(0, 80), total: filtered.length };
 }

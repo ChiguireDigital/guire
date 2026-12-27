@@ -47,6 +47,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
   const [reviewText, setReviewText] = useState('');
   const [platform, setPlatform] = useState('');
   const [hours, setHours] = useState('');
+  const [hoursMode, setHoursMode] = useState<'steam' | 'custom'>('steam');
   const [completedMonth, setCompletedMonth] = useState('');
   const [completedDay, setCompletedDay] = useState('');
   const [savedCount, setSavedCount] = useState(0);
@@ -59,7 +60,12 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     setRating('8.5');
     setReviewText('');
     setPlatform(e?.platform || '');
-    setHours(e?.hours != null ? String(e.hours) : '');
+    const externalGame = !!current?.isExternal;
+    const custom = !externalGame && (current?.customHours != null || (e && (e.hours != null || e.hoursOffset != null)));
+    setHoursMode(custom ? 'custom' : 'steam');
+    setHours(externalGame
+      ? (e?.hours != null ? String(e.hours) : '')
+      : (current?.playtimeHours != null ? String(current.playtimeHours) : (current?.customHours != null ? String(current.customHours) : '')));
     const cd = e?.completedDate ? String(e.completedDate) : '';
     setCompletedMonth(cd ? cd.slice(0, 7) : '');
     const dayNum = cd.length >= 10 ? Number(cd.slice(8, 10)) : NaN;
@@ -94,11 +100,18 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     }
     const isExternal = !!current.isExternal;
     const h = hours.trim().replace(',', '.');
-    if (isExternal && h !== '') {
-      const n = Number(h);
-      if (!Number.isFinite(n) || n < 0) {
+    const customSteamHours = !isExternal && hoursMode === 'custom';
+    if (isExternal || customSteamHours) {
+      if (customSteamHours && h === '') {
         setError(t('collection.errorHours'));
         return;
+      }
+      if (h !== '') {
+        const n = Number(h);
+        if (!Number.isFinite(n) || n < 0) {
+          setError(t('collection.errorHours'));
+          return;
+        }
       }
     }
     let completedDate: string | null = null;
@@ -133,9 +146,9 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     setSaving(true);
     try {
       const entry = current.entry || null;
-      // Steam library games only need a collection row when one already exists or the user set a
-      // completion date; otherwise rating + review alone must not create an empty collection note.
-      const writeCollection = isExternal || !!entry || !!completedMonth || completedDay.trim() !== '';
+      // Steam library games only need a collection row when one already exists, the user set custom
+      // hours or a completion date; otherwise rating + review alone must not create an empty note.
+      const writeCollection = isExternal || !!entry || customSteamHours || !!completedMonth || completedDay.trim() !== '';
       if (writeCollection) {
         const body: any = {
           completedDate,
@@ -145,6 +158,10 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
         if (isExternal) {
           body.platform = platform.trim().slice(0, 60);
           body.hours = h === '' ? null : Number(h);
+        } else {
+          // Owned Steam games: null = keep Steam hours (clears any custom override); a number = custom
+          // total hours. The server stores the offset vs current Steam hours so it keeps growing.
+          body.hours = customSteamHours ? Number(h) : null;
         }
         const source = isExternal ? (current.source === 'igdb' ? 'igdb' : 'steam') : 'steam';
         const sourceId = isExternal ? String(current.sourceId) : String(current.appid);
@@ -298,6 +315,42 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
                     disabled={saving}
                   />
                 </label>
+              </div>
+            )}
+
+            {!isExternal && (
+              <div className={`entry-hours-mode${hoursMode === 'custom' ? ' is-custom' : ''}`}>
+                <div className="entry-field">
+                  <span>{t('collection.hoursLabel')}</span>
+                  <div className="entry-hours-options" role="radiogroup" aria-label={t('collection.hoursLabel')}>
+                    <label className={`entry-hours-option${hoursMode === 'steam' ? ' is-on' : ''}`}>
+                      <input type="radio" name={`${fid}-hours-mode`} checked={hoursMode === 'steam'} onChange={() => setHoursMode('steam')} disabled={saving} />
+                      <span>{t('collection.hoursModeSteam')}</span>
+                    </label>
+                    <label className={`entry-hours-option${hoursMode === 'custom' ? ' is-on' : ''}`}>
+                      <input type="radio" name={`${fid}-hours-mode`} checked={hoursMode === 'custom'} onChange={() => setHoursMode('custom')} disabled={saving} />
+                      <span>{t('collection.hoursModeCustom')}</span>
+                    </label>
+                  </div>
+                  <p className="entry-hours-hint">{t('collection.hoursModeHint')}</p>
+                </div>
+                {hoursMode === 'custom' && (
+                  <label className="entry-field" htmlFor={`${fid}-hours`}>
+                    <span>{t('collection.customHoursLabel')}</span>
+                    <input
+                      id={`${fid}-hours`}
+                      className="entry-input"
+                      type="number"
+                      min={0}
+                      step={0.1}
+                      inputMode="decimal"
+                      placeholder={t('collection.hoursPlaceholder')}
+                      value={hours}
+                      onChange={(e) => setHours(e.target.value)}
+                      disabled={saving}
+                    />
+                  </label>
+                )}
               </div>
             )}
 

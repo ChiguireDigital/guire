@@ -1561,6 +1561,7 @@ const de: Record<string, string> = {
   'playground.tierlists.errorSave': 'Die Tier List konnte nicht gespeichert werden.',
   'playground.tierlists.defaultName': 'Meine Tier List',
   'playground.tierlists.nameAria': 'Name der Tier List',
+  'playground.tierlists.nameLabel': 'Name',
   'playground.tierlists.backToList': 'Zurück zu Tier Lists',
   'playground.tierlists.backToPick': 'Zurück zu den Spielen',
   'playground.tierlists.backToBoard': 'Zurück zur Tier List',
@@ -1696,5 +1697,12 @@ const de: Record<string, string> = {
   'playground.ost.auto.rating': 'Deine am besten bewerteten Spiele treten an und ihre Songs werden zufällig gezogen. Hat eines keine Songs auf YouTube, rückt das nächste Spiel der Liste nach.',
   'playground.ost.rematchAuto': 'Nochmal mit demselben Filter',
   'playground.ost.errorNoGames': 'Nicht genug Spiele in deinem Repertoire für diesen Modus. Probiere einen anderen Modus oder füge deiner Sammlung Spiele hinzu.',
+  'playground.gotys.title': 'GOTYs',
+  'playground.picker.yearEmptyTitle': 'Keine Spiele aus {year}',
+  'playground.ost.filter.top': 'Beste OSTs',
+  'playground.ost.filter.topSub': 'Die bestbewerteten Spiele aller Zeiten (IGDB).',
+  'playground.ost.auto.top': 'Die bestbewerteten IGDB-Spiele treten an und ihre Songs werden zufällig gezogen. Hat eines keine Songs auf YouTube, rückt das nächste Spiel der Liste nach.',
+  'playground.gotys.lead': 'Nur Spiele, die {year} erschienen sind, sind wählbar.',
+  'playground.picker.yearLead': 'Wähle ein Spiel, das {year} erschienen ist.',
 };
 export default de;

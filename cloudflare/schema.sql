@@ -416,6 +416,16 @@ CREATE TABLE IF NOT EXISTS playground_favorites (
   PRIMARY KEY (steamid, year)
 );
 
+-- Playground "GOTYs" reto (Worker 1.5.37): same 5 categories as Personal GOTY, but games are
+-- restricted to those released in the selected year.
+CREATE TABLE IF NOT EXISTS playground_gotys (
+  steamid TEXT NOT NULL,
+  year INTEGER NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, year)
+);
+
 CREATE TABLE IF NOT EXISTS playground_versus (
   steamid TEXT NOT NULL,
   uid TEXT NOT NULL,

@@ -1561,6 +1561,7 @@ const es: Record<string, string> = {
   'playground.tierlists.errorSave': 'No se pudo guardar la tier list.',
   'playground.tierlists.defaultName': 'Mi tier list',
   'playground.tierlists.nameAria': 'Nombre de la tier list',
+  'playground.tierlists.nameLabel': 'Nombre',
   'playground.tierlists.backToList': 'Volver a Tier Lists',
   'playground.tierlists.backToPick': 'Volver a los juegos',
   'playground.tierlists.backToBoard': 'Volver a la tier list',
@@ -1696,5 +1697,12 @@ const es: Record<string, string> = {
   'playground.ost.auto.rating': 'Entran tus juegos con mejor nota personal y las canciones salen al azar de ellos. Si alguno no tiene canciones en YouTube, entra el siguiente de la lista.',
   'playground.ost.rematchAuto': 'Otra con el mismo filtro',
   'playground.ost.errorNoGames': 'No hay juegos suficientes en tu repertorio para este modo. Prueba con otro modo o agrega juegos a tu colección.',
+  'playground.gotys.title': 'GOTYs',
+  'playground.picker.yearEmptyTitle': 'Sin juegos de {year}',
+  'playground.ost.filter.top': 'Mejores OSTs',
+  'playground.ost.filter.topSub': 'Juegos mejor valorados de la historia (IGDB).',
+  'playground.ost.auto.top': 'Entran los juegos mejor valorados de IGDB y las canciones salen al azar de ellos. Si alguno no tiene canciones en YouTube, entra el siguiente de la lista.',
+  'playground.gotys.lead': 'Solo entran juegos estrenados en {year}.',
+  'playground.picker.yearLead': 'Elige un juego estrenado en {year}.',
 };
 export default es;

@@ -55,7 +55,7 @@ import { TransferError, buildCollectionCsv, buildExportJson, previewImport, appl
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
-  PlaygroundError, loadPlayground, saveGotyBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, drawOstSongs, saveOstTournament, deleteOstTournament, createSuggestion, randomRepertoireGames,
+  PlaygroundError, loadPlayground, saveGotyBallot, saveGotysBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, drawOstSongs, saveOstTournament, deleteOstTournament, createSuggestion, randomRepertoireGames,
   getPlaygroundScreenshots,
 } from './playground.ts';
 import {
@@ -1932,7 +1932,7 @@ app.get('/api/lists', async (c) => {
 app.get('/api/lists/picker', (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
-  const result = pickerLibrary(Number(user.id), c.req.query('q'));
+  const result = pickerLibrary(Number(user.id), c.req.query('q'), c.req.query('year'));
   return c.json({ ok: true, games: result.games, total: result.total });
 });
 
@@ -2251,7 +2251,7 @@ app.get('/api/catalog/search', async (c) => {
   const pricing = pricingOfUser(user);
   const country = String(pricing?.country || user.pricing_country || 'PE').toUpperCase();
   try {
-    const result = await searchCatalog(user, q, lang, country);
+    const result = await searchCatalog(user, q, lang, country, c.req.query('year'));
     return c.json({ ok: true, ...result });
   } catch (e: any) {
     return c.json({ ok: false, error: String(e?.message || 'Catalog error'), games: [], sources: { steam: { ok: false, count: 0 }, igdb: { linked: false, configured: false, ok: false, count: 0 } } }, 502);
@@ -2747,6 +2747,17 @@ app.post('/api/playground/goty', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
     return c.json({ ok: true, ...(await saveGotyBallot(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/gotys', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await saveGotysBallot(Number(user.id), body)) });
   } catch (e: any) {
     return playgroundErrorResponse(c, e);
   }

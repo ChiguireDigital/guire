@@ -1561,6 +1561,7 @@ const fr: Record<string, string> = {
   'playground.tierlists.errorSave': 'Impossible d’enregistrer la tier list.',
   'playground.tierlists.defaultName': 'Ma tier list',
   'playground.tierlists.nameAria': 'Nom de la tier list',
+  'playground.tierlists.nameLabel': 'Nom',
   'playground.tierlists.backToList': 'Retour aux Tier Lists',
   'playground.tierlists.backToPick': 'Retour aux jeux',
   'playground.tierlists.backToBoard': 'Retour à la tier list',
@@ -1696,5 +1697,12 @@ const fr: Record<string, string> = {
   'playground.ost.auto.rating': 'Vos jeux les mieux notés entrent et leurs chansons sont tirées au hasard. Si l’un n’a pas de chansons sur YouTube, le jeu suivant de la liste prend sa place.',
   'playground.ost.rematchAuto': 'Encore avec le même filtre',
   'playground.ost.errorNoGames': 'Pas assez de jeux dans votre répertoire pour ce mode. Essayez un autre mode ou ajoutez des jeux à votre collection.',
+  'playground.gotys.title': 'GOTYs',
+  'playground.picker.yearEmptyTitle': 'Aucun jeu de {year}',
+  'playground.ost.filter.top': 'Meilleures OSTs',
+  'playground.ost.filter.topSub': 'Jeux les mieux notés de tous les temps (IGDB).',
+  'playground.ost.auto.top': 'Les jeux les mieux notés d’IGDB entrent et leurs chansons sont tirées au hasard. Si l’un n’a pas de chansons sur YouTube, le jeu suivant de la liste prend sa place.',
+  'playground.gotys.lead': 'Seuls les jeux sortis en {year} sont éligibles.',
+  'playground.picker.yearLead': 'Choisissez un jeu sorti en {year}.',
 };
 export default fr;

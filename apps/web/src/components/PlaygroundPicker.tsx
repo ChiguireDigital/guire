@@ -61,12 +61,13 @@ export function toPlaygroundGame(raw: any): PlaygroundGame | null {
  * Single-select by default (Playground ballots, favorites, year picks); pass `multi` to add several games
  * without closing the modal (Tier Lists step 1).
  */
-export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onClose, multi }: {
+export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onClose, multi, releaseYear }: {
   title: string;
   selectedKey?: string | null;
   lang: string;
   onPick?: (game: PlaygroundGame) => void;
   onClose: () => void;
+  releaseYear?: number | null;
   multi?: {
     selectedKeys: string[];
     onToggle: (game: PlaygroundGame) => void;
@@ -110,7 +111,8 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
       libAbort.current = ctrl;
       setLibLoading(true); setLibErr(null);
       try {
-        const res = await api<any>(`/api/lists/picker?q=${encodeURIComponent(libQ.trim())}`, { fresh: true, signal: ctrl.signal });
+        const yearQ = releaseYear != null ? `&year=${releaseYear}` : '';
+        const res = await api<any>(`/api/lists/picker?q=${encodeURIComponent(libQ.trim())}${yearQ}`, { fresh: true, signal: ctrl.signal });
         if (id !== libSeq.current || ctrl.signal.aborted) return;
         setLibData(res);
       } catch (e: any) {
@@ -122,7 +124,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
     }, libQ.trim() ? 220 : 0);
     return () => { window.clearTimeout(timer); try { libAbort.current?.abort(); } catch { /* noop */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, libQ, libTick]);
+  }, [tab, libQ, libTick, releaseYear]);
 
   useEffect(() => {
     if (tab !== 'external') return;
@@ -133,7 +135,8 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
       extAbort.current = ctrl;
       setExtLoading(true); setExtErr(null);
       try {
-        const res = await api<any>(`/api/catalog/search?q=${encodeURIComponent(extQ.trim())}&lang=${encodeURIComponent(lang)}`, { signal: ctrl.signal });
+        const yearQ = releaseYear != null ? `&year=${releaseYear}` : '';
+        const res = await api<any>(`/api/catalog/search?q=${encodeURIComponent(extQ.trim())}&lang=${encodeURIComponent(lang)}${yearQ}`, { signal: ctrl.signal });
         if (id !== extSeq.current || ctrl.signal.aborted) return;
         setExtData(res);
       } catch (e: any) {
@@ -145,11 +148,15 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
     }, extQ.trim() ? 420 : 0);
     return () => { window.clearTimeout(timer); try { extAbort.current?.abort(); } catch { /* noop */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, extQ, extTick, lang]);
+  }, [tab, extQ, extTick, lang, releaseYear]);
 
   const nativeTabKey = tabKeyNav(TABS, tab, (next) => setTab(next));
-  const extGames: any[] = Array.isArray(extData?.games) ? extData.games : [];
+  const extGamesAll: any[] = Array.isArray(extData?.games) ? extData.games : [];
+  const extGames: any[] = releaseYear != null ? extGamesAll.filter((r) => Number(r?.releaseYear) === releaseYear) : extGamesAll;
+  const libGames: any[] = (Array.isArray(libData?.games) ? libData.games : []).filter((r: any) => releaseYear == null || Number(r?.releaseYear) === releaseYear);
+  const libTotal = releaseYear != null ? libGames.length : (libData?.total || 0);
   const extSources = extData?.sources || {};
+  const yearPickerLead = releaseYear != null ? t('playground.picker.yearLead', { year: String(releaseYear) }) : '';
 
   function pick(g: PlaygroundGame | null) {
     if (!g) return;
@@ -182,7 +189,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
       <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
       <div className="kicker gold">{t('playground.picker.kicker')}</div>
       <h2 id="pg-picker-title" className="modal-title">{title}</h2>
-      <p className="modal-lead">{t(isMulti ? 'playground.picker.leadMulti' : 'playground.picker.lead')}</p>
+      <p className="modal-lead">{yearPickerLead || t(isMulti ? 'playground.picker.leadMulti' : 'playground.picker.lead')}</p>
 
       <div className="add-games-tabs" role="tablist" aria-label={t('lists.addTabsAria')} onKeyDown={nativeTabKey}>
         <button
@@ -216,7 +223,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
               )}
             </div>
             <div className="add-games-meta">
-              <span>{libLoading && !libData ? t('common.loading') : tp('lists.pickerCount', libData?.total || 0, { n: fmtInt(libData?.total || 0) })}</span>
+              <span>{libLoading && !libData ? t('common.loading') : tp('lists.pickerCount', libTotal, { n: fmtInt(libTotal) })}</span>
             </div>
             {libErr ? (
               <div className="alert err" role="alert">
@@ -225,11 +232,11 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
               </div>
             ) : libLoading && !libData ? (
               <div className="add-games-state"><Loader text={t('common.loading')} /></div>
-            ) : (libData?.games || []).length === 0 ? (
-              <div className="add-games-state"><Empty icon={<Search size={20} />} title={t('lists.pickerEmptyTitle')} text={libQ.trim() ? t('lists.pickerEmptySearch', { q: libQ.trim() }) : t('lists.pickerEmptyLibrary')} /></div>
+            ) : libGames.length === 0 ? (
+              <div className="add-games-state"><Empty icon={<Search size={20} />} title={releaseYear != null ? t('playground.picker.yearEmptyTitle', { year: String(releaseYear) }) : t('lists.pickerEmptyTitle')} text={libQ.trim() ? t('lists.pickerEmptySearch', { q: libQ.trim() }) : t('lists.pickerEmptyLibrary')} /></div>
             ) : (
               <div className={`add-games-grid ${libLoading ? 'is-loading' : ''}`}>
-                {(libData?.games || []).map((raw: any) => {
+                {libGames.map((raw: any) => {
                   const g = toPlaygroundGame(raw);
                   if (!g) return null;
                   const st = rowState(g);
@@ -288,7 +295,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
             ) : extLoading && !extData ? (
               <div className="add-games-state"><Loader text={t('catalog.loading')} /></div>
             ) : extGames.length === 0 && !extLoading ? (
-              <div className="add-games-state"><Empty icon={<Search size={20} />} title={t('catalog.emptyTitle')} text={extQ.trim() ? t('catalog.emptyText') : t('lists.externalHint')} /></div>
+              <div className="add-games-state"><Empty icon={<Search size={20} />} title={releaseYear != null ? t('playground.picker.yearEmptyTitle', { year: String(releaseYear) }) : t('catalog.emptyTitle')} text={extQ.trim() ? t('catalog.emptyText') : t('lists.externalHint')} /></div>
             ) : (
               <div className={`add-games-grid ${extLoading ? 'is-loading' : ''}`}>
                 {extGames.map((r: any) => {
