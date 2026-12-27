@@ -1703,9 +1703,13 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const body = await request.json().catch(() => ({}));
     const filterParam = String(body?.filter || 'manual');
     const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' ? filterParam : 'manual';
+    const exclude = Array.isArray(body?.exclude)
+      ? body.exclude.map((v) => String(v || '')).filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v)).slice(0, 100)
+      : [];
+    const drawBase = exclude.length ? { exclude } : {};
     let drawBody;
     if (filter === 'manual') {
-      drawBody = { games: body?.games, size: body?.size, filter };
+      drawBody = { games: body?.games, size: body?.size, filter, ...drawBase };
     } else {
       const lib = await loadLibOr502();
       if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
@@ -1718,7 +1722,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       }
       const sel = playgroundOstCandidates(lib, entries, filter, ratings);
       if (!sel.games.length) return apiError('No hay juegos disponibles en tu repertorio para este modo.', 400, 'ost_no_games');
-      drawBody = { games: sel.games, size: body?.size, filter };
+      drawBody = { games: sel.games, size: body?.size, filter, ...drawBase };
     }
     const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 45000, body: drawBody });
     if (!r.ok) return cloudFail(r, 'No se pudieron sortear las canciones.');

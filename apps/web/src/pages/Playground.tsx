@@ -262,6 +262,21 @@ function formatOstDuration(seconds: number): string {
   return `${m}:${String(r).padStart(2, '0')}`;
 }
 
+/**
+ * YouTube player URL for a song. The desktop app is served from http://127.0.0.1:<port>, and YouTube
+ * rejects many music/OST videos (error 150) when the embed Referer is an IP address. On loopback we
+ * frame the sidecar's localhost wrapper page so YouTube receives a localhost Referer; the web/PWA
+ * build keeps embedding youtube-nocookie.com directly.
+ */
+function ostEmbedUrl(v: string): string {
+  const id = /^[A-Za-z0-9_-]{11}$/.test(v) ? v : '';
+  if (id && typeof location !== 'undefined' && location.protocol === 'http:' && (location.hostname === '127.0.0.1' || location.hostname === 'localhost')) {
+    const host = location.hostname === 'localhost' ? location.host : 'localhost';
+    return `${location.protocol}//${host}:${location.port}/api/embed/yt/${id}`;
+  }
+  return `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&rel=0&playsinline=1&modestbranding=1`;
+}
+
 function computeOstBracket(t: OstTournament): OstBracket {
   const roundsCount = versusRoundsCount(t.size);
   const byId = new Map(t.songs.map((s) => [s.v, s]));
@@ -2684,7 +2699,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <iframe
               key={`${match.id}-${side}-${song.v}`}
               className="pg-ost-frame"
-              src={`https://www.youtube-nocookie.com/embed/${song.v}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
+              src={ostEmbedUrl(song.v)}
               title={t('playground.ost.playerTitle', { name: song.title })}
               allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
               referrerPolicy="strict-origin-when-cross-origin"

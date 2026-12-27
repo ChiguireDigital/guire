@@ -1164,10 +1164,14 @@ export async function ostAutoCandidates(userId: number, rawFilter: any): Promise
 /* ------------------------------------------------------------------ */
 
 type OstCandidate = { v: string; title: string; channel: string; duration: number };
-const OST_POOL_MAX = 14;
+const OST_POOL_MAX = 32;
 const OST_CACHE_TTL = 14 * 86400;
 const OST_CACHE_EMPTY_TTL = 6 * 3600;
 const OST_YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+// The desktop window runs at http://localhost:<port>; YouTube rejects many music videos when the
+// Referer is an IP address such as 127.0.0.1, so the embed check uses the localhost origin.
+const OST_EMBED_REFERER = 'http://localhost/';
+const OST_EMBED_ORIGIN = 'http://localhost';
 const OST_NEG_RE = /\b(full (ost|album|soundtrack|game soundtrack|original soundtrack)|complete (ost|soundtrack|album|original soundtrack)|all (tracks|songs|themes|boss|vocal)|compilation|playlist|extended|extension|1 ?hour|hour version|\d+\s*hours?|loop|looped|mega ?mix|medley|relax(ing)?|study|sleep|cover|piano|remix|lofi|lo-fi|reverb|slowed|nightcore|bass boosted|chiptune|n163|8 ?bit|16 ?bit|reaction|reviews?|analysis|ranking|ranked|tier list|trailer|teaser|gameplay|walkthrough|cutscene|cinematic|opening movie|opening cinematic|but it s|but all|in the style of|version|reupload|re-upload|epic version|orchestra|orchestral|live|concert|acoustic|metal|sound edit|got me like|be like|meme|parody|musical|nunca termina|lyrics?|letra|legendado|vocal songs|vocal collection|best of|best tracks|game awards|performance at|performed live|reimagined)\b/i;
 const OST_CHANNEL_NEG_RE = /\b(violin|piano|cover|orchestra|orchestral|metal|jazz|lofi|lo-fi|remix|reverb|nightcore|8d|karaoke|instrumental|tutorial|reaction|reacts?|musical|parody|meme)\b/i;
 const OST_STOP = new Set(['the', 'and', 'of', 'with', 'from', 'edition', 'complete', 'deluxe', 'remastered', 'remake', 'original', 'soundtrack', 'game', 'vol', 'part']);
@@ -1369,15 +1373,74 @@ async function enrichOstPoolLocal(gameKey: string, gameName: string, existing: O
   if (pool.length > existing.length) cacheSet(`ostsongs:v1:${gameKey}`, pool);
   return { pool, fetches: 1, error: false };
 }
+function ostParseEmbeddedPlayerLocal(html: string): any {
+  const s = String(html || '');
+  const marker = '"embedded_player_response":"';
+  const at = s.indexOf(marker);
+  if (at < 0) return null;
+  let raw = '';
+  for (let i = at + marker.length; i < s.length; i++) {
+    const ch = s.charAt(i);
+    if (ch === '\\') {
+      const nx = s.charAt(i + 1);
+      if (!nx) break;
+      raw += '\\' + nx;
+      i++;
+      continue;
+    }
+    if (ch === '"') break;
+    raw += ch;
+  }
+  if (!raw) return null;
+  const decoded = parseJson<any>('"' + raw + '"', null);
+  if (typeof decoded !== 'string') return null;
+  return parseJson<any>(decoded, null);
+}
+function ostEmbedVerdictLocal(pr: any): 'ok' | 'bad' | 'unknown' {
+  if (!pr || typeof pr !== 'object') return 'unknown';
+  const p = pr.previewPlayabilityStatus && typeof pr.previewPlayabilityStatus === 'object' ? pr.previewPlayabilityStatus : null;
+  const flags = pr.videoFlags && typeof pr.videoFlags === 'object' ? pr.videoFlags : null;
+  if (flags && flags.playableInEmbed === false) return 'bad';
+  if (!p) return 'unknown';
+  if (p.status === 'OK') return p.playableInEmbed === false ? 'bad' : 'ok';
+  if (p.status === 'ERROR' && /configuration error/i.test(String(p.reason || ''))) return 'unknown';
+  if (p.status) return 'bad';
+  return 'unknown';
+}
 async function ostCheckEmbedLocal(v: string): Promise<'ok' | 'bad' | 'unknown'> {
+  // Check the real embed player preview (not just oEmbed, which returns 200 for many label-blocked
+  // videos). Running locally also reflects the user's region, catching region-locked embeds.
+  try {
+    const r = await fetch(`https://www.youtube-nocookie.com/embed/${encodeURIComponent(v)}?autoplay=1&rel=0&playsinline=1&modestbranding=1`, {
+      headers: {
+        'user-agent': OST_YT_UA, 'accept-language': 'en-US,en;q=0.9', accept: 'text/html,application/xhtml+xml',
+        cookie: 'CONSENT=YES+1; SOCS=CAI', referer: OST_EMBED_REFERER, origin: OST_EMBED_ORIGIN,
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (r.status === 404 || r.status === 410) return 'bad';
+    if (r.ok) {
+      const verdict = ostEmbedVerdictLocal(ostParseEmbeddedPlayerLocal(await r.text()));
+      if (verdict !== 'unknown') return verdict;
+    }
+  } catch { /* fall through to oEmbed */ }
   try {
     const r = await fetch(`https://www.youtube.com/oembed?url=${encodeURIComponent(`https://www.youtube.com/watch?v=${v}`)}&format=json`, {
       headers: { 'user-agent': OST_YT_UA, accept: 'application/json' }, signal: AbortSignal.timeout(5000),
     });
-    if (r.ok) return 'ok';
+    if (r.ok) return 'unknown';
     if (r.status === 400 || r.status === 401 || r.status === 403 || r.status === 404) return 'bad';
     return 'unknown';
   } catch { return 'unknown'; }
+}
+function ostCachePurgeLocal(gameKey: string, badIds: Set<string>): void {
+  if (!badIds.size) return;
+  const key = `ostsongs:v1:${gameKey}`;
+  const cached = cacheGet(key, OST_CACHE_TTL);
+  if (!Array.isArray(cached)) return;
+  const pool = ostCleanPoolLocal(cached);
+  const next = pool.filter((c) => !badIds.has(c.v));
+  if (next.length !== pool.length) cacheSet(key, next);
 }
 
 function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; games: PlaygroundGame[] } {
@@ -1403,13 +1466,42 @@ function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; g
   return { size: size as 16 | 32, filter, games: [] };
 }
 
-async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter: OstFilter = 'manual'): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
+async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter: OstFilter = 'manual', exclude: string[] = []): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
   const auto = filter !== 'manual';
+  const excluded = new Set(exclude.map((v) => String(v || '')).filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v)).slice(0, 100));
   const active: { game: PlaygroundGame; pool: OstCandidate[] }[] = [];
+  const queues: { game: PlaygroundGame; items: OstCandidate[] }[] = [];
+  const queueByKey = new Map<string, { game: PlaygroundGame; items: OstCandidate[] }>();
+  const used = new Set<string>();
+  const badEmbed = new Set<string>();
+  const dirtyKeys = new Set<string>();
+  const enrichedKeys = new Set<string>();
   let fetches = 0;
   let hadError = false;
   let idx = 0;
-  let total = 0;
+
+  const addGame = (game: PlaygroundGame, pool: OstCandidate[]) => {
+    active.push({ game, pool });
+    const q = { game, items: ostShuffleList(pool.filter((s) => !excluded.has(s.v))) };
+    queues.push(q);
+    queueByKey.set(game.key, q);
+  };
+  const nextFrom = (q: { game: PlaygroundGame; items: OstCandidate[] } | undefined): OstCandidate | null => {
+    while (q && q.items.length) {
+      const c = q.items.shift();
+      if (!c) continue;
+      if (used.has(c.v) || excluded.has(c.v) || badEmbed.has(c.v)) continue;
+      return c;
+    }
+    return null;
+  };
+  const markBad = (videoId: string, gameKey: string | null) => {
+    if (!videoId || excluded.has(videoId)) return;
+    badEmbed.add(videoId);
+    if (gameKey) dirtyKeys.add(gameKey);
+  };
+  const pendingCount = () => queues.reduce((n, q) => n + q.items.length, 0);
+
   if (!auto) {
     const loaded = await ostMapLimit(games, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
     for (const r of loaded) {
@@ -1418,20 +1510,19 @@ async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter:
         if (r.error) throw new PlaygroundError('Could not search songs on YouTube right now.', 502, 'ost_search_failed');
         throw new PlaygroundError(`No songs found for "${r.game.name}" on YouTube.`, 400, 'ost_no_songs');
       }
-      active.push({ game: r.game, pool: r.pool });
-      total += r.pool.length;
+      addGame(r.game, r.pool);
     }
   } else {
     const target = Math.min(OST_AUTO_GAMES, size);
     while (idx < games.length) {
-      if (active.length >= target && total >= size) break;
+      if (active.length >= target && pendingCount() >= size) break;
       if (active.length >= size) break;
-      const batch = games.slice(idx, idx + 4);
+      const batch = games.slice(idx, idx + Math.min(4, size - active.length));
       idx += batch.length;
       const loaded = await ostMapLimit(batch, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
       for (const r of loaded) {
         fetches += r.fetches;
-        if (r.pool.length) { active.push({ game: r.game, pool: r.pool }); total += r.pool.length; }
+        if (r.pool.length) addGame(r.game, r.pool);
         else if (r.error) hadError = true;
       }
     }
@@ -1440,83 +1531,116 @@ async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter:
       throw new PlaygroundError('Not enough songs found in this mode.', 400, 'ost_not_enough');
     }
   }
-  if (total < size) {
-    await ostMapLimit(active, 4, async (a) => {
-      const r = await enrichOstPoolLocal(a.game.key, a.game.name, a.pool);
-      fetches += r.fetches;
-      a.pool = r.pool;
-    });
-    total = active.reduce((sum, a) => sum + a.pool.length, 0);
-  }
-  if (auto && total < size && idx < games.length) {
-    while (idx < games.length && total < size && active.length < size) {
-      const batch = games.slice(idx, idx + 4);
-      idx += batch.length;
-      const loaded = await ostMapLimit(batch, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
-      for (const r of loaded) {
-        fetches += r.fetches;
-        if (r.pool.length) { active.push({ game: r.game, pool: r.pool }); total += r.pool.length; }
-      }
-    }
-  }
-  if (total < size) throw new PlaygroundError(`Only found ${total} songs for those games.`, 400, 'ost_not_enough');
-  const queues = ostShuffleList(active.map((a) => ({ game: a.game, items: ostShuffleList([...a.pool]) })));
-  const picked: (OstCandidate & { gameKey: string })[] = [];
-  const used = new Set<string>();
-  while (picked.length < size) {
+
+  // Pick one candidate per game in round-robin order (every active game contributes at least one),
+  // verify the picked videos in the real embed player and replace any non-playable one with the next
+  // candidate of the same game (or another game if that pool runs out).
+  const slots: (OstSong | null)[] = new Array(size).fill(null);
+  const slotGame: (string | null)[] = new Array(size).fill(null);
+  let filled = 0;
+  while (filled < size) {
     let added = false;
     for (const q of queues) {
-      if (picked.length >= size) break;
-      while (q.items.length) {
-        const song = q.items.shift();
-        if (!song || used.has(song.v)) continue;
-        used.add(song.v);
-        picked.push({ ...song, gameKey: q.game.key });
-        added = true;
-        break;
-      }
+      if (filled >= size) break;
+      const c = nextFrom(q);
+      if (!c) continue;
+      used.add(c.v);
+      slots[filled] = { ...c, gameKey: q.game.key };
+      slotGame[filled] = q.game.key;
+      filled++;
+      added = true;
     }
     if (!added) break;
   }
-  if (picked.length < size) throw new PlaygroundError(`Only found ${picked.length} songs for those games.`, 400, 'ost_not_enough');
-  if (fetches + picked.length <= 42) {
-    const checks = await ostMapLimit(picked, 6, async (s) => ({ s, verdict: await ostCheckEmbedLocal(s.v) }));
-    const failed = checks.map((c, i) => (c.verdict === 'bad' ? i : -1)).filter((i) => i >= 0);
-    if (failed.length) {
-      const remaining = new Map<string, OstCandidate[]>(queues.map((q) => [q.game.key, q.items.filter((s) => !used.has(s.v))]));
-      const chosen: ((OstCandidate & { gameKey: string }) | null)[] = picked.slice();
-      for (const i of failed) {
-        chosen[i] = null;
-        const orig = picked[i];
-        const rem = remaining.get(orig.gameKey) || [];
-        let tries = 0;
-        while (rem.length && tries < 4) {
-          const cand = rem.shift(); tries++;
-          if (!cand || used.has(cand.v)) continue;
-          used.add(cand.v);
-          if ((await ostCheckEmbedLocal(cand.v)) !== 'bad') { chosen[i] = { ...cand, gameKey: orig.gameKey }; break; }
-        }
-      }
-      for (let i = 0; i < chosen.length; i++) {
-        if (chosen[i]) continue;
-        let replaced: (OstCandidate & { gameKey: string }) | null = null;
-        for (const q of queues) {
-          const rem = remaining.get(q.game.key) || [];
-          while (rem.length && !replaced) {
-            const cand = rem.shift();
-            if (!cand || used.has(cand.v)) continue;
-            used.add(cand.v);
-            if ((await ostCheckEmbedLocal(cand.v)) !== 'bad') replaced = { ...cand, gameKey: q.game.key };
-          }
-          if (replaced) break;
-        }
-        if (!replaced) throw new PlaygroundError('Not enough playable songs for those games.', 400, 'ost_not_enough');
-        chosen[i] = replaced;
-      }
-      picked.length = 0;
-      for (const c of chosen) if (c) picked.push(c);
+
+  const initialIdx: number[] = [];
+  for (let i = 0; i < size; i++) if (slots[i]) initialIdx.push(i);
+  if (initialIdx.length) {
+    const checks = await ostMapLimit(initialIdx, 6, async (i) => ({ i, verdict: await ostCheckEmbedLocal(slots[i]!.v) }));
+    for (const c of checks) {
+      if (c.verdict !== 'bad') continue;
+      const s = slots[c.i]!;
+      markBad(s.v, s.gameKey);
+      slots[c.i] = null;
     }
   }
+  const missingCount = () => slots.reduce((n, s) => n + (s ? 0 : 1), 0);
+  const tryQueue = async (q: { game: PlaygroundGame; items: OstCandidate[] } | undefined, maxTries: number): Promise<OstSong | null> => {
+    let tries = 0;
+    while (q && q.items.length) {
+      const c = nextFrom(q);
+      if (!c) break;
+      used.add(c.v);
+      const verdict = await ostCheckEmbedLocal(c.v);
+      tries++;
+      if (verdict !== 'bad') return { ...c, gameKey: q.game.key };
+      markBad(c.v, q.game.key);
+      if (maxTries && tries >= maxTries) break;
+    }
+    return null;
+  };
+  const fillMissing = async () => {
+    for (let i = 0; i < size; i++) {
+      if (slots[i]) continue;
+      const prefKey = slotGame[i];
+      let pick: OstSong | null = null;
+      if (prefKey) pick = await tryQueue(queueByKey.get(prefKey), 6);
+      if (!pick) {
+        for (const q of queues) {
+          if (prefKey && q.game.key === prefKey) continue;
+          pick = await tryQueue(q, 0);
+          if (pick) break;
+        }
+      }
+      if (!pick && prefKey) pick = await tryQueue(queueByKey.get(prefKey), 0);
+      if (pick) slots[i] = pick;
+    }
+  };
+
+  await fillMissing();
+  for (let round = 0; round < 16 && missingCount() > 0; round++) {
+    let progressed = false;
+    const targets = active.filter((a) => !enrichedKeys.has(a.game.key) && a.pool.length < OST_POOL_MAX);
+    if (targets.length) {
+      progressed = true;
+      await ostMapLimit(targets, 4, async (a) => {
+        enrichedKeys.add(a.game.key);
+        const r = await enrichOstPoolLocal(a.game.key, a.game.name, a.pool);
+        fetches += r.fetches;
+        const q = queueByKey.get(a.game.key);
+        if (q && r.pool.length > a.pool.length) {
+          const known = new Set<string>([...a.pool.map((x) => x.v), ...q.items.map((x) => x.v), ...used, ...badEmbed, ...excluded]);
+          a.pool = r.pool;
+          q.items.push(...ostShuffleList(r.pool.filter((x) => !known.has(x.v))));
+        }
+      });
+      await fillMissing();
+      if (missingCount() === 0) break;
+    }
+    if (auto && idx < games.length && active.length < size) {
+      const batch = games.slice(idx, idx + Math.min(4, size - active.length));
+      idx += batch.length;
+      const loaded = await ostMapLimit(batch, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
+      let addedGames = 0;
+      for (const r of loaded) {
+        fetches += r.fetches;
+        if (r.pool.length) { addGame(r.game, r.pool); addedGames++; }
+        else if (r.error) hadError = true;
+      }
+      if (addedGames) {
+        progressed = true;
+        await fillMissing();
+      }
+    }
+    if (!progressed) break;
+  }
+
+  if (dirtyKeys.size && badEmbed.size) {
+    for (const k of dirtyKeys) ostCachePurgeLocal(k, badEmbed);
+  }
+  const available = size - missingCount();
+  if (missingCount() > 0) throw new PlaygroundError(`Only found ${available} playable songs for those games.`, 400, 'ost_not_enough');
+  const picked = slots as OstSong[];
   const usedKeys = new Set(picked.map((s) => s.gameKey));
   return { songs: ostShuffleList(picked), games: active.filter((a) => usedKeys.has(a.game.key)).map((a) => a.game) };
 }
@@ -1535,23 +1659,45 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
     if (!candidates.length) throw new PlaygroundError('No games available for this mode.', 400, 'ost_no_games');
   }
   if (hasCloudSync(userId)) {
-    const r = await drawCloudPlaygroundOst(userId, { size: input.size, games: candidates, filter: input.filter }).catch(() => null);
-    if (r?.ok && Array.isArray(r.data?.songs)) {
-      const rawGames = Array.isArray(r.data.games) ? r.data.games : candidates;
-      const games = rawGames.map((g: any) => normalizeFavoriteItem(g)).filter(Boolean) as PlaygroundGame[];
-      const keys = new Set(games.map((g) => g.key));
-      const songs = r.data.songs.map((s: any) => cleanOstSong(s, keys)).filter(Boolean) as OstSong[];
-      const ids = new Set(songs.map((s) => s.v));
-      const usedKeys = new Set(songs.map((s) => s.gameKey));
-      const usedGames = games.filter((g) => usedKeys.has(g.key));
-      if (songs.length === input.size && ids.size === input.size && usedGames.length > 0) return { songs, games: usedGames };
+    const exclude: string[] = [];
+    let fallback: { songs: OstSong[]; games: PlaygroundGame[] } | null = null;
+    let lastErr: { status: number; code: string; message: string } | null = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const payload: Record<string, any> = { size: input.size, games: candidates, filter: input.filter };
+      if (exclude.length) payload.exclude = exclude.slice(0, 100);
+      const r = await drawCloudPlaygroundOst(userId, payload).catch(() => null);
+      if (r?.ok && Array.isArray(r.data?.songs)) {
+        const rawGames = Array.isArray(r.data.games) ? r.data.games : candidates;
+        const games = rawGames.map((g: any) => normalizeFavoriteItem(g)).filter(Boolean) as PlaygroundGame[];
+        const keys = new Set(games.map((g) => g.key));
+        const songs = r.data.songs.map((s: any) => cleanOstSong(s, keys)).filter(Boolean) as OstSong[];
+        const ids = new Set(songs.map((s) => s.v));
+        const usedKeys = new Set(songs.map((s) => s.gameKey));
+        const usedGames = games.filter((g) => usedKeys.has(g.key));
+        if (songs.length === input.size && ids.size === input.size && usedGames.length > 0) {
+          const result = { songs, games: usedGames };
+          fallback = result;
+          // Re-check in the user's own region/origin: Cloudflare's egress may not see region-locked
+          // embeds (e.g. label blocks that only apply in the user's country). Bad videos are excluded
+          // from the next cloud draw so the tournament that reaches the UI is fully playable.
+          const checks = await ostMapLimit(songs, 6, async (s) => ({ v: s.v, verdict: await ostCheckEmbedLocal(s.v) }));
+          const bad = checks.filter((c) => c.verdict === 'bad').map((c) => c.v);
+          if (!bad.length) return result;
+          for (const v of bad) if (!exclude.includes(v)) exclude.push(v);
+          continue;
+        }
+      }
+      const code = String(r?.data?.code || '');
+      if (code.startsWith('ost_')) {
+        const status = r?.status && r.status >= 400 && r.status < 600 ? r.status : 400;
+        lastErr = { status, code, message: String(r?.data?.error || 'Could not draw songs.') };
+        break;
+      }
+      if (r?.status === 429) { lastErr = { status: 429, code: 'rate_limited', message: 'Too many requests' }; break; }
+      break;
     }
-    const code = String(r?.data?.code || '');
-    if (code.startsWith('ost_')) {
-      const status = r?.status && r.status >= 400 && r.status < 600 ? r.status : 400;
-      throw new PlaygroundError(String(r?.data?.error || 'Could not draw songs.'), status, code);
-    }
-    if (r?.status === 429) throw new PlaygroundError('Too many requests', 429, 'rate_limited');
+    if (fallback) return fallback;
+    if (lastErr) throw new PlaygroundError(lastErr.message, lastErr.status, lastErr.code);
   }
   return drawOstSongsLocal(input.size, candidates, input.filter);
 }

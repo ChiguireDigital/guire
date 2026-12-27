@@ -78,11 +78,21 @@ const CSP = [
   "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
   "media-src https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net",
   "object-src 'none'",
-  "frame-src https://mapgenie.io https://www.youtube.com https://www.youtube-nocookie.com https://consent.youtube.com",
+  "frame-src http://localhost:* https://mapgenie.io https://www.youtube.com https://www.youtube-nocookie.com https://consent.youtube.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
 ].join('; ');
+// CSP for the localhost YouTube embed wrapper page (framed by the desktop UI on 127.0.0.1 or localhost).
+const EMBED_WRAPPER_CSP = [
+  "default-src 'none'",
+  "style-src 'unsafe-inline'",
+  "frame-src https://www.youtube.com https://www.youtube-nocookie.com",
+  "frame-ancestors http://127.0.0.1:* http://localhost:*",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join('; ');
+const EMBED_WRAPPER_PREFIX = '/api/embed/yt/';
 
 function hostnameOf(value: string): string {
   try { return new URL(value.includes('://') ? value : 'http://' + value).hostname.toLowerCase(); } catch { return ''; }
@@ -146,13 +156,23 @@ app.use('*', async (c, next) => {
     return c.json({ error: 'Origin not allowed', code: 'origin_not_allowed' }, 403);
   }
   await next();
+  const pathname = new URL(c.req.url).pathname;
+  const isEmbedWrapper = pathname.startsWith(EMBED_WRAPPER_PREFIX);
   c.header('X-Content-Type-Options', 'nosniff');
-  c.header('X-Frame-Options', 'DENY');
-  c.header('Referrer-Policy', 'no-referrer');
-  c.header('Cross-Origin-Resource-Policy', 'same-origin');
-  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
-  c.header('Content-Security-Policy', CSP);
-  if (new URL(c.req.url).pathname.startsWith('/api/')) c.header('Cache-Control', 'no-store');
+  if (isEmbedWrapper) {
+    // Framed by the desktop UI (127.0.0.1 / localhost); YouTube is embedded inside this page so the
+    // player request carries a localhost Referer instead of an IP address.
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+    c.header('Cross-Origin-Resource-Policy', 'cross-origin');
+    c.header('Content-Security-Policy', EMBED_WRAPPER_CSP);
+  } else {
+    c.header('Referrer-Policy', 'no-referrer');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Cross-Origin-Resource-Policy', 'same-origin');
+    c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
+    c.header('Content-Security-Policy', CSP);
+  }
+  if (pathname.startsWith('/api/')) c.header('Cache-Control', 'no-store');
   await ensureErrorCode(c);
 });
 app.use('/api/*', bodyLimit({
@@ -1151,6 +1171,22 @@ app.get('/api/health', (c) => c.json({
   ok: true, name: 'Güire', version: APP_VERSION, cloud: cloudEnabled(),
   ...(SIDECAR_NONCE ? { nonce: SIDECAR_NONCE } : {}),
 }));
+
+// Localhost YouTube wrapper for the desktop UI. The app is served on 127.0.0.1, and YouTube rejects
+// many music/OST videos (error 150) when the embed Referer is an IP address; this page is loaded on
+// http://localhost:<port> inside the iframe so the YouTube embed request carries a localhost Referer.
+app.get('/api/embed/yt/:v', (c) => {
+  const v = String(c.req.param('v') || '');
+  if (!/^[A-Za-z0-9_-]{11}$/.test(v)) return c.text('Invalid video id', 400);
+  const src = `https://www.youtube-nocookie.com/embed/${v}?autoplay=1&rel=0&playsinline=1&modestbranding=1`;
+  return c.html(
+    '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+    + '<title>YouTube</title><style>html,body{margin:0;width:100%;height:100%;background:#000;overflow:hidden}'
+    + 'iframe{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}</style></head><body>'
+    + `<iframe src="${src}" title="YouTube video player" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>`
+    + '</body></html>',
+  );
+});
 
 // Local Steam account avatars (5 min in-memory cache to avoid repeating the query).
 const localAvatarCache = new Map<string, { url: string | null; at: number }>();
