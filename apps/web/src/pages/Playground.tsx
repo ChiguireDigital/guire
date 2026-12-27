@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, CalendarHeart, Check, ChevronLeft, ChevronRight, Crown, Dices, Gamepad2,
+  AlertCircle, ArrowLeft, CalendarHeart, Check, ChevronLeft, ChevronRight, Crown,
   Lightbulb, Loader2, MessageCirclePlus, Plus, Send, Shuffle, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
@@ -65,6 +65,23 @@ function randomTournamentId(): string {
   const bytes = new Uint8Array(16);
   try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
   return `pgv_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Small deterministic PRNG so each reto card gets a stable cover collage from the user's repertoire. */
+function seededShuffle<T>(list: T[], seed: number): T[] {
+  let a = seed >>> 0;
+  const rand = () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rand() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 function versusRoundsCount(size: number): number {
@@ -177,7 +194,7 @@ function YearStepper({ year, min, max, onChange, label, disabled }: {
 }
 
 /* ------------------------------------------------------------------ */
-/* Reto 1: Botis GOTY personales                                       */
+/* Reto 1: Personal GOTYS                                                */
 /* ------------------------------------------------------------------ */
 
 function GotyView({ ballots, onBallotChange, onBack, lang }: {
@@ -252,9 +269,7 @@ function GotyView({ ballots, onBallotChange, onBack, lang }: {
           <ArrowLeft size={12} /> {t('playground.back')}
         </button>
         <div className="pg-sub-heading">
-          <span className="kicker gold">{t('playground.goty.kicker')}</span>
           <h2 className="pg-sub-title">{t('playground.goty.title')}</h2>
-          <p className="mast-sub">{t('playground.goty.sub')}</p>
         </div>
       </div>
 
@@ -444,9 +459,7 @@ function FavoritesView({ favorites, onFavoriteChange, onBack, lang }: {
           <ArrowLeft size={12} /> {t('playground.back')}
         </button>
         <div className="pg-sub-heading">
-          <span className="kicker gold">{t('playground.fav.kicker')}</span>
           <h2 className="pg-sub-title">{t('playground.fav.title')}</h2>
-          <p className="mast-sub">{t('playground.fav.sub')}</p>
         </div>
       </div>
 
@@ -632,7 +645,6 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
             <ArrowLeft size={12} /> {t('playground.versus.backToVersus')}
           </button>
           <div className="pg-sub-heading">
-            <span className="kicker gold">{t('playground.versus.kicker')}</span>
             <h2 className="pg-sub-title">{t('playground.versus.titleFor', { size: String(active.size) })}</h2>
             <p className="mast-sub">{t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}</p>
           </div>
@@ -765,16 +777,13 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
           <ArrowLeft size={12} /> {t('playground.back')}
         </button>
         <div className="pg-sub-heading">
-          <span className="kicker gold">{t('playground.versus.kicker')}</span>
           <h2 className="pg-sub-title">{t('playground.versus.title')}</h2>
-          <p className="mast-sub">{t('playground.versus.sub')}</p>
         </div>
       </div>
 
       <section className="panel pg-vs-setup">
         <div className="pg-vs-setup-top">
           <div>
-            <span className="kicker gold"><Dices size={11} aria-hidden="true" /> {t('playground.versus.setupKicker')}</span>
             <h3 className="panel-title">{t('playground.versus.setupTitle')}</h3>
             {repTotal != null && <p className="panel-sub">{t('playground.versus.repertoireNote', { n: fmtInt(repTotal) })}</p>}
           </div>
@@ -901,7 +910,6 @@ function SuggestionsPanel({ suggestions, linked, cloudOk, onSuggestion, onRetry 
       <div className="pg-suggest-intro">
         <span className="kicker gold"><Lightbulb size={11} aria-hidden="true" /> {t('playground.suggestions.kicker')}</span>
         <h2 className="panel-title">{t('playground.suggestions.title')}</h2>
-        <p className="panel-sub">{t('playground.suggestions.lead')}</p>
       </div>
       <div className="pg-suggest-cols">
         <form className="pg-suggest-form" onSubmit={submit}>
@@ -909,7 +917,7 @@ function SuggestionsPanel({ suggestions, linked, cloudOk, onSuggestion, onRetry 
             <span>{t('playground.suggestions.label')}</span>
             <textarea
               id="pg-suggest-input" className="entry-textarea pg-suggest-textarea" rows={4} maxLength={280}
-              placeholder={t('playground.suggestions.placeholder')} value={message}
+              value={message}
               onChange={(e) => setMessage(e.target.value)} disabled={sending || !ready}
             />
           </label>
@@ -978,6 +986,20 @@ export default function PlaygroundPage() {
   const [data, setData] = useState<any>(() => peekCache('/api/playground'));
   const [err, setErr] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
+  const [repertoireGames, setRepertoireGames] = useState<PlaygroundGame[]>([]);
+
+  useEffect(() => {
+    let alive = true;
+    const ctrl = new AbortController();
+    api<any>('/api/lists/picker?q=', { signal: ctrl.signal }).then((res) => {
+      if (!alive) return;
+      const list = (Array.isArray(res?.games) ? res.games : [])
+        .map((g: any) => toPlaygroundGame(g))
+        .filter(Boolean) as PlaygroundGame[];
+      setRepertoireGames(list);
+    }).catch(() => { /* cards fall back to emblems if the repertoire is unavailable */ });
+    return () => { alive = false; try { ctrl.abort(); } catch { /* noop */ } };
+  }, []);
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -1035,6 +1057,15 @@ export default function PlaygroundPage() {
     });
   }
 
+  // Cover collages for reto cards without saved picks, built from the user's repertoire (hooks must stay above early returns).
+  const collage = useMemo(() => {
+    const withArt = repertoireGames.filter((g) => !!g.coverImage || !!g.steamAppid);
+    const shuffled = seededShuffle(withArt.length ? withArt : repertoireGames, 20261227);
+    // Keep genuinely illustrated covers first; missing art becomes initials plates at the end.
+    const ordered = [...shuffled.filter((g) => !!g.coverImage), ...shuffled.filter((g) => !g.coverImage)];
+    return { goty: ordered.slice(0, 5), fav: ordered.slice(5, 9), versus: ordered.slice(9, 11) };
+  }, [repertoireGames]);
+
   if (err && !data) {
     return (
       <div className="panel">
@@ -1054,15 +1085,16 @@ export default function PlaygroundPage() {
   const linked = data.linked !== false;
   const cloudOk = data.cloudOk !== false;
 
-  // Card previews come from the user's own saved picks so every reto card feels alive.
+  // Card previews come from the user's own saved picks; when a reto has no picks yet, each card
+  // shows a cover collage built from the user's repertoire instead of a generic emblem icon.
   const gotyPreview = ballots
     .map((b) => b.categories?.goty || null)
     .filter(Boolean) as PlaygroundGame[];
   const favPreview = [...favorites].sort((a, b) => b.year - a.year).slice(0, 3);
   const latestVersus = versus[0] || null;
   const versusChampionGame = latestVersus ? latestVersus.games.find((g) => g.key === latestVersus.champion) || null : null;
-  const versusLeft = latestVersus ? (versusChampionGame || latestVersus.games[0] || null) : null;
-  const versusRight = latestVersus ? (latestVersus.games.find((g) => g.key !== versusLeft?.key) || null) : null;
+  const versusLeft = (latestVersus ? (versusChampionGame || latestVersus.games[0] || null) : null) || collage.versus[0] || null;
+  const versusRight = (latestVersus ? (latestVersus.games.find((g) => g.key !== versusLeft?.key) || null) : null) || collage.versus[1] || null;
   const currentYear = maxAllowedYear();
 
   return (
@@ -1071,10 +1103,6 @@ export default function PlaygroundPage() {
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('playground.title')}</h1>
-          <p className="mast-sub">{t('playground.sub')}</p>
-        </div>
-        <div className="mast-side">
-          <span className="tag gold"><Gamepad2 size={11} aria-hidden="true" /> {tp('playground.tag', 3, { n: '3' })}</span>
         </div>
       </header>
 
@@ -1090,13 +1118,21 @@ export default function PlaygroundPage() {
             <article className="list-card pg-card pg-card-goty">
               <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('goty')}>
                 <div className="pg-card-art">
-                  <span className="pg-card-num" aria-hidden="true">01</span>
                   {gotyPreview.length > 0 ? (
                     <div className="pg-card-stack">
                       {gotyPreview.slice(0, 3).map((g, i) => (
                         <Cover key={g.key} appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`pg-card-stack-cover pg-stack-${i}`} />
                       ))}
                       <span className="pg-card-stack-crown" aria-hidden="true"><Crown size={15} /></span>
+                    </div>
+                  ) : collage.goty.length > 0 ? (
+                    <div className="pg-collage pg-collage-goty" aria-hidden="true">
+                      {collage.goty.map((g, i) => (
+                        <span key={g.key} className={`pg-collage-slot pg-goty-slot-${i}`}>
+                          <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-collage-cover" />
+                          {i === 2 && <span className="pg-collage-crown"><Crown size={14} /></span>}
+                        </span>
+                      ))}
                     </div>
                   ) : (
                     <div className="pg-card-emblem pg-emblem-goty">
@@ -1106,12 +1142,7 @@ export default function PlaygroundPage() {
                   )}
                 </div>
                 <div className="list-card-body pg-card-body">
-                  <span className="kicker gold pg-card-kicker">{t('playground.goty.kicker')}</span>
                   <h2 className="list-card-title">{t('playground.goty.title')}</h2>
-                  <p className="pg-card-desc">{t('playground.goty.desc')}</p>
-                  <span className="pg-card-meta">
-                    {ballots.length > 0 ? tp('playground.goty.meta', ballots.length, { n: fmtInt(ballots.length) }) : t('playground.goty.metaEmpty')}
-                  </span>
                 </div>
               </button>
             </article>
@@ -1119,12 +1150,19 @@ export default function PlaygroundPage() {
             <article className="list-card pg-card pg-card-fav">
               <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('favoritos')}>
                 <div className="pg-card-art">
-                  <span className="pg-card-num" aria-hidden="true">02</span>
                   <span className="pg-card-ghost-year" aria-hidden="true">{favPreview[0]?.year || currentYear}</span>
                   {favPreview.length > 0 ? (
                     <div className="pg-card-stack">
                       {favPreview.map((f, i) => (
                         <Cover key={f.year} appid={f.game.steamAppid || 0} name={f.game.name} iconUrl={f.game.iconUrl} coverUrl={f.game.coverImage} headerImage={f.game.headerImage} className={`pg-card-stack-cover pg-stack-${i}`} />
+                      ))}
+                    </div>
+                  ) : collage.fav.length > 0 ? (
+                    <div className="pg-collage pg-collage-fav" aria-hidden="true">
+                      {collage.fav.map((g, i) => (
+                        <span key={g.key} className={`pg-collage-slot pg-fav-slot-${i}`}>
+                          <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-collage-cover" />
+                        </span>
                       ))}
                     </div>
                   ) : (
@@ -1135,12 +1173,7 @@ export default function PlaygroundPage() {
                   )}
                 </div>
                 <div className="list-card-body pg-card-body">
-                  <span className="kicker gold pg-card-kicker">{t('playground.fav.kicker')}</span>
                   <h2 className="list-card-title">{t('playground.fav.title')}</h2>
-                  <p className="pg-card-desc">{t('playground.fav.desc')}</p>
-                  <span className="pg-card-meta">
-                    {favorites.length > 0 ? tp('playground.fav.meta', favorites.length, { n: fmtInt(favorites.length) }) : t('playground.fav.metaEmpty')}
-                  </span>
                 </div>
               </button>
             </article>
@@ -1148,7 +1181,6 @@ export default function PlaygroundPage() {
             <article className="list-card pg-card pg-card-versus">
               <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('versus')}>
                 <div className="pg-card-art pg-card-art-versus">
-                  <span className="pg-card-num" aria-hidden="true">03</span>
                   {versusLeft && versusRight ? (
                     <div className="pg-vs-mini">
                       <Cover appid={versusLeft.steamAppid || 0} name={versusLeft.name} iconUrl={versusLeft.iconUrl} coverUrl={versusLeft.coverImage} headerImage={versusLeft.headerImage} className="pg-vs-mini-cover is-left" />
@@ -1163,12 +1195,7 @@ export default function PlaygroundPage() {
                   )}
                 </div>
                 <div className="list-card-body pg-card-body">
-                  <span className="kicker gold pg-card-kicker">{t('playground.versus.kicker')}</span>
                   <h2 className="list-card-title">{t('playground.versus.title')}</h2>
-                  <p className="pg-card-desc">{t('playground.versus.desc')}</p>
-                  <span className="pg-card-meta">
-                    {versus.length > 0 ? tp('playground.versus.meta', versus.length, { n: fmtInt(versus.length) }) : t('playground.versus.metaEmpty')}
-                  </span>
                 </div>
               </button>
             </article>

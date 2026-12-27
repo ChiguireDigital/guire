@@ -1,6 +1,6 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.6** (with `guire-cloud` 1.5.30+ and desktop 1.2.13-next.8+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.7** (with `guire-cloud` 1.5.30+ and desktop 1.2.13-next.9+ syncing snapshots).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
@@ -23,9 +23,9 @@ Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: wi
 - **Locale keys:** new `mobile.*` strings in all five locales.
 - **IGDB attribution (Commercial Usage Addendum):** the shared `IgdbAttribution` component renders “Games metadata is powered by IGDB.com” linked to `https://www.igdb.com/` (localized in the 5 locales) in the global footer of every page (`Shell.tsx`) and in the external catalog meta (`CatalogPanel.tsx`); external detail keeps its `IGDB` tag + `View on IGDB` action and also shows the global footer. On phones the footer ends 12 px above the fixed tab bar.
 - **Own profile KPIs:** “Library” shows the Steam library games (`library.games`), with the sub-line “in your Steam library” and, below it, “Total repertoire N games” (`library.repertoireGames` = Steam library games + external collection games, with `library.repertoireExternalGames` breakdown; same total as Mis juegos). The old “Games in your collection” row and `collectionCount` API field were removed.
-- **Playground v1 (`/playground`, new independent vertical-menu tab):** square reto cards (same visual family as Listas) + a Suggestions box; extensible for future retos. **Botis GOTY** (personal ballots by year, six categories: GOTY, gameplay, narrative, art, soundtrack, multiplayer; no community aggregate), **Favorite of each year** (one game per year from any year), **Versus** (16 or 32 random games from the whole repertoire — Steam library + external collection — with a knockout bracket, resumable after reload, history of the last 12) and **Suggestions** (community proposals through Güire Cloud, 4–280 chars). Game picker reuses the repertoire/global catalog search. On phones it opens from More → Playground; the bracket shows round tabs (one round at a time) and the top-5/last subviews stack in one column.
+- **Playground v1 (`/playground`, new independent vertical-menu tab):** square reto cards (same visual family as Listas; art + title only, no kickers/numbering/descriptions/meta) + a Suggestions box; extensible for future retos. Cards without saved picks show a cover collage built from the user's repertoire (Personal GOTYS: five-cover podium fan with crown; Favorite of each year: four-cover fan over a ghost year; Versus: two covers facing off with a VS badge). **Personal GOTYS** (personal ballots by year, six categories: GOTY, gameplay, narrative, art, soundtrack, multiplayer; no community aggregate), **Favorite of each year** (one game per year from any year), **Versus** (16 or 32 random games from the whole repertoire — Steam library + external collection — with a knockout bracket, resumable after reload, history of the last 12) and **Suggestions** (community proposals through Güire Cloud, 4–280 chars). Game picker reuses the repertoire/global catalog search. On phones it opens from More → Playground; the bracket shows round tabs (one round at a time) and the top-5/last subviews stack in one column.
 
-## Backend (`guire-web` v0.4.6)
+## Backend (`guire-web` v0.4.7)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 
