@@ -978,7 +978,9 @@ const en: Record<string, string> = {
   'profile.kpiCommonHoursSub': 'Played by both',
   'profile.friendRepertoire': 'Steam repertoire',
   'profile.kpiLibrary': 'Library',
-  'profile.kpiLibraryOwnSub': '{n} achievements unlocked',
+  'profile.kpiLibrarySteamSub': 'in your Steam library',
+  'profile.repertoireGamesBreakdown': 'Steam {steam} · External {extra}',
+  'profile.repertoireGamesInfo': 'Includes the games in your Steam library plus the external games in your collection.',
   'profile.kpiHours': 'Hours played',
   'profile.kpiHoursOwnSub': '{n} min recorded',
   'profile.gamesUnit': 'games',
@@ -1024,7 +1026,6 @@ const en: Record<string, string> = {
   'profile.summaryTitle': 'Your activity',
   'profile.achievements': 'Achievements unlocked',
   'profile.friendsSteam': 'Steam friends',
-  'profile.collectionCount': 'Games in your collection',
   'profile.activeGoal': 'Active goal',
   'export.kicker': 'COLLECTION · PUBLIC REVIEWS',
   'export.title': 'Import reviews',
@@ -1215,8 +1216,6 @@ const en: Record<string, string> = {
   'invite.telegram': 'Telegram',
   'invite.x': 'X',
   'map.fullscreenHint': 'Press Esc or the close button to exit full screen. Click the map to use it.',
-  'profile.kpiLibraryOwnSub.one': '{n} achievement unlocked',
-  'profile.kpiLibraryOwnSub.other': '{n} achievements unlocked',
 
 
   // next: lists, review likes, general reviews, challenge verification/decline

@@ -535,18 +535,22 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
     ) as any[]),
     Promise.resolve(get('SELECT title, target_count, start_date, end_date FROM goals WHERE user_id = ? ORDER BY id DESC LIMIT 1', userId) as any),
     Promise.resolve(get(
-      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra
+      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra,
+              COALESCE(SUM(CASE WHEN external = 1 THEN 1 ELSE 0 END), 0) AS external_games
        FROM collection_entries WHERE user_id = ?`, userId
     ) as any),
   ]);
   const ach: any = get('SELECT COUNT(*) AS c FROM user_achievements WHERE user_id = ?', userId);
-  const col: any = get('SELECT COUNT(*) AS c FROM collection_entries WHERE user_id = ?', userId);
   const fr: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', userId);
   const minutes = Number(lib?.m || 0);
+  const libraryGames = Number(lib?.c || 0);
+  const externalGames = Math.max(0, Number(extraRow?.external_games || 0));
   // Repertoire = Steam hours + extra hours from the personal collection (external games + custom extra
-  // hours), the same total the Home page shows as "Repertorio total".
+  // hours), the same total the Home page shows as "Repertorio total". For games, repertoire = Steam
+  // library games + external collection games (the same total shown as "Mis juegos").
   const extraHours = Math.max(0, Number(extraRow?.extra || 0));
   const repertoireMinutes = minutes + Math.round(extraHours * 60);
+  const repertoireGames = libraryGames + externalGames;
   const cloudProfile = cloud.profile || {};
   return {
     ok: true,
@@ -567,14 +571,15 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
     hasMore: !!cloud.hasMore,
     nextBefore: cloud.nextBefore ?? null,
     library: {
-      games: Number(lib?.c || 0),
+      games: libraryGames,
       minutes,
       hours: Math.round((minutes / 60) * 10) / 10,
       repertoireMinutes,
       repertoireHours: Math.round((repertoireMinutes / 60) * 10) / 10,
       repertoireExtraHours: Math.round(extraHours * 10) / 10,
+      repertoireGames,
+      repertoireExternalGames: externalGames,
       achievements: Number(ach?.c || 0),
-      collectionCount: Number(col?.c || 0),
       activeGoal: goal?.title ? { title: String(goal.title), targetCount: Number(goal.target_count || 0) } : null,
       topGames: topRows.map((g: any) => ({
         appid: Number(g.appid),

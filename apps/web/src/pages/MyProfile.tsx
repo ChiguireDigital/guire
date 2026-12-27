@@ -232,7 +232,7 @@ export default function MyProfile() {
   const p = data.profile || {};
   const stats = data.reviewStats || { count: 0, average: 0 };
   const shownReviews = sortProfileReviews(reviews, sortMode);
-  const lib = data.library || { games: 0, minutes: 0, hours: 0, achievements: 0, collectionCount: 0, activeGoal: null, topGames: [] };
+  const lib = data.library || { games: 0, minutes: 0, hours: 0, achievements: 0, repertoireHours: 0, repertoireExtraHours: 0, repertoireGames: 0, repertoireExternalGames: 0, activeGoal: null, topGames: [] };
   const ageYears = Number(p.steamAgeYears != null ? Math.floor(p.steamAgeYears) : (me?.steamAgeYears ? Math.floor(me.steamAgeYears) : 0));
   const ageLabel = ageYears > 0 ? t(ageYears === 1 ? 'shell.steamYearOne' : 'shell.steamYears', { n: ageYears }) : t('shell.steamAccount');
   const editable = !!data.linked && !!data.cover?.url;
@@ -255,6 +255,8 @@ export default function MyProfile() {
   );
   const repHours = Number(lib.repertoireHours ?? 0);
   const repExtra = Number(lib.repertoireExtraHours ?? 0);
+  const repGames = Number(lib.repertoireGames ?? lib.games ?? 0);
+  const repExtraGames = Number(lib.repertoireExternalGames ?? Math.max(0, repGames - Number(lib.games || 0)));
   const kpis = [
     { key: 'reviews', k: t('profile.kpiReviews'), value: fmtInt(stats.count), sub: t('profile.kpiReviewsOwnSub') },
     {
@@ -265,7 +267,20 @@ export default function MyProfile() {
     {
       key: 'library', k: t('profile.kpiLibrary'),
       value: <>{fmtInt(lib.games)} <small>{t('profile.gamesUnit')}</small></>,
-      sub: tp('profile.kpiLibraryOwnSub', lib.achievements, { n: fmtInt(lib.achievements) }),
+      sub: (
+        <>
+          {t('profile.kpiLibrarySteamSub')}
+          {repGames > 0 && (
+            <span className="hero-repertoire prof-kpi-rep" title={t('profile.repertoireGamesInfo')}>
+              <span>{t('home.repertoireLabel')}</span>
+              <b>{fmtInt(repGames)} {t('profile.gamesUnit')}</b>
+              {repExtraGames > 0 && (
+                <span className="hero-repertoire-sub">{t('profile.repertoireGamesBreakdown', { steam: fmtInt(lib.games), extra: fmtInt(repExtraGames) })}</span>
+              )}
+            </span>
+          )}
+        </>
+      ),
     },
     {
       key: 'hours', k: t('profile.kpiHours'),
@@ -373,7 +388,6 @@ export default function MyProfile() {
             <div className="pf-sum-list">
               <div className="pf-sum-row"><span>{t('profile.achievements')}</span><b>{fmtInt(lib.achievements)}</b></div>
               <div className="pf-sum-row"><span>{t('profile.friendsSteam')}</span><b>{fmtInt(p.friendsCount)}</b></div>
-              <div className="pf-sum-row"><span>{t('profile.collectionCount')}</span><b>{fmtInt(lib.collectionCount)}</b></div>
               {lib.activeGoal && (
                 <div className="pf-sum-row"><span>{t('profile.activeGoal')}</span><b>{lib.activeGoal.title}</b></div>
               )}

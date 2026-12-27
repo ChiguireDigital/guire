@@ -978,7 +978,9 @@ const es: Record<string, string> = {
   'profile.kpiCommonHoursSub': 'Jugadas por ambos',
   'profile.friendRepertoire': 'Repertorio en Steam',
   'profile.kpiLibrary': 'Biblioteca',
-  'profile.kpiLibraryOwnSub': '{n} logros desbloqueados',
+  'profile.kpiLibrarySteamSub': 'en tu biblioteca de Steam',
+  'profile.repertoireGamesBreakdown': 'Steam {steam} · Externos {extra}',
+  'profile.repertoireGamesInfo': 'Incluye los juegos de tu biblioteca Steam más los juegos externos de tu colección.',
   'profile.kpiHours': 'Horas jugadas',
   'profile.kpiHoursOwnSub': '{n} min registrados',
   'profile.gamesUnit': 'juegos',
@@ -1024,7 +1026,6 @@ const es: Record<string, string> = {
   'profile.summaryTitle': 'Tu actividad',
   'profile.achievements': 'Logros desbloqueados',
   'profile.friendsSteam': 'Amigos en Steam',
-  'profile.collectionCount': 'Juegos en tu colección',
   'profile.activeGoal': 'Meta activa',
   'export.kicker': 'COLECCIÓN · RESEÑAS PÚBLICAS',
   'export.title': 'Importar reseñas',
@@ -1215,8 +1216,6 @@ const es: Record<string, string> = {
   'invite.telegram': 'Telegram',
   'invite.x': 'X',
   'map.fullscreenHint': 'Pulsa Esc o el botón de cerrar para salir de pantalla completa. Haz clic en el mapa para usarlo.',
-  'profile.kpiLibraryOwnSub.one': '{n} logro desbloqueado',
-  'profile.kpiLibraryOwnSub.other': '{n} logros desbloqueados',
 
 
   // next: lists, review likes, general reviews, challenge verification/decline

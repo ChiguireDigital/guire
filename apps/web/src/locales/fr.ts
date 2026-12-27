@@ -978,7 +978,9 @@ const fr: Record<string, string> = {
   'profile.kpiCommonHoursSub': 'Jouées par les deux',
   'profile.friendRepertoire': 'Répertoire Steam',
   'profile.kpiLibrary': 'Bibliothèque',
-  'profile.kpiLibraryOwnSub': '{n} succès débloqués',
+  'profile.kpiLibrarySteamSub': 'dans ta bibliothèque Steam',
+  'profile.repertoireGamesBreakdown': 'Steam {steam} · Externes {extra}',
+  'profile.repertoireGamesInfo': 'Inclut les jeux de ta bibliothèque Steam ainsi que les jeux externes de ta collection.',
   'profile.kpiHours': 'Heures jouées',
   'profile.kpiHoursOwnSub': '{n} min enregistrées',
   'profile.gamesUnit': 'jeux',
@@ -1024,7 +1026,6 @@ const fr: Record<string, string> = {
   'profile.summaryTitle': 'Ton activité',
   'profile.achievements': 'Succès débloqués',
   'profile.friendsSteam': 'Amis Steam',
-  'profile.collectionCount': 'Jeux dans ta collection',
   'profile.activeGoal': 'Objectif actif',
   'export.kicker': 'COLLECTION · CRITIQUES PUBLIQUES',
   'export.title': 'Importer des critiques',
@@ -1215,8 +1216,6 @@ const fr: Record<string, string> = {
   'invite.telegram': 'Telegram',
   'invite.x': 'X',
   'map.fullscreenHint': 'Appuyez sur Échap ou sur le bouton de fermeture pour quitter le plein écran. Cliquez sur la carte pour l\'utiliser.',
-  'profile.kpiLibraryOwnSub.one': '{n} succès débloqué',
-  'profile.kpiLibraryOwnSub.other': '{n} succès débloqués',
 
 
   // next: lists, review likes, general reviews, challenge verification/decline

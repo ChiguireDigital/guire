@@ -919,19 +919,23 @@ async function handleOwnProfile(env, request, steamid, url) {
     loadFavorites(env, steamid).catch(() => ({ items: [], favoriteKey: null, updatedAt: 0 })),
     listGoals(env, steamid, tzToday('UTC')).catch(() => []),
     env.DB.prepare(
-      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra
+      `SELECT COALESCE(SUM(CASE WHEN external = 1 THEN COALESCE(hours, 0) WHEN external = 0 THEN COALESCE(hours_offset, 0) ELSE 0 END), 0) AS extra,
+              COALESCE(SUM(CASE WHEN external = 1 THEN 1 ELSE 0 END), 0) AS external_games
        FROM collection_entries WHERE steamid = ? AND deleted = 0`
     ).bind(steamid).first().catch(() => null),
   ]);
   const summary = await getAchSummary(env, steamid, lib || { games: [] }).catch(() => ({ apps: {} }));
   const cloud = cloudRes?.ok && cloudRes.data ? cloudRes.data : null;
   const reviews = await enrichProfileReviews(env, request, steamid, cloud?.reviews || [], lib);
-  const colCount = await env.DB.prepare('SELECT COUNT(*) AS c FROM collection_entries WHERE steamid = ? AND deleted = 0').bind(steamid).first().then((r) => Number(r?.c || 0)).catch(() => 0);
   const activeGoal = goals.find((g) => g.status === 'active' || g.status === 'upcoming') || goals[0] || null;
   const totalMinutes = (lib?.games || []).reduce((s, g) => s + Number(g.playtimeMinutes || 0), 0);
-  // Repertoire = Steam hours + extra hours from the personal collection (same total as Home).
+  const libraryGames = lib?.games.length || 0;
+  const externalGames = Math.max(0, Number(extraRow?.external_games || 0));
+  // Repertoire = Steam hours + extra hours from the personal collection (same total as Home); for
+  // games, repertoire = Steam library games + external collection games (same total as My games).
   const extraHours = Math.max(0, Number(extraRow?.extra || 0));
   const repertoireMinutes = totalMinutes + Math.round(extraHours * 60);
+  const repertoireGames = libraryGames + externalGames;
   const unlocked = Object.values(summary.apps || {}).reduce((s, a) => s + Number(a.earned || 0), 0);
   const favorites = cloud?.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : favState;
   const paging = !!url.searchParams.get('before');
@@ -984,9 +988,10 @@ async function handleOwnProfile(env, request, steamid, url) {
     hasMore: !!cloud?.hasMore,
     nextBefore: cloud?.nextBefore ?? null,
     library: {
-      games: lib?.games.length || 0, minutes: totalMinutes, hours: round1(totalMinutes / 60),
+      games: libraryGames, minutes: totalMinutes, hours: round1(totalMinutes / 60),
       repertoireMinutes, repertoireHours: round1(repertoireMinutes / 60), repertoireExtraHours: round1(extraHours),
-      achievements: unlocked, collectionCount: colCount,
+      repertoireGames, repertoireExternalGames: externalGames,
+      achievements: unlocked,
       activeGoal: activeGoal ? { title: activeGoal.title, targetCount: activeGoal.targetCount } : null,
       topGames: (lib?.games || []).slice(0, 3).map((g) => ({
         appid: g.appid, name: g.name, coverImage: g.coverImage, headerImage: g.headerImage, hours: g.playtimeHours,
