@@ -1649,6 +1649,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       ost: Array.isArray(d.ost) ? d.ost : [],
       suggestions: Array.isArray(d.suggestions) ? d.suggestions : [],
       tierlists: Array.isArray(d.tierlists) ? d.tierlists : [],
+      tombstones: Array.isArray(d.tombstones) ? d.tombstones : [],
     });
   }
   if (path === '/api/playground/versus/random' && method === 'GET') {
@@ -1668,13 +1669,13 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/goty' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/goty', { method: 'POST', body: { year: body?.year, categories: body?.categories } });
+    const r = await cloudJson(env, request, '/social/playground/goty', { method: 'POST', body: { year: body?.year, categories: body?.categories, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/favorites' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/favorites', { method: 'POST', body: { year: body?.year, game: body?.game ?? null } });
+    const r = await cloudJson(env, request, '/social/playground/favorites', { method: 'POST', body: { year: body?.year, game: body?.game ?? null, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar tu favorito.');
     return json(r.data || { ok: true });
   }
@@ -1695,7 +1696,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/tierlists/delete' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/tierlists/delete', { method: 'POST', body: { id: body?.id } });
+    const r = await cloudJson(env, request, '/social/playground/tierlists/delete', { method: 'POST', body: { id: body?.id, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la tier list.');
     return json(r.data || { ok: true, deleted: true });
   }
@@ -1736,7 +1737,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/ost/delete' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/ost/delete', { method: 'POST', body: { id: body?.id } });
+    const r = await cloudJson(env, request, '/social/playground/ost/delete', { method: 'POST', body: { id: body?.id, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la guerra de OSTs.');
     return json(r.data || { ok: true, deleted: true });
   }

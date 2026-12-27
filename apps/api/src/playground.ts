@@ -413,11 +413,16 @@ function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorit
   return { goty, favorites, versus, tierlists, ost };
 }
 
-function clearTombstone(userId: number, kind: 'goty' | 'fav' | 'tier' | 'ost', ref: string): void {
+type PlaygroundTombKind = 'goty' | 'fav' | 'tier' | 'ost';
+function isPlaygroundTombKind(v: any): v is PlaygroundTombKind {
+  return v === 'goty' || v === 'fav' || v === 'tier' || v === 'ost';
+}
+
+function clearTombstone(userId: number, kind: PlaygroundTombKind, ref: string): void {
   run('DELETE FROM playground_deletes WHERE user_id = ? AND kind = ? AND ref = ?', userId, kind, ref);
 }
 
-function setTombstone(userId: number, kind: 'goty' | 'fav' | 'tier' | 'ost', ref: string, deletedAt: number): void {
+function setTombstone(userId: number, kind: PlaygroundTombKind, ref: string, deletedAt: number): void {
   run(
     `INSERT INTO playground_deletes (user_id, kind, ref, deleted_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(user_id, kind, ref) DO UPDATE SET deleted_at = excluded.deleted_at`,
@@ -546,34 +551,72 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
 
   const tombstones = new Map<string, number>();
   for (const t of all('SELECT kind, ref, deleted_at FROM playground_deletes WHERE user_id = ?', userId) as any[]) {
-    tombstones.set(`${t.kind}:${t.ref}`, Math.trunc(Number(t.deleted_at || 0)));
+    const kind = String(t.kind || '');
+    if (!isPlaygroundTombKind(kind) || !t.ref) continue;
+    tombstones.set(`${kind}:${t.ref}`, Math.trunc(Number(t.deleted_at || 0)));
   }
+  const localPending = new Map(tombstones);
 
-  // 1) Push pending offline deletions first; the cloud snapshot we just fetched still lists them,
-  //    so remember successful deletions and ignore those stale cloud rows below.
-  const gone = new Set<string>();
-  for (const [tkey] of [...tombstones]) {
+  // 1) Merge cloud tombstones (deletions made on other devices) and push pending local deletions.
+  //    Resolve each item by timestamp: a tombstone only removes local data that is not newer.
+  const cloudTombs = new Map<string, number>();
+  for (const t of (Array.isArray(cloud.tombstones) ? cloud.tombstones : [])) {
+    const kind = String(t?.kind || '');
+    const ref = String(t?.ref || '');
+    const at = Math.trunc(Number(t?.deletedAt || 0));
+    if (!isPlaygroundTombKind(kind) || !ref || at <= 0) continue;
+    const key = `${kind}:${ref}`;
+    if (at > (cloudTombs.get(key) || 0)) cloudTombs.set(key, at);
+  }
+  for (const [tkey, at] of cloudTombs) {
+    if (at <= (tombstones.get(tkey) || 0)) continue;
     const sep = tkey.indexOf(':');
-    const kind = tkey.slice(0, sep);
+    const kind = tkey.slice(0, sep) as PlaygroundTombKind;
     const ref = tkey.slice(sep + 1);
-    let ok = false;
-    if (kind === 'goty') {
-      const r = await saveCloudPlaygroundGoty(userId, { year: Number(ref), categories: {} }).catch(() => null);
-      ok = !!r?.ok;
-    } else if (kind === 'fav') {
-      const r = await saveCloudPlaygroundFavorite(userId, { year: Number(ref), game: null }).catch(() => null);
-      ok = !!r?.ok;
-    } else if (kind === 'tier') {
-      const r = await deleteCloudPlaygroundTierList(userId, ref).catch(() => null);
-      ok = !!r?.ok;
-    } else if (kind === 'ost') {
-      const r = await deleteCloudPlaygroundOst(userId, ref).catch(() => null);
-      ok = !!r?.ok;
-    }
-    if (ok) {
-      clearTombstone(userId, kind as 'goty' | 'fav' | 'tier' | 'ost', ref);
+    setTombstone(userId, kind, ref, at);
+    tombstones.set(tkey, at);
+  }
+  const gone = new Set<string>();
+  for (const [tkey, at] of [...localPending]) {
+    if (at <= (cloudTombs.get(tkey) || 0)) continue; // cloud already has this deletion (or a newer one)
+    const sep = tkey.indexOf(':');
+    const kind = tkey.slice(0, sep) as PlaygroundTombKind;
+    const ref = tkey.slice(sep + 1);
+    let r: any = null;
+    if (kind === 'goty') r = await saveCloudPlaygroundGoty(userId, { year: Number(ref), categories: {}, deletedAt: at }).catch(() => null);
+    else if (kind === 'fav') r = await saveCloudPlaygroundFavorite(userId, { year: Number(ref), game: null, deletedAt: at }).catch(() => null);
+    else if (kind === 'tier') r = await deleteCloudPlaygroundTierList(userId, ref, at).catch(() => null);
+    else if (kind === 'ost') r = await deleteCloudPlaygroundOst(userId, ref, at).catch(() => null);
+    if (r?.ok) {
+      clearTombstone(userId, kind, ref);
       tombstones.delete(tkey);
-      gone.add(tkey);
+      // kept=true means the cloud holds a newer live copy (a concurrent edit won): let it pull below.
+      if (!r.data?.kept) gone.add(tkey);
+    }
+  }
+  // Delete local copies older than any tombstone (cloud or still-pending local deletion).
+  for (const [tkey, at] of tombstones) {
+    const sep = tkey.indexOf(':');
+    const kind = tkey.slice(0, sep) as PlaygroundTombKind;
+    const ref = tkey.slice(sep + 1);
+    if (kind === 'goty' || kind === 'fav') {
+      const year = Number(ref);
+      if (!Number.isInteger(year)) continue;
+      const row = (kind === 'goty'
+        ? get('SELECT updated_at FROM playground_goty WHERE user_id = ? AND year = ?', userId, year)
+        : get('SELECT updated_at FROM playground_favorites WHERE user_id = ? AND year = ?', userId, year)) as any;
+      if (row && Number(row.updated_at || 0) <= at) {
+        if (kind === 'goty') run('DELETE FROM playground_goty WHERE user_id = ? AND year = ?', userId, year);
+        else run('DELETE FROM playground_favorites WHERE user_id = ? AND year = ?', userId, year);
+      }
+    } else {
+      const row = (kind === 'tier'
+        ? get('SELECT updated_at FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, ref)
+        : get('SELECT updated_at FROM playground_ost WHERE user_id = ? AND uid = ?', userId, ref)) as any;
+      if (row && Number(row.updated_at || 0) <= at) {
+        if (kind === 'tier') run('DELETE FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, ref);
+        else run('DELETE FROM playground_ost WHERE user_id = ? AND uid = ?', userId, ref);
+      }
     }
   }
 
@@ -671,8 +714,14 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   }
 
   // 3) Local -> cloud: entries newer than the cloud snapshot are pushed and adopt the server timestamp.
+  //    A local entry newer than a tombstone is a deliberate re-save: push it and let it win.
+  const tombBlocked = (tkey: string, updatedAt: number) => {
+    const t = tombstones.get(tkey);
+    return t != null && updatedAt <= t;
+  };
   for (const ballot of [...localGoty.values()]) {
-    if (tombstones.has(`goty:${ballot.year}`)) continue;
+    const tkey = `goty:${ballot.year}`;
+    if (tombBlocked(tkey, ballot.updatedAt)) continue;
     const cloudItem = cloudGotyMap.get(ballot.year);
     if (ballot.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
     const r = await saveCloudPlaygroundGoty(userId, { year: ballot.year, categories: ballot.categories }).catch(() => null);
@@ -689,10 +738,12 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     } else {
       writeLocalBallot(userId, saved);
       localGoty.set(ballot.year, saved);
+      tombstones.delete(tkey);
     }
   }
   for (const fav of [...localFavs.values()]) {
-    if (tombstones.has(`fav:${fav.year}`)) continue;
+    const tkey = `fav:${fav.year}`;
+    if (tombBlocked(tkey, fav.updatedAt)) continue;
     const cloudItem = cloudFavMap.get(fav.year);
     if (fav.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
     const r = await saveCloudPlaygroundFavorite(userId, { year: fav.year, game: fav.game }).catch(() => null);
@@ -705,6 +756,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     };
     writeLocalFavorite(userId, saved);
     localFavs.set(fav.year, saved);
+    tombstones.delete(tkey);
   }
   const localVersusByUpdated = [...localVersus.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PLAYGROUND_VERSUS_LIMIT);
   for (const v of localVersusByUpdated) {
@@ -718,22 +770,22 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   const localTiersByUpdated = [...localTiers.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PLAYGROUND_TIERLIST_LIMIT);
   for (const t of localTiersByUpdated) {
     const tkey = `tier:${t.id}`;
-    if (tombstones.has(tkey)) continue;
+    if (tombBlocked(tkey, t.updatedAt)) continue;
     const cloudItem = cloudTiersMap.get(t.id);
     if (t.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
     const r = await saveCloudPlaygroundTierList(userId, { id: t.id, name: t.name, tiers: t.tiers, games: t.games, placements: t.placements }).catch(() => null);
     const ct = r?.ok ? mapCloudTierList(r.data?.tierlist) : null;
-    if (ct) writeLocalTierList(userId, ct);
+    if (ct) { writeLocalTierList(userId, ct); tombstones.delete(tkey); }
   }
   const localOstByUpdated = [...localOst.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PLAYGROUND_OST_LIMIT);
   for (const o of localOstByUpdated) {
     const okey = `ost:${o.id}`;
-    if (tombstones.has(okey)) continue;
+    if (tombBlocked(okey, o.updatedAt)) continue;
     const cloudItem = cloudOstMap.get(o.id);
     if (o.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
     const r = await saveCloudPlaygroundOst(userId, { id: o.id, size: o.size, games: o.games, songs: o.songs, picks: o.picks, champion: o.champion, filter: o.filter }).catch(() => null);
     const co = r?.ok ? mapCloudOst(r.data?.ost) : null;
-    if (co) writeLocalOst(userId, co);
+    if (co) { writeLocalOst(userId, co); tombstones.delete(okey); }
   }
 
   const suggestions = cloudSuggs.map(mapSuggestion).filter(Boolean) as PlaygroundSuggestion[];
@@ -754,7 +806,7 @@ export async function saveGotyBallot(userId: number, body: any): Promise<{ ballo
     run('DELETE FROM playground_goty WHERE user_id = ? AND year = ?', userId, year);
     let synced = false;
     if (linked) {
-      const r = await saveCloudPlaygroundGoty(userId, { year, categories: {} }).catch(() => null);
+      const r = await saveCloudPlaygroundGoty(userId, { year, categories: {}, deletedAt }).catch(() => null);
       synced = !!r?.ok;
     }
     if (linked && !synced) setTombstone(userId, 'goty', String(year), deletedAt);
@@ -791,7 +843,7 @@ export async function saveFavoriteYear(userId: number, body: any): Promise<{ fav
     run('DELETE FROM playground_favorites WHERE user_id = ? AND year = ?', userId, year);
     let synced = false;
     if (linked) {
-      const r = await saveCloudPlaygroundFavorite(userId, { year, game: null }).catch(() => null);
+      const r = await saveCloudPlaygroundFavorite(userId, { year, game: null, deletedAt }).catch(() => null);
       synced = !!r?.ok;
     }
     if (linked && !synced) setTombstone(userId, 'fav', String(year), deletedAt);
@@ -883,7 +935,7 @@ export async function deleteTierList(userId: number, rawId: any): Promise<{ dele
   const linked = hasCloudSync(userId);
   let synced = false;
   if (linked) {
-    const r = await deleteCloudPlaygroundTierList(userId, id).catch(() => null);
+    const r = await deleteCloudPlaygroundTierList(userId, id, deletedAt).catch(() => null);
     synced = !!r?.ok;
   }
   if (linked && !synced) setTombstone(userId, 'tier', id, deletedAt);
@@ -930,7 +982,7 @@ export async function deleteOstTournament(userId: number, rawId: any): Promise<{
   const linked = hasCloudSync(userId);
   let synced = false;
   if (linked) {
-    const r = await deleteCloudPlaygroundOst(userId, id).catch(() => null);
+    const r = await deleteCloudPlaygroundOst(userId, id, deletedAt).catch(() => null);
     synced = !!r?.ok;
   }
   if (linked && !synced) setTombstone(userId, 'ost', id, deletedAt);

@@ -1104,8 +1104,8 @@ export function saveCloudPlaygroundTierList(userId: number, payload: Record<stri
   return socialRequest(userId, '/social/playground/tierlists', { method: 'POST', body: payload, timeoutMs: 15000 });
 }
 
-export function deleteCloudPlaygroundTierList(userId: number, id: string): Promise<CloudResult> {
-  return socialRequest(userId, '/social/playground/tierlists/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
+export function deleteCloudPlaygroundTierList(userId: number, id: string, deletedAt?: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists/delete', { method: 'POST', body: { id, ...(deletedAt != null ? { deletedAt } : {}) }, timeoutMs: 10000 });
 }
 
 export function drawCloudPlaygroundOst(userId: number, payload: Record<string, any>): Promise<CloudResult> {
@@ -1116,8 +1116,8 @@ export function saveCloudPlaygroundOst(userId: number, payload: Record<string, a
   return socialRequest(userId, '/social/playground/ost', { method: 'POST', body: payload, timeoutMs: 15000 });
 }
 
-export function deleteCloudPlaygroundOst(userId: number, id: string): Promise<CloudResult> {
-  return socialRequest(userId, '/social/playground/ost/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
+export function deleteCloudPlaygroundOst(userId: number, id: string, deletedAt?: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/ost/delete', { method: 'POST', body: { id, ...(deletedAt != null ? { deletedAt } : {}) }, timeoutMs: 10000 });
 }
 
 export function getCloudCatalogReviews(userId: number, gameKey: string, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {

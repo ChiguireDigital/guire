@@ -3048,7 +3048,7 @@ export default function PlaygroundPage() {
   useEffect(() => {
     let alive = true;
     const ctrl = new AbortController();
-    api<any>('/api/playground', { signal: ctrl.signal }).then((res) => {
+    api<any>('/api/playground', { signal: ctrl.signal, fresh: true }).then((res) => {
       if (!alive) return;
       setData(res);
       setErr(null);
@@ -3059,6 +3059,21 @@ export default function PlaygroundPage() {
     return () => { alive = false; try { ctrl.abort(); } catch { /* noop */ } };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadTick]);
+
+  // Keep Playground shared across devices: refresh when the window/tab becomes visible again and
+  // every 60 s while visible. On desktop /api/playground also pushes pending local changes and pulls
+  // cloud tombstones; on web it reads the shared cloud state directly.
+  useEffect(() => {
+    const refresh = () => { if (document.visibilityState === 'visible') setReloadTick((n) => n + 1); };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    const id = window.setInterval(refresh, 60000);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+      window.clearInterval(id);
+    };
+  }, []);
 
   function selectReto(key: RetoKey | null) {
     const p = new URLSearchParams(params);

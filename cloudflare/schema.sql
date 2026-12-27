@@ -469,3 +469,15 @@ CREATE TABLE IF NOT EXISTS ost_song_cache (
   data TEXT NOT NULL DEFAULT '[]',
   fetched_at INTEGER NOT NULL DEFAULT 0
 );
+
+-- Playground cross-device deletions (Worker 1.5.36): cleared GOTY ballots, removed favorites and
+-- deleted tier lists / OST battles. Tombstones stop another device with an older local copy from
+-- resurrecting a deletion.
+CREATE TABLE IF NOT EXISTS playground_deletes (
+  steamid TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  ref TEXT NOT NULL,
+  deleted_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, kind, ref)
+);
+CREATE INDEX IF NOT EXISTS idx_playground_deletes_user ON playground_deletes(steamid, deleted_at);
