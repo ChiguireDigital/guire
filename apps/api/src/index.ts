@@ -56,6 +56,7 @@ import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } fro
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
   PlaygroundError, loadPlayground, saveGotyBallot, saveFavoriteYear, saveVersusTournament, createSuggestion, randomRepertoireGames,
+  getPlaygroundScreenshots,
 } from './playground.ts';
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
@@ -2688,6 +2689,17 @@ app.get('/api/playground/versus/random', (c) => {
   if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
   try {
     return c.json({ ok: true, ...randomRepertoireGames(Number(user.id), c.req.query('size')) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/screenshots', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await getPlaygroundScreenshots(Number(user.id), body)) });
   } catch (e: any) {
     return playgroundErrorResponse(c, e);
   }

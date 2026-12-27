@@ -1680,6 +1680,16 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!r.ok) return cloudFail(r, 'No se pudo enviar la sugerencia.');
     return json(r.data || { ok: true });
   }
+  if (path === '/api/playground/screenshots' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const games = (Array.isArray(body?.games) ? body.games : []).slice(0, 8).map((g) => ({
+      key: String(g?.key || ''), source: g?.source, sourceId: g?.sourceId, steamAppid: g?.steamAppid, igdbId: g?.igdbId,
+    })).filter((g) => g.key);
+    if (!games.length) return json({ ok: true, items: {} });
+    const r = await cloudJson(env, request, '/social/playground/screenshots', { method: 'POST', body: { games }, timeoutMs: 15000 });
+    if (!r.ok) return cloudFail(r, 'No se pudieron cargar las capturas.');
+    return json({ ok: true, items: r.data?.items && typeof r.data.items === 'object' ? r.data.items : {} });
+  }
 
   // ---- notifications ----
   if (path === '/api/notifications' && method === 'GET') return handleNotifications(env, request, steamid, url);

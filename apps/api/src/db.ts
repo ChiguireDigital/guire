@@ -991,6 +991,7 @@ export function pruneAppCache(): number {
     ['friendsSyncFail:%', 86400],
     ['friendverify:%', 86400],
     ['friendcommon:%', 7 * 86400],
+    ['pgshots:%', 8 * 86400],
     ['syncmark:%', 90 * 86400],
     ['pricecur:%', 30 * 86400],
     ['pricefail:%', 7 * 86400],

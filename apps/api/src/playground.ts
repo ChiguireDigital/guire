@@ -1,7 +1,7 @@
-import { all, get, run, nowSec } from './db.ts';
+import { all, get, run, nowSec, cacheGet, cacheSet } from './db.ts';
 import {
   hasCloudSync, getCloudPlayground, saveCloudPlaygroundGoty, saveCloudPlaygroundFavorite,
-  saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion,
+  saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
 
@@ -513,6 +513,62 @@ export async function createSuggestion(userId: number, body: any): Promise<Playg
   const saved = mapSuggestion(r.data?.suggestion);
   if (!saved) throw new PlaygroundError('Could not send suggestion', 502, 'server_error');
   return saved;
+}
+
+/* ------------------------------------------------------------------ */
+/* Versus screenshots (Steam store for Steam games, IGDB for external) */
+/* ------------------------------------------------------------------ */
+
+export type PlaygroundShot = { thumb: string; full: string };
+const SHOT_KEY_RE = /^(owned:steam:|ext:(steam|igdb):)\d+$/;
+const SHOT_URL_RE = /^https:\/\/[^\s"'<>]+$/i;
+
+function cleanShots(value: any): PlaygroundShot[] {
+  if (!Array.isArray(value)) return [];
+  return value.slice(0, 8).map((s) => ({ thumb: String(s?.thumb || ''), full: String(s?.full || s?.thumb || '') }))
+    .filter((s) => SHOT_URL_RE.test(s.thumb) && SHOT_URL_RE.test(s.full));
+}
+
+/** Screenshots for up to 8 games (a Versus duel needs 2), cached locally for 7 days and fetched via cloud. */
+export async function getPlaygroundScreenshots(userId: number, body: any): Promise<{ items: Record<string, PlaygroundShot[]> }> {
+  const rawGames = Array.isArray(body?.games) ? body.games.slice(0, 8) : [];
+  const games: { key: string; source: 'steam' | 'igdb' | null; sourceId: string; steamAppid: number | null; igdbId: number | null }[] = [];
+  for (const raw of rawGames) {
+    const key = String(raw?.key || '').slice(0, 80);
+    if (!SHOT_KEY_RE.test(key)) continue;
+    const source = raw?.source === 'igdb' ? 'igdb' : (raw?.source === 'steam' ? 'steam' : null);
+    const sourceId = String(raw?.sourceId ?? '').slice(0, 12);
+    const nSteam = Number(raw?.steamAppid);
+    const nIgdb = Number(raw?.igdbId);
+    const steamAppid = Number.isInteger(nSteam) && nSteam > 0 && nSteam < 900000000 ? nSteam : (source === 'steam' && /^\d+$/.test(sourceId) ? Number(sourceId) : null);
+    const igdbId = Number.isInteger(nIgdb) && nIgdb > 0 && nIgdb < 900000000 ? nIgdb : (source === 'igdb' && /^\d+$/.test(sourceId) ? Number(sourceId) : null);
+    if (!steamAppid && !igdbId) continue;
+    games.push({ key, source, sourceId, steamAppid, igdbId });
+  }
+  const items: Record<string, PlaygroundShot[]> = {};
+  if (!games.length) return { items };
+  const unique: typeof games = [];
+  const seen = new Set<string>();
+  for (const g of games) {
+    if (seen.has(g.key)) continue;
+    seen.add(g.key);
+    const cached = cacheGet(`pgshots:v1:${g.key}`, 7 * 86400);
+    if (Array.isArray(cached)) items[g.key] = cleanShots(cached);
+    else unique.push(g);
+  }
+  if (unique.length && hasCloudSync(userId)) {
+    const r = await getCloudPlaygroundScreenshots(userId, { games: unique }).catch(() => null);
+    const remote = r?.ok && r.data?.items && typeof r.data.items === 'object' ? r.data.items : null;
+    if (remote) {
+      for (const g of unique) {
+        const shots = cleanShots(remote[g.key]);
+        items[g.key] = shots;
+        if (shots.length) cacheSet(`pgshots:v1:${g.key}`, shots);
+      }
+    }
+  }
+  for (const g of unique) if (!(g.key in items)) items[g.key] = [];
+  return { items };
 }
 
 /** Picks 16 or 32 random games from the user's whole repertoire (Steam library + external collection). */
