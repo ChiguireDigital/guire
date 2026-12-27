@@ -677,7 +677,43 @@ export async function pickerLibrary(lib, entries, rawQuery) {
 }
 
 // =====================================================================
-// Top 5 favorites (profile_favorites — LWW by updatedAt like the cloud sync)
+// Playground v1: random games from the whole repertoire for Versus
+// =====================================================================
+export function playgroundRandomGames(lib, entries, sizeRaw) {
+  const size = Number(sizeRaw) === 32 ? 32 : 16;
+  const ownedAppids = new Set();
+  const pool = [];
+  for (const g of lib?.games || []) {
+    const appid = Number(g.appid);
+    if (!Number.isInteger(appid) || appid <= 0) continue;
+    ownedAppids.add(appid);
+    const item = normalizeFavoriteItem({
+      owned: true, source: 'steam', sourceId: String(appid), name: g.name || `App ${appid}`,
+      coverImage: g.coverImage, headerImage: g.headerImage, iconUrl: g.iconUrl,
+    });
+    if (item) pool.push(item);
+  }
+  for (const e of entries || []) {
+    if (!e.external) continue;
+    const appid = Number(e.steamAppid || (e.source === 'steam' ? e.sourceId : 0));
+    if (appid && ownedAppids.has(appid)) continue;
+    const item = normalizeFavoriteItem({
+      owned: false, source: e.source, sourceId: e.sourceId, steamAppid: e.steamAppid, igdbId: e.igdbId,
+      name: e.name, coverImage: e.coverImage, headerImage: e.headerImage, iconUrl: e.iconUrl,
+    });
+    if (item) pool.push(item);
+  }
+  const seen = new Set();
+  const unique = pool.filter((it) => (seen.has(it.key) ? false : (seen.add(it.key), true)));
+  for (let i = unique.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [unique[i], unique[j]] = [unique[j], unique[i]];
+  }
+  return { games: unique.length >= size ? unique.slice(0, size) : [], total: unique.length, size };
+}
+
+// =====================================================================
+// Top 5 favorites (profile_favorites - LWW by updatedAt like the cloud sync)
 // =====================================================================
 function normalizeFavoriteItem(raw) {
   if (!raw || typeof raw !== 'object') return null;

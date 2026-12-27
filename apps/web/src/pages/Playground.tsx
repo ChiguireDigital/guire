@@ -1,0 +1,1188 @@
+import { useEffect, useMemo, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import {
+  AlertCircle, ArrowLeft, CalendarHeart, Check, ChevronLeft, ChevronRight, Crown, Dices, Gamepad2,
+  Lightbulb, Loader2, MessageCirclePlus, Plus, Send, Shuffle, Swords, Trash2, Trophy, X,
+} from 'lucide-react';
+import { api, peekCache } from '../api';
+import { errorText, friendlyError } from '../errors';
+import RetryBanner from '../components/RetryBanner';
+import { useApp } from '../store';
+import { useI18n } from '../i18n';
+import { fmtInt, timeAgo } from '../format';
+import { Avatar, Cover, Empty, Loader } from '../components/Bits';
+import ConfirmDialog from '../components/ConfirmDialog';
+import PlaygroundPicker, { toPlaygroundGame } from '../components/PlaygroundPicker';
+import type { PlaygroundGame } from '../components/PlaygroundPicker';
+
+/* ------------------------------------------------------------------ */
+/* Types and helpers                                                   */
+/* ------------------------------------------------------------------ */
+
+type RetoKey = 'goty' | 'favoritos' | 'versus';
+type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack' | 'multiplayer';
+
+type GotyBallot = { year: number; categories: Partial<Record<GotyCategory, PlaygroundGame | null>>; updatedAt: number };
+type YearFavorite = { year: number; game: PlaygroundGame; updatedAt: number };
+type VersusTournament = {
+  id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>;
+  champion: string | null; completed: boolean; createdAt: number; updatedAt: number;
+};
+type PlaygroundSuggestion = {
+  id: number; message: string; authorName: string; authorAvatar: string | null; createdAt: number; mine: boolean;
+};
+
+type BracketMatch = {
+  id: string; round: number; index: number;
+  left: PlaygroundGame | null; right: PlaygroundGame | null; winner: PlaygroundGame | null;
+};
+type Bracket = { rounds: BracketMatch[][]; champion: PlaygroundGame | null; totalMatches: number; pickedCount: number; currentRound: number };
+
+const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack', 'multiplayer'];
+const MIN_YEAR = 1970;
+
+function maxAllowedYear(): number {
+  return Math.max(MIN_YEAR, new Date().getFullYear());
+}
+
+function clampYear(n: number): number {
+  if (!Number.isFinite(n)) return maxAllowedYear();
+  return Math.min(maxAllowedYear(), Math.max(MIN_YEAR, Math.trunc(n)));
+}
+
+function gameHref(g: PlaygroundGame | null | undefined): string {
+  if (!g) return '/juegos';
+  if (g.owned && g.steamAppid) return `/juegos/${encodeURIComponent(String(g.steamAppid))}`;
+  return `/juegos/ext/${encodeURIComponent(g.source)}/${encodeURIComponent(g.sourceId)}`;
+}
+
+function gameSourceLabel(g: PlaygroundGame, t: (key: string) => string): string {
+  return g.owned ? t('lists.libraryTag') : t('lists.externalTag');
+}
+
+function randomTournamentId(): string {
+  const bytes = new Uint8Array(16);
+  try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+  return `pgv_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function versusRoundsCount(size: number): number {
+  return size === 32 ? 5 : 4;
+}
+
+function matchId(round: number, index: number): string {
+  return `r${round}m${index}`;
+}
+
+function matchesInRound(size: number, round: number): number {
+  return Math.max(1, Math.floor(size / Math.pow(2, round)));
+}
+
+function roundLabel(t: (key: string) => string, gamesInRound: number): string {
+  if (gamesInRound >= 32) return t('playground.versus.roundOf32');
+  if (gamesInRound >= 16) return t('playground.versus.roundOf16');
+  if (gamesInRound >= 8) return t('playground.versus.quarter');
+  if (gamesInRound >= 4) return t('playground.versus.semi');
+  return t('playground.versus.final');
+}
+
+/** Derives every round's participants and winners from the stored picks, ignoring stale picks. */
+function computeBracket(v: VersusTournament): Bracket {
+  const roundsCount = versusRoundsCount(v.size);
+  const byKey = new Map(v.games.map((g) => [g.key, g]));
+  const rounds: BracketMatch[][] = [];
+  let prevWinners: (PlaygroundGame | null)[] = [];
+  for (let r = 1; r <= roundsCount; r++) {
+    const count = matchesInRound(v.size, r);
+    const matches: BracketMatch[] = [];
+    const winners: (PlaygroundGame | null)[] = [];
+    for (let i = 0; i < count; i++) {
+      const left = r === 1 ? (v.games[2 * i] || null) : (prevWinners[2 * i] || null);
+      const right = r === 1 ? (v.games[2 * i + 1] || null) : (prevWinners[2 * i + 1] || null);
+      const id = matchId(r, i);
+      const picked = v.picks?.[id] ? byKey.get(v.picks[id]) || null : null;
+      const winner = picked && ((left && picked.key === left.key) || (right && picked.key === right.key)) ? picked : null;
+      matches.push({ id, round: r, index: i, left, right, winner });
+      winners.push(winner);
+    }
+    rounds.push(matches);
+    prevWinners = winners;
+  }
+  const all = rounds.flat();
+  const champion = rounds[roundsCount - 1]?.[0]?.winner || null;
+  const pickedCount = all.filter((m) => !!m.winner).length;
+  let currentRound = roundsCount;
+  for (let r = 1; r <= roundsCount; r++) {
+    if (rounds[r - 1].some((m) => !m.winner && !!m.left && !!m.right)) { currentRound = r; break; }
+  }
+  return { rounds, champion, totalMatches: v.size - 1, pickedCount, currentRound };
+}
+
+/** Applies a winner to one match and drops downstream picks that are no longer valid. */
+function applyPick(v: VersusTournament, round: number, index: number, gameKey: string): { picks: Record<string, string>; champion: string | null } {
+  const raw: Record<string, string> = { ...(v.picks || {}), [matchId(round, index)]: gameKey };
+  const roundsCount = versusRoundsCount(v.size);
+  const clean: Record<string, string> = {};
+  let prevWinners: (string | null)[] = [];
+  for (let r = 1; r <= roundsCount; r++) {
+    const count = matchesInRound(v.size, r);
+    const winners: (string | null)[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = matchId(r, i);
+      const left = r === 1 ? (v.games[2 * i]?.key || null) : (prevWinners[2 * i] || null);
+      const right = r === 1 ? (v.games[2 * i + 1]?.key || null) : (prevWinners[2 * i + 1] || null);
+      const p = raw[id];
+      const valid = !!p && (p === left || p === right);
+      if (valid) clean[id] = p;
+      winners.push(valid ? p : null);
+    }
+    prevWinners = winners;
+  }
+  return { picks: clean, champion: prevWinners[0] || null };
+}
+
+/* ------------------------------------------------------------------ */
+/* Year stepper                                                        */
+/* ------------------------------------------------------------------ */
+
+function YearStepper({ year, min, max, onChange, label, disabled }: {
+  year: number; min: number; max: number; onChange: (year: number) => void; label: string; disabled?: boolean;
+}) {
+  const { t } = useI18n();
+  const years = useMemo(() => {
+    const out: number[] = [];
+    for (let y = max; y >= min; y--) out.push(y);
+    return out;
+  }, [min, max]);
+  return (
+    <div className="pg-year-stepper">
+      <button
+        type="button" className="icon-btn pg-year-btn" onClick={() => onChange(Math.max(min, year - 1))}
+        disabled={disabled || year <= min} aria-label={t('playground.goty.prevYear')}
+      ><ChevronLeft size={16} /></button>
+      <select
+        className="pg-year-select" value={year} disabled={disabled}
+        onChange={(e) => onChange(Math.min(max, Math.max(min, Number(e.target.value) || year)))}
+        aria-label={label}
+      >
+        {years.map((y) => <option key={y} value={y}>{y}</option>)}
+      </select>
+      <button
+        type="button" className="icon-btn pg-year-btn" onClick={() => onChange(Math.min(max, year + 1))}
+        disabled={disabled || year >= max} aria-label={t('playground.goty.nextYear')}
+      ><ChevronRight size={16} /></button>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reto 1: Botis GOTY personales                                       */
+/* ------------------------------------------------------------------ */
+
+function GotyView({ ballots, onBallotChange, onBack, lang }: {
+  ballots: GotyBallot[];
+  onBallotChange: (year: number, ballot: GotyBallot | null) => void;
+  onBack: () => void;
+  lang: string;
+}) {
+  const { t } = useI18n();
+  const { toast } = useApp();
+  const maxYear = maxAllowedYear();
+  const [year, setYear] = useState<number>(() => {
+    const saved = ballots.map((b) => Number(b.year)).filter((y) => y >= MIN_YEAR && y <= maxYear);
+    return saved.length ? Math.max(...saved) : maxYear;
+  });
+  const [pickerCat, setPickerCat] = useState<GotyCategory | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [clearOpen, setClearOpen] = useState(false);
+
+  const current = ballots.find((b) => Number(b.year) === year) || null;
+  const categories = current?.categories || {};
+  const filledCount = GOTY_CATEGORIES.filter((k) => !!categories[k]).length;
+
+  async function persist(nextCategories: Partial<Record<GotyCategory, PlaygroundGame | null>>) {
+    if (saving) return;
+    const prev = current;
+    const now = Math.floor(Date.now() / 1000);
+    const nextFilled = GOTY_CATEGORIES.filter((k) => !!nextCategories[k]).length;
+    const optimistic: GotyBallot | null = nextFilled > 0
+      ? { year, categories: nextCategories, updatedAt: Math.max(now, (prev?.updatedAt || 0) + 1) }
+      : null;
+    onBallotChange(year, optimistic);
+    setSaving(true);
+    try {
+      const res = await api<any>('/api/playground/goty', { method: 'POST', body: { year, categories: nextCategories } });
+      const saved: GotyBallot | null = res?.ballot || null;
+      if (nextFilled === 0) {
+        onBallotChange(year, null);
+        toast(t('playground.goty.ballotClearedToast', { year: String(year) }), 'ok', { id: 'pg-goty-clear' });
+      } else {
+        onBallotChange(year, saved || optimistic);
+        toast(t('playground.goty.ballotSavedToast', { year: String(year) }), 'ok', { id: 'pg-goty-save' });
+      }
+    } catch (e: any) {
+      onBallotChange(year, prev);
+      toast(errorText(e, t, 'playground.goty.errorSave'), 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function pickCategory(cat: GotyCategory, game: PlaygroundGame) {
+    setPickerCat(null);
+    const next = { ...categories, [cat]: game };
+    void persist(next);
+  }
+
+  function removeCategory(cat: GotyCategory) {
+    const next = { ...categories, [cat]: null };
+    void persist(next);
+  }
+
+  function clearBallot() {
+    setClearOpen(false);
+    void persist({});
+  }
+
+  return (
+    <div className="pg-sub">
+      <div className="pg-sub-head">
+        <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={onBack}>
+          <ArrowLeft size={12} /> {t('playground.back')}
+        </button>
+        <div className="pg-sub-heading">
+          <span className="kicker gold">{t('playground.goty.kicker')}</span>
+          <h2 className="pg-sub-title">{t('playground.goty.title')}</h2>
+          <p className="mast-sub">{t('playground.goty.sub')}</p>
+        </div>
+      </div>
+
+      <div className="pg-goty-layout">
+        <section className="panel pg-ballot">
+          <div className="pg-ballot-head">
+            <div className="pg-ballot-year">
+              <span className="kicker">{t('playground.goty.yearLabel')}</span>
+              <YearStepper year={year} min={MIN_YEAR} max={maxYear} onChange={(y) => setYear(clampYear(y))} label={t('playground.goty.yearLabel')} disabled={saving} />
+            </div>
+            <div className="pg-ballot-actions">
+              <span className={`pg-save-state ${saving ? 'is-saving' : ''}`} role="status" aria-live="polite">
+                {saving ? <><Loader2 size={12} className="spin" /> {t('playground.goty.saving')}</> : current ? <><Check size={12} /> {t('playground.goty.saved')}</> : null}
+              </span>
+              {filledCount > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setClearOpen(true)} disabled={saving}>
+                  <Trash2 size={12} /> {t('playground.goty.clear')}
+                </button>
+              )}
+            </div>
+          </div>
+          {filledCount === 0 && <p className="pg-ballot-empty">{t('playground.goty.emptyYear', { year: String(year) })}</p>}
+
+          <div className="pg-cats">
+            {GOTY_CATEGORIES.map((cat) => {
+              const game = categories[cat] || null;
+              const label = t(`playground.goty.cat.${cat}`);
+              return (
+                <div className={`pg-cat ${cat === 'goty' ? 'is-main' : ''} ${game ? 'has-game' : ''}`} key={cat}>
+                  <div className="pg-cat-info">
+                    <span className="pg-cat-label">{cat === 'goty' && <Crown size={14} aria-hidden="true" />}{label}</span>
+                    <span className="pg-cat-hint">{t(`playground.goty.cat.${cat}Hint`, { year: String(year) })}</span>
+                  </div>
+                  {game ? (
+                    <div className="pg-cat-picked">
+                      <Cover appid={game.steamAppid || 0} name={game.name} iconUrl={game.iconUrl} coverUrl={game.coverImage} headerImage={game.headerImage} className="pg-cat-cover" />
+                      <div className="pg-cat-game">
+                        <b title={game.name}>{game.name}</b>
+                        <span>{gameSourceLabel(game, t)}</span>
+                      </div>
+                      <div className="pg-cat-btns">
+                        <button type="button" className="btn btn-ghost btn-sm" onClick={() => setPickerCat(cat)} disabled={saving}>{t('playground.goty.change')}</button>
+                        <button
+                          type="button" className="icon-btn pg-cat-remove" onClick={() => removeCategory(cat)} disabled={saving}
+                          aria-label={t('playground.goty.removeAria', { name: game.name, category: label })} title={t('playground.goty.remove')}
+                        ><X size={14} /></button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button type="button" className="btn btn-ghost btn-sm pg-cat-choose" onClick={() => setPickerCat(cat)} disabled={saving}>
+                      <Plus size={13} /> {t('playground.goty.choose')}
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </section>
+
+        <aside className="panel pg-saved-panel">
+          <div className="panel-head">
+            <div>
+              <div className="kicker gold">{t('playground.historyKicker')}</div>
+              <h3 className="panel-title">{t('playground.goty.savedTitle')}</h3>
+            </div>
+            <span className="tag">{fmtInt(ballots.length)}</span>
+          </div>
+          {ballots.length === 0 ? (
+            <p className="pg-side-empty">{t('playground.goty.savedEmpty')}</p>
+          ) : (
+            <div className="pg-saved-list">
+              {ballots.map((b) => {
+                const top = b.categories?.goty || null;
+                const filled = GOTY_CATEGORIES.filter((k) => !!b.categories?.[k]).length;
+                const active = Number(b.year) === year;
+                return (
+                  <button
+                    type="button" key={b.year} className={`pg-saved-row ${active ? 'is-active' : ''}`}
+                    onClick={() => setYear(clampYear(Number(b.year)))} aria-current={active ? 'true' : undefined}
+                  >
+                    <span className="pg-saved-cover">
+                      {top
+                        ? <Cover appid={top.steamAppid || 0} name={top.name} iconUrl={top.iconUrl} coverUrl={top.coverImage} headerImage={top.headerImage} className="pg-saved-cover-img" />
+                        : <span className="pg-saved-cover-fallback"><Trophy size={15} aria-hidden="true" /></span>}
+                    </span>
+                    <span className="pg-saved-info">
+                      <b>{b.year}</b>
+                      <span className="pg-saved-game">{top ? top.name : t('playground.goty.filled', { n: filled })}</span>
+                      <small>{t('playground.goty.filled', { n: filled })}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </aside>
+      </div>
+
+      {pickerCat && (
+        <PlaygroundPicker
+          title={t('playground.picker.titleFor', { label: t(`playground.goty.cat.${pickerCat}`) })}
+          selectedKey={(categories[pickerCat] || null)?.key || null}
+          lang={lang}
+          onPick={(g) => pickCategory(pickerCat, g)}
+          onClose={() => setPickerCat(null)}
+        />
+      )}
+      {clearOpen && (
+        <ConfirmDialog
+          title={t('playground.goty.clear')}
+          message={t('playground.goty.confirmClear', { year: String(year) })}
+          confirmLabel={t('playground.goty.clear')}
+          danger
+          busy={saving}
+          onConfirm={clearBallot}
+          onCancel={() => setClearOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reto 2: Favorito de cada año                                        */
+/* ------------------------------------------------------------------ */
+
+function FavoritesView({ favorites, onFavoriteChange, onBack, lang }: {
+  favorites: YearFavorite[];
+  onFavoriteChange: (year: number, favorite: YearFavorite | null) => void;
+  onBack: () => void;
+  lang: string;
+}) {
+  const { t, tp } = useI18n();
+  const { toast } = useApp();
+  const maxYear = maxAllowedYear();
+  const sorted = useMemo(() => [...favorites].sort((a, b) => b.year - a.year), [favorites]);
+  const [year, setYear] = useState<number>(() => maxYear);
+  const [pickerYear, setPickerYear] = useState<number | null>(null);
+  const [savingYear, setSavingYear] = useState<number | null>(null);
+  const [removingYear, setRemovingYear] = useState<number | null>(null);
+  const [removeTarget, setRemoveTarget] = useState<YearFavorite | null>(null);
+  const busy = savingYear != null || removingYear != null;
+  const selectedFavorite = favorites.find((f) => f.year === year) || null;
+
+  async function pick(targetYear: number, game: PlaygroundGame) {
+    setPickerYear(null);
+    if (busy) return;
+    const prev = favorites.find((f) => f.year === targetYear) || null;
+    const temp: YearFavorite = { year: targetYear, game, updatedAt: Math.max(Math.floor(Date.now() / 1000), (prev?.updatedAt || 0) + 1) };
+    onFavoriteChange(targetYear, temp);
+    setSavingYear(targetYear);
+    try {
+      const res = await api<any>('/api/playground/favorites', { method: 'POST', body: { year: targetYear, game } });
+      if (res?.favorite) onFavoriteChange(targetYear, res.favorite);
+      toast(t('playground.fav.savedToast', { year: String(targetYear) }), 'ok', { id: 'pg-fav-save' });
+    } catch (e: any) {
+      onFavoriteChange(targetYear, prev);
+      toast(errorText(e, t, 'playground.fav.errorSave'), 'err');
+    } finally {
+      setSavingYear(null);
+    }
+  }
+
+  async function remove(target: YearFavorite) {
+    setRemoveTarget(null);
+    if (busy) return;
+    const prev = favorites.find((f) => f.year === target.year) || null;
+    setRemovingYear(target.year);
+    onFavoriteChange(target.year, null);
+    try {
+      await api('/api/playground/favorites', { method: 'POST', body: { year: target.year, game: null } });
+      toast(t('playground.fav.removedToast', { year: String(target.year) }), 'ok', { id: 'pg-fav-remove' });
+    } catch (e: any) {
+      if (prev) onFavoriteChange(prev.year, prev);
+      toast(errorText(e, t, 'playground.fav.errorRemove'), 'err');
+    } finally {
+      setRemovingYear(null);
+    }
+  }
+
+  const pickerFavorite = pickerYear != null ? favorites.find((f) => f.year === pickerYear) || null : null;
+
+  return (
+    <div className="pg-sub">
+      <div className="pg-sub-head">
+        <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={onBack}>
+          <ArrowLeft size={12} /> {t('playground.back')}
+        </button>
+        <div className="pg-sub-heading">
+          <span className="kicker gold">{t('playground.fav.kicker')}</span>
+          <h2 className="pg-sub-title">{t('playground.fav.title')}</h2>
+          <p className="mast-sub">{t('playground.fav.sub')}</p>
+        </div>
+      </div>
+
+      <section className="panel pg-fav-add">
+        <div className="pg-fav-add-main">
+          <div>
+            <h3 className="panel-title">{t('playground.fav.pickYear')}</h3>
+            <p className="panel-sub">{t('playground.fav.pickLead')}</p>
+          </div>
+          <div className="pg-fav-controls">
+            <YearStepper year={year} min={MIN_YEAR} max={maxYear} onChange={(y) => setYear(clampYear(y))} label={t('playground.goty.yearLabel')} disabled={busy} />
+            <button type="button" className="btn btn-accent btn-sm pg-fav-choose" onClick={() => setPickerYear(year)} disabled={busy}>
+              <Plus size={13} /> {selectedFavorite ? t('playground.goty.change') : t('playground.goty.choose')}
+            </button>
+          </div>
+        </div>
+        {selectedFavorite && (
+          <p className="pg-replace-note">
+            <AlertCircle size={13} aria-hidden="true" />
+            <span>{t('playground.fav.replaceNote', { year: String(year), name: selectedFavorite.game.name })}</span>
+          </p>
+        )}
+      </section>
+
+      {sorted.length === 0 ? (
+        <div className="panel pg-empty-panel">
+          <Empty icon={<CalendarHeart size={20} />} title={t('playground.fav.emptyTitle')} text={t('playground.fav.emptyText')} />
+        </div>
+      ) : (
+        <div className="pg-fav-grid">
+          {sorted.map((f) => (
+            <article className="pg-fav-card" key={f.year}>
+              <Link to={gameHref(f.game)} className="pg-fav-art" title={f.game.name}>
+                <Cover appid={f.game.steamAppid || 0} name={f.game.name} iconUrl={f.game.iconUrl} coverUrl={f.game.coverImage} headerImage={f.game.headerImage} className="pg-fav-cover" />
+                <span className="pg-fav-year">{f.year}</span>
+              </Link>
+              <div className="pg-fav-body">
+                <Link to={gameHref(f.game)} className="pg-fav-name" title={f.game.name}>{f.game.name}</Link>
+                <span className="pg-fav-source">{gameSourceLabel(f.game, t)}</span>
+                <div className="pg-fav-actions">
+                  <button
+                    type="button" className="btn btn-ghost btn-sm" onClick={() => setPickerYear(f.year)} disabled={busy}
+                    aria-label={t('playground.fav.changeAria', { year: String(f.year) })}
+                  >{t('playground.goty.change')}</button>
+                  <button
+                    type="button" className="icon-btn pg-fav-remove" onClick={() => setRemoveTarget(f)} disabled={busy}
+                    aria-label={t('playground.fav.removeAria', { year: String(f.year) })} title={t('playground.goty.remove')}
+                  >{removingYear === f.year ? <Loader2 size={13} className="spin" /> : <Trash2 size={13} />}</button>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {sorted.length > 0 && (
+        <p className="pg-fav-count"><span className="tag">{tp('playground.fav.meta', sorted.length, { n: fmtInt(sorted.length) })}</span></p>
+      )}
+
+      {pickerYear != null && (
+        <PlaygroundPicker
+          title={t('playground.picker.titleFor', { label: t('playground.fav.labelYear', { year: String(pickerYear) }) })}
+          selectedKey={pickerFavorite?.game.key || null}
+          lang={lang}
+          onPick={(g) => { void pick(pickerYear, g); }}
+          onClose={() => setPickerYear(null)}
+        />
+      )}
+      {removeTarget && (
+        <ConfirmDialog
+          title={t('playground.fav.removeTitle')}
+          message={t('playground.fav.confirmRemove', { name: removeTarget.game.name, year: String(removeTarget.year) })}
+          confirmLabel={t('playground.goty.remove')}
+          danger
+          busy={busy}
+          onConfirm={() => { void remove(removeTarget); }}
+          onCancel={() => setRemoveTarget(null)}
+        />
+      )}
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reto 3: Versus knockout                                            */
+/* ------------------------------------------------------------------ */
+
+function VersusView({ versus, onVersusSaved, onBack, toast }: {
+  versus: VersusTournament[];
+  onVersusSaved: (v: VersusTournament) => void;
+  onBack: () => void;
+  toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
+}) {
+  const { t } = useI18n();
+  const [repTotal, setRepTotal] = useState<number | null>(null);
+  const [size, setSize] = useState<16 | 32>(16);
+  const [drawing, setDrawing] = useState<16 | 32 | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
+  const [mobileRound, setMobileRound] = useState<number | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    const ctrl = new AbortController();
+    api<any>('/api/lists/picker?q=', { signal: ctrl.signal }).then((res) => {
+      if (!alive) return;
+      const total = Number(res?.total);
+      if (Number.isFinite(total)) setRepTotal(total);
+    }).catch(() => { /* the draw itself reports errors */ });
+    return () => { alive = false; try { ctrl.abort(); } catch { /* noop */ } };
+  }, []);
+
+  const active = activeId ? versus.find((v) => v.id === activeId) || null : null;
+  const bracket = useMemo(() => (active ? computeBracket(active) : null), [active]);
+
+  useEffect(() => { setMobileRound(null); }, [activeId]);
+
+  async function startVersus(pickSize: 16 | 32) {
+    if (drawing != null) return;
+    setDrawing(pickSize);
+    setNotice(null);
+    try {
+      const draw = await api<any>(`/api/playground/versus/random?size=${pickSize}`, { fresh: true });
+      const total = Number(draw?.total);
+      if (Number.isFinite(total)) setRepTotal(total);
+      const games = (Array.isArray(draw?.games) ? draw.games : []).map((g: any) => toPlaygroundGame(g)).filter(Boolean) as PlaygroundGame[];
+      if (games.length !== pickSize) {
+        setNotice(t('playground.versus.notEnough', { n: String(pickSize) }));
+        return;
+      }
+      const payload = { id: randomTournamentId(), size: pickSize, games, picks: {}, champion: null };
+      const res = await api<any>('/api/playground/versus', { method: 'POST', body: payload });
+      const now = Math.floor(Date.now() / 1000);
+      const saved: VersusTournament = res?.versus || { ...payload, completed: false, createdAt: now, updatedAt: now };
+      onVersusSaved(saved);
+      setSavedState(null);
+      setActiveId(saved.id);
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.versus.errorRandom'), 'err');
+    } finally {
+      setDrawing(null);
+    }
+  }
+
+  async function pickMatch(match: BracketMatch, gameKey: string) {
+    if (!active || saving) return;
+    if (match.winner?.key === gameKey) return;
+    const prev = active;
+    const { picks, champion } = applyPick(active, match.round, match.index, gameKey);
+    const optimistic: VersusTournament = {
+      ...active, picks, champion, completed: !!champion,
+      updatedAt: Math.max(Math.floor(Date.now() / 1000), Number(active.updatedAt || 0) + 1),
+    };
+    onVersusSaved(optimistic);
+    setSaving(true);
+    try {
+      const res = await api<any>('/api/playground/versus', {
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, picks, champion },
+      });
+      if (res?.versus) onVersusSaved(res.versus);
+      setSavedState(res?.synced === false ? 'local' : 'saved');
+      if (champion && !prev.champion) {
+        const name = active.games.find((g) => g.key === champion)?.name || '';
+        toast(t('playground.versus.championToast', { name }), 'ok', { id: 'pg-versus-champion' });
+      }
+    } catch (e: any) {
+      onVersusSaved(prev);
+      toast(errorText(e, t, 'playground.versus.errorSave'), 'err');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (active && bracket) {
+    const shownRound = mobileRound ?? bracket.currentRound;
+    const champ = bracket.champion;
+    return (
+      <div className="pg-sub">
+        <div className="pg-sub-head">
+          <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={() => { setActiveId(null); setSavedState(null); }}>
+            <ArrowLeft size={12} /> {t('playground.versus.backToVersus')}
+          </button>
+          <div className="pg-sub-heading">
+            <span className="kicker gold">{t('playground.versus.kicker')}</span>
+            <h2 className="pg-sub-title">{t('playground.versus.titleFor', { size: String(active.size) })}</h2>
+            <p className="mast-sub">{t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}</p>
+          </div>
+          <div className="pg-bracket-status" role="status" aria-live="polite">
+            {saving
+              ? <span className="pg-save-state is-saving"><Loader2 size={12} className="spin" /> {t('playground.goty.saving')}</span>
+              : savedState === 'local'
+                ? <span className="pg-save-state">{t('playground.syncOffline')}</span>
+                : savedState === 'saved'
+                  ? <span className="pg-save-state"><Check size={12} /> {t('playground.goty.saved')}</span>
+                  : null}
+          </div>
+        </div>
+
+        {champ && (
+          <div className="pg-champ-banner" role="status">
+            <div className="pg-champ-banner-art">
+              <Cover appid={champ.steamAppid || 0} name={champ.name} iconUrl={champ.iconUrl} coverUrl={champ.coverImage} headerImage={champ.headerImage} className="pg-champ-banner-cover" />
+              <span className="pg-champ-banner-crown"><Crown size={15} aria-hidden="true" /></span>
+            </div>
+            <div className="pg-champ-banner-info">
+              <span className="kicker gold">{t('playground.versus.completed')}</span>
+              <h3>{t('playground.versus.championTitle', { name: champ.name })}</h3>
+              <p>{t('playground.versus.championSub', { size: String(active.size) })}</p>
+            </div>
+            <div className="pg-champ-banner-actions">
+              <button
+                type="button" className="btn btn-accent btn-sm" onClick={() => { void startVersus(active.size); }}
+                disabled={drawing != null || (repTotal != null && repTotal < active.size)}
+              >
+                <Shuffle size={13} /> {t('playground.versus.new')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="pg-round-tabs" role="tablist" aria-label={t('playground.versus.roundsAria')}>
+          {bracket.rounds.map((matches, ri) => {
+            const r = ri + 1;
+            const on = shownRound === r;
+            const done = matches.every((m) => !!m.winner);
+            return (
+              <button
+                key={r} type="button" role="tab" aria-selected={on}
+                className={`pg-round-tab ${on ? 'on' : ''} ${done ? 'is-done' : ''}`}
+                onClick={() => setMobileRound(r)}
+              >
+                {roundLabel(t, matches.length * 2)}
+                {done && <Check size={11} aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="pg-bracket-wrap">
+          <div className="pg-bracket">
+            {bracket.rounds.map((matches, ri) => {
+              const r = ri + 1;
+              const label = roundLabel(t, matches.length * 2);
+              return (
+                <section className={`pg-round ${shownRound === r ? 'is-mobile-active' : ''}`} key={r} aria-label={label}>
+                  <div className="pg-round-head">
+                    <span className="pg-round-name">{label}</span>
+                    <span className="pg-round-count">{matches.filter((m) => m.winner).length}/{matches.length}</span>
+                  </div>
+                  <div className="pg-round-matches">
+                    {matches.map((m) => {
+                      const playable = !m.winner && !!m.left && !!m.right;
+                      return (
+                        <div className={`pg-match ${m.winner ? 'is-done' : ''} ${playable ? 'is-open' : ''}`} key={m.id}>
+                          {[m.left, m.right].map((g, slot) => {
+                            if (!g) {
+                              return <div className="pg-slot is-tbd" key={`tbd-${slot}`}><span className="pg-slot-name">{t('playground.versus.tbd')}</span></div>;
+                            }
+                            const isWinner = m.winner?.key === g.key;
+                            const isLoser = !!m.winner && !isWinner;
+                            const canClick = !saving && !!m.left && !!m.right && !isWinner;
+                            return (
+                              <button
+                                key={g.key} type="button"
+                                className={`pg-slot pg-slot-btn ${isWinner ? 'is-winner' : ''} ${isLoser ? 'is-loser' : ''}`}
+                                disabled={!canClick} aria-pressed={isWinner}
+                                aria-label={t('playground.versus.pickAria', { name: g.name })}
+                                title={m.winner && !isWinner ? t('playground.versus.changePickNote') : g.name}
+                                onClick={() => { void pickMatch(m, g.key); }}
+                              >
+                                <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-slot-cover" />
+                                <span className="pg-slot-name" title={g.name}>{g.name}</span>
+                                {isWinner && <Check size={13} className="pg-slot-check" aria-hidden="true" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </section>
+              );
+            })}
+            <section className={`pg-round pg-round-champ ${shownRound === bracket.rounds.length ? 'is-mobile-active' : ''}`} aria-label={t('playground.versus.champion')}>
+              <div className="pg-round-head"><span className="pg-round-name">{t('playground.versus.champion')}</span></div>
+              <div className="pg-champ-slot">
+                {champ ? (
+                  <>
+                    <span className="pg-champ-cover-wrap">
+                      <Cover appid={champ.steamAppid || 0} name={champ.name} iconUrl={champ.iconUrl} coverUrl={champ.coverImage} headerImage={champ.headerImage} className="pg-champ-cover" />
+                      <Crown size={18} className="pg-champ-crown" aria-hidden="true" />
+                    </span>
+                    <b className="pg-champ-name">{champ.name}</b>
+                    <span className="pg-champ-tag">{t('playground.versus.gamesCount', { n: String(active.size) })}</span>
+                  </>
+                ) : (
+                  <div className="pg-champ-empty">
+                    <Trophy size={22} aria-hidden="true" />
+                    <span>{t('playground.versus.championEmpty')}</span>
+                  </div>
+                )}
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pg-sub">
+      <div className="pg-sub-head">
+        <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={onBack}>
+          <ArrowLeft size={12} /> {t('playground.back')}
+        </button>
+        <div className="pg-sub-heading">
+          <span className="kicker gold">{t('playground.versus.kicker')}</span>
+          <h2 className="pg-sub-title">{t('playground.versus.title')}</h2>
+          <p className="mast-sub">{t('playground.versus.sub')}</p>
+        </div>
+      </div>
+
+      <section className="panel pg-vs-setup">
+        <div className="pg-vs-setup-top">
+          <div>
+            <span className="kicker gold"><Dices size={11} aria-hidden="true" /> {t('playground.versus.setupKicker')}</span>
+            <h3 className="panel-title">{t('playground.versus.setupTitle')}</h3>
+            {repTotal != null && <p className="panel-sub">{t('playground.versus.repertoireNote', { n: fmtInt(repTotal) })}</p>}
+          </div>
+          <Shuffle size={26} className="pg-vs-setup-ic" aria-hidden="true" />
+        </div>
+        <div className="pg-vs-sizes" role="radiogroup" aria-label={t('playground.versus.setupTitle')}>
+          {([16, 32] as const).map((n) => {
+            const enough = repTotal == null || repTotal >= n;
+            const on = size === n;
+            return (
+              <button
+                key={n} type="button" role="radio" aria-checked={on}
+                className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => { setSize(n); setNotice(null); }} disabled={!enough}
+              >
+                <span className="pg-vs-size-num">{n}</span>
+                <span className="pg-vs-size-info">
+                  <b>{t(n === 16 ? 'playground.versus.option16' : 'playground.versus.option32')}</b>
+                  <small>{t(n === 16 ? 'playground.versus.option16Sub' : 'playground.versus.option32Sub')}</small>
+                  {!enough && <em>{t('playground.versus.notEnough', { n: String(n) })}</em>}
+                </span>
+                <span className="pg-vs-size-radio" aria-hidden="true">{on && <Check size={12} />}</span>
+              </button>
+            );
+          })}
+        </div>
+        {(notice || (repTotal != null && repTotal < 16)) && (
+          <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.versus.notEnough', { n: '16' })}</span></div>
+        )}
+        <div className="pg-vs-setup-actions">
+          <button
+            type="button" className="btn btn-accent pg-vs-draw" onClick={() => { void startVersus(size); }}
+            disabled={drawing != null || (repTotal != null && repTotal < size)}
+          >
+            {drawing != null ? <Loader2 size={14} className="spin" /> : <Shuffle size={14} />}
+            {drawing != null ? t('playground.versus.drawing') : t('playground.versus.draw')}
+          </button>
+        </div>
+      </section>
+
+      <section className="panel pg-vs-history">
+        <div className="panel-head">
+          <div>
+            <div className="kicker gold">{t('playground.historyKicker')}</div>
+            <h3 className="panel-title">{t('playground.versus.historyTitle')}</h3>
+          </div>
+          <span className="tag">{fmtInt(versus.length)}</span>
+        </div>
+        {versus.length === 0 ? (
+          <p className="pg-side-empty">{t('playground.versus.historyEmpty')}</p>
+        ) : (
+          <div className="pg-vs-history-list">
+            {versus.map((v) => {
+              const b = computeBracket(v);
+              return (
+                <button
+                  type="button" key={v.id} className="pg-vs-history-row"
+                  onClick={() => { setSavedState(null); setActiveId(v.id); }}
+                >
+                  <span className="pg-vs-history-art">
+                    {b.champion
+                      ? <Cover appid={b.champion.steamAppid || 0} name={b.champion.name} iconUrl={b.champion.iconUrl} coverUrl={b.champion.coverImage} headerImage={b.champion.headerImage} className="pg-vs-history-cover" />
+                      : <span className="pg-vs-history-ic"><Swords size={18} aria-hidden="true" /></span>}
+                  </span>
+                  <span className="pg-vs-history-info">
+                    <b>{b.champion ? b.champion.name : t('playground.versus.inProgress')}</b>
+                    <span>
+                      {t('playground.versus.gamesCount', { n: String(v.size) })} · {b.champion
+                        ? t('playground.versus.completed')
+                        : t('playground.versus.progress', { picked: String(b.pickedCount), total: String(b.totalMatches) })}
+                    </span>
+                    <small>{t('playground.versus.updated', { ago: timeAgo(v.updatedAt, t) })}</small>
+                  </span>
+                  <span className="pg-vs-history-side">
+                    <span className={`tag ${b.champion ? 'gold' : ''}`}>{b.champion ? t('playground.versus.champion') : `${b.pickedCount}/${b.totalMatches}`}</span>
+                    <ChevronRight size={16} aria-hidden="true" />
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Suggestions box                                                     */
+/* ------------------------------------------------------------------ */
+
+function SuggestionsPanel({ suggestions, linked, cloudOk, onSuggestion, onRetry }: {
+  suggestions: PlaygroundSuggestion[];
+  linked: boolean;
+  cloudOk: boolean;
+  onSuggestion: (s: PlaygroundSuggestion) => void;
+  onRetry: () => void;
+}) {
+  const { t, tp } = useI18n();
+  const { toast } = useApp();
+  const [message, setMessage] = useState('');
+  const [sending, setSending] = useState(false);
+  const ready = linked && cloudOk;
+  const trimmed = message.trim();
+  const canSend = ready && !sending && trimmed.length >= 4;
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    if (!canSend) return;
+    setSending(true);
+    try {
+      const res = await api<any>('/api/playground/suggestions', { method: 'POST', body: { message: trimmed } });
+      if (res?.suggestion) onSuggestion(res.suggestion);
+      setMessage('');
+      toast(t('playground.suggestions.sent'), 'ok', { id: 'pg-suggestion-sent' });
+    } catch (err: any) {
+      toast(errorText(err, t, 'playground.suggestions.error'), 'err');
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <section className="panel pg-suggest-panel">
+      <div className="pg-suggest-intro">
+        <span className="kicker gold"><Lightbulb size={11} aria-hidden="true" /> {t('playground.suggestions.kicker')}</span>
+        <h2 className="panel-title">{t('playground.suggestions.title')}</h2>
+        <p className="panel-sub">{t('playground.suggestions.lead')}</p>
+      </div>
+      <div className="pg-suggest-cols">
+        <form className="pg-suggest-form" onSubmit={submit}>
+          <label className="entry-field" htmlFor="pg-suggest-input">
+            <span>{t('playground.suggestions.label')}</span>
+            <textarea
+              id="pg-suggest-input" className="entry-textarea pg-suggest-textarea" rows={4} maxLength={280}
+              placeholder={t('playground.suggestions.placeholder')} value={message}
+              onChange={(e) => setMessage(e.target.value)} disabled={sending || !ready}
+            />
+          </label>
+          <div className="pg-suggest-form-foot">
+            <span className="pg-suggest-count" aria-hidden="true">{message.length}/280</span>
+            <button type="submit" className="btn btn-accent btn-sm" disabled={!canSend}>
+              {sending ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
+              {sending ? t('playground.suggestions.sending') : t('playground.suggestions.send')}
+            </button>
+          </div>
+          {!linked && (
+            <div className="catalog-note info" role="note"><AlertCircle size={14} /><span>{t('playground.suggestions.unlinked')}</span></div>
+          )}
+          {linked && !cloudOk && (
+            <div className="catalog-note info" role="status">
+              <AlertCircle size={14} /><span>{t('playground.suggestions.cloudDown')}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>{t('common.retry')}</button>
+            </div>
+          )}
+        </form>
+        <div className="pg-suggest-feed">
+          <div className="pg-suggest-feed-head">
+            <span className="kicker">{t('playground.suggestions.listTitle')}</span>
+            {cloudOk && <span className="tag">{tp('playground.suggestions.count', suggestions.length, { n: fmtInt(suggestions.length) })}</span>}
+          </div>
+          {cloudOk && suggestions.length === 0 && (
+            <div className="pg-suggest-empty">
+              <MessageCirclePlus size={20} aria-hidden="true" />
+              <b>{t('playground.suggestions.emptyTitle')}</b>
+              <span>{t('playground.suggestions.emptyText')}</span>
+            </div>
+          )}
+          {suggestions.length > 0 && (
+            <ul className="pg-suggest-list">
+              {suggestions.map((s) => (
+                <li key={s.id} className={`pg-suggest-item ${s.mine ? 'is-mine' : ''}`}>
+                  <Avatar name={s.authorName} url={s.authorAvatar} size={32} />
+                  <div className="pg-suggest-body">
+                    <div className="pg-suggest-head">
+                      <b>{s.authorName}</b>
+                      {s.mine && <span className="tag gold pg-suggest-you">{t('playground.suggestions.you')}</span>}
+                      <span className="pg-suggest-when">{timeAgo(s.createdAt, t)}</span>
+                    </div>
+                    <p className="pg-suggest-text">{s.message}</p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Playground page                                                     */
+/* ------------------------------------------------------------------ */
+
+export default function PlaygroundPage() {
+  const { t, tp, lang } = useI18n();
+  const { toast } = useApp();
+  const [params, setParams] = useSearchParams();
+  const rawReto = params.get('reto');
+  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' ? rawReto : null;
+  const [data, setData] = useState<any>(() => peekCache('/api/playground'));
+  const [err, setErr] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [reto]);
+
+  useEffect(() => {
+    let alive = true;
+    const ctrl = new AbortController();
+    api<any>('/api/playground', { signal: ctrl.signal }).then((res) => {
+      if (!alive) return;
+      setData(res);
+      setErr(null);
+    }).catch((e: any) => {
+      if (!alive || e?.aborted) return;
+      setErr(friendlyError(e, t, 'playground.errorLoad'));
+    });
+    return () => { alive = false; try { ctrl.abort(); } catch { /* noop */ } };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reloadTick]);
+
+  function selectReto(key: RetoKey | null) {
+    const p = new URLSearchParams(params);
+    if (key) p.set('reto', key); else p.delete('reto');
+    setParams(p, { replace: false });
+  }
+
+  function handleBallotChange(year: number, ballot: GotyBallot | null) {
+    setData((prev: any) => {
+      const rest = (prev?.goty || []).filter((b: GotyBallot) => Number(b.year) !== Number(year));
+      const next = ballot ? [ballot, ...rest].sort((a: GotyBallot, b: GotyBallot) => b.year - a.year) : rest;
+      return { ...(prev || {}), goty: next };
+    });
+  }
+
+  function handleFavoriteChange(year: number, favorite: YearFavorite | null) {
+    setData((prev: any) => {
+      const rest = (prev?.favorites || []).filter((f: YearFavorite) => Number(f.year) !== Number(year));
+      const next = favorite ? [favorite, ...rest].sort((a: YearFavorite, b: YearFavorite) => b.year - a.year) : rest;
+      return { ...(prev || {}), favorites: next };
+    });
+  }
+
+  function handleVersusSaved(v: VersusTournament) {
+    setData((prev: any) => {
+      const rest = (prev?.versus || []).filter((x: VersusTournament) => x.id !== v.id);
+      const next = [v, ...rest].sort((a: VersusTournament, b: VersusTournament) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 12);
+      return { ...(prev || {}), versus: next };
+    });
+  }
+
+  function handleSuggestion(s: PlaygroundSuggestion) {
+    setData((prev: any) => {
+      const rest = (prev?.suggestions || []).filter((x: PlaygroundSuggestion) => x.id !== s.id);
+      return { ...(prev || {}), suggestions: [s, ...rest].slice(0, 50) };
+    });
+  }
+
+  if (err && !data) {
+    return (
+      <div className="panel">
+        <Empty
+          title={t('common.error')} text={err}
+          action={<button type="button" className="btn btn-primary btn-sm" onClick={() => setReloadTick((n) => n + 1)}>{t('common.retry')}</button>}
+        />
+      </div>
+    );
+  }
+  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+
+  const ballots: GotyBallot[] = Array.isArray(data.goty) ? data.goty : [];
+  const favorites: YearFavorite[] = Array.isArray(data.favorites) ? data.favorites : [];
+  const versus: VersusTournament[] = Array.isArray(data.versus) ? data.versus : [];
+  const suggestions: PlaygroundSuggestion[] = Array.isArray(data.suggestions) ? data.suggestions : [];
+  const linked = data.linked !== false;
+  const cloudOk = data.cloudOk !== false;
+
+  // Card previews come from the user's own saved picks so every reto card feels alive.
+  const gotyPreview = ballots
+    .map((b) => b.categories?.goty || null)
+    .filter(Boolean) as PlaygroundGame[];
+  const favPreview = [...favorites].sort((a, b) => b.year - a.year).slice(0, 3);
+  const latestVersus = versus[0] || null;
+  const versusChampionGame = latestVersus ? latestVersus.games.find((g) => g.key === latestVersus.champion) || null : null;
+  const versusLeft = latestVersus ? (versusChampionGame || latestVersus.games[0] || null) : null;
+  const versusRight = latestVersus ? (latestVersus.games.find((g) => g.key !== versusLeft?.key) || null) : null;
+  const currentYear = maxAllowedYear();
+
+  return (
+    <>
+      {err && <RetryBanner onRetry={() => setReloadTick((n) => n + 1)} />}
+      <header className="masthead">
+        <div>
+          <h1 className="mast-title">{t('playground.title')}</h1>
+          <p className="mast-sub">{t('playground.sub')}</p>
+        </div>
+        <div className="mast-side">
+          <span className="tag gold"><Gamepad2 size={11} aria-hidden="true" /> {tp('playground.tag', 3, { n: '3' })}</span>
+        </div>
+      </header>
+
+      {reto === 'goty' ? (
+        <GotyView ballots={ballots} onBallotChange={handleBallotChange} onBack={() => selectReto(null)} lang={lang} />
+      ) : reto === 'favoritos' ? (
+        <FavoritesView favorites={favorites} onFavoriteChange={handleFavoriteChange} onBack={() => selectReto(null)} lang={lang} />
+      ) : reto === 'versus' ? (
+        <VersusView versus={versus} onVersusSaved={handleVersusSaved} onBack={() => selectReto(null)} toast={toast} />
+      ) : (
+        <>
+          <div className="lists-grid pg-grid">
+            <article className="list-card pg-card pg-card-goty">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('goty')}>
+                <div className="pg-card-art">
+                  <span className="pg-card-num" aria-hidden="true">01</span>
+                  {gotyPreview.length > 0 ? (
+                    <div className="pg-card-stack">
+                      {gotyPreview.slice(0, 3).map((g, i) => (
+                        <Cover key={g.key} appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`pg-card-stack-cover pg-stack-${i}`} />
+                      ))}
+                      <span className="pg-card-stack-crown" aria-hidden="true"><Crown size={15} /></span>
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-goty">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><Trophy size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">GOTY</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <span className="kicker gold pg-card-kicker">{t('playground.goty.kicker')}</span>
+                  <h2 className="list-card-title">{t('playground.goty.title')}</h2>
+                  <p className="pg-card-desc">{t('playground.goty.desc')}</p>
+                  <span className="pg-card-meta">
+                    {ballots.length > 0 ? tp('playground.goty.meta', ballots.length, { n: fmtInt(ballots.length) }) : t('playground.goty.metaEmpty')}
+                  </span>
+                </div>
+              </button>
+            </article>
+
+            <article className="list-card pg-card pg-card-fav">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('favoritos')}>
+                <div className="pg-card-art">
+                  <span className="pg-card-num" aria-hidden="true">02</span>
+                  <span className="pg-card-ghost-year" aria-hidden="true">{favPreview[0]?.year || currentYear}</span>
+                  {favPreview.length > 0 ? (
+                    <div className="pg-card-stack">
+                      {favPreview.map((f, i) => (
+                        <Cover key={f.year} appid={f.game.steamAppid || 0} name={f.game.name} iconUrl={f.game.iconUrl} coverUrl={f.game.coverImage} headerImage={f.game.headerImage} className={`pg-card-stack-cover pg-stack-${i}`} />
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-fav">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><CalendarHeart size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">{t('playground.fav.unit')}</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <span className="kicker gold pg-card-kicker">{t('playground.fav.kicker')}</span>
+                  <h2 className="list-card-title">{t('playground.fav.title')}</h2>
+                  <p className="pg-card-desc">{t('playground.fav.desc')}</p>
+                  <span className="pg-card-meta">
+                    {favorites.length > 0 ? tp('playground.fav.meta', favorites.length, { n: fmtInt(favorites.length) }) : t('playground.fav.metaEmpty')}
+                  </span>
+                </div>
+              </button>
+            </article>
+
+            <article className="list-card pg-card pg-card-versus">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('versus')}>
+                <div className="pg-card-art pg-card-art-versus">
+                  <span className="pg-card-num" aria-hidden="true">03</span>
+                  {versusLeft && versusRight ? (
+                    <div className="pg-vs-mini">
+                      <Cover appid={versusLeft.steamAppid || 0} name={versusLeft.name} iconUrl={versusLeft.iconUrl} coverUrl={versusLeft.coverImage} headerImage={versusLeft.headerImage} className="pg-vs-mini-cover is-left" />
+                      <span className="pg-vs-mini-badge">VS</span>
+                      <Cover appid={versusRight.steamAppid || 0} name={versusRight.name} iconUrl={versusRight.iconUrl} coverUrl={versusRight.coverImage} headerImage={versusRight.headerImage} className="pg-vs-mini-cover is-right" />
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-vs">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><Swords size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">16 · 32</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <span className="kicker gold pg-card-kicker">{t('playground.versus.kicker')}</span>
+                  <h2 className="list-card-title">{t('playground.versus.title')}</h2>
+                  <p className="pg-card-desc">{t('playground.versus.desc')}</p>
+                  <span className="pg-card-meta">
+                    {versus.length > 0 ? tp('playground.versus.meta', versus.length, { n: fmtInt(versus.length) }) : t('playground.versus.metaEmpty')}
+                  </span>
+                </div>
+              </button>
+            </article>
+          </div>
+
+          <SuggestionsPanel
+            suggestions={suggestions}
+            linked={linked}
+            cloudOk={cloudOk}
+            onSuggestion={handleSuggestion}
+            onRetry={() => setReloadTick((n) => n + 1)}
+          />
+        </>
+      )}
+    </>
+  );
+}

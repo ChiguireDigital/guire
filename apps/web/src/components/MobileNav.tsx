@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home, Library, Users, Star, MoreHorizontal, Trophy, Swords, Target, ListChecks, User,
+  Home, Library, Users, Star, MoreHorizontal, Trophy, Swords, Target, ListChecks, Gamepad2, User,
   Settings as SettingsIcon, UserPlus, Heart, Download, Smartphone, ExternalLink, Search, X,
   ArrowRight, MessageSquare, Share,
 } from 'lucide-react';
@@ -22,7 +22,7 @@ export function MobileTabBar({ unreadChallenges, moreOpen, onMore }: {
 }) {
   const { t } = useI18n();
   const { pathname } = useLocation();
-  const moreRoutes = ['/logros', '/retos', '/metas', '/listas', '/perfil', '/ajustes'];
+  const moreRoutes = ['/logros', '/retos', '/metas', '/listas', '/playground', '/perfil', '/ajustes'];
   const moreActive = moreOpen || moreRoutes.some((r) => pathname === r || pathname.startsWith(r + '/'));
   const tabs = [
     { to: '/', key: 'mobile.tabHome', icon: Home, active: pathname === '/' },
@@ -67,6 +67,7 @@ export function MobileMoreSheet({ open, onClose, unreadChallenges, onInvite }: {
     { to: '/retos', icon: Swords, label: t('nav.challenges'), badge: unreadChallenges },
     { to: '/metas', icon: Target, label: t('nav.goals') },
     { to: '/listas', icon: ListChecks, label: t('nav.lists') },
+    { to: '/playground', icon: Gamepad2, label: t('nav.playground') },
     { to: '/ajustes', icon: SettingsIcon, label: t('nav.settings') },
   ];
 
@@ -172,7 +173,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
 
   const links: [string, string][] = [
     ['/', 'mobile.tabHome'], ['/logros', 'nav.achievements'], ['/amigos', 'nav.friends'], ['/resenas', 'nav.reviews'],
-    ['/retos', 'nav.challenges'], ['/metas', 'nav.goals'], ['/listas', 'nav.lists'], ['/perfil', 'nav.myProfile'],
+    ['/retos', 'nav.challenges'], ['/metas', 'nav.goals'], ['/listas', 'nav.lists'], ['/playground', 'nav.playground'], ['/perfil', 'nav.myProfile'],
   ];
 
   return (

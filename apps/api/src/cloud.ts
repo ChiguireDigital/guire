@@ -1071,6 +1071,27 @@ export function syncCloudFavorites(userId: number, payload: Record<string, any>)
   return socialRequest(userId, '/social/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
 }
 
+// ---------- Playground (Worker 1.5.30): personal GOTY ballots, favorites by year, versus + suggestions ----------
+export function getCloudPlayground(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground', { timeoutMs: 10000 });
+}
+
+export function saveCloudPlaygroundGoty(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/goty', { method: 'POST', body: payload, timeoutMs: 10000 });
+}
+
+export function saveCloudPlaygroundFavorite(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
+}
+
+export function saveCloudPlaygroundVersus(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/versus', { method: 'POST', body: payload, timeoutMs: 12000 });
+}
+
+export function saveCloudPlaygroundSuggestion(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/suggestions', { method: 'POST', body: payload, timeoutMs: 10000 });
+}
+
 export function getCloudCatalogReviews(userId: number, gameKey: string, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {
   const qs = new URLSearchParams({ gameKey });
   if (opts.scope) qs.set('scope', opts.scope);

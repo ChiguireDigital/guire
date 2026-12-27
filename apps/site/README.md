@@ -1,8 +1,8 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.5** (with `guire-cloud` 1.5.29+ and desktop 1.2.13-next.7+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.6** (with `guire-cloud` 1.5.30+ and desktop 1.2.13-next.8+ syncing snapshots).
 
-Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
+Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Planned public domain:** `https://guire.app` (not registered yet; OpenID `return_to`/`realm` derive from the request origin, so any host works).
@@ -10,7 +10,7 @@ Companion web app for Güire, **1:1 with the desktop app**: it compiles the same
 
 ## Pages (desktop routes)
 
-`/` Inicio · `/juegos` Mis juegos (biblioteca Steam + colección externa, búsqueda, filtros, orden, Rush de notas, importar reseñas) · `/juegos/:appid` detalle · `/juegos/ext/:source/:sourceId` juego externo · `/logros` · `/amigos` + `/amigos/:steamid` · `/resenas` · `/retos` · `/metas` · `/listas` · `/perfil` · `/ajustes` · `/login`. `/biblioteca` redirects to `/juegos`.
+`/` Inicio · `/juegos` Mis juegos (biblioteca Steam + colección externa, búsqueda, filtros, orden, Rush de notas, importar reseñas) · `/juegos/:appid` detalle · `/juegos/ext/:source/:sourceId` juego externo · `/logros` · `/amigos` + `/amigos/:steamid` · `/resenas` · `/retos` · `/metas` · `/listas` · `/playground` · `/perfil` · `/ajustes` · `/login`. `/biblioteca` redirects to `/juegos`.
 
 Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: window controls, updater, taskbar widget, autostart, local backups/restore, file import and account deletion. Home omits the library-value tile on web (no store prices) and empty genres are not shown as "Sin género". Settings hides those PC-only panels.
 
@@ -23,8 +23,9 @@ Desktop-only features hide automatically on web via `isTauriApp()` / `tauri`: wi
 - **Locale keys:** new `mobile.*` strings in all five locales.
 - **IGDB attribution (Commercial Usage Addendum):** the shared `IgdbAttribution` component renders “Games metadata is powered by IGDB.com” linked to `https://www.igdb.com/` (localized in the 5 locales) in the global footer of every page (`Shell.tsx`) and in the external catalog meta (`CatalogPanel.tsx`); external detail keeps its `IGDB` tag + `View on IGDB` action and also shows the global footer. On phones the footer ends 12 px above the fixed tab bar.
 - **Own profile KPIs:** “Library” shows the Steam library games (`library.games`), with the sub-line “in your Steam library” and, below it, “Total repertoire N games” (`library.repertoireGames` = Steam library games + external collection games, with `library.repertoireExternalGames` breakdown; same total as Mis juegos). The old “Games in your collection” row and `collectionCount` API field were removed.
+- **Playground v1 (`/playground`, new independent vertical-menu tab):** square reto cards (same visual family as Listas) + a Suggestions box; extensible for future retos. **Botis GOTY** (personal ballots by year, six categories: GOTY, gameplay, narrative, art, soundtrack, multiplayer; no community aggregate), **Favorite of each year** (one game per year from any year), **Versus** (16 or 32 random games from the whole repertoire — Steam library + external collection — with a knockout bracket, resumable after reload, history of the last 12) and **Suggestions** (community proposals through Güire Cloud, 4–280 chars). Game picker reuses the repertoire/global catalog search. On phones it opens from More → Playground; the bracket shows round tabs (one round at a time) and the top-5/last subviews stack in one column.
 
-## Backend (`guire-web` v0.4.5)
+## Backend (`guire-web` v0.4.6)
 
 Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.release/web-worker.deploy.js`, plus all `apps/site/dist` files embedded as base64):
 
@@ -33,7 +34,7 @@ Source modules (bundled by `scripts/build-web-worker.mjs` with esbuild into `.re
 | `cloudflare/web-worker.js` | Entry: `/api/health`, desktop-shaped `/api/me`, Steam OpenID 2.0 (`/api/auth/steam[/callback]`, logout), public prefs/steam-accounts, session gate, embedded assets + CSP, legacy redirect. |
 | `cloudflare/web-core.js` | Session helpers, D1 cache (`web_cache`), access gate, Steam proxy calls, StoreBrowse art (`web_art`), appdetails, achievements, friends, library, OpenID. |
 | `cloudflare/web-api.js` | Desktop-compatible API for all pages (see below). |
-| `cloudflare/web-data.js` | D1 CRUD: collection, goals (Metas), lists, favorites, catalog search (Steam store + IGDB). |
+| `cloudflare/web-data.js` | D1 CRUD: collection, goals (Metas), lists, favorites, catalog search (Steam store + IGDB), Playground random draw. |
 | `cloudflare/web-import.js` | Review CSV importer (`/api/review-import/preview|search|apply`), port of `apps/api/src/reviewImport.ts`. |
 
 ### Desktop snapshots (1:1 data with the desktop app)
@@ -53,6 +54,8 @@ The desktop app is the canonical sync engine. It uploads two snapshots to D1 via
 
 **Personal data in D1 (same tables the desktop syncs):** `/api/goals` CRUD, `/api/lists` CRUD + `/items` + `/move` + `/picker`, `/api/collection` CRUD + `/api/collection/detail/:source/:sourceId[/reviews]`, `/api/favorites` (LWW), `/api/profile` + `/api/profile/cover`, `/api/catalog/search`.
 
+**Playground v1 (proxied to `guire-cloud` `/social/playground*`):** `GET /api/playground` (personal GOTY ballots, yearly favorites, versus + community suggestions), `POST /api/playground/goty`, `POST /api/playground/favorites`, `POST /api/playground/versus`, `POST /api/playground/suggestions`, and `GET /api/playground/versus/random?size=16|32` (random draw from the whole repertoire: Steam library + external games). D1 tables `playground_goty`, `playground_favorites`, `playground_versus`, `playground_suggestions` (migration `0012_playground.sql`); desktop keeps local copies and syncs per year / tournament (LWW + deletion tombstones for offline edits).
+
 **Güire Cloud social (proxied through the `CLOUD` service binding with the web session cookie):** `/api/reviews/feed`, `/api/reviews/like`, `/api/reviews/likes`, `/api/reviews/mine/keys`, `/api/games/:appid/reviews` GET/POST/DELETE, `/api/notifications` (+ `/summary`, `/seen`), `/api/challenges` (+ create/seen/replies/verify/delete/screenshot/summary). `guire-cloud` 1.5.28+ accepts `guire_web_session` (hashed lookup in `web_sessions`) in `authUser` for this; desktop Bearer tokens are unchanged.
 
 **Other:** `/api/export?format=json|csv`, `/api/support/info`, `/api/feedback`, `/api/review-import/preview|search|apply` (CSV review importer; publishes with `imported: true`). Desktop-only endpoints (`/api/backups/restore`, `/api/import/*`, `/api/account` DELETE) return `400 web_not_supported`.
@@ -71,6 +74,7 @@ Steam requires one player-achievements call per game, so `web-core.js` computes 
 
 - `web_sessions`, `web_auth_states`, `web_cache`, `web_art` (migration `0009_web.sql`, plus `0010_web_art_review_score.sql` for `web_art.review_score`; both applied to production `guire-sync`).
 - Snapshot tables (migration `0011_sync_snapshots.sql` on `guire-cloud`, applied): `library_snapshots`, `achievement_state` (written by the desktop via `/sync/snapshot`, read by the web).
+- Playground tables (migration `0012_playground.sql` on `guire-cloud`, applied): `playground_goty`, `playground_favorites`, `playground_versus`, `playground_suggestions`.
 - `sync_quota` (per-account daily limiter, UTC day: 30,000 requests / 1,500,000 rows; only rows D1 really changes are charged; the admin `/admin` panel shows today's usage in its "Sincronización" section).
 - `web_cache` keys: `profile:v1:*`, `owned:v1:*`, `friends:v2:*`, `achcat:v1:*`, `pach:v1:*`, `achsum:v1:*`, `appdetails:v1:*`, `dash:v1:*`, `revcache:*`, `fcm:*`, `cmp:*`, `steamsearch:*`, `fcommon:v1:*`.
 - `config`: `web_access`, `web_prefs:<steamid|anon>`.

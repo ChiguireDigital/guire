@@ -37,6 +37,7 @@ const MyProfile = lazyWithRetry(() => import('./pages/MyProfile'));
 const ChallengesPage = lazyWithRetry(() => import('./pages/Challenges'));
 const GoalsPage = lazyWithRetry(() => import('./pages/Goals'));
 const ListsPage = lazyWithRetry(() => import('./pages/Lists'));
+const PlaygroundPage = lazyWithRetry(() => import('./pages/Playground'));
 const SettingsPage = lazyWithRetry(() => import('./pages/Settings'));
 const GameWidget = lazyWithRetry(() => import('./pages/Widget'));
 
@@ -78,6 +79,7 @@ export default function App() {
           <Route path="/retos" element={<ChallengesPage />} />
           <Route path="/metas" element={<GoalsPage />} />
           <Route path="/listas" element={<ListsPage />} />
+          <Route path="/playground" element={<PlaygroundPage />} />
           <Route path="/ajustes" element={<SettingsPage />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -55,6 +55,9 @@ import { TransferError, buildCollectionCsv, buildExportJson, previewImport, appl
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
+  PlaygroundError, loadPlayground, saveGotyBallot, saveFavoriteYear, saveVersusTournament, createSuggestion, randomRepertoireGames,
+} from './playground.ts';
+import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
   invalidateSocialCaches, forgetSocialUser,
 } from './profile.ts';
@@ -2661,6 +2664,76 @@ app.put('/api/favorites', async (c) => {
   } catch (e: any) {
     if (e instanceof FavoritesError) return c.json({ error: e.message }, e.status as any);
     throw e;
+  }
+});
+
+// ---------- Playground v1 (personal GOTY ballots, favorite of each year, versus brackets, suggestions) ----------
+function playgroundErrorResponse(c: any, e: any) {
+  if (e instanceof PlaygroundError) return c.json({ error: e.message, code: e.code || errorCodeFor(e.message, e.status) }, e.status as any);
+  throw e;
+}
+
+app.get('/api/playground', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  try {
+    return c.json({ ok: true, ...(await loadPlayground(Number(user.id))) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.get('/api/playground/versus/random', (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  try {
+    return c.json({ ok: true, ...randomRepertoireGames(Number(user.id), c.req.query('size')) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/goty', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await saveGotyBallot(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/favorites', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await saveFavoriteYear(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/versus', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await saveVersusTournament(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/suggestions', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, suggestion: await createSuggestion(Number(user.id), body) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
   }
 });
 

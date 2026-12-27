@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 10;
+const SCHEMA_VERSION = 11;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -652,6 +652,39 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     sync_id TEXT NOT NULL,
     deleted_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, sync_id)
+  );
+  CREATE TABLE IF NOT EXISTS playground_goty (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, year)
+  );
+  CREATE TABLE IF NOT EXISTS playground_favorites (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    year INTEGER NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, year)
+  );
+  CREATE TABLE IF NOT EXISTS playground_versus (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uid TEXT NOT NULL,
+    size INTEGER NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    champion TEXT,
+    completed INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, uid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_playground_versus_user ON playground_versus(user_id, updated_at DESC);
+  CREATE TABLE IF NOT EXISTS playground_deletes (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    deleted_at INTEGER NOT NULL,
+    PRIMARY KEY (user_id, kind, ref)
   );
   CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user ON desktop_sessions(user_id, started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, appid);

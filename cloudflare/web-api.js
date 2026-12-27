@@ -18,7 +18,7 @@ import {
   DataError, mapCollectionRow, listCollectionRows, listCollectionEntries, getCollectionRow, getCollectionEntry,
   catalogKeyForEntry, upsertCollectionEntry, deleteCollectionEntry, listGoals, createGoal, updateGoal, deleteGoal,
   listLists, createList, updateList, deleteList, addListItem, removeListItem, moveListItem, pickerLibrary,
-  loadFavorites, saveFavorites, catalogSearch, normalizeListItem,
+  loadFavorites, saveFavorites, catalogSearch, normalizeListItem, playgroundRandomGames,
 } from './web-data.js';
 import { handleReviewImport } from './web-import.js';
 
@@ -1634,6 +1634,51 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       const saved = await saveFavorites(env, steamid, body);
       return json({ ok: true, ...saved });
     } catch (e) { return handleDataError(e, 'No se pudieron guardar tus favoritos.'); }
+  }
+
+  // ---- Playground v1 (personal GOTY ballots, favorite of each year, versus brackets, suggestions) ----
+  if (path === '/api/playground' && method === 'GET') {
+    const r = await cloudJson(env, request, '/social/playground', { timeoutMs: 10000 });
+    if (!r.ok) return cloudFail(r, 'No se pudo cargar Playground.');
+    const d = r.data || {};
+    return json({
+      ok: true, linked: true, cloudOk: true,
+      goty: Array.isArray(d.goty) ? d.goty : [],
+      favorites: Array.isArray(d.favorites) ? d.favorites : [],
+      versus: Array.isArray(d.versus) ? d.versus : [],
+      suggestions: Array.isArray(d.suggestions) ? d.suggestions : [],
+    });
+  }
+  if (path === '/api/playground/versus/random' && method === 'GET') {
+    const size = url.searchParams.get('size') === '32' ? 32 : 16;
+    const lib = await loadLibOr502();
+    if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+    const entries = await listCollectionEntries(env, steamid).catch(() => []);
+    return json({ ok: true, ...playgroundRandomGames(lib, entries, size) });
+  }
+  if (path === '/api/playground/goty' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/goty', { method: 'POST', body: { year: body?.year, categories: body?.categories } });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/favorites' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/favorites', { method: 'POST', body: { year: body?.year, game: body?.game ?? null } });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar tu favorito.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/versus' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null } });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar el versus.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/suggestions' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/suggestions', { method: 'POST', body: { message: body?.message } });
+    if (!r.ok) return cloudFail(r, 'No se pudo enviar la sugerencia.');
+    return json(r.data || { ok: true });
   }
 
   // ---- notifications ----
