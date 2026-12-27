@@ -1159,7 +1159,7 @@ export async function saveOstTournament(userId: number, body: any): Promise<{ os
   if (!existing) {
     const countRow = get('SELECT COUNT(*) AS c FROM playground_ost WHERE user_id = ?', userId) as any;
     if (Number(countRow?.c || 0) >= PLAYGROUND_OST_LIMIT) {
-      throw new PlaygroundError('OST tournament limit reached (max 12)', 400, 'invalid_input');
+      throw new PlaygroundError('OST tournament limit reached (max 12)', 400, 'ost_limit_reached');
     }
   }
   const now = nowSec();

@@ -1731,14 +1731,13 @@ const fr: Record<string, string> = {
   'playground.tierlists.shareRevokeError': 'Impossible de désactiver le code.',
   'playground.ost.sagasKicker': 'Sagas',
   'playground.ost.sagasTitle': 'Batailles d’OST par saga',
-  'playground.ost.sagasLead': 'Choisissez une saga : les chansons sont tirées au hasard parmi ses jeux les plus populaires.',
   'playground.ost.sagasCount.one': '{n} saga',
   'playground.ost.sagasCount.other': '{n} sagas',
   'playground.ost.sagaLabel': 'Saga choisie',
   'playground.ost.sagaLead': 'Les jeux les plus populaires de cette saga entrent et les chansons sont tirées au hasard. Si un jeu n’a pas de chansons sur YouTube, le suivant prend sa place.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Une autre de cette saga',
-  'playground.ost.sagasHint': 'Pochette aléatoire · 16 / 32 chansons',
   'playground.ost.sagasGo': 'Tirer',
+  'playground.ost.limitReached': 'Vous avez atteint la limite de {max} batailles d’OST enregistrées. Supprimez-en une pour en créer une autre.',
 };
 export default fr;

@@ -1731,14 +1731,13 @@ const de: Record<string, string> = {
   'playground.tierlists.shareRevokeError': 'Der Code konnte nicht deaktiviert werden.',
   'playground.ost.sagasKicker': 'Sagas',
   'playground.ost.sagasTitle': 'OST-Duelle nach Saga',
-  'playground.ost.sagasLead': 'Wähle eine Saga – die Songs werden zufällig aus ihren beliebtesten Spielen gezogen.',
   'playground.ost.sagasCount.one': '{n} Saga',
   'playground.ost.sagasCount.other': '{n} Sagas',
   'playground.ost.sagaLabel': 'Gewählte Saga',
   'playground.ost.sagaLead': 'Die beliebtesten Spiele dieser Saga treten an und die Songs werden zufällig gezogen. Hat ein Spiel keine Songs auf YouTube, rückt das nächste nach.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Noch eine dieser Saga',
-  'playground.ost.sagasHint': 'Zufälliges Cover · 16 / 32 Songs',
   'playground.ost.sagasGo': 'Ziehen',
+  'playground.ost.limitReached': 'Du hast das Limit von {max} gespeicherten OST-Duellen erreicht. Lösche eines, um ein neues zu erstellen.',
 };
 export default de;

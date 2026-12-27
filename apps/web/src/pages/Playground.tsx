@@ -110,6 +110,7 @@ function ostModeLabel(filter: OstFilter | undefined, saga: string | null | undef
   return t(`playground.ost.filter.${f}`);
 }
 const MIN_YEAR = 1970;
+const OST_MAX_SAVED = 12;
 
 const TIER_MAX = 10;
 const TIER_MIN = 2;
@@ -2646,6 +2647,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   const [sagaCoverPick, setSagaCoverPick] = useState<Record<string, string>>({});
 
   const active = activeId ? ost.find((o) => o.id === activeId) || null : null;
+  const atOstLimit = ost.length >= OST_MAX_SAVED;
   const bracket = useMemo(() => (active ? computeOstBracket(active) : null), [active]);
   const autoMatch = bracket ? firstOstPlayableMatch(bracket) : null;
   const allDone = !!bracket && !autoMatch;
@@ -2757,6 +2759,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
 
   async function drawSongs() {
     if (!draft || drawing) return;
+    if (ost.length >= OST_MAX_SAVED) { setNotice(t('playground.ost.limitReached', { max: String(OST_MAX_SAVED) })); return; }
     const { filter, games, size, saga } = draft;
     if (filter === 'manual') {
       if (!games.length) { setNotice(t('playground.ost.pickAtLeastOne')); return; }
@@ -2798,14 +2801,15 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
       openTournament(saved.id);
     } catch (e: any) {
       const code = String(e?.code || '');
-      const key = code === 'ost_too_many_games' ? 'playground.ost.tooManyGames'
-        : code === 'ost_no_songs' ? 'playground.ost.errorNoSongs'
-          : code === 'ost_not_enough' ? 'playground.ost.errorNotEnough'
-            : code === 'ost_no_games' ? 'playground.ost.errorNoGames'
-              : code === 'ost_search_failed' ? 'playground.ost.errorSearch'
-                : code === 'rate_limited' ? 'errors.rateLimited'
-                  : null;
-      if (key) setNotice(t(key, { size: String(size) }));
+      const key = code === 'ost_limit_reached' ? 'playground.ost.limitReached'
+        : code === 'ost_too_many_games' ? 'playground.ost.tooManyGames'
+          : code === 'ost_no_songs' ? 'playground.ost.errorNoSongs'
+            : code === 'ost_not_enough' ? 'playground.ost.errorNotEnough'
+              : code === 'ost_no_games' ? 'playground.ost.errorNoGames'
+                : code === 'ost_search_failed' ? 'playground.ost.errorSearch'
+                  : code === 'rate_limited' ? 'errors.rateLimited'
+                    : null;
+      if (key) setNotice(t(key, { size: String(size), max: String(OST_MAX_SAVED) }));
       else setNotice(errorText(e, t, 'playground.ost.errorDraw'));
     } finally {
       setDrawing(false);
@@ -2901,11 +2905,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <span>{tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}</span>
           </div>
           <div className="pg-ost-sagas-head">
-            <div className="pg-ost-sagas-copy">
-              <h3 className="pg-ost-sagas-title">{t('playground.ost.sagasTitle')}</h3>
-              <p className="pg-ost-sagas-lead">{t('playground.ost.sagasLead')}</p>
-            </div>
-            <span className="pg-ost-sagas-hint">{t('playground.ost.sagasHint')}</span>
+            <h3 className="pg-ost-sagas-title">{t('playground.ost.sagasTitle')}</h3>
           </div>
           <div className="pg-ost-sagas-grid">
             {OST_SAGAS.map((s, i) => (
@@ -3092,14 +3092,14 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             </div>
           </div>
 
-          {(notice || tooMany) && (
-            <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.ost.tooManyGames', { size: String(draft.size) })}</span></div>
+          {(notice || tooMany || atOstLimit) && (
+            <div className="alert err" role="alert"><AlertCircle size={14} /><span>{atOstLimit ? t('playground.ost.limitReached', { max: String(OST_MAX_SAVED) }) : notice || t('playground.ost.tooManyGames', { size: String(draft.size) })}</span></div>
           )}
 
           <div className="pg-ost-foot">
             <button
               type="button" className="btn btn-accent pg-vs-draw pg-ost-draw" onClick={() => { void drawSongs(); }}
-              disabled={drawing || (draft.filter === 'manual' && (draft.games.length === 0 || tooMany))}
+              disabled={drawing || atOstLimit || (draft.filter === 'manual' && (draft.games.length === 0 || tooMany))}
             >
               {drawing ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Shuffle size={14} aria-hidden="true" />}
               {drawing ? t('playground.ost.drawing') : t('playground.ost.draw')}

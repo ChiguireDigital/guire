@@ -1731,14 +1731,13 @@ const pt: Record<string, string> = {
   'playground.tierlists.shareRevokeError': 'Não foi possível desativar o código.',
   'playground.ost.sagasKicker': 'Sagas',
   'playground.ost.sagasTitle': 'Versus de OSTs por saga',
-  'playground.ost.sagasLead': 'Escolha uma saga e as músicas saem ao acaso dos seus jogos mais populares.',
   'playground.ost.sagasCount.one': '{n} saga',
   'playground.ost.sagasCount.other': '{n} sagas',
   'playground.ost.sagaLabel': 'Saga escolhida',
   'playground.ost.sagaLead': 'Entram os jogos mais populares desta saga e as músicas saem ao acaso. Se algum jogo não tiver músicas no YouTube, entra o próximo.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Outra desta saga',
-  'playground.ost.sagasHint': 'Capa aleatória · 16 / 32 músicas',
   'playground.ost.sagasGo': 'Sortear',
+  'playground.ost.limitReached': 'Você atingiu o limite de {max} guerras de OSTs salvas. Exclua uma para criar outra.',
 };
 export default pt;
