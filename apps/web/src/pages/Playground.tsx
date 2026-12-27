@@ -3130,7 +3130,6 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <Cover appid={game?.steamAppid || 0} name={game?.name || ''} iconUrl={game?.iconUrl} coverUrl={game?.coverImage} headerImage={game?.headerImage} className="pg-ost-cover" />
           </span>
           <div className="pg-ost-song-meta">
-            <span className="pg-ost-game" title={game?.name || ''}>{game?.name || t('playground.ost.unknownGame')}</span>
             <h3 className="pg-ost-song-title" title={song.title}>{song.title}</h3>
             <span className="pg-ost-song-sub">
               {song.channel ? <span className="pg-ost-channel" title={song.channel}>{song.channel}</span> : null}
