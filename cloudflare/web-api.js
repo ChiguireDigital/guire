@@ -18,7 +18,7 @@ import {
   DataError, mapCollectionRow, listCollectionRows, listCollectionEntries, getCollectionRow, getCollectionEntry,
   catalogKeyForEntry, upsertCollectionEntry, deleteCollectionEntry, listGoals, createGoal, updateGoal, deleteGoal,
   listLists, createList, updateList, deleteList, addListItem, removeListItem, moveListItem, pickerLibrary,
-  loadFavorites, saveFavorites, catalogSearch, normalizeListItem, playgroundRandomGames,
+  loadFavorites, saveFavorites, catalogSearch, normalizeListItem, playgroundRandomGames, playgroundOstCandidates,
 } from './web-data.js';
 import { handleReviewImport } from './web-import.js';
 
@@ -1701,13 +1701,32 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/ost/draw' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 30000, body: { games: body?.games, size: body?.size } });
+    const filterParam = String(body?.filter || 'manual');
+    const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' ? filterParam : 'manual';
+    let drawBody;
+    if (filter === 'manual') {
+      drawBody = { games: body?.games, size: body?.size, filter };
+    } else {
+      const lib = await loadLibOr502();
+      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      const entries = await listCollectionEntries(env, steamid).catch(() => []);
+      let ratings = null;
+      if (filter === 'rating') {
+        const rr = await cloudJson(env, request, '/social/playground/ratings', { timeoutMs: 10000 });
+        if (!rr.ok) return cloudFail(rr, 'No se pudieron cargar tus notas personales.');
+        ratings = rr.data || {};
+      }
+      const sel = playgroundOstCandidates(lib, entries, filter, ratings);
+      if (!sel.games.length) return apiError('No hay juegos disponibles en tu repertorio para este modo.', 400, 'ost_no_games');
+      drawBody = { games: sel.games, size: body?.size, filter };
+    }
+    const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 45000, body: drawBody });
     if (!r.ok) return cloudFail(r, 'No se pudieron sortear las canciones.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/ost' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null } });
+    const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la guerra de OSTs.');
     return json(r.data || { ok: true });
   }

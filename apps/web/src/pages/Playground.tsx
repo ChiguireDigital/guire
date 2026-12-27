@@ -40,10 +40,11 @@ type TierList = {
 };
 type TierDraft = TierList & { isNew?: boolean };
 type TierPhase = 'pick' | 'tiers' | 'board';
+type OstFilter = 'manual' | 'random' | 'hours' | 'rating';
 type OstSong = { v: string; title: string; channel: string; duration: number; gameKey: string };
 type OstTournament = {
   id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>;
-  champion: string | null; completed: boolean; createdAt: number; updatedAt: number;
+  champion: string | null; completed: boolean; filter?: OstFilter; createdAt: number; updatedAt: number;
 };
 type OstBracketMatch = {
   id: string; round: number; index: number;
@@ -65,6 +66,8 @@ const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art',
 const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, art: Palette, soundtrack: Music2 } as const;
 const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating'];
 const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star } as const;
+const OST_FILTERS: OstFilter[] = ['manual', 'random', 'hours', 'rating'];
+const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star } as const;
 const MIN_YEAR = 1970;
 
 const TIER_MAX = 10;
@@ -2191,6 +2194,7 @@ function OstSavedCard({ item, onOpen, onDelete, t, tp }: {
             <span className={`tag ${champ ? 'gold' : ''}`}>{champ ? t('playground.ost.statusCompleted') : t('playground.ost.statusInProgress')}</span>
           </div>
           <span className="pg-ost-card-meta">
+            {item.filter && item.filter !== 'manual' ? `${t(`playground.ost.filter.${item.filter}`)} · ` : ''}
             {t('playground.ost.songsCount', { n: String(item.size) })} · {tp('playground.ost.gamesCount', item.games.length, { n: String(item.games.length) })} · {t('playground.ost.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}
           </span>
           <small className="pg-ost-card-when">{t('playground.ost.updated', { ago: timeAgo(item.updatedAt, t) })}</small>
@@ -2213,7 +2217,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
 }) {
   const { t, tp } = useI18n();
-  const [draft, setDraft] = useState<{ games: PlaygroundGame[]; size: 16 | 32 } | null>(null);
+  const [draft, setDraft] = useState<{ filter: OstFilter; games: PlaygroundGame[]; size: 16 | 32 } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -2258,9 +2262,9 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setPlayingSide(null);
   }, [shownMatch?.id]);
 
-  function openNew(preset?: { games: PlaygroundGame[]; size: 16 | 32 }) {
+  function openNew(preset?: { filter?: OstFilter; games?: PlaygroundGame[]; size?: 16 | 32 }) {
     setActiveId(null);
-    setDraft(preset ? { games: [...preset.games], size: preset.size } : { games: [], size: 16 });
+    setDraft({ filter: preset?.filter || 'manual', games: preset?.games ? [...preset.games] : [], size: preset?.size || 16 });
     setPickerOpen(false);
     setNotice(null);
     setSelectedMatch(null);
@@ -2302,27 +2306,41 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setNotice(null);
   }
 
+  function changeFilter(f: OstFilter) {
+    setDraft((d) => (d ? { ...d, filter: f } : d));
+    setPickerOpen(false);
+    setNotice(null);
+  }
+
   async function drawSongs() {
     if (!draft || drawing) return;
-    const { games, size } = draft;
-    if (!games.length) { setNotice(t('playground.ost.pickAtLeastOne')); return; }
-    if (games.length > size) { setNotice(t('playground.ost.tooManyGames', { size: String(size) })); return; }
+    const { filter, games, size } = draft;
+    if (filter === 'manual') {
+      if (!games.length) { setNotice(t('playground.ost.pickAtLeastOne')); return; }
+      if (games.length > size) { setNotice(t('playground.ost.tooManyGames', { size: String(size) })); return; }
+    }
     setDrawing(true);
     setNotice(null);
     try {
-      const res = await api<any>('/api/playground/ost/draw', { method: 'POST', body: { games, size }, timeoutMs: 60000 });
+      const res = await api<any>('/api/playground/ost/draw', {
+        method: 'POST', timeoutMs: 90000,
+        body: filter === 'manual' ? { games, size, filter } : { size, filter },
+      });
       const validGame = new Set(games.map((g) => g.key));
       const songs: OstSong[] = (Array.isArray(res?.songs) ? res.songs : [])
         .map((raw: any) => ({
           v: String(raw?.v || ''), title: String(raw?.title || ''), channel: String(raw?.channel || ''),
           duration: Math.max(0, Math.trunc(Number(raw?.duration) || 0)), gameKey: String(raw?.gameKey || ''),
         }))
-        .filter((s: OstSong) => /^[A-Za-z0-9_-]{11}$/.test(s.v) && !!s.title && validGame.has(s.gameKey));
-      if (songs.length !== size || new Set(songs.map((s) => s.v)).size !== size) {
+        .filter((s: OstSong) => /^[A-Za-z0-9_-]{11}$/.test(s.v) && !!s.title && (filter !== 'manual' || validGame.has(s.gameKey)));
+      const usedGames = (Array.isArray(res?.games) ? res.games : filter === 'manual' ? games : [])
+        .map((g: any) => toPlaygroundGame(g)).filter(Boolean) as PlaygroundGame[];
+      const usedKeys = new Set(usedGames.map((g) => g.key));
+      if (songs.length !== size || new Set(songs.map((s) => s.v)).size !== size || !usedGames.length || songs.some((s) => !usedKeys.has(s.gameKey))) {
         setNotice(t('playground.ost.errorNotEnough'));
         return;
       }
-      const payload = { id: randomOstId(), size, games, songs, picks: {}, champion: null };
+      const payload = { id: randomOstId(), size, games: usedGames, songs, picks: {}, champion: null, filter };
       const savedRes = await api<any>('/api/playground/ost', { method: 'POST', body: payload });
       const now = Math.floor(Date.now() / 1000);
       const saved: OstTournament = savedRes?.ost || { ...payload, completed: false, createdAt: now, updatedAt: now };
@@ -2334,9 +2352,10 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
       const key = code === 'ost_too_many_games' ? 'playground.ost.tooManyGames'
         : code === 'ost_no_songs' ? 'playground.ost.errorNoSongs'
           : code === 'ost_not_enough' ? 'playground.ost.errorNotEnough'
-            : code === 'ost_search_failed' ? 'playground.ost.errorSearch'
-              : code === 'rate_limited' ? 'errors.rateLimited'
-                : null;
+            : code === 'ost_no_games' ? 'playground.ost.errorNoGames'
+              : code === 'ost_search_failed' ? 'playground.ost.errorSearch'
+                : code === 'rate_limited' ? 'errors.rateLimited'
+                  : null;
       if (key) setNotice(t(key, { size: String(size) }));
       else setNotice(errorText(e, t, 'playground.ost.errorDraw'));
     } finally {
@@ -2359,7 +2378,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setPlayingSide(null);
     try {
       const res = await api<any>('/api/playground/ost', {
-        method: 'POST', body: { id: active.id, size: active.size, games: active.games, songs: active.songs, picks, champion },
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, songs: active.songs, picks, champion, filter: active.filter || 'manual' },
       });
       const saved: OstTournament = res?.ost || optimistic;
       if (res?.ost) onOstSaved(res.ost);
@@ -2461,7 +2480,8 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   /* ---------- Setup mode ---------- */
 
   if (draft) {
-    const tooMany = draft.games.length > draft.size;
+    const tooMany = draft.filter === 'manual' && draft.games.length > draft.size;
+    const AutoIcon = OST_FILTER_ICONS[draft.filter];
     return (
       <div className="pg-sub">
         <div className="pg-sub-head">
@@ -2483,6 +2503,30 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <Disc3 size={26} className="pg-vs-setup-ic" aria-hidden="true" />
           </div>
 
+          <div className="pg-vs-field">
+            <span className="pg-vs-field-label">{t('playground.ost.filterTitle')}</span>
+            <div className="pg-vs-filters pg-ost-filters" role="radiogroup" aria-label={t('playground.ost.filterTitle')}>
+              {OST_FILTERS.map((f) => {
+                const on = draft.filter === f;
+                const FilterIcon = OST_FILTER_ICONS[f];
+                return (
+                  <button
+                    key={f} type="button" role="radio" aria-checked={on}
+                    className={`pg-vs-filter pg-ost-filter ${on ? 'on' : ''}`} onClick={() => changeFilter(f)} disabled={drawing}
+                  >
+                    <span className="pg-vs-filter-ic" aria-hidden="true"><FilterIcon size={15} /></span>
+                    <span className="pg-vs-filter-info">
+                      <b>{t(`playground.ost.filter.${f}`)}</b>
+                      <small>{t(`playground.ost.filter.${f}Sub`)}</small>
+                    </span>
+                    <span className="pg-vs-filter-radio" aria-hidden="true">{on && <Check size={11} />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {draft.filter === 'manual' ? (
           <div className="pg-ost-field">
             <div className="pg-ost-field-head">
               <span className="pg-vs-field-label">{t('playground.ost.gamesLabel')}</span>
@@ -2523,6 +2567,15 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
               </div>
             )}
           </div>
+          ) : (
+            <div className={`pg-ost-auto pg-ost-auto-${draft.filter}`}>
+              <span className="pg-ost-auto-ic" aria-hidden="true"><AutoIcon size={20} /></span>
+              <div className="pg-ost-auto-copy">
+                <b>{t(`playground.ost.filter.${draft.filter}`)}</b>
+                <p>{t(`playground.ost.auto.${draft.filter}`)}</p>
+              </div>
+            </div>
+          )}
 
           <div className="pg-vs-field">
             <span className="pg-vs-field-label">{t('playground.ost.sizeLabel')}</span>
@@ -2554,7 +2607,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <p className="pg-ost-hint"><Shuffle size={13} aria-hidden="true" /> <span>{t('playground.ost.surpriseNote')}</span></p>
             <button
               type="button" className="btn btn-accent pg-vs-draw pg-ost-draw" onClick={() => { void drawSongs(); }}
-              disabled={drawing || draft.games.length === 0 || tooMany}
+              disabled={drawing || (draft.filter === 'manual' && (draft.games.length === 0 || tooMany))}
             >
               {drawing ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Shuffle size={14} aria-hidden="true" />}
               {drawing ? t('playground.ost.drawing') : t('playground.ost.draw')}
@@ -2562,7 +2615,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           </div>
         </section>
 
-        {pickerOpen && (
+        {pickerOpen && draft.filter === 'manual' && (
           <PlaygroundPicker
             title={t('playground.ost.pickerTitle')}
             lang={lang}
@@ -2673,7 +2726,10 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
         </button>
         <div className="pg-sub-heading">
           <h2 className="pg-sub-title">{t('playground.ost.titleFor', { size: String(active.size) })}</h2>
-          <p className="mast-sub">{t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}</p>
+          <p className="mast-sub">
+            {t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}
+            {active.filter && active.filter !== 'manual' ? ` · ${t(`playground.ost.filter.${active.filter}`)}` : ''}
+          </p>
         </div>
         <div className="pg-versus-head-actions">
           <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
@@ -2788,8 +2844,15 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
               {t('playground.ost.championSub', { game: champGame?.name || '', size: String(active.size) })}
             </p>
             <div className="pg-champion-actions">
-              <button type="button" className="btn btn-accent btn-sm" onClick={() => openNew({ games: active.games, size: active.size })}>
-                <Shuffle size={13} aria-hidden="true" /> {t('playground.ost.rematch')}
+              <button
+                type="button" className="btn btn-accent btn-sm"
+                onClick={() => openNew({
+                  filter: active.filter || 'manual',
+                  games: (active.filter || 'manual') === 'manual' ? active.games : [],
+                  size: active.size,
+                })}
+              >
+                <Shuffle size={13} aria-hidden="true" /> {(active.filter || 'manual') === 'manual' ? t('playground.ost.rematch') : t('playground.ost.rematchAuto')}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPlayingSide(null); setMobileRound(bracket.rounds.length); setViewMode('bracket'); }}>
                 <LayoutGrid size={13} aria-hidden="true" /> {t('playground.versus.viewBracket')}

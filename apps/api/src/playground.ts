@@ -61,6 +61,8 @@ export type OstSong = {
   gameKey: string;
 };
 
+export type OstFilter = 'manual' | 'random' | 'hours' | 'rating';
+
 export type OstTournament = {
   id: string;
   size: 16 | 32;
@@ -69,6 +71,7 @@ export type OstTournament = {
   picks: Record<string, string>;
   champion: string | null;
   completed: boolean;
+  filter: OstFilter;
   createdAt: number;
   updatedAt: number;
 };
@@ -113,6 +116,8 @@ export const PLAYGROUND_TIERLIST_MAX_GAMES = 100;
 export const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
 export const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 export const PLAYGROUND_OST_LIMIT = 12;
+export const PLAYGROUND_OST_FILTERS: readonly OstFilter[] = ['manual', 'random', 'hours', 'rating'];
+export const OST_AUTO_GAMES = 10;
 
 function parseJson<T>(text: any, fallback: T): T {
   try {
@@ -335,8 +340,9 @@ function mapOstRow(row: any): OstTournament | null {
     }
   }
   const champion = row?.champion && songIds.has(String(row.champion)) ? String(row.champion) : null;
+  const filter = PLAYGROUND_OST_FILTERS.includes(raw?.filter) ? raw.filter as OstFilter : 'manual';
   return {
-    id, size: size as 16 | 32, games, songs, picks, champion,
+    id, size: size as 16 | 32, games, songs, picks, champion, filter,
     completed: !!Number(row?.completed || 0) || !!champion,
     createdAt: Math.trunc(Number(row?.created_at || 0)),
     updatedAt: Math.trunc(Number(row?.updated_at || 0)),
@@ -347,12 +353,12 @@ function mapCloudOst(raw: any): OstTournament | null {
   if (!raw || typeof raw !== 'object') return null;
   return mapOstRow({
     uid: raw.id, size: raw.size,
-    data: JSON.stringify({ games: raw.games, songs: raw.songs, picks: raw.picks }),
+    data: JSON.stringify({ games: raw.games, songs: raw.songs, picks: raw.picks, filter: raw.filter }),
     champion: raw.champion, completed: raw.completed ? 1 : 0, created_at: raw.createdAt, updated_at: raw.updatedAt,
   });
 }
 
-function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>; champion: string | null } {
+function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>; champion: string | null; filter: OstFilter } {
   const id = String(body?.id ?? '');
   if (!/^pgo_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid OST tournament id', 400, 'invalid_input');
   const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
@@ -389,7 +395,8 @@ function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: Playg
   }
   const champion = body?.champion == null || body?.champion === '' ? null : String(body.champion);
   if (champion && !songIds.has(champion)) throw new PlaygroundError('Invalid champion', 400, 'invalid_input');
-  return { id, size: size as 16 | 32, games, songs, picks, champion };
+  const filter = PLAYGROUND_OST_FILTERS.includes(body?.filter) ? body.filter as OstFilter : 'manual';
+  return { id, size: size as 16 | 32, games, songs, picks, champion, filter };
 }
 
 function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[]; tierlists: PlaygroundTierList[]; ost: OstTournament[] } {
@@ -461,7 +468,7 @@ function writeLocalOst(userId: number, t: OstTournament): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, uid) DO UPDATE SET size = excluded.size, data = excluded.data, champion = excluded.champion,
        completed = excluded.completed, updated_at = excluded.updated_at`,
-    userId, t.id, t.size, JSON.stringify({ games: t.games, songs: t.songs, picks: t.picks }), t.champion, t.completed ? 1 : 0, t.createdAt, t.updatedAt
+    userId, t.id, t.size, JSON.stringify({ games: t.games, songs: t.songs, picks: t.picks, filter: t.filter }), t.champion, t.completed ? 1 : 0, t.createdAt, t.updatedAt
   );
   clearTombstone(userId, 'ost', t.id);
 }
@@ -724,7 +731,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     if (tombstones.has(okey)) continue;
     const cloudItem = cloudOstMap.get(o.id);
     if (o.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
-    const r = await saveCloudPlaygroundOst(userId, { id: o.id, size: o.size, games: o.games, songs: o.songs, picks: o.picks, champion: o.champion }).catch(() => null);
+    const r = await saveCloudPlaygroundOst(userId, { id: o.id, size: o.size, games: o.games, songs: o.songs, picks: o.picks, champion: o.champion, filter: o.filter }).catch(() => null);
     const co = r?.ok ? mapCloudOst(r.data?.ost) : null;
     if (co) writeLocalOst(userId, co);
   }
@@ -1029,12 +1036,9 @@ async function loadPersonalRatings(userId: number): Promise<PersonalRatings> {
  * filter: 'random' (any games), 'hours' (top by playtime) or 'rating' (top by personal score).
  * Top-N lists are seeded in random order once selected, so the bracket is not simply 1 vs N.
  */
-export async function randomRepertoireGames(userId: number, rawSize: any, rawFilter: any): Promise<{
-  games: PlaygroundGame[]; total: number; eligible: number; size: 16 | 32; filter: VersusFilter;
-}> {
-  const size: 16 | 32 = Number(rawSize) === 32 ? 32 : 16;
-  const filter = cleanVersusFilter(rawFilter);
-  const ratings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
+type RepertoirePoolEntry = { game: PlaygroundGame; hours: number; rating: number | null };
+
+function buildRepertoirePool(userId: number, ratings: PersonalRatings): RepertoirePoolEntry[] {
   const collRows = all(
     `SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, external, hours, hours_offset, rating
      FROM collection_entries WHERE user_id = ?`,
@@ -1060,7 +1064,7 @@ export async function randomRepertoireGames(userId: number, rawSize: any, rawFil
     userId
   ) as any[];
   const ownedAppids = new Set<number>();
-  const pool: { game: PlaygroundGame; hours: number; rating: number | null }[] = [];
+  const pool: RepertoirePoolEntry[] = [];
   for (const row of ownedRows) {
     const appid = Number(row.appid);
     if (!Number.isInteger(appid) || appid <= 0) continue;
@@ -1103,7 +1107,16 @@ export async function randomRepertoireGames(userId: number, rawSize: any, rawFil
     pool.push({ game, hours, rating });
   }
   const seen = new Set<string>();
-  const unique = pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+  return pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+}
+
+export async function randomRepertoireGames(userId: number, rawSize: any, rawFilter: any): Promise<{
+  games: PlaygroundGame[]; total: number; eligible: number; size: 16 | 32; filter: VersusFilter;
+}> {
+  const size: 16 | 32 = Number(rawSize) === 32 ? 32 : 16;
+  const filter = cleanVersusFilter(rawFilter);
+  const ratings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
+  const unique = buildRepertoirePool(userId, ratings);
   let eligible = unique;
   if (filter === 'hours') {
     eligible = unique.filter((it) => it.hours > 0)
@@ -1121,6 +1134,29 @@ export async function randomRepertoireGames(userId: number, rawSize: any, rawFil
     [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
   }
   return { games: chosen.slice(0, size), total, eligible: eligibleTotal, size, filter };
+}
+
+/** Priority list of up to 32 candidate games for Guerra de OSTs auto modes (random / hours / rating). */
+export async function ostAutoCandidates(userId: number, rawFilter: any): Promise<PlaygroundGame[]> {
+  const filter = rawFilter === 'random' ? 'random' : (rawFilter === 'hours' ? 'hours' : (rawFilter === 'rating' ? 'rating' : null));
+  if (!filter) return [];
+  const ratings: PersonalRatings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
+  const unique = buildRepertoirePool(userId, ratings);
+  let list: RepertoirePoolEntry[];
+  if (filter === 'hours') {
+    list = unique.filter((it) => it.hours > 0)
+      .sort((a, b) => b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+  } else if (filter === 'rating') {
+    list = unique.filter((it) => it.rating != null && it.rating > 0)
+      .sort((a, b) => Number(b.rating) - Number(a.rating) || b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+  } else {
+    list = [...unique];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+  }
+  return list.slice(0, 32).map((it) => it.game);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1344,9 +1380,10 @@ async function ostCheckEmbedLocal(v: string): Promise<'ok' | 'bad' | 'unknown'> 
   } catch { return 'unknown'; }
 }
 
-function normalizeOstDrawInput(body: any): { size: 16 | 32; games: PlaygroundGame[] } {
+function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; games: PlaygroundGame[] } {
   const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
   if (!size) throw new PlaygroundError('Invalid song count', 400, 'invalid_input');
+  const filter = PLAYGROUND_OST_FILTERS.includes(body?.filter) ? body.filter as OstFilter : 'manual';
   const rawGames = Array.isArray(body?.games) ? body.games.slice(0, 40) : [];
   const games: PlaygroundGame[] = [];
   const keys = new Set<string>();
@@ -1357,36 +1394,73 @@ function normalizeOstDrawInput(body: any): { size: 16 | 32; games: PlaygroundGam
     keys.add(g.key);
     games.push(g);
   }
-  if (!games.length) throw new PlaygroundError('Pick at least one game', 400, 'invalid_input');
-  if (games.length > size) throw new PlaygroundError(`You can pick up to ${size} games for ${size} songs.`, 400, 'ost_too_many_games');
-  return { size: size as 16 | 32, games };
+  if (filter === 'manual') {
+    if (!games.length) throw new PlaygroundError('Pick at least one game', 400, 'invalid_input');
+    if (games.length > size) throw new PlaygroundError(`You can pick up to ${size} games for ${size} songs.`, 400, 'ost_too_many_games');
+    return { size: size as 16 | 32, filter, games };
+  }
+  // Auto modes: the caller doesn't send games; candidates come from the user's repertoire.
+  return { size: size as 16 | 32, filter, games: [] };
 }
 
-async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[]): Promise<{ songs: OstSong[] }> {
+async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter: OstFilter = 'manual'): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
+  const auto = filter !== 'manual';
+  const active: { game: PlaygroundGame; pool: OstCandidate[] }[] = [];
   let fetches = 0;
-  const pools = new Map<string, OstCandidate[]>();
-  const errors = new Map<string, boolean>();
-  const loaded = await ostMapLimit(games, 4, async (g) => ({ key: g.key, ...(await getOstPoolLocal(g.key, g.name)) }));
-  for (const r of loaded) { fetches += r.fetches; pools.set(r.key, r.pool); errors.set(r.key, r.error); }
-  const emptyGame = games.find((g) => !(pools.get(g.key) || []).length);
-  if (emptyGame) {
-    if (errors.get(emptyGame.key)) throw new PlaygroundError('Could not search songs on YouTube right now.', 502, 'ost_search_failed');
-    throw new PlaygroundError(`No songs found for "${emptyGame.name}" on YouTube.`, 400, 'ost_no_songs');
-  }
+  let hadError = false;
+  let idx = 0;
   let total = 0;
-  for (const g of games) total += (pools.get(g.key) || []).length;
-  if (total < size) {
-    const small = [...games].sort((a, b) => (pools.get(a.key) || []).length - (pools.get(b.key) || []).length);
-    await ostMapLimit(small, 4, async (g) => {
-      const r = await enrichOstPoolLocal(g.key, g.name, pools.get(g.key) || []);
+  if (!auto) {
+    const loaded = await ostMapLimit(games, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
+    for (const r of loaded) {
       fetches += r.fetches;
-      pools.set(g.key, r.pool);
+      if (!r.pool.length) {
+        if (r.error) throw new PlaygroundError('Could not search songs on YouTube right now.', 502, 'ost_search_failed');
+        throw new PlaygroundError(`No songs found for "${r.game.name}" on YouTube.`, 400, 'ost_no_songs');
+      }
+      active.push({ game: r.game, pool: r.pool });
+      total += r.pool.length;
+    }
+  } else {
+    const target = Math.min(OST_AUTO_GAMES, size);
+    while (idx < games.length) {
+      if (active.length >= target && total >= size) break;
+      if (active.length >= size) break;
+      const batch = games.slice(idx, idx + 4);
+      idx += batch.length;
+      const loaded = await ostMapLimit(batch, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
+      for (const r of loaded) {
+        fetches += r.fetches;
+        if (r.pool.length) { active.push({ game: r.game, pool: r.pool }); total += r.pool.length; }
+        else if (r.error) hadError = true;
+      }
+    }
+    if (!active.length) {
+      if (hadError) throw new PlaygroundError('Could not search songs on YouTube right now.', 502, 'ost_search_failed');
+      throw new PlaygroundError('Not enough songs found in this mode.', 400, 'ost_not_enough');
+    }
+  }
+  if (total < size) {
+    await ostMapLimit(active, 4, async (a) => {
+      const r = await enrichOstPoolLocal(a.game.key, a.game.name, a.pool);
+      fetches += r.fetches;
+      a.pool = r.pool;
     });
-    total = 0;
-    for (const g of games) total += (pools.get(g.key) || []).length;
+    total = active.reduce((sum, a) => sum + a.pool.length, 0);
+  }
+  if (auto && total < size && idx < games.length) {
+    while (idx < games.length && total < size && active.length < size) {
+      const batch = games.slice(idx, idx + 4);
+      idx += batch.length;
+      const loaded = await ostMapLimit(batch, 4, async (g) => ({ game: g, ...(await getOstPoolLocal(g.key, g.name)) }));
+      for (const r of loaded) {
+        fetches += r.fetches;
+        if (r.pool.length) { active.push({ game: r.game, pool: r.pool }); total += r.pool.length; }
+      }
+    }
   }
   if (total < size) throw new PlaygroundError(`Only found ${total} songs for those games.`, 400, 'ost_not_enough');
-  const queues = ostShuffleList(games.map((g) => ({ game: g, items: ostShuffleList(pools.get(g.key) || []) })));
+  const queues = ostShuffleList(active.map((a) => ({ game: a.game, items: ostShuffleList([...a.pool]) })));
   const picked: (OstCandidate & { gameKey: string })[] = [];
   const used = new Set<string>();
   while (picked.length < size) {
@@ -1443,19 +1517,34 @@ async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[]): Promis
       for (const c of chosen) if (c) picked.push(c);
     }
   }
-  return { songs: ostShuffleList(picked) };
+  const usedKeys = new Set(picked.map((s) => s.gameKey));
+  return { songs: ostShuffleList(picked), games: active.filter((a) => usedKeys.has(a.game.key)).map((a) => a.game) };
 }
 
-/** Draws songs for a Guerra de OSTs: cloud does the YouTube search when linked; local fallback otherwise. */
-export async function drawOstSongs(userId: number, body: any): Promise<{ songs: OstSong[] }> {
+/**
+ * Draws songs for a Guerra de OSTs.
+ * filter: 'manual' (caller sends games), 'random' (random games from the whole repertoire),
+ * 'hours' (top games by playtime) or 'rating' (top games by personal score).
+ * Cloud does the YouTube search when linked; local fallback otherwise.
+ */
+export async function drawOstSongs(userId: number, body: any): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
   const input = normalizeOstDrawInput(body);
+  let candidates = input.games;
+  if (input.filter !== 'manual') {
+    candidates = await ostAutoCandidates(userId, input.filter);
+    if (!candidates.length) throw new PlaygroundError('No games available for this mode.', 400, 'ost_no_games');
+  }
   if (hasCloudSync(userId)) {
-    const r = await drawCloudPlaygroundOst(userId, { size: input.size, games: input.games }).catch(() => null);
+    const r = await drawCloudPlaygroundOst(userId, { size: input.size, games: candidates, filter: input.filter }).catch(() => null);
     if (r?.ok && Array.isArray(r.data?.songs)) {
-      const keys = new Set(input.games.map((g) => g.key));
+      const rawGames = Array.isArray(r.data.games) ? r.data.games : candidates;
+      const games = rawGames.map((g: any) => normalizeFavoriteItem(g)).filter(Boolean) as PlaygroundGame[];
+      const keys = new Set(games.map((g) => g.key));
       const songs = r.data.songs.map((s: any) => cleanOstSong(s, keys)).filter(Boolean) as OstSong[];
       const ids = new Set(songs.map((s) => s.v));
-      if (songs.length === input.size && ids.size === input.size) return { songs };
+      const usedKeys = new Set(songs.map((s) => s.gameKey));
+      const usedGames = games.filter((g) => usedKeys.has(g.key));
+      if (songs.length === input.size && ids.size === input.size && usedGames.length > 0) return { songs, games: usedGames };
     }
     const code = String(r?.data?.code || '');
     if (code.startsWith('ost_')) {
@@ -1464,5 +1553,5 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
     }
     if (r?.status === 429) throw new PlaygroundError('Too many requests', 429, 'rate_limited');
   }
-  return drawOstSongsLocal(input.size, input.games);
+  return drawOstSongsLocal(input.size, candidates, input.filter);
 }

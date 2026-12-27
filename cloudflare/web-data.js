@@ -680,9 +680,7 @@ export async function pickerLibrary(lib, entries, rawQuery) {
 // Playground: Versus draw from the user's whole repertoire with filters
 // (random, most played, best personal rating). Ratings come from guire-cloud.
 // =====================================================================
-export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings) {
-  const size = Number(sizeRaw) === 32 ? 32 : 16;
-  const filter = filterRaw === 'hours' || filterRaw === 'rating' ? filterRaw : 'random';
+function playgroundPool(lib, entries, ratings) {
   const appRatings = ratings && ratings.appids && typeof ratings.appids === 'object' ? ratings.appids : {};
   const keyRatings = ratings && ratings.gameKeys && typeof ratings.gameKeys === 'object' ? ratings.gameKeys : {};
   const ownedAppids = new Set();
@@ -733,15 +731,26 @@ export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings)
     pool.push({ game: item, hours, rating });
   }
   const seen = new Set();
-  const unique = pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+  return pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+}
+
+function sortByHours(list) {
+  return list.filter((it) => it.hours > 0)
+    .sort((a, b) => b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+}
+
+function sortByRating(list) {
+  return list.filter((it) => it.rating != null && it.rating > 0)
+    .sort((a, b) => Number(b.rating) - Number(a.rating) || b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+}
+
+export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings) {
+  const size = Number(sizeRaw) === 32 ? 32 : 16;
+  const filter = filterRaw === 'hours' || filterRaw === 'rating' ? filterRaw : 'random';
+  const unique = playgroundPool(lib, entries, ratings);
   let eligible = unique;
-  if (filter === 'hours') {
-    eligible = unique.filter((it) => it.hours > 0)
-      .sort((a, b) => b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
-  } else if (filter === 'rating') {
-    eligible = unique.filter((it) => it.rating != null && it.rating > 0)
-      .sort((a, b) => Number(b.rating) - Number(a.rating) || b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
-  }
+  if (filter === 'hours') eligible = sortByHours(unique);
+  else if (filter === 'rating') eligible = sortByRating(unique);
   const total = unique.length;
   const eligibleTotal = eligible.length;
   if (eligibleTotal < size) return { games: [], total, eligible: eligibleTotal, size, filter };
@@ -751,6 +760,25 @@ export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings)
     [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
   }
   return { games: chosen.slice(0, size), total, eligible: eligibleTotal, size, filter };
+}
+
+// Playground Guerra de OSTs: priority list of candidate games for auto modes
+// (random from the whole repertoire, most played, or best personal rating).
+// The cloud draw walks this list, skipping games without YouTube songs, and picks the final set.
+export function playgroundOstCandidates(lib, entries, filterRaw, ratings) {
+  const filter = filterRaw === 'hours' || filterRaw === 'rating' ? filterRaw : 'random';
+  const unique = playgroundPool(lib, entries, ratings);
+  let list;
+  if (filter === 'hours') list = sortByHours(unique);
+  else if (filter === 'rating') list = sortByRating(unique);
+  else {
+    list = [...unique];
+    for (let i = list.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [list[i], list[j]] = [list[j], list[i]];
+    }
+  }
+  return { games: list.slice(0, 32).map((it) => it.game), total: unique.length, eligible: list.length, filter };
 }
 
 // =====================================================================
