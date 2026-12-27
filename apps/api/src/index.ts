@@ -55,7 +55,7 @@ import { TransferError, buildCollectionCsv, buildExportJson, previewImport, appl
 import { previewReviewImport, searchReviewImportCatalog, applyReviewImport } from './reviewImport.ts';
 import { FavoritesError, getFavorites, updateFavorites } from './favorites.ts';
 import {
-  PlaygroundError, loadPlayground, saveGotyBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, createSuggestion, randomRepertoireGames,
+  PlaygroundError, loadPlayground, saveGotyBallot, saveFavoriteYear, saveVersusTournament, saveTierList, deleteTierList, drawOstSongs, saveOstTournament, deleteOstTournament, createSuggestion, randomRepertoireGames,
   getPlaygroundScreenshots,
 } from './playground.ts';
 import {
@@ -73,12 +73,12 @@ const CSP = [
   "default-src 'self'",
   "script-src 'self'",
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: blob: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net https://images.igdb.com https://flagcdn.com",
+  "img-src 'self' data: blob: https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net https://images.igdb.com https://flagcdn.com https://i.ytimg.com https://*.ytimg.com",
   "font-src 'self' data:",
   "connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost",
   "media-src https://*.steamstatic.com https://*.steampowered.com https://*.akamaihd.net",
   "object-src 'none'",
-  "frame-src https://mapgenie.io",
+  "frame-src https://mapgenie.io https://www.youtube.com https://www.youtube-nocookie.com https://consent.youtube.com",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -2766,6 +2766,39 @@ app.post('/api/playground/tierlists/delete', async (c) => {
   const body = await c.req.json().catch(() => ({}));
   try {
     return c.json({ ok: true, ...(await deleteTierList(Number(user.id), body?.id)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/ost/draw', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await drawOstSongs(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/ost', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await saveOstTournament(Number(user.id), body)) });
+  } catch (e: any) {
+    return playgroundErrorResponse(c, e);
+  }
+});
+
+app.post('/api/playground/ost/delete', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await deleteOstTournament(Number(user.id), body?.id)) });
   } catch (e: any) {
     return playgroundErrorResponse(c, e);
   }

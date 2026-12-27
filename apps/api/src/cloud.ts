@@ -1108,6 +1108,18 @@ export function deleteCloudPlaygroundTierList(userId: number, id: string): Promi
   return socialRequest(userId, '/social/playground/tierlists/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
 }
 
+export function drawCloudPlaygroundOst(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/ost/draw', { method: 'POST', body: payload, timeoutMs: 35000 });
+}
+
+export function saveCloudPlaygroundOst(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/ost', { method: 'POST', body: payload, timeoutMs: 15000 });
+}
+
+export function deleteCloudPlaygroundOst(userId: number, id: string): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/ost/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
+}
+
 export function getCloudCatalogReviews(userId: number, gameKey: string, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {
   const qs = new URLSearchParams({ gameKey });
   if (opts.scope) qs.set('scope', opts.scope);

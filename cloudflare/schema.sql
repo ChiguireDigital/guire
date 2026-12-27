@@ -450,3 +450,22 @@ CREATE TABLE IF NOT EXISTS playground_tierlists (
   PRIMARY KEY (steamid, uid)
 );
 CREATE INDEX IF NOT EXISTS idx_playground_tierlists_user ON playground_tierlists(steamid, updated_at DESC);
+
+-- Playground Guerra de OSTs (Worker 1.5.33): full-auto YouTube OST battles.
+CREATE TABLE IF NOT EXISTS playground_ost (
+  steamid TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 16,
+  data TEXT NOT NULL DEFAULT '{}',
+  champion TEXT,
+  completed INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (steamid, uid)
+);
+CREATE INDEX IF NOT EXISTS idx_playground_ost_user ON playground_ost(steamid, updated_at DESC);
+CREATE TABLE IF NOT EXISTS ost_song_cache (
+  game_key TEXT PRIMARY KEY,
+  data TEXT NOT NULL DEFAULT '[]',
+  fetched_at INTEGER NOT NULL DEFAULT 0
+);

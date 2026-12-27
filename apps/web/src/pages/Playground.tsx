@@ -2,12 +2,13 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crown, Gamepad2,
-  GripVertical, Image as ImageIcon, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil,
+  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crown, Disc3, ExternalLink, Gamepad2,
+  GripVertical, Image as ImageIcon, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
   Plus, RotateCcw, Send, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
+import { openExternal } from '../external';
 import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
@@ -22,7 +23,7 @@ import type { PlaygroundGame } from '../components/PlaygroundPicker';
 /* Types and helpers                                                   */
 /* ------------------------------------------------------------------ */
 
-type RetoKey = 'goty' | 'favoritos' | 'versus' | 'tierlists';
+type RetoKey = 'goty' | 'favoritos' | 'versus' | 'tierlists' | 'ost';
 type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack';
 type VersusFilter = 'random' | 'hours' | 'rating';
 
@@ -39,6 +40,16 @@ type TierList = {
 };
 type TierDraft = TierList & { isNew?: boolean };
 type TierPhase = 'pick' | 'tiers' | 'board';
+type OstSong = { v: string; title: string; channel: string; duration: number; gameKey: string };
+type OstTournament = {
+  id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>;
+  champion: string | null; completed: boolean; createdAt: number; updatedAt: number;
+};
+type OstBracketMatch = {
+  id: string; round: number; index: number;
+  left: OstSong | null; right: OstSong | null; winner: OstSong | null;
+};
+type OstBracket = { rounds: OstBracketMatch[][]; champion: OstSong | null; totalMatches: number; pickedCount: number; currentRound: number };
 type PlaygroundSuggestion = {
   id: number; message: string; authorName: string; authorAvatar: string | null; createdAt: number; mine: boolean;
 };
@@ -224,6 +235,81 @@ function applyPick(v: VersusTournament, round: number, index: number, gameKey: s
       const id = matchId(r, i);
       const left = r === 1 ? (v.games[2 * i]?.key || null) : (prevWinners[2 * i] || null);
       const right = r === 1 ? (v.games[2 * i + 1]?.key || null) : (prevWinners[2 * i + 1] || null);
+      const p = raw[id];
+      const valid = !!p && (p === left || p === right);
+      if (valid) clean[id] = p;
+      winners.push(valid ? p : null);
+    }
+    prevWinners = winners;
+  }
+  return { picks: clean, champion: prevWinners[0] || null };
+}
+
+/** Same knockout bracket logic as Versus, over OST songs (keyed by YouTube video id). */
+function randomOstId(): string {
+  const bytes = new Uint8Array(16);
+  try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+  return `pgo_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function formatOstDuration(seconds: number): string {
+  const s = Math.max(0, Math.trunc(Number(seconds) || 0));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return `${m}:${String(r).padStart(2, '0')}`;
+}
+
+function computeOstBracket(t: OstTournament): OstBracket {
+  const roundsCount = versusRoundsCount(t.size);
+  const byId = new Map(t.songs.map((s) => [s.v, s]));
+  const rounds: OstBracketMatch[][] = [];
+  let prevWinners: (OstSong | null)[] = [];
+  for (let r = 1; r <= roundsCount; r++) {
+    const count = matchesInRound(t.size, r);
+    const matches: OstBracketMatch[] = [];
+    const winners: (OstSong | null)[] = [];
+    for (let i = 0; i < count; i++) {
+      const left = r === 1 ? (t.songs[2 * i] || null) : (prevWinners[2 * i] || null);
+      const right = r === 1 ? (t.songs[2 * i + 1] || null) : (prevWinners[2 * i + 1] || null);
+      const id = matchId(r, i);
+      const picked = t.picks?.[id] ? byId.get(t.picks[id]) || null : null;
+      const winner = picked && ((left && picked.v === left.v) || (right && picked.v === right.v)) ? picked : null;
+      matches.push({ id, round: r, index: i, left, right, winner });
+      winners.push(winner);
+    }
+    rounds.push(matches);
+    prevWinners = winners;
+  }
+  const all = rounds.flat();
+  const champion = rounds[roundsCount - 1]?.[0]?.winner || null;
+  const pickedCount = all.filter((m) => !!m.winner).length;
+  let currentRound = roundsCount;
+  for (let r = 1; r <= roundsCount; r++) {
+    if (rounds[r - 1].some((m) => !m.winner && !!m.left && !!m.right)) { currentRound = r; break; }
+  }
+  return { rounds, champion, totalMatches: t.size - 1, pickedCount, currentRound };
+}
+
+function firstOstPlayableMatch(bracket: OstBracket): OstBracketMatch | null {
+  for (let r = 1; r <= bracket.rounds.length; r++) {
+    const found = bracket.rounds[r - 1].find((m) => !m.winner && !!m.left && !!m.right);
+    if (found) return found;
+  }
+  return null;
+}
+
+function applyOstPick(t: OstTournament, round: number, index: number, videoId: string): { picks: Record<string, string>; champion: string | null } {
+  const raw: Record<string, string> = { ...(t.picks || {}), [matchId(round, index)]: videoId };
+  const roundsCount = versusRoundsCount(t.size);
+  const clean: Record<string, string> = {};
+  let prevWinners: (string | null)[] = [];
+  for (let r = 1; r <= roundsCount; r++) {
+    const count = matchesInRound(t.size, r);
+    const winners: (string | null)[] = [];
+    for (let i = 0; i < count; i++) {
+      const id = matchId(r, i);
+      const left = r === 1 ? (t.songs[2 * i]?.v || null) : (prevWinners[2 * i] || null);
+      const right = r === 1 ? (t.songs[2 * i + 1]?.v || null) : (prevWinners[2 * i + 1] || null);
       const p = raw[id];
       const valid = !!p && (p === left || p === right);
       if (valid) clean[id] = p;
@@ -2034,6 +2120,722 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* Reto 5: Guerra de OSTs                                              */
+/* ------------------------------------------------------------------ */
+
+function OstSavedCard({ item, onOpen, onDelete, t, tp }: {
+  item: OstTournament;
+  onOpen: (item: OstTournament) => void;
+  onDelete: (item: OstTournament) => void;
+  t: (key: string, vars?: Record<string, string>) => string;
+  tp: (key: string, n: number, vars?: Record<string, string>) => string;
+}) {
+  const bracket = computeOstBracket(item);
+  const byKey = new Map(item.games.map((g) => [g.key, g]));
+  const champ = bracket.champion;
+  const finalMatch = bracket.rounds[bracket.rounds.length - 1]?.[0] || null;
+  const runnerUp = finalMatch && champ ? (finalMatch.left?.v === champ.v ? finalMatch.right : finalMatch.left) : null;
+  const nextMatch = firstOstPlayableMatch(bracket);
+  const previewMatch = nextMatch || bracket.rounds[0]?.[0] || null;
+  const champGame = champ ? byKey.get(champ.gameKey) : null;
+  const previewRoundCount = previewMatch ? (bracket.rounds[previewMatch.round - 1]?.length || 0) : 0;
+  return (
+    <article className="pg-ost-card">
+      <button
+        type="button" className="pg-ost-card-open" onClick={() => onOpen(item)}
+        aria-label={t('playground.ost.openAria', { n: String(item.size) })}
+      >
+        <div className="pg-ost-card-preview" aria-hidden="true">
+          {champ ? (
+            <>
+              <div className="pg-ost-card-champ">
+                <Cover appid={champGame?.steamAppid || 0} name={champGame?.name || ''} iconUrl={champGame?.iconUrl} coverUrl={champGame?.coverImage} headerImage={champGame?.headerImage} className="pg-ost-card-cover" />
+                <div className="pg-ost-card-champ-info">
+                  <span className="pg-ost-card-kicker"><Crown size={11} aria-hidden="true" /> {t('playground.ost.champion')}</span>
+                  <b title={champ.title}>{champ.title}</b>
+                  <small title={champGame?.name || ''}>{champGame?.name || ''}</small>
+                </div>
+              </div>
+              {runnerUp ? (
+                <span className="pg-ost-card-runner">
+                  <Trophy size={11} aria-hidden="true" /> {t('playground.versus.championFinal', { name: runnerUp.title })}
+                </span>
+              ) : null}
+            </>
+          ) : previewMatch ? (
+            <>
+              <span className="pg-ost-card-kicker">
+                <Disc3 size={11} aria-hidden="true" /> {t('playground.ost.statusInProgress')}
+                {previewRoundCount > 0 ? ` · ${t('playground.versus.duelOf', { n: String(previewMatch.index + 1), total: String(previewRoundCount) })}` : ''}
+              </span>
+              {[previewMatch.left, previewMatch.right].map((song, i) => {
+                if (!song) return <div className="pg-ost-mini-row is-tbd" key={`tbd-${i}`}><span>{t('playground.versus.tbd')}</span></div>;
+                const g = byKey.get(song.gameKey);
+                return (
+                  <div className="pg-ost-mini-row" key={`${i}-${song.v}`}>
+                    <Cover appid={g?.steamAppid || 0} name={g?.name || ''} iconUrl={g?.iconUrl} coverUrl={g?.coverImage} headerImage={g?.headerImage} className="pg-ost-mini-cover" />
+                    <div className="pg-ost-mini-info">
+                      <b title={song.title}>{song.title}</b>
+                      <small title={g?.name || ''}>{g?.name || ''}</small>
+                    </div>
+                  </div>
+                );
+              })}
+            </>
+          ) : null}
+        </div>
+        <div className="pg-ost-card-body">
+          <div className="pg-ost-card-title-row">
+            <h3 className="pg-ost-card-title">{t('playground.ost.title')}</h3>
+            <span className={`tag ${champ ? 'gold' : ''}`}>{champ ? t('playground.ost.statusCompleted') : t('playground.ost.statusInProgress')}</span>
+          </div>
+          <span className="pg-ost-card-meta">
+            {t('playground.ost.songsCount', { n: String(item.size) })} · {tp('playground.ost.gamesCount', item.games.length, { n: String(item.games.length) })} · {t('playground.ost.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}
+          </span>
+          <small className="pg-ost-card-when">{t('playground.ost.updated', { ago: timeAgo(item.updatedAt, t) })}</small>
+        </div>
+      </button>
+      <button
+        type="button" className="icon-btn pg-ost-card-del" onClick={() => onDelete(item)}
+        aria-label={t('playground.ost.deleteAria')} title={t('playground.ost.delete')}
+      ><Trash2 size={13} /></button>
+    </article>
+  );
+}
+
+function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
+  ost: OstTournament[];
+  onOstSaved: (t: OstTournament) => void;
+  onOstDeleted: (id: string) => void;
+  onBack: () => void;
+  lang: string;
+  toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
+}) {
+  const { t, tp } = useI18n();
+  const [draft, setDraft] = useState<{ games: PlaygroundGame[]; size: 16 | 32 } | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [drawing, setDrawing] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [activeId, setActiveId] = useState<string | null>(null);
+  const [viewMode, setViewMode] = useState<'duel' | 'bracket'>('duel');
+  const [selectedMatch, setSelectedMatch] = useState<{ round: number; index: number } | null>(null);
+  const [mobileRound, setMobileRound] = useState<number | null>(null);
+  const [playingSide, setPlayingSide] = useState<'left' | 'right' | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [pickingId, setPickingId] = useState<string | null>(null);
+  const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<OstTournament | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  const active = activeId ? ost.find((o) => o.id === activeId) || null : null;
+  const bracket = useMemo(() => (active ? computeOstBracket(active) : null), [active]);
+  const autoMatch = bracket ? firstOstPlayableMatch(bracket) : null;
+  const allDone = !!bracket && !autoMatch;
+  const champ = bracket?.champion || null;
+  const shownMatch = (() => {
+    if (!bracket || viewMode !== 'duel') return null;
+    if (selectedMatch) {
+      const m = bracket.rounds[selectedMatch.round - 1]?.[selectedMatch.index];
+      if (m) return m;
+    }
+    return autoMatch;
+  })();
+  const showChampion = viewMode === 'duel' && allDone && !selectedMatch;
+  const finalMatch = bracket ? (bracket.rounds[bracket.rounds.length - 1]?.[0] || null) : null;
+  const runnerUp = finalMatch && champ ? (finalMatch.left?.v === champ.v ? finalMatch.right : finalMatch.left) : null;
+
+  useEffect(() => {
+    setMobileRound(null);
+    setSelectedMatch(null);
+    setViewMode('duel');
+    setPickingId(null);
+    setPlayingSide(null);
+    setSavedState(null);
+  }, [activeId]);
+
+  useEffect(() => {
+    setPlayingSide(null);
+  }, [shownMatch?.id]);
+
+  function openNew(preset?: { games: PlaygroundGame[]; size: 16 | 32 }) {
+    setActiveId(null);
+    setDraft(preset ? { games: [...preset.games], size: preset.size } : { games: [], size: 16 });
+    setPickerOpen(false);
+    setNotice(null);
+    setSelectedMatch(null);
+    setMobileRound(null);
+    setViewMode('duel');
+    setPlayingSide(null);
+    setSavedState(null);
+  }
+
+  function closeDraft() {
+    setDraft(null);
+    setPickerOpen(false);
+    setNotice(null);
+  }
+
+  function openTournament(id: string) {
+    setDraft(null);
+    setActiveId(id);
+    setSavedState(null);
+    setNotice(null);
+  }
+
+  function toggleDraftGame(g: PlaygroundGame) {
+    setDraft((d) => {
+      if (!d) return d;
+      const exists = d.games.some((x) => x.key === g.key);
+      return { ...d, games: exists ? d.games.filter((x) => x.key !== g.key) : [...d.games, g] };
+    });
+    setNotice(null);
+  }
+
+  function removeDraftGame(key: string) {
+    setDraft((d) => (d ? { ...d, games: d.games.filter((x) => x.key !== key) } : d));
+    setNotice(null);
+  }
+
+  function changeSize(n: 16 | 32) {
+    setDraft((d) => (d ? { ...d, size: n } : d));
+    setNotice(null);
+  }
+
+  async function drawSongs() {
+    if (!draft || drawing) return;
+    const { games, size } = draft;
+    if (!games.length) { setNotice(t('playground.ost.pickAtLeastOne')); return; }
+    if (games.length > size) { setNotice(t('playground.ost.tooManyGames', { size: String(size) })); return; }
+    setDrawing(true);
+    setNotice(null);
+    try {
+      const res = await api<any>('/api/playground/ost/draw', { method: 'POST', body: { games, size }, timeoutMs: 60000 });
+      const validGame = new Set(games.map((g) => g.key));
+      const songs: OstSong[] = (Array.isArray(res?.songs) ? res.songs : [])
+        .map((raw: any) => ({
+          v: String(raw?.v || ''), title: String(raw?.title || ''), channel: String(raw?.channel || ''),
+          duration: Math.max(0, Math.trunc(Number(raw?.duration) || 0)), gameKey: String(raw?.gameKey || ''),
+        }))
+        .filter((s: OstSong) => /^[A-Za-z0-9_-]{11}$/.test(s.v) && !!s.title && validGame.has(s.gameKey));
+      if (songs.length !== size || new Set(songs.map((s) => s.v)).size !== size) {
+        setNotice(t('playground.ost.errorNotEnough'));
+        return;
+      }
+      const payload = { id: randomOstId(), size, games, songs, picks: {}, champion: null };
+      const savedRes = await api<any>('/api/playground/ost', { method: 'POST', body: payload });
+      const now = Math.floor(Date.now() / 1000);
+      const saved: OstTournament = savedRes?.ost || { ...payload, completed: false, createdAt: now, updatedAt: now };
+      onOstSaved(saved);
+      setDraft(null);
+      openTournament(saved.id);
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      const key = code === 'ost_too_many_games' ? 'playground.ost.tooManyGames'
+        : code === 'ost_no_songs' ? 'playground.ost.errorNoSongs'
+          : code === 'ost_not_enough' ? 'playground.ost.errorNotEnough'
+            : code === 'ost_search_failed' ? 'playground.ost.errorSearch'
+              : code === 'rate_limited' ? 'errors.rateLimited'
+                : null;
+      if (key) setNotice(t(key, { size: String(size) }));
+      else setNotice(errorText(e, t, 'playground.ost.errorDraw'));
+    } finally {
+      setDrawing(false);
+    }
+  }
+
+  async function pickWinner(match: OstBracketMatch, song: OstSong) {
+    if (!active || !bracket || saving) return;
+    if (match.winner?.v === song.v || !match.left || !match.right) return;
+    const prev = active;
+    const { picks, champion } = applyOstPick(active, match.round, match.index, song.v);
+    const optimistic: OstTournament = {
+      ...active, picks, champion, completed: !!champion,
+      updatedAt: Math.max(Math.floor(Date.now() / 1000), Number(active.updatedAt || 0) + 1),
+    };
+    onOstSaved(optimistic);
+    setPickingId(song.v);
+    setSaving(true);
+    setPlayingSide(null);
+    try {
+      const res = await api<any>('/api/playground/ost', {
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, songs: active.songs, picks, champion },
+      });
+      const saved: OstTournament = res?.ost || optimistic;
+      if (res?.ost) onOstSaved(res.ost);
+      setSavedState(res?.synced === false ? 'local' : 'saved');
+      if (champion && !prev.champion) toast(t('playground.ost.championToast', { name: song.title }), 'ok', { id: 'pg-ost-champion' });
+      const next = firstOstPlayableMatch(computeOstBracket(saved));
+      if (next) setSelectedMatch({ round: next.round, index: next.index }); else setSelectedMatch(null);
+    } catch (e: any) {
+      onOstSaved(prev);
+      toast(errorText(e, t, 'playground.ost.errorSave'), 'err');
+    } finally {
+      setSaving(false);
+      setPickingId(null);
+    }
+  }
+
+  async function confirmDelete() {
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    setDeleting(true);
+    try {
+      await api('/api/playground/ost/delete', { method: 'POST', body: { id: target.id } });
+      onOstDeleted(target.id);
+      setDeleteTarget(null);
+      toast(t('playground.ost.deletedToast'), 'ok', { id: 'pg-ost-delete' });
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.ost.errorDelete'), 'err');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  function toggleView() {
+    if (!bracket) return;
+    if (viewMode === 'bracket') { setViewMode('duel'); return; }
+    setPlayingSide(null);
+    setMobileRound(shownMatch?.round || bracket.currentRound);
+    setViewMode('bracket');
+  }
+
+  /* ---------- List mode ---------- */
+
+  if (!draft && !(active && bracket)) {
+    return (
+      <div className="pg-sub">
+        <div className="pg-sub-head">
+          <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={onBack}>
+            <ArrowLeft size={12} /> {t('playground.back')}
+          </button>
+          <div className="pg-sub-heading">
+            <h2 className="pg-sub-title">{t('playground.ost.title')}</h2>
+          </div>
+        </div>
+
+        <section className="panel pg-tier-hero pg-ost-hero">
+          <div className="pg-tier-hero-copy">
+            <span className="kicker gold"><Disc3 size={11} aria-hidden="true" /> {t('playground.ost.kicker')}</span>
+            <h3 className="panel-title">{t('playground.ost.heroTitle')}</h3>
+            <p className="panel-sub">{t('playground.ost.heroLead')}</p>
+          </div>
+          <button type="button" className="btn btn-accent pg-tier-new" onClick={() => openNew()}>
+            <Plus size={14} aria-hidden="true" /> {t('playground.ost.new')}
+          </button>
+        </section>
+
+        {ost.length === 0 ? (
+          <div className="panel pg-empty-panel">
+            <Empty icon={<Disc3 size={20} />} title={t('playground.ost.emptyTitle')} text={t('playground.ost.emptyText')} />
+          </div>
+        ) : (
+          <>
+            <div className="pg-tier-saved-head">
+              <span className="kicker">{t('playground.ost.savedKicker')}</span>
+              <span className="tag">{tp('playground.ost.count', ost.length, { n: fmtInt(ost.length) })}</span>
+            </div>
+            <div className="pg-ost-cards">
+              {ost.map((item) => (
+                <OstSavedCard key={item.id} item={item} onOpen={(o) => openTournament(o.id)} onDelete={setDeleteTarget} t={t} tp={tp} />
+              ))}
+            </div>
+          </>
+        )}
+
+        {deleteTarget && (
+          <ConfirmDialog
+            title={t('playground.ost.delete')}
+            message={t('playground.ost.confirmDelete', { songs: String(deleteTarget.size) })}
+            confirmLabel={t('playground.ost.delete')}
+            danger
+            busy={deleting}
+            onConfirm={() => { void confirmDelete(); }}
+            onCancel={() => setDeleteTarget(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* ---------- Setup mode ---------- */
+
+  if (draft) {
+    const tooMany = draft.games.length > draft.size;
+    return (
+      <div className="pg-sub">
+        <div className="pg-sub-head">
+          <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={closeDraft}>
+            <ArrowLeft size={12} /> {t('playground.ost.backToList')}
+          </button>
+          <div className="pg-sub-heading">
+            <h2 className="pg-sub-title">{t('playground.ost.newTitle')}</h2>
+          </div>
+        </div>
+
+        <section className="panel pg-ost-setup">
+          <div className="pg-ost-setup-top">
+            <div>
+              <span className="kicker gold"><Disc3 size={11} aria-hidden="true" /> {t('playground.ost.kicker')}</span>
+              <h3 className="panel-title">{t('playground.ost.setupTitle')}</h3>
+              <p className="panel-sub">{t('playground.ost.setupLead')}</p>
+            </div>
+            <Disc3 size={26} className="pg-vs-setup-ic" aria-hidden="true" />
+          </div>
+
+          <div className="pg-ost-field">
+            <div className="pg-ost-field-head">
+              <span className="pg-vs-field-label">{t('playground.ost.gamesLabel')}</span>
+              <div className="pg-tier-pick-actions">
+                <span className="tag gold">{tp('playground.ost.gamesSelected', draft.games.length, { n: fmtInt(draft.games.length) })}</span>
+                <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)} disabled={drawing}>
+                  <Plus size={13} aria-hidden="true" /> {t('playground.ost.addGames')}
+                </button>
+              </div>
+            </div>
+            {draft.games.length === 0 ? (
+              <div className="pg-ost-pick-empty">
+                <Empty
+                  icon={<Disc3 size={20} />}
+                  title={t('playground.ost.emptyGamesTitle')}
+                  text={t('playground.ost.emptyGamesText')}
+                  action={(
+                    <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}>
+                      <Plus size={13} aria-hidden="true" /> {t('playground.ost.addGames')}
+                    </button>
+                  )}
+                />
+              </div>
+            ) : (
+              <div className="pg-tier-pick-grid">
+                {draft.games.map((g) => (
+                  <article className="pg-tier-picked" key={g.key}>
+                    <div className="pg-tier-picked-art">
+                      <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-picked-cover" />
+                      <button
+                        type="button" className="pg-tier-picked-remove" onClick={() => removeDraftGame(g.key)} disabled={drawing}
+                        aria-label={t('playground.ost.removeGameAria', { name: g.name })} title={t('playground.goty.remove')}
+                      ><X size={12} /></button>
+                    </div>
+                    <b title={g.name}>{g.name}</b>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="pg-vs-field">
+            <span className="pg-vs-field-label">{t('playground.ost.sizeLabel')}</span>
+            <div className="pg-vs-sizes" role="radiogroup" aria-label={t('playground.ost.sizeLabel')}>
+              {([16, 32] as const).map((n) => {
+                const on = draft.size === n;
+                return (
+                  <button
+                    key={n} type="button" role="radio" aria-checked={on}
+                    className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => changeSize(n)} disabled={drawing}
+                  >
+                    <span className="pg-vs-size-num">{n}</span>
+                    <span className="pg-vs-size-info">
+                      <b>{t(n === 16 ? 'playground.ost.option16' : 'playground.ost.option32')}</b>
+                      <small>{t(n === 16 ? 'playground.ost.option16Sub' : 'playground.ost.option32Sub')}</small>
+                    </span>
+                    <span className="pg-vs-size-radio" aria-hidden="true">{on && <Check size={12} />}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {(notice || tooMany) && (
+            <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.ost.tooManyGames', { size: String(draft.size) })}</span></div>
+          )}
+
+          <div className="pg-ost-foot">
+            <p className="pg-ost-hint"><Shuffle size={13} aria-hidden="true" /> <span>{t('playground.ost.surpriseNote')}</span></p>
+            <button
+              type="button" className="btn btn-accent pg-vs-draw pg-ost-draw" onClick={() => { void drawSongs(); }}
+              disabled={drawing || draft.games.length === 0 || tooMany}
+            >
+              {drawing ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <Shuffle size={14} aria-hidden="true" />}
+              {drawing ? t('playground.ost.drawing') : t('playground.ost.draw')}
+            </button>
+          </div>
+        </section>
+
+        {pickerOpen && (
+          <PlaygroundPicker
+            title={t('playground.ost.pickerTitle')}
+            lang={lang}
+            selectedKey={null}
+            multi={{
+              selectedKeys: draft.games.map((g) => g.key),
+              onToggle: toggleDraftGame,
+              onDone: () => setPickerOpen(false),
+              max: 32,
+            }}
+            onClose={() => setPickerOpen(false)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  if (!active || !bracket) return null;
+
+  /* ---------- Active tournament mode ---------- */
+
+  const shownRound = mobileRound ?? bracket.currentRound;
+  const roundMatches = shownMatch ? (bracket.rounds[shownMatch.round - 1] || []) : [];
+  const playableRound = roundMatches.filter((m) => !!m.left && !!m.right);
+  const playablePos = shownMatch ? playableRound.findIndex((m) => m.index === shownMatch.index) : -1;
+  const prevRoundMatch = playablePos > 0 ? playableRound[playablePos - 1] : null;
+  const nextRoundMatch = playablePos >= 0 && playablePos < playableRound.length - 1 ? playableRound[playablePos + 1] : null;
+  const gameByKey = new Map(active.games.map((g) => [g.key, g]));
+  const champGame = champ ? gameByKey.get(champ.gameKey) : null;
+  const statusNode = saving
+    ? <span className="pg-save-state is-saving"><Loader2 size={12} className="spin" /> {t('playground.goty.saving')}</span>
+    : savedState === 'local'
+      ? <span className="pg-save-state">{t('playground.syncOffline')}</span>
+      : savedState === 'saved'
+        ? <span className="pg-save-state"><Check size={12} /> {t('playground.goty.saved')}</span>
+        : null;
+
+  function renderOstSide(song: OstSong | null, side: 'left' | 'right', match: OstBracketMatch) {
+    if (!song) {
+      return <div className={`pg-ost-side is-tbd ${side}`}><span className="pg-duel-tbd">{t('playground.versus.tbd')}</span></div>;
+    }
+    const game = gameByKey.get(song.gameKey);
+    const isWinner = match.winner?.v === song.v;
+    const isLoser = !!match.winner && !isWinner;
+    const isPicking = pickingId === song.v;
+    const canPick = !saving && !isWinner && !!match.left && !!match.right;
+    const playing = playingSide === side;
+    return (
+      <div className={`pg-ost-side ${side} ${isWinner ? 'is-winner' : ''} ${isLoser ? 'is-loser' : ''}`}>
+        <div className="pg-ost-song-head">
+          <span className="pg-ost-cover-wrap">
+            <Cover appid={game?.steamAppid || 0} name={game?.name || ''} iconUrl={game?.iconUrl} coverUrl={game?.coverImage} headerImage={game?.headerImage} className="pg-ost-cover" />
+          </span>
+          <div className="pg-ost-song-meta">
+            <span className="pg-ost-game" title={game?.name || ''}>{game?.name || t('playground.ost.unknownGame')}</span>
+            <h3 className="pg-ost-song-title" title={song.title}>{song.title}</h3>
+            <span className="pg-ost-song-sub">
+              {song.channel ? <span className="pg-ost-channel" title={song.channel}>{song.channel}</span> : null}
+              {song.duration > 0 ? <span className="pg-ost-dur">{formatOstDuration(song.duration)}</span> : null}
+            </span>
+          </div>
+        </div>
+        <div className="pg-ost-stage">
+          {isWinner && !playing && <span className="pg-ost-win-badge"><Check size={12} aria-hidden="true" /> {t('playground.versus.winner')}</span>}
+          {playing ? (
+            <iframe
+              key={`${match.id}-${side}-${song.v}`}
+              className="pg-ost-frame"
+              src={`https://www.youtube-nocookie.com/embed/${song.v}?autoplay=1&rel=0&playsinline=1&modestbranding=1`}
+              title={t('playground.ost.playerTitle', { name: song.title })}
+              allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+              referrerPolicy="strict-origin-when-cross-origin"
+              allowFullScreen
+            />
+          ) : (
+            <button type="button" className="pg-ost-thumb" onClick={() => setPlayingSide(side)} aria-label={t('playground.ost.playAria', { name: song.title })}>
+              <img src={`https://i.ytimg.com/vi/${song.v}/hqdefault.jpg`} alt="" loading="lazy" decoding="async" draggable={false} />
+              <span className="pg-ost-play" aria-hidden="true"><Play size={23} fill="currentColor" /></span>
+              <span className="pg-ost-play-label">{t('playground.ost.play')}</span>
+            </button>
+          )}
+        </div>
+        <div className="pg-ost-side-actions">
+          <button
+            type="button" className={`btn ${isWinner ? 'btn-accent' : 'btn-ghost'} btn-sm pg-ost-pick ${isWinner ? 'is-winner' : ''}`}
+            onClick={() => { void pickWinner(match, song); }} disabled={!canPick} aria-pressed={isWinner}
+          >
+            {isPicking ? <Loader2 size={13} className="spin" aria-hidden="true" /> : isWinner ? <Check size={13} aria-hidden="true" /> : <Trophy size={13} aria-hidden="true" />}
+            {isWinner ? t('playground.versus.winner') : t('playground.versus.pickWinner')}
+          </button>
+          <a
+            className="pg-ost-yt-link" href={`https://www.youtube.com/watch?v=${song.v}`} target="_blank" rel="noopener noreferrer"
+            onClick={(e) => openExternal(`https://www.youtube.com/watch?v=${song.v}`, e)}
+          ><ExternalLink size={12} aria-hidden="true" /> {t('playground.ost.openYt')}</a>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="pg-sub">
+      <div className="pg-sub-head">
+        <button
+          type="button" className="btn btn-ghost btn-sm pg-back"
+          onClick={() => { setActiveId(null); setSelectedMatch(null); setViewMode('duel'); setPlayingSide(null); }}
+        >
+          <ArrowLeft size={12} /> {t('playground.ost.backToList')}
+        </button>
+        <div className="pg-sub-heading">
+          <h2 className="pg-sub-title">{t('playground.ost.titleFor', { size: String(active.size) })}</h2>
+          <p className="mast-sub">{t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}</p>
+        </div>
+        <div className="pg-versus-head-actions">
+          <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
+          <button type="button" className="btn btn-ghost btn-sm pg-view-toggle" onClick={toggleView}>
+            {viewMode === 'bracket' ? <Swords size={13} aria-hidden="true" /> : <LayoutGrid size={13} aria-hidden="true" />}
+            {viewMode === 'bracket' ? t('playground.versus.toDuel') : t('playground.versus.viewBracket')}
+          </button>
+        </div>
+      </div>
+
+      {viewMode === 'bracket' ? (
+        <>
+          <div className="pg-round-tabs" role="tablist" aria-label={t('playground.versus.roundsAria')}>
+            {bracket.rounds.map((matches, ri) => {
+              const r = ri + 1;
+              const on = shownRound === r;
+              const done = matches.every((m) => !!m.winner);
+              return (
+                <button
+                  key={r} type="button" role="tab" aria-selected={on}
+                  className={`pg-round-tab ${on ? 'on' : ''} ${done ? 'is-done' : ''}`}
+                  onClick={() => setMobileRound(r)}
+                >
+                  {roundLabel(t, matches.length * 2)}
+                  {done && <Check size={11} aria-hidden="true" />}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="pg-bracket-wrap">
+            <div className="pg-bracket">
+              {bracket.rounds.map((matches, ri) => {
+                const r = ri + 1;
+                const label = roundLabel(t, matches.length * 2);
+                return (
+                  <section className={`pg-round ${shownRound === r ? 'is-mobile-active' : ''}`} key={r} aria-label={label}>
+                    <div className="pg-round-head">
+                      <span className="pg-round-name">{label}</span>
+                      <span className="pg-round-count">{matches.filter((m) => m.winner).length}/{matches.length}</span>
+                    </div>
+                    <div className="pg-round-matches">
+                      {matches.map((m) => {
+                        const playable = !!m.left && !!m.right;
+                        const isNext = autoMatch?.id === m.id;
+                        const inner = (
+                          <>
+                            {[m.left, m.right].map((song, slot) => {
+                              if (!song) return <span className="pg-slot is-tbd" key={`tbd-${slot}`}><span className="pg-slot-name">{t('playground.versus.tbd')}</span></span>;
+                              const g = gameByKey.get(song.gameKey);
+                              const isWinner = m.winner?.v === song.v;
+                              const isLoser = !!m.winner && !isWinner;
+                              return (
+                                <span className={`pg-slot ${isWinner ? 'is-winner' : ''} ${isLoser ? 'is-loser' : ''}`} key={song.v} title={`${song.title} — ${g?.name || ''}`}>
+                                  <Cover appid={g?.steamAppid || 0} name={g?.name || ''} iconUrl={g?.iconUrl} coverUrl={g?.coverImage} headerImage={g?.headerImage} className="pg-slot-cover" />
+                                  <span className="pg-slot-name">{song.title}</span>
+                                  {isWinner && <Check size={13} className="pg-slot-check" aria-hidden="true" />}
+                                </span>
+                              );
+                            })}
+                          </>
+                        );
+                        if (!playable) return <div className={`pg-match ${m.winner ? 'is-done' : ''}`} key={m.id}>{inner}</div>;
+                        return (
+                          <button
+                            type="button" key={m.id}
+                            className={`pg-match pg-match-btn ${m.winner ? 'is-done' : ''} ${isNext ? 'is-open' : ''}`}
+                            onClick={() => { setPlayingSide(null); setSelectedMatch({ round: m.round, index: m.index }); setViewMode('duel'); }}
+                            aria-label={t('playground.versus.openDuel')} title={t('playground.versus.openDuel')}
+                          >{inner}</button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+              <section className={`pg-round pg-round-champ ${shownRound === bracket.rounds.length ? 'is-mobile-active' : ''}`} aria-label={t('playground.ost.champion')}>
+                <div className="pg-round-head"><span className="pg-round-name">{t('playground.ost.champion')}</span></div>
+                <div className="pg-champ-slot">
+                  {champ ? (
+                    <>
+                      <span className="pg-champ-cover-wrap">
+                        <Cover appid={champGame?.steamAppid || 0} name={champGame?.name || ''} iconUrl={champGame?.iconUrl} coverUrl={champGame?.coverImage} headerImage={champGame?.headerImage} className="pg-champ-cover" />
+                        <Crown size={18} className="pg-champ-crown" aria-hidden="true" />
+                      </span>
+                      <b className="pg-champ-name">{champ.title}</b>
+                      <span className="pg-champ-tag">{champGame?.name || ''}</span>
+                    </>
+                  ) : (
+                    <div className="pg-champ-empty">
+                      <Trophy size={22} aria-hidden="true" />
+                      <span>{t('playground.versus.championEmpty')}</span>
+                    </div>
+                  )}
+                </div>
+              </section>
+            </div>
+          </div>
+        </>
+      ) : showChampion && champ ? (
+        <section className="panel pg-champion pg-ost-champion">
+          <div className="pg-champion-glow" aria-hidden="true" />
+          <div className="pg-champion-art">
+            <Cover appid={champGame?.steamAppid || 0} name={champGame?.name || ''} iconUrl={champGame?.iconUrl} coverUrl={champGame?.coverImage} headerImage={champGame?.headerImage} className="pg-champion-cover" />
+            <span className="pg-champion-crown"><Crown size={20} aria-hidden="true" /></span>
+          </div>
+          <div className="pg-champion-info">
+            <span className="kicker gold">{t('playground.ost.championKicker')}</span>
+            <h3 className="pg-champion-title">{t('playground.ost.championTitle', { name: champ.title })}</h3>
+            <p className="pg-champion-sub">
+              {runnerUp ? `${t('playground.versus.championFinal', { name: runnerUp.title })} ` : ''}
+              {t('playground.ost.championSub', { game: champGame?.name || '', size: String(active.size) })}
+            </p>
+            <div className="pg-champion-actions">
+              <button type="button" className="btn btn-accent btn-sm" onClick={() => openNew({ games: active.games, size: active.size })}>
+                <Shuffle size={13} aria-hidden="true" /> {t('playground.ost.rematch')}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPlayingSide(null); setMobileRound(bracket.rounds.length); setViewMode('bracket'); }}>
+                <LayoutGrid size={13} aria-hidden="true" /> {t('playground.versus.viewBracket')}
+              </button>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openNew()}>
+                <Plus size={13} aria-hidden="true" /> {t('playground.ost.new')}
+              </button>
+            </div>
+          </div>
+        </section>
+      ) : shownMatch ? (
+        <section className="panel pg-duel pg-ost-duel">
+          <div className="pg-duel-top">
+            <div className="pg-duel-meta">
+              <span className="kicker gold">{roundLabel(t, roundMatches.length * 2)}</span>
+              <span className="pg-duel-count">{t('playground.versus.duelOf', { n: String(shownMatch.index + 1), total: String(roundMatches.length) })}</span>
+            </div>
+            <div className="pg-duel-nav">
+              <button
+                type="button" className="icon-btn pg-duel-nav-btn"
+                onClick={() => prevRoundMatch && setSelectedMatch({ round: prevRoundMatch.round, index: prevRoundMatch.index })}
+                disabled={!prevRoundMatch || saving} aria-label={t('playground.versus.prevMatch')} title={t('playground.versus.prevMatch')}
+              ><ChevronLeft size={16} /></button>
+              <button
+                type="button" className="icon-btn pg-duel-nav-btn"
+                onClick={() => nextRoundMatch && setSelectedMatch({ round: nextRoundMatch.round, index: nextRoundMatch.index })}
+                disabled={!nextRoundMatch || saving} aria-label={t('playground.versus.nextMatch')} title={t('playground.versus.nextMatch')}
+              ><ChevronRight size={16} /></button>
+            </div>
+          </div>
+
+          <div className="pg-duel-arena pg-ost-arena">
+            {renderOstSide(shownMatch.left, 'left', shownMatch)}
+            <div className="pg-duel-vs" aria-hidden="true">
+              <span className="pg-duel-vs-line" />
+              <span className="pg-duel-vs-txt">VS</span>
+              <span className="pg-duel-vs-line" />
+            </div>
+            {renderOstSide(shownMatch.right, 'right', shownMatch)}
+          </div>
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
 function SuggestionsPanel({ suggestions, linked, cloudOk, onSuggestion, onRetry }: {
   suggestions: PlaygroundSuggestion[];
   linked: boolean;
@@ -2142,7 +2944,7 @@ export default function PlaygroundPage() {
   const { toast } = useApp();
   const [params, setParams] = useSearchParams();
   const rawReto = params.get('reto');
-  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' || rawReto === 'tierlists' ? rawReto : null;
+  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' || rawReto === 'tierlists' || rawReto === 'ost' ? rawReto : null;
   const [data, setData] = useState<any>(() => peekCache('/api/playground'));
   const [err, setErr] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -2232,13 +3034,28 @@ export default function PlaygroundPage() {
     }));
   }
 
+  function handleOstSaved(saved: OstTournament) {
+    setData((prev: any) => {
+      const rest = (prev?.ost || []).filter((x: OstTournament) => x.id !== saved.id);
+      const next = [saved, ...rest].sort((a: OstTournament, b: OstTournament) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 12);
+      return { ...(prev || {}), ost: next };
+    });
+  }
+
+  function handleOstDeleted(id: string) {
+    setData((prev: any) => ({
+      ...(prev || {}),
+      ost: (prev?.ost || []).filter((x: OstTournament) => x.id !== id),
+    }));
+  }
+
   // Cover collages for reto cards without saved picks, built from the user's repertoire (hooks must stay above early returns).
   const collage = useMemo(() => {
     const withArt = repertoireGames.filter((g) => !!g.coverImage || !!g.steamAppid);
     const shuffled = seededShuffle(withArt.length ? withArt : repertoireGames, 20261227);
     // Keep genuinely illustrated covers first; missing art becomes initials plates at the end.
     const ordered = [...shuffled.filter((g) => !!g.coverImage), ...shuffled.filter((g) => !g.coverImage)];
-    return { goty: ordered.slice(0, 5), fav: ordered.slice(5, 9), versus: ordered.slice(9, 11), tier: ordered.slice(11, 15) };
+    return { goty: ordered.slice(0, 5), fav: ordered.slice(5, 9), versus: ordered.slice(9, 11), tier: ordered.slice(11, 15), ost: ordered.slice(15, 19) };
   }, [repertoireGames]);
 
   if (err && !data) {
@@ -2257,6 +3074,7 @@ export default function PlaygroundPage() {
   const favorites: YearFavorite[] = Array.isArray(data.favorites) ? data.favorites : [];
   const versus: VersusTournament[] = Array.isArray(data.versus) ? data.versus : [];
   const tierlists: TierList[] = Array.isArray(data.tierlists) ? data.tierlists : [];
+  const ostList: OstTournament[] = Array.isArray(data.ost) ? data.ost : [];
   const suggestions: PlaygroundSuggestion[] = Array.isArray(data.suggestions) ? data.suggestions : [];
   const linked = data.linked !== false;
   const cloudOk = data.cloudOk !== false;
@@ -2278,6 +3096,20 @@ export default function PlaygroundPage() {
       games: latestTierList.games.filter((g) => latestTierList.placements[g.key] === tier.id).slice(0, 3),
     }))
     : [];
+  const latestOst = ostList[0] || null;
+  const latestOstBracket = latestOst ? computeOstBracket(latestOst) : null;
+  const ostChampSong = latestOstBracket?.champion || null;
+  const ostFinalMatch = latestOstBracket ? (latestOstBracket.rounds[latestOstBracket.rounds.length - 1]?.[0] || null) : null;
+  const ostRunnerUp = ostFinalMatch && ostChampSong ? (ostFinalMatch.left?.v === ostChampSong.v ? ostFinalMatch.right : ostFinalMatch.left) : null;
+  const ostFirstSong = latestOstBracket?.rounds[0]?.find((m) => !!m.left)?.left || null;
+  const ostFirstGame = latestOst
+    ? (latestOst.games.find((g) => g.key === ostChampSong?.gameKey) || latestOst.games.find((g) => g.key === ostFirstSong?.gameKey) || latestOst.games[0] || null)
+    : null;
+  const ostSecondGame = latestOst
+    ? (latestOst.games.find((g) => g.key === ostRunnerUp?.gameKey && g.key !== ostFirstGame?.key) || latestOst.games.find((g) => !ostFirstGame || g.key !== ostFirstGame.key) || null)
+    : null;
+  const ostLeft = ostFirstGame || collage.ost[0] || null;
+  const ostRight = ostSecondGame || collage.ost[1] || null;
   const currentYear = maxAllowedYear();
 
   return (
@@ -2300,6 +3132,8 @@ export default function PlaygroundPage() {
           tierlists={tierlists} onTierListSaved={handleTierListSaved} onTierListDeleted={handleTierListDeleted}
           onBack={() => selectReto(null)} lang={lang} toast={toast}
         />
+      ) : reto === 'ost' ? (
+        <OstView ost={ostList} onOstSaved={handleOstSaved} onOstDeleted={handleOstDeleted} onBack={() => selectReto(null)} lang={lang} toast={toast} />
       ) : (
         <>
           <div className="lists-grid pg-grid">
@@ -2423,6 +3257,28 @@ export default function PlaygroundPage() {
                 </div>
                 <div className="list-card-body pg-card-body">
                   <h2 className="list-card-title">{t('playground.tierlists.title')}</h2>
+                </div>
+              </button>
+            </article>
+
+            <article className="list-card pg-card pg-card-ost">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('ost')}>
+                <div className="pg-card-art pg-card-art-ost">
+                  {ostLeft && ostRight ? (
+                    <div className="pg-vs-mini pg-ost-mini" aria-hidden="true">
+                      <Cover appid={ostLeft.steamAppid || 0} name={ostLeft.name} iconUrl={ostLeft.iconUrl} coverUrl={ostLeft.coverImage} headerImage={ostLeft.headerImage} className="pg-vs-mini-cover is-left" />
+                      <span className="pg-vs-mini-badge pg-ost-mini-badge"><Disc3 size={19} /></span>
+                      <Cover appid={ostRight.steamAppid || 0} name={ostRight.name} iconUrl={ostRight.iconUrl} coverUrl={ostRight.coverImage} headerImage={ostRight.headerImage} className="pg-vs-mini-cover is-right" />
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-ost">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><Disc3 size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">♪ OST</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <h2 className="list-card-title">{t('playground.ost.title')}</h2>
                 </div>
               </button>
             </article>

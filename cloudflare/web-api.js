@@ -1646,6 +1646,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       goty: Array.isArray(d.goty) ? d.goty : [],
       favorites: Array.isArray(d.favorites) ? d.favorites : [],
       versus: Array.isArray(d.versus) ? d.versus : [],
+      ost: Array.isArray(d.ost) ? d.ost : [],
       suggestions: Array.isArray(d.suggestions) ? d.suggestions : [],
       tierlists: Array.isArray(d.tierlists) ? d.tierlists : [],
     });
@@ -1696,6 +1697,24 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const body = await request.json().catch(() => ({}));
     const r = await cloudJson(env, request, '/social/playground/tierlists/delete', { method: 'POST', body: { id: body?.id } });
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la tier list.');
+    return json(r.data || { ok: true, deleted: true });
+  }
+  if (path === '/api/playground/ost/draw' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 30000, body: { games: body?.games, size: body?.size } });
+    if (!r.ok) return cloudFail(r, 'No se pudieron sortear las canciones.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/ost' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null } });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar la guerra de OSTs.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/ost/delete' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/ost/delete', { method: 'POST', body: { id: body?.id } });
+    if (!r.ok) return cloudFail(r, 'No se pudo eliminar la guerra de OSTs.');
     return json(r.data || { ok: true, deleted: true });
   }
   if (path === '/api/playground/suggestions' && method === 'POST') {
