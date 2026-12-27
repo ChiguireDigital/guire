@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 11;
+const SCHEMA_VERSION = 12;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -679,6 +679,15 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     PRIMARY KEY (user_id, uid)
   );
   CREATE INDEX IF NOT EXISTS idx_playground_versus_user ON playground_versus(user_id, updated_at DESC);
+  CREATE TABLE IF NOT EXISTS playground_tierlists (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    uid TEXT NOT NULL,
+    data TEXT NOT NULL DEFAULT '{}',
+    created_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, uid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_playground_tierlists_user ON playground_tierlists(user_id, updated_at DESC);
   CREATE TABLE IF NOT EXISTS playground_deletes (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     kind TEXT NOT NULL,
@@ -992,6 +1001,7 @@ export function pruneAppCache(): number {
     ['friendverify:%', 86400],
     ['friendcommon:%', 7 * 86400],
     ['pgshots:%', 8 * 86400],
+    ['pgratings:%', 86400],
     ['syncmark:%', 90 * 86400],
     ['pricecur:%', 30 * 86400],
     ['pricefail:%', 7 * 86400],

@@ -2,8 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronLeft, ChevronRight, Crown, Gamepad2, Image as ImageIcon,
-  LayoutGrid, Lightbulb, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Plus, Send, Shuffle, Swords, Trash2, Trophy, Users, X,
+  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crown, Gamepad2,
+  GripVertical, Image as ImageIcon, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil,
+  Plus, RotateCcw, Send, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
@@ -21,15 +22,23 @@ import type { PlaygroundGame } from '../components/PlaygroundPicker';
 /* Types and helpers                                                   */
 /* ------------------------------------------------------------------ */
 
-type RetoKey = 'goty' | 'favoritos' | 'versus';
-type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack' | 'multiplayer';
+type RetoKey = 'goty' | 'favoritos' | 'versus' | 'tierlists';
+type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack';
+type VersusFilter = 'random' | 'hours' | 'rating';
 
 type GotyBallot = { year: number; categories: Partial<Record<GotyCategory, PlaygroundGame | null>>; updatedAt: number };
 type YearFavorite = { year: number; game: PlaygroundGame; updatedAt: number };
 type VersusTournament = {
   id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>;
-  champion: string | null; completed: boolean; createdAt: number; updatedAt: number;
+  champion: string | null; completed: boolean; filter?: VersusFilter; createdAt: number; updatedAt: number;
 };
+type TierListTier = { id: string; name: string; color: string };
+type TierList = {
+  id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[];
+  placements: Record<string, string>; createdAt: number; updatedAt: number;
+};
+type TierDraft = TierList & { isNew?: boolean };
+type TierPhase = 'pick' | 'tiers' | 'board';
 type PlaygroundSuggestion = {
   id: number; message: string; authorName: string; authorAvatar: string | null; createdAt: number; mine: boolean;
 };
@@ -41,9 +50,63 @@ type BracketMatch = {
 type Bracket = { rounds: BracketMatch[][]; champion: PlaygroundGame | null; totalMatches: number; pickedCount: number; currentRound: number };
 type PlaygroundShot = { thumb: string; full: string };
 
-const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack', 'multiplayer'];
-const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, art: Palette, soundtrack: Music2, multiplayer: Users } as const;
+const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack'];
+const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, art: Palette, soundtrack: Music2 } as const;
+const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating'];
+const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star } as const;
 const MIN_YEAR = 1970;
+
+const TIER_MAX = 10;
+const TIER_MIN = 2;
+const TIER_MAX_GAMES = 100;
+const TIER_PALETTE = ['#C42B4C', '#D9822B', '#D9B36C', '#3F927E', '#5F6FA8', '#8D5FA8', '#B25B7C', '#6C7A89'];
+
+function defaultTiers(): TierListTier[] {
+  return [
+    { id: 't1', name: 'S', color: '#C42B4C' },
+    { id: 't2', name: 'A', color: '#D9822B' },
+    { id: 't3', name: 'B', color: '#D9B36C' },
+    { id: 't4', name: 'C', color: '#3F927E' },
+    { id: 't5', name: 'D', color: '#5F6FA8' },
+  ];
+}
+
+function randomTierListId(): string {
+  const bytes = new Uint8Array(16);
+  try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
+  return `pgt_${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+}
+
+/** Readable label ink (#1B0B0F or #FFF7F0) for any tier color. */
+function tierInk(hex: string): string {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ''));
+  if (!m) return '#FFF7F0';
+  const n = parseInt(m[1], 16);
+  const r = ((n >> 16) & 255) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+  const lin = (c: number) => (c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const L = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  return L > 0.42 ? '#1B0B0F' : '#FFF7F0';
+}
+
+/** Font size for the small colored category badges so multi-word tier names wrap by words, not mid-word. */
+function tierCompactFont(name: string, base: number): number {
+  const len = name.trim().length;
+  if (len <= 3) return base;
+  if (len <= 6) return Math.max(10, base - 3.5);
+  if (len <= 10) return Math.max(9, base - 5.5);
+  return Math.max(8, base - 6.5);
+}
+
+function nextTierId(tiers: TierListTier[]): string {
+  let max = 0;
+  for (const t of tiers) {
+    const m = /^t(\d+)$/.exec(t.id);
+    if (m) max = Math.max(max, Number(m[1]));
+  }
+  let n = max + 1;
+  while (tiers.some((t) => t.id === `t${n}`)) n++;
+  return `t${n}`;
+}
 
 /** First match still waiting for a winner (earliest round), or null when the bracket is complete. */
 function firstPlayableMatch(bracket: Bracket): BracketMatch | null {
@@ -560,6 +623,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
   const { t } = useI18n();
   const [repTotal, setRepTotal] = useState<number | null>(null);
   const [size, setSize] = useState<16 | 32>(16);
+  const [filter, setFilter] = useState<VersusFilter>('random');
   const [drawing, setDrawing] = useState<16 | 32 | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -677,20 +741,26 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
     setActiveId(id);
   }
 
-  async function startVersus(pickSize: 16 | 32) {
+  async function startVersus(pickSize: 16 | 32, filterOverride?: VersusFilter) {
     if (drawing != null) return;
+    const activeFilter: VersusFilter = filterOverride || filter;
     setDrawing(pickSize);
     setNotice(null);
     try {
-      const draw = await api<any>(`/api/playground/versus/random?size=${pickSize}`, { fresh: true });
+      const draw = await api<any>(`/api/playground/versus/random?size=${pickSize}&filter=${activeFilter}`, { fresh: true });
       const total = Number(draw?.total);
       if (Number.isFinite(total)) setRepTotal(total);
       const games = (Array.isArray(draw?.games) ? draw.games : []).map((g: any) => toPlaygroundGame(g)).filter(Boolean) as PlaygroundGame[];
       if (games.length !== pickSize) {
-        setNotice(t('playground.versus.notEnough', { n: String(pickSize) }));
+        const key = activeFilter === 'hours'
+          ? 'playground.versus.notEnoughHours'
+          : activeFilter === 'rating'
+            ? 'playground.versus.notEnoughRating'
+            : 'playground.versus.notEnough';
+        setNotice(t(key, { n: String(pickSize) }));
         return;
       }
-      const payload = { id: randomTournamentId(), size: pickSize, games, picks: {}, champion: null };
+      const payload = { id: randomTournamentId(), size: pickSize, games, picks: {}, champion: null, filter: activeFilter };
       const res = await api<any>('/api/playground/versus', { method: 'POST', body: payload });
       const now = Math.floor(Date.now() / 1000);
       const saved: VersusTournament = res?.versus || { ...payload, completed: false, createdAt: now, updatedAt: now };
@@ -718,7 +788,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
     setSaving(true);
     try {
       const res = await api<any>('/api/playground/versus', {
-        method: 'POST', body: { id: active.id, size: active.size, games: active.games, picks, champion },
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, picks, champion, filter: active.filter || 'random' },
       });
       const saved: VersusTournament = res?.versus || optimistic;
       if (res?.versus) onVersusSaved(res.versus);
@@ -952,8 +1022,8 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
               </p>
               <div className="pg-champion-actions">
                 <button
-                  type="button" className="btn btn-accent btn-sm" onClick={() => { void startVersus(active.size); }}
-                  disabled={drawing != null || (repTotal != null && repTotal < active.size)}
+                  type="button" className="btn btn-accent btn-sm" onClick={() => { void startVersus(active.size, active.filter || 'random'); }}
+                  disabled={drawing != null || ((active.filter || 'random') === 'random' && repTotal != null && repTotal < active.size)}
                 >
                   <Shuffle size={13} aria-hidden="true" /> {t('playground.versus.new')}
                 </button>
@@ -1070,25 +1140,52 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
           </div>
           <Shuffle size={26} className="pg-vs-setup-ic" aria-hidden="true" />
         </div>
-        <div className="pg-vs-sizes" role="radiogroup" aria-label={t('playground.versus.setupTitle')}>
-          {([16, 32] as const).map((n) => {
-            const enough = repTotal == null || repTotal >= n;
-            const on = size === n;
-            return (
-              <button
-                key={n} type="button" role="radio" aria-checked={on}
-                className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => { setSize(n); setNotice(null); }} disabled={!enough}
-              >
-                <span className="pg-vs-size-num">{n}</span>
-                <span className="pg-vs-size-info">
-                  <b>{t(n === 16 ? 'playground.versus.option16' : 'playground.versus.option32')}</b>
-                  <small>{t(n === 16 ? 'playground.versus.option16Sub' : 'playground.versus.option32Sub')}</small>
-                  {!enough && <em>{t('playground.versus.notEnough', { n: String(n) })}</em>}
-                </span>
-                <span className="pg-vs-size-radio" aria-hidden="true">{on && <Check size={12} />}</span>
-              </button>
-            );
-          })}
+        <div className="pg-vs-field">
+          <span className="pg-vs-field-label">{t('playground.versus.filterTitle')}</span>
+          <div className="pg-vs-filters" role="radiogroup" aria-label={t('playground.versus.filterTitle')}>
+            {VERSUS_FILTERS.map((f) => {
+              const on = filter === f;
+              const FilterIcon = VERSUS_FILTER_ICONS[f];
+              return (
+                <button
+                  key={f} type="button" role="radio" aria-checked={on}
+                  className={`pg-vs-filter ${on ? 'on' : ''}`}
+                  onClick={() => { setFilter(f); setNotice(null); }}
+                  disabled={drawing != null}
+                >
+                  <span className="pg-vs-filter-ic" aria-hidden="true"><FilterIcon size={15} /></span>
+                  <span className="pg-vs-filter-info">
+                    <b>{t(`playground.versus.filter.${f}`)}</b>
+                    <small>{t(`playground.versus.filter.${f}Sub`)}</small>
+                  </span>
+                  <span className="pg-vs-filter-radio" aria-hidden="true">{on && <Check size={11} />}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+        <div className="pg-vs-field">
+          <span className="pg-vs-field-label">{t('playground.versus.sizeTitle')}</span>
+          <div className="pg-vs-sizes" role="radiogroup" aria-label={t('playground.versus.sizeTitle')}>
+            {([16, 32] as const).map((n) => {
+              const enough = repTotal == null || repTotal >= n;
+              const on = size === n;
+              return (
+                <button
+                  key={n} type="button" role="radio" aria-checked={on}
+                  className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => { setSize(n); setNotice(null); }} disabled={!enough || drawing != null}
+                >
+                  <span className="pg-vs-size-num">{n}</span>
+                  <span className="pg-vs-size-info">
+                    <b>{t(n === 16 ? 'playground.versus.option16' : 'playground.versus.option32')}</b>
+                    <small>{t(n === 16 ? 'playground.versus.option16Sub' : 'playground.versus.option32Sub')}</small>
+                    {!enough && <em>{t('playground.versus.notEnough', { n: String(n) })}</em>}
+                  </span>
+                  <span className="pg-vs-size-radio" aria-hidden="true">{on && <Check size={12} />}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
         {(notice || (repTotal != null && repTotal < 16)) && (
           <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.versus.notEnough', { n: '16' })}</span></div>
@@ -1096,7 +1193,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
         <div className="pg-vs-setup-actions">
           <button
             type="button" className="btn btn-accent pg-vs-draw" onClick={() => { void startVersus(size); }}
-            disabled={drawing != null || (repTotal != null && repTotal < size)}
+            disabled={drawing != null || (filter === 'random' && repTotal != null && repTotal < size)}
           >
             {drawing != null ? <Loader2 size={14} className="spin" /> : <Shuffle size={14} />}
             {drawing != null ? t('playground.versus.drawing') : t('playground.versus.draw')}
@@ -1131,7 +1228,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
                   <span className="pg-vs-history-info">
                     <b>{b.champion ? b.champion.name : t('playground.versus.inProgress')}</b>
                     <span>
-                      {t('playground.versus.gamesCount', { n: String(v.size) })} · {b.champion
+                      {t('playground.versus.gamesCount', { n: String(v.size) })} · {t(`playground.versus.filter.${v.filter || 'random'}`)} · {b.champion
                         ? t('playground.versus.completed')
                         : t('playground.versus.progress', { picked: String(b.pickedCount), total: String(b.totalMatches) })}
                     </span>
@@ -1147,6 +1244,792 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Reto 4: Tier Lists                                                  */
+/* ------------------------------------------------------------------ */
+
+type TierSavedCard = {
+  list: TierList;
+  onOpen: (list: TierList) => void;
+  onDelete: (list: TierList) => void;
+  t: (key: string, vars?: Record<string, string>) => string;
+  tp: (key: string, n: number, vars?: Record<string, string>) => string;
+};
+
+function TierSavedListCard({ list, onOpen, onDelete, t, tp }: TierSavedCard) {
+  const placed = list.tiers.map((tier) => ({
+    tier,
+    games: list.games.filter((g) => list.placements[g.key] === tier.id),
+  }));
+  const preview = placed.slice(0, 3);
+  return (
+    <article className="pg-tier-card">
+      <button
+        type="button" className="pg-tier-card-open" onClick={() => onOpen(list)}
+        aria-label={t('playground.tierlists.openAria', { name: list.name })}
+      >
+        <div className="pg-tier-card-preview" aria-hidden="true">
+          {preview.map(({ tier, games }) => (
+            <div className="pg-tier-mini-row" key={tier.id}>
+              <span className="pg-tier-mini-label" style={{ background: tier.color, color: tierInk(tier.color), fontSize: `${tierCompactFont(tier.name, 13)}px` }}>{tier.name}</span>
+              <span className="pg-tier-mini-games">
+                {games.length > 0 ? games.slice(0, 4).map((g) => (
+                  <Cover key={g.key} appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-mini-cover" />
+                )) : <span className="pg-tier-mini-empty" />}
+                {games.length > 4 && <span className="pg-tier-mini-more">+{games.length - 4}</span>}
+              </span>
+            </div>
+          ))}
+        </div>
+        <div className="pg-tier-card-body">
+          <h3 className="pg-tier-card-title">{list.name}</h3>
+          <span className="pg-tier-card-meta">
+            {tp('playground.tierlists.gamesCount', list.games.length, { n: fmtInt(list.games.length) })} · {tp('playground.tierlists.tiersCount', list.tiers.length, { n: fmtInt(list.tiers.length) })}
+          </span>
+          <small className="pg-tier-card-when">{t('playground.tierlists.updated', { ago: timeAgo(list.updatedAt, t) })}</small>
+        </div>
+      </button>
+      <button
+        type="button" className="icon-btn pg-tier-card-del" onClick={() => onDelete(list)}
+        aria-label={t('playground.tierlists.deleteAria', { name: list.name })} title={t('playground.tierlists.delete')}
+      ><Trash2 size={13} /></button>
+    </article>
+  );
+}
+
+function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, lang, toast }: {
+  tierlists: TierList[];
+  onTierListSaved: (tierlist: TierList) => void;
+  onTierListDeleted: (id: string) => void;
+  onBack: () => void;
+  lang: string;
+  toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
+}) {
+  const { t, tp } = useI18n();
+  const [draft, setDraft] = useState<TierDraft | null>(null);
+  const [phase, setPhase] = useState<TierPhase>('pick');
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [dragKey, setDragKey] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<TierList | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [resetOpen, setResetOpen] = useState(false);
+  const draftRef = useRef<TierDraft | null>(null);
+  const savedNameRef = useRef('');
+  const pendingRef = useRef<TierDraft | null>(null);
+  const savingRef = useRef(false);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+
+  function setDraftBoth(next: TierDraft | null) {
+    draftRef.current = next;
+    if (aliveRef.current) setDraft(next);
+  }
+
+  /* Serialized autosave queue: one request in flight, rapid changes collapse into the latest snapshot. */
+  async function flushSaves() {
+    if (savingRef.current) return;
+    const item = pendingRef.current;
+    if (!item) return;
+    pendingRef.current = null;
+    savingRef.current = true;
+    if (aliveRef.current) setSaving(true);
+    try {
+      const res = await api<any>('/api/playground/tierlists', {
+        method: 'POST',
+        body: { id: item.id, name: item.name, tiers: item.tiers, games: item.games, placements: item.placements },
+      });
+      const saved: TierList | null = res?.tierlist || null;
+      if (saved) {
+        onTierListSaved(saved);
+        const cur = draftRef.current;
+        if (aliveRef.current) setSavedState(res?.synced === false ? 'local' : 'saved');
+        if (cur && cur.id === saved.id) {
+          savedNameRef.current = saved.name;
+          if (!pendingRef.current) {
+            setDraftBoth({ ...cur, createdAt: saved.createdAt, updatedAt: saved.updatedAt });
+          }
+        }
+      }
+    } catch (e: any) {
+      if (aliveRef.current) {
+        setSavedState(null);
+        toast(errorText(e, t, 'playground.tierlists.errorSave'), 'err');
+      }
+    } finally {
+      savingRef.current = false;
+      if (aliveRef.current) setSaving(false);
+      if (pendingRef.current) void flushSaves();
+    }
+  }
+
+  function queueSave(next: TierDraft) {
+    setDraftBoth(next);
+    pendingRef.current = next;
+    void flushSaves();
+  }
+
+  function cleanTiers(tiers: TierListTier[]): TierListTier[] {
+    return tiers.map((tier, i) => ({
+      ...tier,
+      name: tier.name.replace(/\s+/g, ' ').trim().slice(0, 24) || `Tier ${i + 1}`,
+    }));
+  }
+
+  function startNew() {
+    const fresh: TierDraft = {
+      id: randomTierListId(), name: t('playground.tierlists.defaultName'), tiers: defaultTiers(), games: [],
+      placements: {}, createdAt: 0, updatedAt: 0, isNew: true,
+    };
+    pendingRef.current = null;
+    savedNameRef.current = '';
+    setDraftBoth(fresh);
+    setPhase('pick');
+    setSelectedKey(null);
+    setPickerOpen(false);
+    setSavedState(null);
+  }
+
+  function openExisting(list: TierList) {
+    pendingRef.current = null;
+    savedNameRef.current = list.name;
+    setDraftBoth({ ...list, tiers: list.tiers.map((x) => ({ ...x })), games: [...list.games], placements: { ...list.placements }, isNew: false });
+    setPhase('board');
+    setSelectedKey(null);
+    setPickerOpen(false);
+    setSavedState(null);
+  }
+
+  function closeDraft() {
+    commitName();
+    setDraftBoth(null);
+    setSelectedKey(null);
+    setPickerOpen(false);
+    setDragKey(null);
+    setDragOver(null);
+    setPhase('pick');
+  }
+
+  function togglePickGame(g: PlaygroundGame) {
+    const cur = draftRef.current;
+    if (!cur) return;
+    if (cur.games.some((x) => x.key === g.key)) {
+      const placements = { ...cur.placements };
+      delete placements[g.key];
+      setDraftBoth({ ...cur, games: cur.games.filter((x) => x.key !== g.key), placements });
+      return;
+    }
+    if (cur.games.length >= TIER_MAX_GAMES) {
+      toast(t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) }), 'err');
+      return;
+    }
+    setDraftBoth({ ...cur, games: [...cur.games, g] });
+  }
+
+  function removePickGame(key: string) {
+    const cur = draftRef.current;
+    if (!cur) return;
+    const placements = { ...cur.placements };
+    delete placements[key];
+    setDraftBoth({ ...cur, games: cur.games.filter((x) => x.key !== key), placements });
+  }
+
+  function updateTier(id: string, patch: Partial<TierListTier>) {
+    const cur = draftRef.current;
+    if (!cur) return;
+    setDraftBoth({ ...cur, tiers: cur.tiers.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  }
+
+  function addTier() {
+    const cur = draftRef.current;
+    if (!cur || cur.tiers.length >= TIER_MAX) return;
+    const next: TierListTier = {
+      id: nextTierId(cur.tiers), name: t('playground.tierlists.newTierName', { n: String(cur.tiers.length + 1) }),
+      color: TIER_PALETTE[cur.tiers.length % TIER_PALETTE.length],
+    };
+    setDraftBoth({ ...cur, tiers: [...cur.tiers, next] });
+  }
+
+  function moveTier(index: number, delta: -1 | 1) {
+    const cur = draftRef.current;
+    if (!cur) return;
+    const target = index + delta;
+    if (target < 0 || target >= cur.tiers.length) return;
+    const tiers = [...cur.tiers];
+    [tiers[index], tiers[target]] = [tiers[target], tiers[index]];
+    setDraftBoth({ ...cur, tiers });
+  }
+
+  function removeTier(id: string) {
+    const cur = draftRef.current;
+    if (!cur || cur.tiers.length <= TIER_MIN) return;
+    const tiers = cur.tiers.filter((x) => x.id !== id);
+    const placements: Record<string, string> = {};
+    for (const [k, v] of Object.entries(cur.placements)) if (v !== id) placements[k] = v;
+    setDraftBoth({ ...cur, tiers, placements });
+  }
+
+  async function createTierList() {
+    const cur = draftRef.current;
+    if (!cur || savingRef.current) return;
+    const now = Math.floor(Date.now() / 1000);
+    const clean: TierDraft = {
+      ...cur, name: cur.name.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List', tiers: cleanTiers(cur.tiers), isNew: false,
+    };
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      const res = await api<any>('/api/playground/tierlists', {
+        method: 'POST',
+        body: { id: clean.id, name: clean.name, tiers: clean.tiers, games: clean.games, placements: clean.placements },
+      });
+      const saved: TierList | null = res?.tierlist || null;
+      const next: TierDraft = saved
+        ? { ...clean, ...saved, isNew: false }
+        : { ...clean, createdAt: now, updatedAt: now };
+      setDraftBoth(next);
+      savedNameRef.current = next.name;
+      onTierListSaved(saved || { id: next.id, name: next.name, tiers: next.tiers, games: next.games, placements: next.placements, createdAt: next.createdAt, updatedAt: next.updatedAt });
+      setSavedState(res?.synced === false ? 'local' : 'saved');
+      setPhase('board');
+      setSelectedKey(null);
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.tierlists.errorSave'), 'err');
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+      if (pendingRef.current) void flushSaves();
+    }
+  }
+
+  function leaveTiersToBoard() {
+    const cur = draftRef.current;
+    if (!cur) return;
+    if (cur.isNew || !cur.createdAt) { setPhase('pick'); return; }
+    const next = { ...cur, tiers: cleanTiers(cur.tiers) };
+    setPhase('board');
+    setSelectedKey(null);
+    queueSave(next);
+  }
+
+  function handleTiersDone() {
+    const cur = draftRef.current;
+    if (!cur) return;
+    if (cur.isNew) { void createTierList(); return; }
+    leaveTiersToBoard();
+  }
+
+  function commitName() {
+    const cur = draftRef.current;
+    if (!cur || cur.isNew) return;
+    const name = cur.name.replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List';
+    const next = cur.name === name ? cur : { ...cur, name };
+    if (cur.name !== name) setDraftBoth(next);
+    if (name !== savedNameRef.current) queueSave(next);
+  }
+
+  function placeGame(gameKey: string | null | undefined, tierId: string | null) {
+    const cur = draftRef.current;
+    if (!cur || !gameKey) return;
+    if (!cur.games.some((g) => g.key === gameKey)) return;
+    if (tierId && !cur.tiers.some((x) => x.id === tierId)) return;
+    const prev = cur.placements[gameKey] || null;
+    setSelectedKey(null);
+    if (prev === (tierId || null)) return;
+    const placements = { ...cur.placements };
+    if (tierId) placements[gameKey] = tierId; else delete placements[gameKey];
+    queueSave({ ...cur, placements });
+  }
+
+  function clearResetPlacements() {
+    const cur = draftRef.current;
+    if (!cur) return;
+    setResetOpen(false);
+    setSelectedKey(null);
+    queueSave({ ...cur, placements: {} });
+  }
+
+  async function confirmDelete() {
+    const target = deleteTarget;
+    if (!target || deleting) return;
+    setDeleting(true);
+    try {
+      await api('/api/playground/tierlists/delete', { method: 'POST', body: { id: target.id } });
+      onTierListDeleted(target.id);
+      setDeleteTarget(null);
+      toast(t('playground.tierlists.deletedToast'), 'ok', { id: 'pg-tier-delete' });
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.tierlists.errorDelete'), 'err');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  /* ---------- List mode (no draft open) ---------- */
+
+  if (!draft) {
+    return (
+      <div className="pg-sub">
+        <div className="pg-sub-head">
+          <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={onBack}>
+            <ArrowLeft size={12} /> {t('playground.back')}
+          </button>
+          <div className="pg-sub-heading">
+            <h2 className="pg-sub-title">{t('playground.tierlists.title')}</h2>
+          </div>
+        </div>
+
+        <section className="panel pg-tier-hero">
+          <div className="pg-tier-hero-copy">
+            <span className="kicker gold"><ListOrdered size={11} aria-hidden="true" /> {t('playground.tierlists.kicker')}</span>
+            <h3 className="panel-title">{t('playground.tierlists.heroTitle')}</h3>
+            <p className="panel-sub">{t('playground.tierlists.heroLead')}</p>
+          </div>
+          <button type="button" className="btn btn-accent pg-tier-new" onClick={startNew}>
+            <Plus size={14} aria-hidden="true" /> {t('playground.tierlists.new')}
+          </button>
+        </section>
+
+        {tierlists.length === 0 ? (
+          <div className="panel pg-empty-panel">
+            <Empty icon={<ListOrdered size={20} />} title={t('playground.tierlists.emptyTitle')} text={t('playground.tierlists.emptyText')} />
+          </div>
+        ) : (
+          <>
+            <div className="pg-tier-saved-head">
+              <span className="kicker">{t('playground.tierlists.savedKicker')}</span>
+              <span className="tag">{tp('playground.tierlists.count', tierlists.length, { n: fmtInt(tierlists.length) })}</span>
+            </div>
+            <div className="pg-tier-cards">
+              {tierlists.map((list) => (
+                <TierSavedListCard key={list.id} list={list} onOpen={openExisting} onDelete={setDeleteTarget} t={t} tp={tp} />
+              ))}
+            </div>
+          </>
+        )}
+
+        {deleteTarget && (
+          <ConfirmDialog
+            title={t('playground.tierlists.delete')}
+            message={t('playground.tierlists.confirmDelete', { name: deleteTarget.name })}
+            confirmLabel={t('playground.tierlists.delete')}
+            danger
+            busy={deleting}
+            onConfirm={() => { void confirmDelete(); }}
+            onCancel={() => setDeleteTarget(null)}
+          />
+        )}
+      </div>
+    );
+  }
+
+  /* ---------- Draft mode: step 1 pick, step 2 tiers, step 3 board ---------- */
+
+  const steps: { key: TierPhase; label: string }[] = [
+    { key: 'pick', label: t('playground.tierlists.step.pick') },
+    { key: 'tiers', label: t('playground.tierlists.step.tiers') },
+    { key: 'board', label: t('playground.tierlists.step.board') },
+  ];
+  const stepIndex = phase === 'pick' ? 0 : phase === 'tiers' ? 1 : 2;
+  const tiersValid = draft.tiers.length >= TIER_MIN && draft.tiers.length <= TIER_MAX && draft.tiers.every((x) => x.name.trim().length > 0);
+  const selectedGame = selectedKey ? draft.games.find((g) => g.key === selectedKey) || null : null;
+  const unplaced = draft.games.filter((g) => !draft.placements[g.key]);
+  const placedCount = draft.games.length - unplaced.length;
+  const statusNode = saving
+    ? <span className="pg-save-state is-saving"><Loader2 size={12} className="spin" /> {t('playground.goty.saving')}</span>
+    : savedState === 'local'
+      ? <span className="pg-save-state">{t('playground.syncOffline')}</span>
+      : savedState === 'saved'
+        ? <span className="pg-save-state"><Check size={12} /> {t('playground.goty.saved')}</span>
+        : null;
+
+  function handleHeaderBack() {
+    if (phase === 'pick') { closeDraft(); return; }
+    if (phase === 'tiers') {
+      if (draft!.isNew) setPhase('pick'); else leaveTiersToBoard();
+      return;
+    }
+    closeDraft();
+  }
+
+  function renderTierGame(g: PlaygroundGame) {
+    const selected = selectedKey === g.key;
+    return (
+      <button
+        type="button" key={g.key}
+        draggable
+        onDragStart={(e) => {
+          e.stopPropagation();
+          try { e.dataTransfer.setData('text/plain', g.key); e.dataTransfer.effectAllowed = 'move'; } catch { /* noop */ }
+          setDragKey(g.key);
+        }}
+        onDragEnd={() => { setDragKey(null); setDragOver(null); }}
+        onClick={(e) => { e.stopPropagation(); setSelectedKey((prev) => (prev === g.key ? null : g.key)); }}
+        className={`pg-tier-game ${selected ? 'is-selected' : ''} ${dragKey === g.key ? 'is-dragging' : ''}`}
+        aria-pressed={selected}
+        aria-label={t('playground.tierlists.gameTileAria', { name: g.name })}
+        title={g.name}
+      >
+        <span className="pg-tier-game-art">
+          <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-game-cover" />
+          {selected && <span className="pg-tier-game-check" aria-hidden="true"><Check size={11} /></span>}
+        </span>
+        <span className="pg-tier-game-name">{g.name}</span>
+      </button>
+    );
+  }
+
+  return (
+    <div className="pg-sub">
+      <div className="pg-sub-head">
+        <button type="button" className="btn btn-ghost btn-sm pg-back" onClick={handleHeaderBack} disabled={phase === 'tiers' && saving}>
+          <ArrowLeft size={12} /> {phase === 'pick'
+            ? t('playground.tierlists.backToList')
+            : phase === 'tiers'
+              ? (draft.isNew ? t('playground.tierlists.backToPick') : t('playground.tierlists.backToBoard'))
+              : t('playground.tierlists.backToList')}
+        </button>
+        {phase === 'board' ? (
+          <div className="pg-sub-heading pg-tier-board-heading">
+            <span className="kicker gold">{t('playground.tierlists.kicker')}</span>
+            <input
+              className="pg-tier-title-input"
+              value={draft.name}
+              maxLength={60}
+              onChange={(e) => { const cur = draftRef.current; if (cur) setDraftBoth({ ...cur, name: e.target.value }); }}
+              onBlur={commitName}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') { e.preventDefault(); e.currentTarget.blur(); }
+                if (e.key === 'Escape') {
+                  const cur = draftRef.current;
+                  if (cur) setDraftBoth({ ...cur, name: savedNameRef.current || 'Tier List' });
+                  e.currentTarget.blur();
+                }
+              }}
+              aria-label={t('playground.tierlists.nameAria')}
+              placeholder={t('playground.tierlists.defaultName')}
+              spellCheck={false}
+            />
+          </div>
+        ) : (
+          <div className="pg-sub-heading">
+            <h2 className="pg-sub-title">{phase === 'pick' ? t('playground.tierlists.stepPickTitle') : t('playground.tierlists.stepTiersTitle')}</h2>
+          </div>
+        )}
+        {phase === 'board' && (
+          <div className="pg-versus-head-actions">
+            <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
+            <button
+              type="button" className="btn btn-ghost btn-sm pg-tier-edit-toggle"
+              onClick={() => { commitName(); setSelectedKey(null); setPhase('tiers'); }}
+            >
+              <Pencil size={13} aria-hidden="true" /> {t('playground.tierlists.editTiers')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      <ol className="pg-tier-steps" aria-label={t('playground.tierlists.stepsAria')}>
+        {steps.map((s, i) => (
+          <li
+            key={s.key}
+            className={`pg-tier-step ${i === stepIndex ? 'is-current' : ''} ${i < stepIndex ? 'is-done' : ''}`}
+            aria-current={i === stepIndex ? 'step' : undefined}
+          >
+            <span className="pg-tier-step-num" aria-hidden="true">{i < stepIndex ? <Check size={12} /> : i + 1}</span>
+            <span className="pg-tier-step-label">{s.label}</span>
+          </li>
+        ))}
+      </ol>
+
+      {phase === 'pick' && (
+        <section className="panel pg-tier-pick">
+          <div className="pg-tier-pick-head">
+            <div>
+              <h3 className="panel-title">{t('playground.tierlists.pickTitle')}</h3>
+              <p className="panel-sub">{t('playground.tierlists.pickLead')}</p>
+            </div>
+            <div className="pg-tier-pick-actions">
+              <span className="tag gold">{tp('playground.tierlists.gamesSelected', draft.games.length, { n: fmtInt(draft.games.length) })}</span>
+              <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}>
+                <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+              </button>
+            </div>
+          </div>
+          {draft.games.length === 0 ? (
+            <div className="pg-tier-pick-empty">
+              <Empty
+                icon={<ListOrdered size={20} />}
+                title={t('playground.tierlists.pickEmptyTitle')}
+                text={t('playground.tierlists.pickEmptyText')}
+                action={(
+                  <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}>
+                    <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+                  </button>
+                )}
+              />
+            </div>
+          ) : (
+            <div className="pg-tier-pick-grid">
+              {draft.games.map((g) => (
+                <article className="pg-tier-picked" key={g.key}>
+                  <div className="pg-tier-picked-art">
+                    <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-picked-cover" />
+                    <button
+                      type="button" className="pg-tier-picked-remove" onClick={() => removePickGame(g.key)}
+                      aria-label={t('playground.tierlists.removeGameAria', { name: g.name })} title={t('playground.goty.remove')}
+                    ><X size={12} /></button>
+                  </div>
+                  <b title={g.name}>{g.name}</b>
+                </article>
+              ))}
+            </div>
+          )}
+          <div className="pg-tier-foot">
+            <span className="pg-tier-foot-note">
+              {draft.games.length === 0
+                ? t('playground.tierlists.pickHintEmpty')
+                : draft.games.length < 2
+                  ? t('playground.tierlists.pickHintMin')
+                  : draft.games.length > TIER_MAX_GAMES
+                    ? t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) })
+                    : t('playground.tierlists.pickHintReady', { n: fmtInt(draft.games.length) })}
+            </span>
+            <button type="button" className="btn btn-accent" onClick={() => setPhase('tiers')} disabled={draft.games.length < 2 || draft.games.length > TIER_MAX_GAMES}>
+              {t('playground.tierlists.ready')} <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+        </section>
+      )}
+
+      {phase === 'tiers' && (
+        <section className="panel pg-tier-editor">
+          <div className="pg-tier-editor-head">
+            <div>
+              <h3 className="panel-title">{t('playground.tierlists.tiersTitle')}</h3>
+              <p className="panel-sub">{t('playground.tierlists.tiersLead')}</p>
+            </div>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={addTier} disabled={draft.tiers.length >= TIER_MAX || saving}>
+              <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addTier')}
+            </button>
+          </div>
+          <div className="pg-tier-edit-list">
+            {draft.tiers.map((tier, i) => {
+              const displayName = tier.name.trim() || t('playground.tierlists.newTierName', { n: String(i + 1) });
+              return (
+                <div className="pg-tier-edit-row" key={tier.id}>
+                  <span className="pg-tier-edit-grip" aria-hidden="true"><GripVertical size={15} /></span>
+                  <span className="pg-tier-edit-badge" style={{ background: tier.color, color: tierInk(tier.color), fontSize: `${tierCompactFont(displayName, 16)}px` }}>{tier.name.trim() || String(i + 1)}</span>
+                  <input
+                    className="pg-tier-edit-name" value={tier.name} maxLength={24}
+                    placeholder={t('playground.tierlists.tierNamePlaceholder', { n: String(i + 1) })}
+                    aria-label={t('playground.tierlists.tierNameAria', { n: String(i + 1) })}
+                    onChange={(e) => updateTier(tier.id, { name: e.target.value })}
+                  />
+                  <label className="pg-tier-edit-color" style={{ background: tier.color }} title={t('playground.tierlists.tierColor')}>
+                    <input
+                      type="color" value={/^#[0-9a-f]{6}$/i.test(tier.color) ? tier.color : '#6E1428'}
+                      onChange={(e) => updateTier(tier.id, { color: e.target.value.toUpperCase() })}
+                      aria-label={t('playground.tierlists.tierColorAria', { name: displayName })}
+                    />
+                  </label>
+                  <div className="pg-tier-edit-btns">
+                    <button
+                      type="button" className="icon-btn pg-tier-icon-btn" onClick={() => moveTier(i, -1)}
+                      disabled={i === 0 || saving} aria-label={t('playground.tierlists.moveUp', { name: displayName })} title={t('playground.tierlists.moveUp', { name: displayName })}
+                    ><ChevronUp size={15} /></button>
+                    <button
+                      type="button" className="icon-btn pg-tier-icon-btn" onClick={() => moveTier(i, 1)}
+                      disabled={i === draft.tiers.length - 1 || saving} aria-label={t('playground.tierlists.moveDown', { name: displayName })} title={t('playground.tierlists.moveDown', { name: displayName })}
+                    ><ChevronDown size={15} /></button>
+                    <button
+                      type="button" className="icon-btn pg-tier-icon-btn is-danger" onClick={() => removeTier(tier.id)}
+                      disabled={draft.tiers.length <= TIER_MIN || saving} aria-label={t('playground.tierlists.removeTierAria', { name: displayName })} title={t('playground.tierlists.removeTierAria', { name: displayName })}
+                    ><Trash2 size={14} /></button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          <div className="pg-tier-foot">
+            <span className="pg-tier-foot-note">
+              {draft.tiers.length <= TIER_MIN
+                ? t('playground.tierlists.tiersMinNote', { min: String(TIER_MIN) })
+                : draft.tiers.length >= TIER_MAX
+                  ? t('playground.tierlists.tiersMaxNote', { max: String(TIER_MAX) })
+                  : t('playground.tierlists.tiersHint', { n: String(draft.tiers.length) })}
+              {!draft.tiers.every((x) => x.name.trim().length > 0) && <> {t('playground.tierlists.tiersNamesRequired')}</>}
+            </span>
+            <div className="pg-tier-foot-actions">
+              <button
+                type="button" className="btn btn-ghost"
+                onClick={() => { if (draft.isNew) setPhase('pick'); else leaveTiersToBoard(); }}
+                disabled={saving}
+              >{draft.isNew ? t('playground.tierlists.backToPick') : t('playground.tierlists.backToBoard')}</button>
+              <button type="button" className="btn btn-accent" onClick={handleTiersDone} disabled={!tiersValid || saving}>
+                {saving ? <Loader2 size={14} className="spin" aria-hidden="true" /> : draft.isNew ? <ListOrdered size={14} aria-hidden="true" /> : <Check size={14} aria-hidden="true" />}
+                {saving ? t('playground.tierlists.saving') : draft.isNew ? t('playground.tierlists.generate') : t('playground.tierlists.tiersDone')}
+              </button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {phase === 'board' && (
+        <>
+          <div className={`pg-tier-selbar ${selectedGame ? 'is-on' : ''}`} role="status" aria-live="polite">
+            {selectedGame ? (
+              <>
+                <span className="pg-tier-selbar-txt">
+                  <span className="pg-tier-selbar-ic" aria-hidden="true"><Check size={13} /></span>
+                  {t('playground.tierlists.selectedHint', { name: selectedGame.name })}
+                </span>
+                <div className="pg-tier-selbar-actions">
+                  <button
+                    type="button" className="btn btn-ghost btn-sm" onClick={() => placeGame(selectedGame.key, null)}
+                    disabled={!draft.placements[selectedGame.key]}
+                  ><RotateCcw size={12} aria-hidden="true" /> {t('playground.tierlists.moveToPool')}</button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSelectedKey(null)}>
+                    <X size={12} aria-hidden="true" /> {t('playground.tierlists.cancel')}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <span className="pg-tier-selbar-hint"><GripVertical size={13} aria-hidden="true" /> {t('playground.tierlists.boardHint')}</span>
+            )}
+          </div>
+
+          <div className="pg-tier-board" role="list" aria-label={t('playground.tierlists.boardAria')}>
+            {draft.tiers.map((tier) => {
+              const games = draft.games.filter((g) => draft.placements[g.key] === tier.id);
+              return (
+                <div
+                  key={tier.id} role="listitem"
+                  className={`pg-tier-row ${dragOver === tier.id ? 'is-over' : ''} ${selectedGame ? 'is-target' : ''}`}
+                  onDragOver={(e) => {
+                    if (!dragKey) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    if (dragOver !== tier.id) setDragOver(tier.id);
+                  }}
+                  onDragLeave={(e) => {
+                    if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+                    if (dragOver === tier.id) setDragOver(null);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const key = e.dataTransfer.getData('text/plain') || dragKey;
+                    setDragOver(null);
+                    setDragKey(null);
+                    placeGame(key, tier.id);
+                  }}
+                  onClick={() => { if (selectedGame) placeGame(selectedGame.key, tier.id); }}
+                >
+                  <div className="pg-tier-label" style={{ background: tier.color, color: tierInk(tier.color) }}>
+                    <span className="pg-tier-label-name">{tier.name}</span>
+                    <span className="pg-tier-label-count">{games.length}</span>
+                  </div>
+                  <div className="pg-tier-drop">
+                    {games.length === 0 ? (
+                      <span className="pg-tier-drop-hint">{selectedGame ? t('playground.tierlists.placeHere') : t('playground.tierlists.dropHere')}</span>
+                    ) : games.map((g) => renderTierGame(g))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <section
+            className={`panel pg-tier-pool ${dragOver === 'pool' ? 'is-over' : ''} ${selectedGame ? 'is-target' : ''}`}
+            onDragOver={(e) => {
+              if (!dragKey) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = 'move';
+              if (dragOver !== 'pool') setDragOver('pool');
+            }}
+            onDragLeave={(e) => {
+              if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+              if (dragOver === 'pool') setDragOver(null);
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              const key = e.dataTransfer.getData('text/plain') || dragKey;
+              setDragOver(null);
+              setDragKey(null);
+              placeGame(key, null);
+            }}
+            onClick={() => { if (selectedGame) placeGame(selectedGame.key, null); }}
+          >
+            <div className="pg-tier-pool-head">
+              <div>
+                <span className="kicker gold">{t('playground.tierlists.poolKicker')}</span>
+                <h3 className="panel-title">{t('playground.tierlists.poolTitle')}</h3>
+              </div>
+              <div className="pg-tier-pool-side">
+                <span className="tag">{t('playground.tierlists.poolCount', { n: String(unplaced.length), total: String(draft.games.length) })}</span>
+                {placedCount > 0 && (
+                  <button
+                    type="button" className="btn btn-ghost btn-sm"
+                    onClick={(e) => { e.stopPropagation(); setResetOpen(true); }}
+                    disabled={saving}
+                  ><RotateCcw size={12} aria-hidden="true" /> {t('playground.tierlists.resetPlaces')}</button>
+                )}
+              </div>
+            </div>
+            {unplaced.length === 0 ? (
+              <div className="pg-tier-pool-empty">
+                {selectedGame ? (
+                  <span>{t('playground.tierlists.poolSelectedHint')}</span>
+                ) : (
+                  <><span className="pg-tier-pool-done" aria-hidden="true"><Check size={15} /></span><span>{t('playground.tierlists.poolAllPlaced')}</span></>
+                )}
+              </div>
+            ) : (
+              <div className="pg-tier-pool-grid">
+                {unplaced.map((g) => renderTierGame(g))}
+              </div>
+            )}
+          </section>
+
+          {resetOpen && (
+            <ConfirmDialog
+              title={t('playground.tierlists.resetPlaces')}
+              message={t('playground.tierlists.confirmReset')}
+              confirmLabel={t('playground.tierlists.resetPlaces')}
+              danger
+              busy={saving}
+              onConfirm={clearResetPlacements}
+              onCancel={() => setResetOpen(false)}
+            />
+          )}
+        </>
+      )}
+
+      {pickerOpen && phase === 'pick' && (
+        <PlaygroundPicker
+          title={t('playground.tierlists.pickerTitle')}
+          lang={lang}
+          selectedKey={null}
+          multi={{
+            selectedKeys: draft.games.map((g) => g.key),
+            onToggle: togglePickGame,
+            onDone: () => setPickerOpen(false),
+            max: TIER_MAX_GAMES,
+          }}
+          onClose={() => setPickerOpen(false)}
+        />
+      )}
     </div>
   );
 }
@@ -1259,7 +2142,7 @@ export default function PlaygroundPage() {
   const { toast } = useApp();
   const [params, setParams] = useSearchParams();
   const rawReto = params.get('reto');
-  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' ? rawReto : null;
+  const reto: RetoKey | null = rawReto === 'goty' || rawReto === 'favoritos' || rawReto === 'versus' || rawReto === 'tierlists' ? rawReto : null;
   const [data, setData] = useState<any>(() => peekCache('/api/playground'));
   const [err, setErr] = useState<string | null>(null);
   const [reloadTick, setReloadTick] = useState(0);
@@ -1334,13 +2217,28 @@ export default function PlaygroundPage() {
     });
   }
 
+  function handleTierListSaved(saved: TierList) {
+    setData((prev: any) => {
+      const rest = (prev?.tierlists || []).filter((x: TierList) => x.id !== saved.id);
+      const next = [saved, ...rest].sort((a: TierList, b: TierList) => Number(b.updatedAt || 0) - Number(a.updatedAt || 0)).slice(0, 40);
+      return { ...(prev || {}), tierlists: next };
+    });
+  }
+
+  function handleTierListDeleted(id: string) {
+    setData((prev: any) => ({
+      ...(prev || {}),
+      tierlists: (prev?.tierlists || []).filter((x: TierList) => x.id !== id),
+    }));
+  }
+
   // Cover collages for reto cards without saved picks, built from the user's repertoire (hooks must stay above early returns).
   const collage = useMemo(() => {
     const withArt = repertoireGames.filter((g) => !!g.coverImage || !!g.steamAppid);
     const shuffled = seededShuffle(withArt.length ? withArt : repertoireGames, 20261227);
     // Keep genuinely illustrated covers first; missing art becomes initials plates at the end.
     const ordered = [...shuffled.filter((g) => !!g.coverImage), ...shuffled.filter((g) => !g.coverImage)];
-    return { goty: ordered.slice(0, 5), fav: ordered.slice(5, 9), versus: ordered.slice(9, 11) };
+    return { goty: ordered.slice(0, 5), fav: ordered.slice(5, 9), versus: ordered.slice(9, 11), tier: ordered.slice(11, 15) };
   }, [repertoireGames]);
 
   if (err && !data) {
@@ -1358,6 +2256,7 @@ export default function PlaygroundPage() {
   const ballots: GotyBallot[] = Array.isArray(data.goty) ? data.goty : [];
   const favorites: YearFavorite[] = Array.isArray(data.favorites) ? data.favorites : [];
   const versus: VersusTournament[] = Array.isArray(data.versus) ? data.versus : [];
+  const tierlists: TierList[] = Array.isArray(data.tierlists) ? data.tierlists : [];
   const suggestions: PlaygroundSuggestion[] = Array.isArray(data.suggestions) ? data.suggestions : [];
   const linked = data.linked !== false;
   const cloudOk = data.cloudOk !== false;
@@ -1372,6 +2271,13 @@ export default function PlaygroundPage() {
   const versusChampionGame = latestVersus ? latestVersus.games.find((g) => g.key === latestVersus.champion) || null : null;
   const versusLeft = (latestVersus ? (versusChampionGame || latestVersus.games[0] || null) : null) || collage.versus[0] || null;
   const versusRight = (latestVersus ? (latestVersus.games.find((g) => g.key !== versusLeft?.key) || null) : null) || collage.versus[1] || null;
+  const latestTierList = tierlists[0] || null;
+  const tierPreview = latestTierList
+    ? latestTierList.tiers.slice(0, 3).map((tier) => ({
+      tier,
+      games: latestTierList.games.filter((g) => latestTierList.placements[g.key] === tier.id).slice(0, 3),
+    }))
+    : [];
   const currentYear = maxAllowedYear();
 
   return (
@@ -1389,6 +2295,11 @@ export default function PlaygroundPage() {
         <FavoritesView favorites={favorites} onFavoriteChange={handleFavoriteChange} onBack={() => selectReto(null)} lang={lang} />
       ) : reto === 'versus' ? (
         <VersusView versus={versus} onVersusSaved={handleVersusSaved} onBack={() => selectReto(null)} toast={toast} />
+      ) : reto === 'tierlists' ? (
+        <TierListsView
+          tierlists={tierlists} onTierListSaved={handleTierListSaved} onTierListDeleted={handleTierListDeleted}
+          onBack={() => selectReto(null)} lang={lang} toast={toast}
+        />
       ) : (
         <>
           <div className="lists-grid pg-grid">
@@ -1473,6 +2384,45 @@ export default function PlaygroundPage() {
                 </div>
                 <div className="list-card-body pg-card-body">
                   <h2 className="list-card-title">{t('playground.versus.title')}</h2>
+                </div>
+              </button>
+            </article>
+
+            <article className="list-card pg-card pg-card-tiers">
+              <button type="button" className="list-card-open pg-card-open" onClick={() => selectReto('tierlists')}>
+                <div className="pg-card-art pg-card-art-tiers">
+                  {tierPreview.length > 0 ? (
+                    <div className="pg-tier-card-mini" aria-hidden="true">
+                      {tierPreview.map(({ tier, games }) => (
+                        <div className="pg-tier-card-mini-row" key={tier.id}>
+                          <span className="pg-tier-card-mini-label" style={{ background: tier.color, color: tierInk(tier.color), fontSize: `${tierCompactFont(tier.name, 13)}px` }}>{tier.name}</span>
+                          <span className="pg-tier-card-mini-games">
+                            {games.length > 0
+                              ? games.map((g) => (
+                                <Cover key={g.key} appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-card-mini-cover" />
+                              ))
+                              : <span className="pg-tier-card-mini-empty" />}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  ) : collage.tier.length > 0 ? (
+                    <div className="pg-collage pg-collage-fav" aria-hidden="true">
+                      {collage.tier.map((g, i) => (
+                        <span key={g.key} className={`pg-collage-slot pg-fav-slot-${i}`}>
+                          <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-collage-cover" />
+                        </span>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="pg-card-emblem pg-emblem-tiers">
+                      <span className="pg-card-emblem-ring" aria-hidden="true"><ListOrdered size={30} strokeWidth={1.4} /></span>
+                      <span className="pg-emblem-word">S · A · B · C</span>
+                    </div>
+                  )}
+                </div>
+                <div className="list-card-body pg-card-body">
+                  <h2 className="list-card-title">{t('playground.tierlists.title')}</h2>
                 </div>
               </button>
             </article>

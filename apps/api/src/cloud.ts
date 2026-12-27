@@ -1096,6 +1096,18 @@ export function getCloudPlaygroundScreenshots(userId: number, payload: Record<st
   return socialRequest(userId, '/social/playground/screenshots', { method: 'POST', body: payload, timeoutMs: 15000 });
 }
 
+export function getCloudPlaygroundRatings(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/ratings', { timeoutMs: 10000 });
+}
+
+export function saveCloudPlaygroundTierList(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists', { method: 'POST', body: payload, timeoutMs: 15000 });
+}
+
+export function deleteCloudPlaygroundTierList(userId: number, id: string): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
+}
+
 export function getCloudCatalogReviews(userId: number, gameKey: string, opts: { scope?: string; limit?: number; before?: string | number | null } = {}): Promise<CloudResult> {
   const qs = new URLSearchParams({ gameKey });
   if (opts.scope) qs.set('scope', opts.scope);

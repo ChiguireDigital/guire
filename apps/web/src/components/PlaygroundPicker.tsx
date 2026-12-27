@@ -56,15 +56,26 @@ export function toPlaygroundGame(raw: any): PlaygroundGame | null {
   };
 }
 
-/** Single-select game picker: searches the user's whole repertoire (library + external) or the global catalog. */
-export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onClose }: {
+/**
+ * Game picker: searches the user's whole repertoire (library + external) or the global catalog.
+ * Single-select by default (Playground ballots, favorites, year picks); pass `multi` to add several games
+ * without closing the modal (Tier Lists step 1).
+ */
+export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onClose, multi }: {
   title: string;
   selectedKey?: string | null;
   lang: string;
-  onPick: (game: PlaygroundGame) => void;
+  onPick?: (game: PlaygroundGame) => void;
   onClose: () => void;
+  multi?: {
+    selectedKeys: string[];
+    onToggle: (game: PlaygroundGame) => void;
+    onDone: () => void;
+    max?: number;
+  };
 }) {
   const { t, tp } = useI18n();
+  const isMulti = !!multi;
   const TABS = ['library', 'external'] as const;
   type Tab = typeof TABS[number];
   const [tab, setTab] = useState<Tab>('library');
@@ -142,7 +153,28 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
 
   function pick(g: PlaygroundGame | null) {
     if (!g) return;
-    onPick(g);
+    if (multi) {
+      const picked = multi.selectedKeys.includes(g.key);
+      if (!picked && multi.max != null && multi.selectedKeys.length >= multi.max) return;
+      multi.onToggle(g);
+      return;
+    }
+    onPick?.(g);
+  }
+
+  function rowState(g: PlaygroundGame): { isPicked: boolean; atMax: boolean; label: string; aria: string } {
+    const isPicked = isMulti ? multi!.selectedKeys.includes(g.key) : selectedKey === g.key;
+    const atMax = isMulti && !isPicked && multi!.max != null && multi!.selectedKeys.length >= multi!.max;
+    return {
+      isPicked,
+      atMax,
+      label: isPicked
+        ? (isMulti ? t('playground.picker.added') : t('playground.picker.picked'))
+        : (isMulti ? t('playground.picker.add') : t('playground.picker.pick')),
+      aria: isPicked
+        ? (isMulti ? t('playground.picker.removeAria', { name: g.name }) : t('playground.picker.picked'))
+        : t(isMulti ? 'playground.picker.addAria' : 'playground.picker.pickAria', { name: g.name }),
+    };
   }
 
   return (
@@ -150,7 +182,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
       <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
       <div className="kicker gold">{t('playground.picker.kicker')}</div>
       <h2 id="pg-picker-title" className="modal-title">{title}</h2>
-      <p className="modal-lead">{t('playground.picker.lead')}</p>
+      <p className="modal-lead">{t(isMulti ? 'playground.picker.leadMulti' : 'playground.picker.lead')}</p>
 
       <div className="add-games-tabs" role="tablist" aria-label={t('lists.addTabsAria')} onKeyDown={nativeTabKey}>
         <button
@@ -200,9 +232,9 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
                 {(libData?.games || []).map((raw: any) => {
                   const g = toPlaygroundGame(raw);
                   if (!g) return null;
-                  const isPicked = selectedKey === g.key;
+                  const st = rowState(g);
                   return (
-                    <article className={`add-game-row pg-pick-row ${isPicked ? 'is-added' : ''}`} key={g.key}>
+                    <article className={`add-game-row pg-pick-row ${st.isPicked ? 'is-added' : ''}`} key={g.key}>
                       <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="add-game-cover" />
                       <div className="add-game-info">
                         <b title={g.name}>{g.name}</b>
@@ -210,12 +242,14 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
                       </div>
                       <button
                         type="button"
-                        className={`btn btn-sm ${isPicked ? 'btn-ghost' : 'btn-accent'}`}
+                        className={`btn btn-sm ${st.isPicked ? 'btn-ghost' : 'btn-accent'}`}
                         onClick={() => pick(g)}
-                        aria-label={isPicked ? t('playground.picker.picked') : t('playground.picker.pickAria', { name: g.name })}
+                        disabled={st.atMax}
+                        aria-label={st.aria}
+                        aria-pressed={isMulti ? st.isPicked : undefined}
                       >
-                        {isPicked ? <Check size={12} /> : null}
-                        <span>{isPicked ? t('playground.picker.picked') : t('playground.picker.pick')}</span>
+                        {st.isPicked ? <Check size={12} /> : null}
+                        <span>{st.label}</span>
                       </button>
                     </article>
                   );
@@ -260,11 +294,11 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
                 {extGames.map((r: any) => {
                   const g = toPlaygroundGame(r);
                   if (!g) return null;
-                  const isPicked = selectedKey === g.key;
+                  const st = rowState(g);
                   const sourceLabel = t(r.source === 'igdb' ? 'games.externalPillIgdb' : 'games.externalPillSteam');
                   const metaBits = [r.releaseYear ? String(r.releaseYear) : '', r.owned ? t('lists.ownedTag') : '', sourceLabel].filter(Boolean).join(' · ');
                   return (
-                    <article className={`add-game-row pg-pick-row ${isPicked ? 'is-added' : ''}`} key={`${r.source}-${r.sourceId}`}>
+                    <article className={`add-game-row pg-pick-row ${st.isPicked ? 'is-added' : ''}`} key={`${r.source}-${r.sourceId}`}>
                       <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="add-game-cover" />
                       <div className="add-game-info">
                         <b title={g.name}>{g.name}</b>
@@ -272,12 +306,14 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
                       </div>
                       <button
                         type="button"
-                        className={`btn btn-sm ${isPicked ? 'btn-ghost' : 'btn-accent'}`}
+                        className={`btn btn-sm ${st.isPicked ? 'btn-ghost' : 'btn-accent'}`}
                         onClick={() => pick(g)}
-                        aria-label={isPicked ? t('playground.picker.picked') : t('playground.picker.pickAria', { name: g.name })}
+                        disabled={st.atMax}
+                        aria-label={st.aria}
+                        aria-pressed={isMulti ? st.isPicked : undefined}
                       >
-                        {isPicked ? <Check size={12} /> : null}
-                        <span>{isPicked ? t('playground.picker.picked') : t('playground.picker.pick')}</span>
+                        {st.isPicked ? <Check size={12} /> : null}
+                        <span>{st.label}</span>
                       </button>
                     </article>
                   );
@@ -289,6 +325,17 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
       </div>
       {tab === 'library' && libLoading && libData && (
         <div className="pg-picker-loading" aria-hidden="true"><Loader2 size={12} className="spin" /></div>
+      )}
+      {multi && (
+        <div className="pg-picker-foot">
+          <span className="pg-picker-count" role="status" aria-live="polite">
+            {tp('playground.picker.selectedCount', multi.selectedKeys.length, { n: fmtInt(multi.selectedKeys.length) })}
+            {multi.max != null && <small> · {t('playground.picker.maxNote', { max: String(multi.max) })}</small>}
+          </span>
+          <button type="button" className="btn btn-accent btn-sm pg-picker-done" onClick={multi.onDone}>
+            <Check size={13} aria-hidden="true" /> {t('playground.picker.done')}
+          </button>
+        </div>
       )}
     </Modal>
   );

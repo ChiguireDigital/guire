@@ -2,6 +2,7 @@ import { all, get, run, nowSec, cacheGet, cacheSet } from './db.ts';
 import {
   hasCloudSync, getCloudPlayground, saveCloudPlaygroundGoty, saveCloudPlaygroundFavorite,
   saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
+  getCloudPlaygroundRatings, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
 
@@ -25,6 +26,8 @@ export type YearFavorite = {
   updatedAt: number;
 };
 
+export type VersusFilter = 'random' | 'hours' | 'rating';
+
 export type VersusTournament = {
   id: string;
   size: 16 | 32;
@@ -32,6 +35,19 @@ export type VersusTournament = {
   picks: Record<string, string>;
   champion: string | null;
   completed: boolean;
+  filter: VersusFilter;
+  createdAt: number;
+  updatedAt: number;
+};
+
+export type TierListTier = { id: string; name: string; color: string };
+
+export type PlaygroundTierList = {
+  id: string;
+  name: string;
+  tiers: TierListTier[];
+  games: PlaygroundGame[];
+  placements: Record<string, string>;
   createdAt: number;
   updatedAt: number;
 };
@@ -51,6 +67,7 @@ export type PlaygroundState = {
   goty: GotyBallot[];
   favorites: YearFavorite[];
   versus: VersusTournament[];
+  tierlists: PlaygroundTierList[];
   suggestions: PlaygroundSuggestion[];
 };
 
@@ -64,10 +81,15 @@ export class PlaygroundError extends Error {
   }
 }
 
-export const PLAYGROUND_GOTY_CATEGORIES = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack', 'multiplayer'] as const;
+export const PLAYGROUND_GOTY_CATEGORIES = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack'] as const;
 export const PLAYGROUND_MIN_YEAR = 1970;
 export const PLAYGROUND_MAX_YEAR = 2100;
 export const PLAYGROUND_VERSUS_LIMIT = 12;
+export const PLAYGROUND_VERSUS_FILTERS: readonly VersusFilter[] = ['random', 'hours', 'rating'];
+export const PLAYGROUND_TIERLIST_LIMIT = 40;
+export const PLAYGROUND_TIERLIST_MAX_GAMES = 100;
+export const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
+export const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 
 function parseJson<T>(text: any, fallback: T): T {
   try {
@@ -114,6 +136,10 @@ function mapFavoriteRow(row: any): YearFavorite | null {
   return { year, game, updatedAt: Math.trunc(Number(row?.updated_at || 0)) };
 }
 
+function cleanVersusFilter(value: any): VersusFilter {
+  return PLAYGROUND_VERSUS_FILTERS.includes(value) ? value as VersusFilter : 'random';
+}
+
 function mapVersusRow(row: any): VersusTournament | null {
   const uid = String(row?.uid || '');
   const size = Number(row?.size) === 32 ? 32 : (Number(row?.size) === 16 ? 16 : 0);
@@ -138,19 +164,118 @@ function mapVersusRow(row: any): VersusTournament | null {
     picks,
     champion,
     completed: !!Number(row?.completed || 0) || !!champion,
+    filter: cleanVersusFilter(raw?.filter),
     createdAt: Math.trunc(Number(row?.created_at || 0)),
     updatedAt: Math.trunc(Number(row?.updated_at || 0)),
   };
 }
 
-function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[] } {
+const TIER_ID_RE = /^[a-z0-9_]{1,16}$/;
+
+/** Validates and normalizes a tier list payload (create/update), matching the Worker rules. */
+function normalizeTierListInput(body: any): { id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[]; placements: Record<string, string> } {
+  const id = String(body?.id ?? '');
+  if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tier list id', 400, 'invalid_input');
+  const name = String(body?.name ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List';
+  const rawTiers = Array.isArray(body?.tiers) ? body.tiers : [];
+  if (rawTiers.length < PLAYGROUND_TIERLIST_MIN_TIERS || rawTiers.length > PLAYGROUND_TIERLIST_MAX_TIERS) {
+    throw new PlaygroundError('Tier list needs 2 to 10 tiers', 400, 'invalid_input');
+  }
+  const tiers: TierListTier[] = [];
+  const tierIds = new Set<string>();
+  for (const raw of rawTiers) {
+    const tid = String(raw?.id ?? '');
+    if (!TIER_ID_RE.test(tid) || tierIds.has(tid)) throw new PlaygroundError('Invalid tier', 400, 'invalid_input');
+    tierIds.add(tid);
+    tiers.push({
+      id: tid,
+      name: String(raw?.name ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 24) || `Tier ${tiers.length + 1}`,
+      color: /^#[0-9a-fA-F]{6}$/.test(String(raw?.color || '')) ? String(raw.color) : '#6E1428',
+    });
+  }
+  const rawGames = Array.isArray(body?.games) ? body.games : [];
+  if (rawGames.length > PLAYGROUND_TIERLIST_MAX_GAMES) throw new PlaygroundError('Too many games (max 100)', 400, 'invalid_input');
+  const games: PlaygroundGame[] = [];
+  const keys = new Set<string>();
+  for (const raw of rawGames) {
+    const game = normalizeFavoriteItem(raw);
+    if (!game) throw new PlaygroundError('Invalid game', 400, 'invalid_input');
+    if (keys.has(game.key)) continue;
+    keys.add(game.key);
+    games.push(game);
+  }
+  const placements: Record<string, string> = {};
+  const rawPlacements = body?.placements && typeof body.placements === 'object' ? body.placements : {};
+  for (const [key, value] of Object.entries(rawPlacements)) {
+    if (keys.has(key) && tierIds.has(String(value))) placements[key] = String(value);
+  }
+  return { id, name, tiers, games, placements };
+}
+
+function mapTierListRow(row: any): PlaygroundTierList | null {
+  const id = String(row?.uid || '');
+  if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) return null;
+  const raw = parseJson<any>(row?.data, {});
+  const rawTiers = Array.isArray(raw?.tiers) ? raw.tiers : [];
+  if (rawTiers.length < PLAYGROUND_TIERLIST_MIN_TIERS) return null;
+  const tiers: TierListTier[] = [];
+  const tierIds = new Set<string>();
+  for (const t of rawTiers.slice(0, PLAYGROUND_TIERLIST_MAX_TIERS)) {
+    const tid = String(t?.id ?? '');
+    if (!TIER_ID_RE.test(tid) || tierIds.has(tid)) continue;
+    tierIds.add(tid);
+    tiers.push({
+      id: tid,
+      name: String(t?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24) || `Tier ${tiers.length + 1}`,
+      color: /^#[0-9a-fA-F]{6}$/.test(String(t?.color || '')) ? String(t.color) : '#6E1428',
+    });
+  }
+  if (tiers.length < PLAYGROUND_TIERLIST_MIN_TIERS) return null;
+  const games: PlaygroundGame[] = [];
+  const keys = new Set<string>();
+  for (const rawGame of (Array.isArray(raw?.games) ? raw.games : []).slice(0, PLAYGROUND_TIERLIST_MAX_GAMES)) {
+    const game = normalizeFavoriteItem(rawGame);
+    if (!game || keys.has(game.key)) continue;
+    keys.add(game.key);
+    games.push(game);
+  }
+  const placements: Record<string, string> = {};
+  if (raw?.placements && typeof raw.placements === 'object') {
+    for (const [key, value] of Object.entries(raw.placements)) {
+      if (keys.has(key) && tierIds.has(String(value))) placements[key] = String(value);
+    }
+  }
+  return {
+    id,
+    name: String(raw?.name ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'Tier List',
+    tiers,
+    games,
+    placements,
+    createdAt: Math.trunc(Number(row?.created_at || 0)),
+    updatedAt: Math.trunc(Number(row?.updated_at || 0)),
+  };
+}
+
+function mapCloudTierList(raw: any): PlaygroundTierList | null {
+  if (!raw || typeof raw !== 'object') return null;
+  return mapTierListRow({
+    uid: raw.id,
+    data: JSON.stringify({ name: raw.name, tiers: raw.tiers, games: raw.games, placements: raw.placements }),
+    created_at: raw.createdAt,
+    updated_at: raw.updatedAt,
+  });
+}
+
+function loadLocal(userId: number): { goty: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[]; tierlists: PlaygroundTierList[] } {
   const goty = (all('SELECT year, data, updated_at FROM playground_goty WHERE user_id = ? ORDER BY year DESC', userId) as any[])
     .map(mapBallotRow).filter(Boolean) as GotyBallot[];
   const favorites = (all('SELECT year, data, updated_at FROM playground_favorites WHERE user_id = ? ORDER BY year DESC', userId) as any[])
     .map(mapFavoriteRow).filter(Boolean) as YearFavorite[];
   const versus = (all('SELECT uid, size, data, champion, completed, created_at, updated_at FROM playground_versus WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?', userId, PLAYGROUND_VERSUS_LIMIT) as any[])
     .map(mapVersusRow).filter(Boolean) as VersusTournament[];
-  return { goty, favorites, versus };
+  const tierlists = (all('SELECT uid, data, created_at, updated_at FROM playground_tierlists WHERE user_id = ? ORDER BY updated_at DESC LIMIT ?', userId, PLAYGROUND_TIERLIST_LIMIT) as any[])
+    .map(mapTierListRow).filter(Boolean) as PlaygroundTierList[];
+  return { goty, favorites, versus, tierlists };
 }
 
 function clearTombstone(userId: number, kind: 'goty' | 'fav', ref: string): void {
@@ -189,11 +314,20 @@ function writeLocalVersus(userId: number, v: VersusTournament): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, uid) DO UPDATE SET size = excluded.size, data = excluded.data, champion = excluded.champion,
        completed = excluded.completed, updated_at = excluded.updated_at`,
-    userId, v.id, v.size, JSON.stringify({ games: v.games, picks: v.picks }), v.champion, v.completed ? 1 : 0, v.createdAt, v.updatedAt
+    userId, v.id, v.size, JSON.stringify({ games: v.games, picks: v.picks, filter: v.filter }), v.champion, v.completed ? 1 : 0, v.createdAt, v.updatedAt
   );
 }
 
-function normalizeVersusInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>; champion: string | null } {
+function writeLocalTierList(userId: number, t: PlaygroundTierList): void {
+  run(
+    `INSERT INTO playground_tierlists (user_id, uid, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(user_id, uid) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
+    userId, t.id, JSON.stringify({ name: t.name, tiers: t.tiers, games: t.games, placements: t.placements }), t.createdAt, t.updatedAt
+  );
+  clearTombstone(userId, 'tier', t.id);
+}
+
+function normalizeVersusInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>; champion: string | null; filter: VersusFilter } {
   const id = String(body?.id ?? '');
   if (!/^pgv_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tournament id', 400, 'invalid_input');
   const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
@@ -220,13 +354,14 @@ function normalizeVersusInput(body: any): { id: string; size: 16 | 32; games: Pl
   }
   const champion = body?.champion == null || body?.champion === '' ? null : String(body.champion);
   if (champion && !keys.has(champion)) throw new PlaygroundError('Invalid champion', 400, 'invalid_input');
-  return { id, size: size as 16 | 32, games, picks, champion };
+  const filter = cleanVersusFilter(body?.filter);
+  return { id, size: size as 16 | 32, games, picks, champion, filter };
 }
 
 function cloudVersus(raw: any): VersusTournament | null {
   if (!raw || typeof raw !== 'object') return null;
   return mapVersusRow({
-    uid: raw.id, size: raw.size, data: JSON.stringify({ games: raw.games, picks: raw.picks }),
+    uid: raw.id, size: raw.size, data: JSON.stringify({ games: raw.games, picks: raw.picks, filter: raw.filter }),
     champion: raw.champion, completed: raw.completed ? 1 : 0, created_at: raw.createdAt, updated_at: raw.updatedAt,
   });
 }
@@ -259,6 +394,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   const cloudGoty: any[] = Array.isArray(cloud.goty) ? cloud.goty : [];
   const cloudFavs: any[] = Array.isArray(cloud.favorites) ? cloud.favorites : [];
   const cloudVersusRaw: any[] = Array.isArray(cloud.versus) ? cloud.versus : [];
+  const cloudTiersRaw: any[] = Array.isArray(cloud.tierlists) ? cloud.tierlists : [];
   const cloudSuggs: any[] = Array.isArray(cloud.suggestions) ? cloud.suggestions : [];
 
   const tombstones = new Map<string, number>();
@@ -280,9 +416,12 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     } else if (kind === 'fav') {
       const r = await saveCloudPlaygroundFavorite(userId, { year: Number(ref), game: null }).catch(() => null);
       ok = !!r?.ok;
+    } else if (kind === 'tier') {
+      const r = await deleteCloudPlaygroundTierList(userId, ref).catch(() => null);
+      ok = !!r?.ok;
     }
     if (ok) {
-      clearTombstone(userId, kind as 'goty' | 'fav', ref);
+      clearTombstone(userId, kind as 'goty' | 'fav' | 'tier', ref);
       tombstones.delete(tkey);
       gone.add(tkey);
     }
@@ -345,6 +484,24 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     }
   }
 
+  const localTiers = new Map<string, PlaygroundTierList>(local.tierlists.map((t) => [t.id, t]));
+  const cloudTiersMap = new Map<string, PlaygroundTierList>();
+  for (const raw of cloudTiersRaw) {
+    const mapped = mapCloudTierList(raw);
+    if (!mapped) continue;
+    const tkey = `tier:${mapped.id}`;
+    cloudTiersMap.set(mapped.id, mapped);
+    if (gone.has(tkey)) continue;
+    const tomb = tombstones.get(tkey);
+    if (tomb != null && mapped.updatedAt <= tomb) continue;
+    const cur = localTiers.get(mapped.id);
+    if (mapped.updatedAt > Number(cur?.updatedAt || 0)) {
+      writeLocalTierList(userId, mapped);
+      localTiers.set(mapped.id, mapped);
+      if (tomb != null) tombstones.delete(tkey);
+    }
+  }
+
   // 3) Local -> cloud: entries newer than the cloud snapshot are pushed and adopt the server timestamp.
   for (const ballot of [...localGoty.values()]) {
     if (tombstones.has(`goty:${ballot.year}`)) continue;
@@ -385,10 +542,20 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   for (const v of localVersusByUpdated) {
     const cloudItem = cloudVersusMap.get(v.id);
     if (v.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
-    const r = await saveCloudPlaygroundVersus(userId, { id: v.id, size: v.size, games: v.games, picks: v.picks, champion: v.champion }).catch(() => null);
+    const r = await saveCloudPlaygroundVersus(userId, { id: v.id, size: v.size, games: v.games, picks: v.picks, champion: v.champion, filter: v.filter }).catch(() => null);
     const cv = r?.ok ? cloudVersus(r.data?.versus) : null;
     if (!cv) continue;
     writeLocalVersus(userId, cv);
+  }
+  const localTiersByUpdated = [...localTiers.values()].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, PLAYGROUND_TIERLIST_LIMIT);
+  for (const t of localTiersByUpdated) {
+    const tkey = `tier:${t.id}`;
+    if (tombstones.has(tkey)) continue;
+    const cloudItem = cloudTiersMap.get(t.id);
+    if (t.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
+    const r = await saveCloudPlaygroundTierList(userId, { id: t.id, name: t.name, tiers: t.tiers, games: t.games, placements: t.placements }).catch(() => null);
+    const ct = r?.ok ? mapCloudTierList(r.data?.tierlist) : null;
+    if (ct) writeLocalTierList(userId, ct);
   }
 
   const suggestions = cloudSuggs.map(mapSuggestion).filter(Boolean) as PlaygroundSuggestion[];
@@ -498,6 +665,54 @@ export async function saveVersusTournament(userId: number, body: any): Promise<{
   return { versus, synced };
 }
 
+export async function saveTierList(userId: number, body: any): Promise<{ tierlist: PlaygroundTierList; synced: boolean }> {
+  const input = normalizeTierListInput(body);
+  const existing = get('SELECT created_at, updated_at FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, input.id) as any;
+  if (!existing) {
+    const countRow = get('SELECT COUNT(*) AS c FROM playground_tierlists WHERE user_id = ?', userId) as any;
+    if (Number(countRow?.c || 0) >= PLAYGROUND_TIERLIST_LIMIT) {
+      throw new PlaygroundError('Tier list limit reached (max 40)', 400, 'invalid_input');
+    }
+  }
+  const now = nowSec();
+  const createdAt = Math.trunc(Number(existing?.created_at || now));
+  let tierlist: PlaygroundTierList = {
+    ...input,
+    createdAt,
+    updatedAt: nextTs(existing?.updated_at),
+  };
+  let synced = false;
+  if (hasCloudSync(userId)) {
+    const r = await saveCloudPlaygroundTierList(userId, {
+      id: input.id, name: input.name, tiers: input.tiers, games: input.games, placements: input.placements,
+    }).catch(() => null);
+    const ct = r?.ok ? mapCloudTierList(r.data?.tierlist) : null;
+    if (ct) {
+      tierlist = ct;
+      synced = true;
+    }
+  }
+  writeLocalTierList(userId, tierlist);
+  return { tierlist, synced };
+}
+
+export async function deleteTierList(userId: number, rawId: any): Promise<{ deleted: true; synced: boolean }> {
+  const id = String(rawId ?? '');
+  if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tier list id', 400, 'invalid_input');
+  const existing = get('SELECT updated_at FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, id) as any;
+  const deletedAt = nextTs(existing?.updated_at);
+  run('DELETE FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, id);
+  const linked = hasCloudSync(userId);
+  let synced = false;
+  if (linked) {
+    const r = await deleteCloudPlaygroundTierList(userId, id).catch(() => null);
+    synced = !!r?.ok;
+  }
+  if (linked && !synced) setTombstone(userId, 'tier', id, deletedAt);
+  else clearTombstone(userId, 'tier', id);
+  return { deleted: true, synced };
+}
+
 export async function createSuggestion(userId: number, body: any): Promise<PlaygroundSuggestion> {
   const message = String(body?.message ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 280);
   if (message.length < 4) throw new PlaygroundError('Write a slightly longer suggestion (4–280 characters).', 400, 'invalid_input');
@@ -571,16 +786,63 @@ export async function getPlaygroundScreenshots(userId: number, body: any): Promi
   return { items };
 }
 
-/** Picks 16 or 32 random games from the user's whole repertoire (Steam library + external collection). */
-export function randomRepertoireGames(userId: number, rawSize: any): { games: PlaygroundGame[]; total: number; size: 16 | 32 } {
+type PersonalRatings = { appids: Record<string, number>; gameKeys: Record<string, number> };
+
+/** Personal 1–10 scores (Steam library reviews + catalog reviews + collection ratings), cached for a few hours. */
+async function loadPersonalRatings(userId: number): Promise<PersonalRatings> {
+  const cacheKey = `pgratings:${userId}`;
+  const cached = cacheGet(cacheKey, 6 * 3600) as PersonalRatings | null;
+  if (!hasCloudSync(userId)) return { appids: {}, gameKeys: {} };
+  const r = await getCloudPlaygroundRatings(userId).catch(() => null);
+  if (r?.ok && r.data) {
+    const ratings: PersonalRatings = {
+      appids: r.data.appids && typeof r.data.appids === 'object' ? r.data.appids : {},
+      gameKeys: r.data.gameKeys && typeof r.data.gameKeys === 'object' ? r.data.gameKeys : {},
+    };
+    cacheSet(cacheKey, ratings);
+    return ratings;
+  }
+  if (cached) return cached;
+  throw new PlaygroundError('Could not load your personal ratings.', 502, 'server_error');
+}
+
+/**
+ * Draws 16 or 32 games from the user's whole repertoire (Steam library + external collection).
+ * filter: 'random' (any games), 'hours' (top by playtime) or 'rating' (top by personal score).
+ * Top-N lists are seeded in random order once selected, so the bracket is not simply 1 vs N.
+ */
+export async function randomRepertoireGames(userId: number, rawSize: any, rawFilter: any): Promise<{
+  games: PlaygroundGame[]; total: number; eligible: number; size: 16 | 32; filter: VersusFilter;
+}> {
   const size: 16 | 32 = Number(rawSize) === 32 ? 32 : 16;
+  const filter = cleanVersusFilter(rawFilter);
+  const ratings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
+  const collRows = all(
+    `SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url, external, hours, hours_offset, rating
+     FROM collection_entries WHERE user_id = ?`,
+    userId
+  ) as any[];
+  const ownedOffsets = new Map<number, number>();
+  const ownedFallbackRatings = new Map<number, number>();
+  const extRows: any[] = [];
+  for (const r of collRows) {
+    if (Number(r.external) === 1) { extRows.push(r); continue; }
+    if (r.source === 'steam') {
+      const appid = Number(r.source_id || r.steam_appid || 0);
+      if (!appid) continue;
+      const offset = Number(r.hours_offset);
+      if (Number.isFinite(offset)) ownedOffsets.set(appid, offset);
+      const rt = Number(r.rating);
+      if (Number.isFinite(rt) && rt > 0) ownedFallbackRatings.set(appid, rt);
+    }
+  }
   const ownedRows = all(
-    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url
+    `SELECT ug.appid, g.name, g.cover_image, g.header_image, g.icon_url, COALESCE(ug.playtime_forever, 0) AS playtime_forever
      FROM user_games ug JOIN games g ON g.appid = ug.appid WHERE ug.user_id = ?`,
     userId
   ) as any[];
   const ownedAppids = new Set<number>();
-  const pool: PlaygroundGame[] = [];
+  const pool: { game: PlaygroundGame; hours: number; rating: number | null }[] = [];
   for (const row of ownedRows) {
     const appid = Number(row.appid);
     if (!Number.isInteger(appid) || appid <= 0) continue;
@@ -589,12 +851,15 @@ export function randomRepertoireGames(userId: number, rawSize: any): { games: Pl
       owned: true, source: 'steam', sourceId: String(appid), name: row.name || `App ${appid}`,
       coverImage: row.cover_image, headerImage: row.header_image, iconUrl: row.icon_url,
     });
-    if (game) pool.push(game);
+    if (!game) continue;
+    const minutes = Math.max(0, Number(row.playtime_forever || 0));
+    const hours = Math.max(0, minutes / 60 + (ownedOffsets.get(appid) || 0));
+    const rawRating = ratings.appids[String(appid)];
+    const rating = rawRating != null && Number.isFinite(Number(rawRating))
+      ? Number(rawRating)
+      : (ownedFallbackRatings.get(appid) ?? null);
+    pool.push({ game, hours, rating });
   }
-  const extRows = all(
-    'SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url FROM collection_entries WHERE user_id = ? AND external = 1',
-    userId
-  ) as any[];
   for (const r of extRows) {
     const appid = Number(r.steam_appid || (r.source === 'steam' ? r.source_id : 0));
     if (appid && ownedAppids.has(appid)) continue;
@@ -603,13 +868,39 @@ export function randomRepertoireGames(userId: number, rawSize: any): { games: Pl
       coverImage: r.cover_url, headerImage: r.header_url, iconUrl: r.icon_url,
       steamAppid: r.steam_appid, igdbId: r.igdb_id,
     });
-    if (game) pool.push(game);
+    if (!game) continue;
+    const hours = Math.max(0, Number(r.hours ?? r.hours_offset ?? 0) || 0);
+    const keys: string[] = [];
+    if (appid) keys.push(`steam:${appid}`);
+    keys.push(r.source === 'igdb' ? `igdb:${r.source_id}` : `steam:${r.source_id}`);
+    let rating: number | null = null;
+    for (const k of keys) {
+      const v = ratings.gameKeys[k];
+      if (v != null && Number.isFinite(Number(v))) { rating = Number(v); break; }
+    }
+    if (rating == null && appid && ratings.appids[String(appid)] != null && Number.isFinite(Number(ratings.appids[String(appid)]))) {
+      rating = Number(ratings.appids[String(appid)]);
+    }
+    if (rating == null && r.rating != null && Number.isFinite(Number(r.rating))) rating = Number(r.rating);
+    pool.push({ game, hours, rating });
   }
   const seen = new Set<string>();
-  const unique = pool.filter((g) => (seen.has(g.key) ? false : (seen.add(g.key), true)));
-  for (let i = unique.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [unique[i], unique[j]] = [unique[j], unique[i]];
+  const unique = pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+  let eligible = unique;
+  if (filter === 'hours') {
+    eligible = unique.filter((it) => it.hours > 0)
+      .sort((a, b) => b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+  } else if (filter === 'rating') {
+    eligible = unique.filter((it) => it.rating != null && it.rating > 0)
+      .sort((a, b) => Number(b.rating) - Number(a.rating) || b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
   }
-  return { games: unique.length >= size ? unique.slice(0, size) : [], total: unique.length, size };
+  const total = unique.length;
+  const eligibleTotal = eligible.length;
+  if (eligibleTotal < size) return { games: [], total, eligible: eligibleTotal, size, filter };
+  const chosen = (filter === 'random' ? unique : eligible.slice(0, size)).map((it) => it.game);
+  for (let i = chosen.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
+  }
+  return { games: chosen.slice(0, size), total, eligible: eligibleTotal, size, filter };
 }

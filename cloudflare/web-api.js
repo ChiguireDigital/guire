@@ -1647,14 +1647,23 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       favorites: Array.isArray(d.favorites) ? d.favorites : [],
       versus: Array.isArray(d.versus) ? d.versus : [],
       suggestions: Array.isArray(d.suggestions) ? d.suggestions : [],
+      tierlists: Array.isArray(d.tierlists) ? d.tierlists : [],
     });
   }
   if (path === '/api/playground/versus/random' && method === 'GET') {
     const size = url.searchParams.get('size') === '32' ? 32 : 16;
+    const filterParam = url.searchParams.get('filter');
+    const filter = filterParam === 'hours' ? 'hours' : (filterParam === 'rating' ? 'rating' : 'random');
     const lib = await loadLibOr502();
     if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
     const entries = await listCollectionEntries(env, steamid).catch(() => []);
-    return json({ ok: true, ...playgroundRandomGames(lib, entries, size) });
+    let ratings = null;
+    if (filter === 'rating') {
+      const rr = await cloudJson(env, request, '/social/playground/ratings', { timeoutMs: 10000 });
+      if (!rr.ok) return cloudFail(rr, 'No se pudieron cargar tus notas personales.');
+      ratings = rr.data || {};
+    }
+    return json({ ok: true, ...playgroundRandomGames(lib, entries, size, filter, ratings) });
   }
   if (path === '/api/playground/goty' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
@@ -1670,9 +1679,24 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/versus' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null } });
+    const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar el versus.');
     return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/tierlists' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/tierlists', {
+      method: 'POST', timeoutMs: 15000,
+      body: { id: body?.id, name: body?.name, tiers: body?.tiers, games: body?.games, placements: body?.placements },
+    });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar la tier list.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/tierlists/delete' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/tierlists/delete', { method: 'POST', body: { id: body?.id } });
+    if (!r.ok) return cloudFail(r, 'No se pudo eliminar la tier list.');
+    return json(r.data || { ok: true, deleted: true });
   }
   if (path === '/api/playground/suggestions' && method === 'POST') {
     const body = await request.json().catch(() => ({}));

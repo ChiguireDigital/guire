@@ -677,11 +677,21 @@ export async function pickerLibrary(lib, entries, rawQuery) {
 }
 
 // =====================================================================
-// Playground v1: random games from the whole repertoire for Versus
+// Playground: Versus draw from the user's whole repertoire with filters
+// (random, most played, best personal rating). Ratings come from guire-cloud.
 // =====================================================================
-export function playgroundRandomGames(lib, entries, sizeRaw) {
+export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings) {
   const size = Number(sizeRaw) === 32 ? 32 : 16;
+  const filter = filterRaw === 'hours' || filterRaw === 'rating' ? filterRaw : 'random';
+  const appRatings = ratings && ratings.appids && typeof ratings.appids === 'object' ? ratings.appids : {};
+  const keyRatings = ratings && ratings.gameKeys && typeof ratings.gameKeys === 'object' ? ratings.gameKeys : {};
   const ownedAppids = new Set();
+  const ownedEntries = new Map();
+  for (const e of entries || []) {
+    if (e.external) continue;
+    const appid = Number(e.steamAppid || (e.source === 'steam' ? e.sourceId : 0));
+    if (appid) ownedEntries.set(appid, e);
+  }
   const pool = [];
   for (const g of lib?.games || []) {
     const appid = Number(g.appid);
@@ -691,7 +701,14 @@ export function playgroundRandomGames(lib, entries, sizeRaw) {
       owned: true, source: 'steam', sourceId: String(appid), name: g.name || `App ${appid}`,
       coverImage: g.coverImage, headerImage: g.headerImage, iconUrl: g.iconUrl,
     });
-    if (item) pool.push(item);
+    if (!item) continue;
+    const minutes = Math.max(0, Number(g.playtimeMinutes ?? g.playtime_forever ?? 0) || 0);
+    const ownedEntry = ownedEntries.get(appid);
+    const offsetHours = Number(ownedEntry?.hoursOffset ?? ownedEntry?.hours_offset ?? 0) || 0;
+    const hours = Math.max(0, minutes / 60 + offsetHours);
+    const rawRating = appRatings[String(appid)];
+    const rating = rawRating != null && Number.isFinite(Number(rawRating)) ? Number(rawRating) : null;
+    pool.push({ game: item, hours, rating });
   }
   for (const e of entries || []) {
     if (!e.external) continue;
@@ -701,15 +718,39 @@ export function playgroundRandomGames(lib, entries, sizeRaw) {
       owned: false, source: e.source, sourceId: e.sourceId, steamAppid: e.steamAppid, igdbId: e.igdbId,
       name: e.name, coverImage: e.coverImage, headerImage: e.headerImage, iconUrl: e.iconUrl,
     });
-    if (item) pool.push(item);
+    if (!item) continue;
+    const hours = Math.max(0, Number(e.hours ?? e.hoursOffset ?? 0) || 0);
+    const ratingKeys = appid ? [`steam:${appid}`] : [];
+    if (e.source === 'igdb') ratingKeys.push(`igdb:${e.sourceId}`); else ratingKeys.push(`steam:${e.sourceId}`);
+    let rating = null;
+    for (const k of ratingKeys) {
+      if (keyRatings[k] != null && Number.isFinite(Number(keyRatings[k]))) { rating = Number(keyRatings[k]); break; }
+    }
+    if (rating == null && appid && appRatings[String(appid)] != null && Number.isFinite(Number(appRatings[String(appid)]))) {
+      rating = Number(appRatings[String(appid)]);
+    }
+    if (rating == null && e.rating != null && Number.isFinite(Number(e.rating))) rating = Number(e.rating);
+    pool.push({ game: item, hours, rating });
   }
   const seen = new Set();
-  const unique = pool.filter((it) => (seen.has(it.key) ? false : (seen.add(it.key), true)));
-  for (let i = unique.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [unique[i], unique[j]] = [unique[j], unique[i]];
+  const unique = pool.filter((it) => (seen.has(it.game.key) ? false : (seen.add(it.game.key), true)));
+  let eligible = unique;
+  if (filter === 'hours') {
+    eligible = unique.filter((it) => it.hours > 0)
+      .sort((a, b) => b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
+  } else if (filter === 'rating') {
+    eligible = unique.filter((it) => it.rating != null && it.rating > 0)
+      .sort((a, b) => Number(b.rating) - Number(a.rating) || b.hours - a.hours || a.game.name.localeCompare(b.game.name, 'es', { sensitivity: 'base', numeric: true }));
   }
-  return { games: unique.length >= size ? unique.slice(0, size) : [], total: unique.length, size };
+  const total = unique.length;
+  const eligibleTotal = eligible.length;
+  if (eligibleTotal < size) return { games: [], total, eligible: eligibleTotal, size, filter };
+  const chosen = filter === 'random' ? unique.map((it) => it.game) : eligible.slice(0, size).map((it) => it.game);
+  for (let i = chosen.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [chosen[i], chosen[j]] = [chosen[j], chosen[i]];
+  }
+  return { games: chosen.slice(0, size), total, eligible: eligibleTotal, size, filter };
 }
 
 // =====================================================================
