@@ -1738,5 +1738,7 @@ const en: Record<string, string> = {
   'playground.ost.sagaLead': 'The most popular games of this saga enter and songs are drawn at random. If a game has no songs on YouTube, the next one steps in.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Another from this saga',
+  'playground.ost.sagasHint': 'Random cover · 16 / 32 songs',
+  'playground.ost.sagasGo': 'Draw',
 };
 export default en;

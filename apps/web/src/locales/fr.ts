@@ -1738,5 +1738,7 @@ const fr: Record<string, string> = {
   'playground.ost.sagaLead': 'Les jeux les plus populaires de cette saga entrent et les chansons sont tirées au hasard. Si un jeu n’a pas de chansons sur YouTube, le suivant prend sa place.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Une autre de cette saga',
+  'playground.ost.sagasHint': 'Pochette aléatoire · 16 / 32 chansons',
+  'playground.ost.sagasGo': 'Tirer',
 };
 export default fr;

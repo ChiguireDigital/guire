@@ -1738,5 +1738,7 @@ const de: Record<string, string> = {
   'playground.ost.sagaLead': 'Die beliebtesten Spiele dieser Saga treten an und die Songs werden zufällig gezogen. Hat ein Spiel keine Songs auf YouTube, rückt das nächste nach.',
   'playground.ost.filter.saga': 'Saga',
   'playground.ost.rematchSaga': 'Noch eine dieser Saga',
+  'playground.ost.sagasHint': 'Zufälliges Cover · 16 / 32 Songs',
+  'playground.ost.sagasGo': 'Ziehen',
 };
 export default de;

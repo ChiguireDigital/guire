@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { CSSProperties, FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, ExternalLink, Gamepad2,
@@ -2643,6 +2643,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   const [savedState, setSavedState] = useState<'saved' | 'local' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OstTournament | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [sagaCoverPick, setSagaCoverPick] = useState<Record<string, string>>({});
 
   const active = activeId ? ost.find((o) => o.id === activeId) || null : null;
   const bracket = useMemo(() => (active ? computeOstBracket(active) : null), [active]);
@@ -2673,6 +2674,31 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   useEffect(() => {
     setPlayingSide(null);
   }, [shownMatch?.id]);
+
+  // Random game cover per saga (one of the saga's cached IGDB games), picked once per visit.
+  useEffect(() => {
+    let alive = true;
+    api<any>('/api/playground/ost/sagas').then((res) => {
+      if (!alive) return;
+      const map: Record<string, string[]> = {};
+      for (const raw of (Array.isArray(res?.sagas) ? res.sagas : [])) {
+        const id = String(raw?.id || '');
+        if (!id || !Array.isArray(raw?.covers)) continue;
+        const urls = raw.covers.filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u)).slice(0, 6);
+        if (urls.length) map[id] = urls;
+      }
+      setSagaCoverPick((prev) => {
+        const next = { ...prev };
+        for (const s of OST_SAGAS) {
+          const list = map[s.id];
+          if (!list || !list.length) continue;
+          if (!next[s.id] || !list.includes(next[s.id])) next[s.id] = list[Math.floor(Math.random() * list.length)];
+        }
+        return next;
+      });
+    }).catch(() => { /* fallback: initials plate */ });
+    return () => { alive = false; };
+  }, []);
 
   function openNew(preset?: { filter?: OstFilter; games?: PlaygroundGame[]; size?: 16 | 32; saga?: OstSaga | null }) {
     setActiveId(null);
@@ -2869,22 +2895,28 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           </div>
         </section>
 
-        <section className="panel pg-ost-sagas">
-          <div className="pg-ost-sagas-head">
-            <div>
-              <span className="kicker gold"><Swords size={11} aria-hidden="true" /> {t('playground.ost.sagasKicker')}</span>
-              <h3 className="panel-title">{t('playground.ost.sagasTitle')}</h3>
-            </div>
-            <span className="tag">{tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}</span>
+        <section className="pg-ost-sagas" aria-label={t('playground.ost.sagasTitle')}>
+          <div className="pg-ost-sagas-top">
+            <span><Swords size={12} aria-hidden="true" /> {t('playground.ost.sagasKicker')}</span>
+            <span>{tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}</span>
           </div>
-          <p className="pg-ost-sagas-lead">{t('playground.ost.sagasLead')}</p>
+          <div className="pg-ost-sagas-head">
+            <div className="pg-ost-sagas-copy">
+              <h3 className="pg-ost-sagas-title">{t('playground.ost.sagasTitle')}</h3>
+              <p className="pg-ost-sagas-lead">{t('playground.ost.sagasLead')}</p>
+            </div>
+            <span className="pg-ost-sagas-hint">{t('playground.ost.sagasHint')}</span>
+          </div>
           <div className="pg-ost-sagas-grid">
-            {OST_SAGAS.map((s) => (
+            {OST_SAGAS.map((s, i) => (
               <button
-                key={s.id} type="button" className="pg-ost-saga" onClick={() => openSaga(s)} title={s.name}
+                key={s.id} type="button" className="pg-ost-saga" style={{ '--i': i } as CSSProperties}
+                onClick={() => openSaga(s)} title={s.name}
               >
-                <span className="pg-ost-saga-ic" aria-hidden="true"><Swords size={12} /></span>
+                <Cover appid={0} name={s.name} coverUrl={sagaCoverPick[s.id] || null} className="pg-ost-saga-cover" />
+                <span className="pg-ost-saga-lot">{String(i + 1).padStart(2, '0')}</span>
                 <span className="pg-ost-saga-name">{s.name}</span>
+                <span className="pg-ost-saga-go" aria-hidden="true">{t('playground.ost.sagasGo')} <ChevronRight size={10} /></span>
               </button>
             ))}
           </div>

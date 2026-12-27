@@ -5,7 +5,7 @@ import {
   saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
   getCloudPlaygroundRatings, saveCloudPlaygroundGotys, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
   shareCloudTierList, deleteCloudTierListShare, redeemCloudTierList,
-  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop,
+  drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop, getCloudOstSagas,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
 
@@ -1078,6 +1078,23 @@ function normalizeTierShareCode(raw: any): string {
 }
 function randomLocalTierListId(): string {
   return `pgt_${crypto.randomBytes(16).toString('hex')}`;
+}
+
+/** Cached cover URLs for the 30 pre-established OST sagas (cloud cache; empty when offline/unlinked). */
+export async function getOstSagaCovers(userId: number): Promise<{ sagas: { id: string; covers: string[] }[] }> {
+  if (!hasCloudSync(userId)) return { sagas: [] };
+  const r = await getCloudOstSagas(userId).catch(() => null);
+  const list = r?.ok && Array.isArray(r.data?.sagas) ? r.data.sagas : [];
+  const sagas: { id: string; covers: string[] }[] = [];
+  for (const raw of list) {
+    const id = String(raw?.id || '');
+    if (!/^[a-z0-9_]{2,32}$/.test(id)) continue;
+    const covers = (Array.isArray(raw?.covers) ? raw.covers : [])
+      .filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u))
+      .slice(0, 6);
+    if (covers.length) sagas.push({ id, covers });
+  }
+  return { sagas };
 }
 
 /** Creates or refreshes the unlisted share code for a tier list (pushes the latest local version first). */

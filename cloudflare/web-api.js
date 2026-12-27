@@ -1734,6 +1734,11 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la tier list.');
     return json(r.data || { ok: true });
   }
+  if (path === '/api/playground/ost/sagas' && method === 'GET') {
+    const r = await cloudJson(env, request, '/social/playground/ost/sagas', { timeoutMs: 10000 });
+    if (!r.ok) return cloudFail(r, 'No se pudieron cargar las portadas de las sagas.');
+    return json(r.data || { ok: true, sagas: [] });
+  }
   if (path === '/api/playground/ost/draw' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const filterParam = String(body?.filter || 'manual');
