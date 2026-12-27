@@ -1,8 +1,10 @@
+import crypto from 'node:crypto';
 import { all, get, run, nowSec, cacheGet, cacheSet } from './db.ts';
 import {
   hasCloudSync, getCloudPlayground, saveCloudPlaygroundGoty, saveCloudPlaygroundFavorite,
   saveCloudPlaygroundVersus, saveCloudPlaygroundSuggestion, getCloudPlaygroundScreenshots,
   getCloudPlaygroundRatings, saveCloudPlaygroundGotys, saveCloudPlaygroundTierList, deleteCloudPlaygroundTierList,
+  shareCloudTierList, deleteCloudTierListShare, redeemCloudTierList,
   drawCloudPlaygroundOst, saveCloudPlaygroundOst, deleteCloudPlaygroundOst, searchCloudIgdbTop,
 } from './cloud.ts';
 import { normalizeFavoriteItem, type FavoriteGame } from './favorites.ts';
@@ -62,7 +64,7 @@ export type OstSong = {
   gameKey: string;
 };
 
-export type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top';
+export type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top' | 'saga';
 
 export type OstTournament = {
   id: string;
@@ -73,6 +75,7 @@ export type OstTournament = {
   champion: string | null;
   completed: boolean;
   filter: OstFilter;
+  saga?: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -118,7 +121,7 @@ export const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
 export const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
 export const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 export const PLAYGROUND_OST_LIMIT = 12;
-export const PLAYGROUND_OST_FILTERS: readonly OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top'];
+export const PLAYGROUND_OST_FILTERS: readonly OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top', 'saga'];
 export const OST_AUTO_GAMES = 10;
 
 function parseJson<T>(text: any, fallback: T): T {
@@ -367,8 +370,9 @@ function mapOstRow(row: any): OstTournament | null {
   }
   const champion = row?.champion && songIds.has(String(row.champion)) ? String(row.champion) : null;
   const filter = PLAYGROUND_OST_FILTERS.includes(raw?.filter) ? raw.filter as OstFilter : 'manual';
+  const saga = filter === 'saga' && /^[a-z0-9_]{2,32}$/.test(String(raw?.saga || '')) ? String(raw.saga) : null;
   return {
-    id, size: size as 16 | 32, games, songs, picks, champion, filter,
+    id, size: size as 16 | 32, games, songs, picks, champion, filter, ...(saga ? { saga } : {}),
     completed: !!Number(row?.completed || 0) || !!champion,
     createdAt: Math.trunc(Number(row?.created_at || 0)),
     updatedAt: Math.trunc(Number(row?.updated_at || 0)),
@@ -379,12 +383,12 @@ function mapCloudOst(raw: any): OstTournament | null {
   if (!raw || typeof raw !== 'object') return null;
   return mapOstRow({
     uid: raw.id, size: raw.size,
-    data: JSON.stringify({ games: raw.games, songs: raw.songs, picks: raw.picks, filter: raw.filter }),
+    data: JSON.stringify({ games: raw.games, songs: raw.songs, picks: raw.picks, filter: raw.filter, saga: raw.saga }),
     champion: raw.champion, completed: raw.completed ? 1 : 0, created_at: raw.createdAt, updated_at: raw.updatedAt,
   });
 }
 
-function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>; champion: string | null; filter: OstFilter } {
+function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>; champion: string | null; filter: OstFilter; saga: string | null } {
   const id = String(body?.id ?? '');
   if (!/^pgo_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid OST tournament id', 400, 'invalid_input');
   const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
@@ -419,10 +423,15 @@ function normalizeOstInput(body: any): { id: string; size: 16 | 32; games: Playg
     if (typeof value !== 'string' || !songIds.has(value)) throw new PlaygroundError('Invalid pick', 400, 'invalid_input');
     picks[mid] = value;
   }
+  const filter = PLAYGROUND_OST_FILTERS.includes(body?.filter) ? body.filter as OstFilter : 'manual';
+  let saga: string | null = null;
+  if (filter === 'saga') {
+    saga = String(body?.saga ?? '');
+    if (!/^[a-z0-9_]{2,32}$/.test(saga)) throw new PlaygroundError('Invalid saga', 400, 'invalid_input');
+  }
   const champion = body?.champion == null || body?.champion === '' ? null : String(body.champion);
   if (champion && !songIds.has(champion)) throw new PlaygroundError('Invalid champion', 400, 'invalid_input');
-  const filter = PLAYGROUND_OST_FILTERS.includes(body?.filter) ? body.filter as OstFilter : 'manual';
-  return { id, size: size as 16 | 32, games, songs, picks, champion, filter };
+  return { id, size: size as 16 | 32, games, songs, picks, champion, filter, saga };
 }
 
 function loadLocal(userId: number): { goty: GotyBallot[]; gotys: GotyBallot[]; favorites: YearFavorite[]; versus: VersusTournament[]; tierlists: PlaygroundTierList[]; ost: OstTournament[] } {
@@ -510,7 +519,7 @@ function writeLocalOst(userId: number, t: OstTournament): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, uid) DO UPDATE SET size = excluded.size, data = excluded.data, champion = excluded.champion,
        completed = excluded.completed, updated_at = excluded.updated_at`,
-    userId, t.id, t.size, JSON.stringify({ games: t.games, songs: t.songs, picks: t.picks, filter: t.filter }), t.champion, t.completed ? 1 : 0, t.createdAt, t.updatedAt
+    userId, t.id, t.size, JSON.stringify({ games: t.games, songs: t.songs, picks: t.picks, filter: t.filter, ...(t.saga ? { saga: t.saga } : {}) }), t.champion, t.completed ? 1 : 0, t.createdAt, t.updatedAt
   );
   clearTombstone(userId, 'ost', t.id);
 }
@@ -861,7 +870,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
     if (tombBlocked(okey, o.updatedAt)) continue;
     const cloudItem = cloudOstMap.get(o.id);
     if (o.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
-    const r = await saveCloudPlaygroundOst(userId, { id: o.id, size: o.size, games: o.games, songs: o.songs, picks: o.picks, champion: o.champion, filter: o.filter }).catch(() => null);
+    const r = await saveCloudPlaygroundOst(userId, { id: o.id, size: o.size, games: o.games, songs: o.songs, picks: o.picks, champion: o.champion, filter: o.filter, saga: o.saga || null }).catch(() => null);
     const co = r?.ok ? mapCloudOst(r.data?.ost) : null;
     if (co) { writeLocalOst(userId, co); tombstones.delete(okey); }
   }
@@ -1062,6 +1071,71 @@ export async function deleteTierList(userId: number, rawId: any): Promise<{ dele
   return { deleted: true, synced };
 }
 
+const TIER_SHARE_LEN = 8;
+function normalizeTierShareCode(raw: any): string {
+  const code = String(raw ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return code.length === TIER_SHARE_LEN ? code : '';
+}
+function randomLocalTierListId(): string {
+  return `pgt_${crypto.randomBytes(16).toString('hex')}`;
+}
+
+/** Creates or refreshes the unlisted share code for a tier list (pushes the latest local version first). */
+export async function shareTierList(userId: number, rawId: any): Promise<{ code: string; synced: boolean }> {
+  const id = String(rawId ?? '');
+  if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tier list id', 400, 'invalid_input');
+  const localRow = get('SELECT uid, data, created_at, updated_at FROM playground_tierlists WHERE user_id = ? AND uid = ?', userId, id) as any;
+  if (!localRow) throw new PlaygroundError('Tier list not found', 404, 'not_found');
+  if (!hasCloudSync(userId)) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+  const localTl = mapTierListRow(localRow);
+  let synced = false;
+  if (localTl) {
+    const push = await saveCloudPlaygroundTierList(userId, { id: localTl.id, name: localTl.name, tiers: localTl.tiers, games: localTl.games, placements: localTl.placements, order: localTl.order }).catch(() => null);
+    const pushed = push?.ok ? mapCloudTierList(push.data?.tierlist) : null;
+    if (pushed) { writeLocalTierList(userId, pushed); synced = true; }
+  }
+  const r = await shareCloudTierList(userId, id).catch(() => null);
+  const code = r?.ok && r.data?.code ? String(r.data.code) : '';
+  if (!code) {
+    if (r?.unlinked || r?.status === 401) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+    if (r?.status === 404) throw new PlaygroundError('Tier list not found', 404, 'not_found');
+    throw new PlaygroundError('Could not create share code', 502, 'share_failed');
+  }
+  return { code, synced };
+}
+
+/** Revokes the share code for a tier list (the list itself is untouched). */
+export async function revokeTierListShare(userId: number, rawId: any): Promise<{ revoked: boolean; synced: boolean }> {
+  const id = String(rawId ?? '');
+  if (!/^pgt_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tier list id', 400, 'invalid_input');
+  if (!hasCloudSync(userId)) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+  const r = await deleteCloudTierListShare(userId, id).catch(() => null);
+  if (!r?.ok) {
+    if (r?.unlinked || r?.status === 401) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+    throw new PlaygroundError('Could not revoke share code', 502, 'share_failed');
+  }
+  return { revoked: true, synced: true };
+}
+
+/** Redeems a share code into a new tier list owned by this user (saved local + cloud). */
+export async function redeemTierListShare(userId: number, rawCode: any): Promise<{ tierlist: PlaygroundTierList; synced: boolean }> {
+  const code = normalizeTierShareCode(rawCode);
+  if (!code) throw new PlaygroundError('Invalid code', 400, 'invalid_input');
+  if (!hasCloudSync(userId)) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+  const r = await redeemCloudTierList(userId, code).catch(() => null);
+  if (!r?.ok) {
+    if (r?.unlinked || r?.status === 401) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
+    if (r?.status === 404 || r?.code === 'tierlist_share_not_found') throw new PlaygroundError('Tier list code not found', 404, 'tierlist_share_not_found');
+    throw new PlaygroundError('Could not redeem code', 502, 'share_failed');
+  }
+  const snap = r.data?.tierlist;
+  if (!snap || typeof snap !== 'object') throw new PlaygroundError('Could not redeem code', 502, 'share_failed');
+  return saveTierList(userId, {
+    id: randomLocalTierListId(),
+    name: snap.name, tiers: snap.tiers, games: snap.games, placements: snap.placements, order: snap.order,
+  });
+}
+
 export async function saveOstTournament(userId: number, body: any): Promise<{ ost: OstTournament; synced: boolean }> {
   const input = normalizeOstInput(body);
   const existing = get('SELECT created_at, updated_at FROM playground_ost WHERE user_id = ? AND uid = ?', userId, input.id) as any;
@@ -1081,7 +1155,7 @@ export async function saveOstTournament(userId: number, body: any): Promise<{ os
   };
   let synced = false;
   if (hasCloudSync(userId)) {
-    const r = await saveCloudPlaygroundOst(userId, input).catch(() => null);
+    const r = await saveCloudPlaygroundOst(userId, { ...input, saga: input.filter === 'saga' ? input.saga : null }).catch(() => null);
     const co = r?.ok ? mapCloudOst(r.data?.ost) : null;
     if (co) {
       ost = co;
@@ -1632,10 +1706,15 @@ function ostCachePurgeLocal(gameKey: string, badIds: Set<string>): void {
   if (next.length !== pool.length) cacheSet(key, next);
 }
 
-function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; games: PlaygroundGame[] } {
+function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; games: PlaygroundGame[]; saga: string | null } {
   const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
   if (!size) throw new PlaygroundError('Invalid song count', 400, 'invalid_input');
   const filter = PLAYGROUND_OST_FILTERS.includes(body?.filter) ? body.filter as OstFilter : 'manual';
+  if (filter === 'saga') {
+    const saga = String(body?.saga ?? '');
+    if (!/^[a-z0-9_]{2,32}$/.test(saga)) throw new PlaygroundError('Invalid saga', 400, 'invalid_input');
+    return { size: size as 16 | 32, filter, games: [], saga };
+  }
   const rawGames = Array.isArray(body?.games) ? body.games.slice(0, 40) : [];
   const games: PlaygroundGame[] = [];
   const keys = new Set<string>();
@@ -1649,10 +1728,10 @@ function normalizeOstDrawInput(body: any): { size: 16 | 32; filter: OstFilter; g
   if (filter === 'manual') {
     if (!games.length) throw new PlaygroundError('Pick at least one game', 400, 'invalid_input');
     if (games.length > size) throw new PlaygroundError(`You can pick up to ${size} games for ${size} songs.`, 400, 'ost_too_many_games');
-    return { size: size as 16 | 32, filter, games };
+    return { size: size as 16 | 32, filter, games, saga: null };
   }
   // Auto modes: the caller doesn't send games; candidates come from the user's repertoire.
-  return { size: size as 16 | 32, filter, games: [] };
+  return { size: size as 16 | 32, filter, games: [], saga: null };
 }
 
 async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter: OstFilter = 'manual', exclude: string[] = []): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
@@ -1837,13 +1916,17 @@ async function drawOstSongsLocal(size: 16 | 32, games: PlaygroundGame[], filter:
 /**
  * Draws songs for a Guerra de OSTs.
  * filter: 'manual' (caller sends games), 'random' (random games from the whole repertoire),
- * 'hours' (top games by playtime) or 'rating' (top games by personal score).
- * Cloud does the YouTube search when linked; local fallback otherwise.
+ * 'hours' (top games by playtime), 'rating' (top games by personal score), 'top' (IGDB all-time best)
+ * or 'saga' (pre-established saga battle resolved by the cloud from IGDB collections).
+ * Cloud does the YouTube search when linked; local fallback otherwise (except 'top'/'saga', cloud only).
  */
 export async function drawOstSongs(userId: number, body: any): Promise<{ songs: OstSong[]; games: PlaygroundGame[] }> {
   const input = normalizeOstDrawInput(body);
+  const isSaga = input.filter === 'saga';
+  const isAuto = input.filter !== 'manual' && !isSaga;
+  if (isSaga && !hasCloudSync(userId)) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
   let candidates = input.games;
-  if (input.filter !== 'manual') {
+  if (isAuto) {
     candidates = await ostAutoCandidates(userId, input.filter);
     if (!candidates.length) throw new PlaygroundError('No games available for this mode.', 400, 'ost_no_games');
   }
@@ -1852,7 +1935,9 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
     let fallback: { songs: OstSong[]; games: PlaygroundGame[] } | null = null;
     let lastErr: { status: number; code: string; message: string } | null = null;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const payload: Record<string, any> = { size: input.size, games: candidates, filter: input.filter };
+      const payload: Record<string, any> = isSaga
+        ? { size: input.size, filter: 'saga', saga: input.saga }
+        : { size: input.size, games: candidates, filter: input.filter };
       if (exclude.length) payload.exclude = exclude.slice(0, 100);
       const r = await drawCloudPlaygroundOst(userId, payload).catch(() => null);
       if (r?.ok && Array.isArray(r.data?.songs)) {
@@ -1876,6 +1961,7 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
           continue;
         }
       }
+      if (r?.unlinked || r?.status === 401) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
       const code = String(r?.data?.code || '');
       if (code.startsWith('ost_')) {
         const status = r?.status && r.status >= 400 && r.status < 600 ? r.status : 400;
@@ -1887,6 +1973,7 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
     }
     if (fallback) return fallback;
     if (lastErr) throw new PlaygroundError(lastErr.message, lastErr.status, lastErr.code);
+    if (isSaga) throw new PlaygroundError('Could not draw songs.', 502, 'ost_search_failed');
   }
   return drawOstSongsLocal(input.size, candidates, input.filter);
 }

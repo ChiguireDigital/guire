@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Crown, Disc3, ExternalLink, Gamepad2,
-  GripVertical, Image as ImageIcon, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
-  Plus, RotateCcw, Send, Shuffle, Star, Swords, Trash2, Trophy, X,
+  AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, ExternalLink, Gamepad2,
+  GripVertical, Image as ImageIcon, KeyRound, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
+  Plus, RotateCcw, Send, Share2, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
@@ -40,11 +40,12 @@ type TierList = {
 };
 type TierDraft = TierList & { isNew?: boolean };
 type TierPhase = 'pick' | 'tiers' | 'board';
-type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top';
+type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top' | 'saga';
+type OstSaga = { id: string; name: string };
 type OstSong = { v: string; title: string; channel: string; duration: number; gameKey: string };
 type OstTournament = {
   id: string; size: 16 | 32; games: PlaygroundGame[]; songs: OstSong[]; picks: Record<string, string>;
-  champion: string | null; completed: boolean; filter?: OstFilter; createdAt: number; updatedAt: number;
+  champion: string | null; completed: boolean; filter?: OstFilter; saga?: string | null; createdAt: number; updatedAt: number;
 };
 type OstBracketMatch = {
   id: string; round: number; index: number;
@@ -67,7 +68,47 @@ const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, a
 const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating'];
 const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star } as const;
 const OST_FILTERS: OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top'];
-const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star, top: Trophy } as const;
+const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star, top: Trophy, saga: Disc3 } as const;
+const OST_SAGAS: OstSaga[] = [
+  { id: 'mgs', name: 'Metal Gear Solid' },
+  { id: 'mario', name: 'Mario' },
+  { id: 'yakuza', name: 'Yakuza' },
+  { id: 'zelda', name: 'The Legend of Zelda' },
+  { id: 'finalfantasy', name: 'Final Fantasy' },
+  { id: 'residentevil', name: 'Resident Evil' },
+  { id: 'gta', name: 'Grand Theft Auto' },
+  { id: 'fromsoftware', name: 'FromSoftware' },
+  { id: 'godofwar', name: 'God of War' },
+  { id: 'halo', name: 'Halo' },
+  { id: 'pokemon', name: 'Pokémon' },
+  { id: 'halflife', name: 'Half-Life' },
+  { id: 'castlevania', name: 'Castlevania' },
+  { id: 'hollowknight', name: 'Hollow Knight & Silksong' },
+  { id: 'sonic', name: 'Sonic the Hedgehog' },
+  { id: 'megaman', name: 'Mega Man' },
+  { id: 'metroid', name: 'Metroid' },
+  { id: 'kirby', name: 'Kirby' },
+  { id: 'kingdomhearts', name: 'Kingdom Hearts' },
+  { id: 'dragonquest', name: 'Dragon Quest' },
+  { id: 'persona', name: 'Persona & Shin Megami Tensei' },
+  { id: 'monsterhunter', name: 'Monster Hunter' },
+  { id: 'devilmaycry', name: 'Devil May Cry' },
+  { id: 'nier', name: 'NieR' },
+  { id: 'elderscrolls', name: 'The Elder Scrolls' },
+  { id: 'fallout', name: 'Fallout' },
+  { id: 'witcher', name: 'The Witcher' },
+  { id: 'reddead', name: 'Red Dead Redemption' },
+  { id: 'tlou', name: 'The Last of Us' },
+  { id: 'uncharted', name: 'Uncharted' },
+];
+function ostSagaById(id: string | null | undefined): OstSaga | null {
+  return id ? OST_SAGAS.find((s) => s.id === id) || null : null;
+}
+function ostModeLabel(filter: OstFilter | undefined, saga: string | null | undefined, t: (key: string, vars?: Record<string, string>) => string): string {
+  const f = filter || 'manual';
+  if (f === 'saga') return ostSagaById(saga)?.name || t('playground.ost.filter.saga');
+  return t(`playground.ost.filter.${f}`);
+}
 const MIN_YEAR = 1970;
 
 const TIER_MAX = 10;
@@ -1390,15 +1431,30 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
 /* Reto 4: Tier Lists                                                  */
 /* ------------------------------------------------------------------ */
 
+async function copyToClipboard(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); return true; }
+  } catch { /* fallback below */ }
+  try {
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.position = 'fixed'; ta.style.top = '-1000px'; ta.style.opacity = '0';
+    document.body.appendChild(ta); ta.select();
+    const ok = document.execCommand('copy');
+    document.body.removeChild(ta);
+    return ok;
+  } catch { return false; }
+}
+
 type TierSavedCard = {
   list: TierList;
   onOpen: (list: TierList) => void;
+  onShare: (list: TierList) => void;
   onDelete: (list: TierList) => void;
   t: (key: string, vars?: Record<string, string>) => string;
   tp: (key: string, n: number, vars?: Record<string, string>) => string;
 };
 
-function TierSavedListCard({ list, onOpen, onDelete, t, tp }: TierSavedCard) {
+function TierSavedListCard({ list, onOpen, onShare, onDelete, t, tp }: TierSavedCard) {
   const placed = list.tiers.map((tier) => ({
     tier,
     games: tierGamesInOrder(list, tier.id),
@@ -1432,6 +1488,10 @@ function TierSavedListCard({ list, onOpen, onDelete, t, tp }: TierSavedCard) {
         </div>
       </button>
       <button
+        type="button" className="icon-btn pg-tier-card-share" onClick={() => onShare(list)}
+        aria-label={t('playground.tierlists.shareAria', { name: list.name })} title={t('playground.tierlists.share')}
+      ><Share2 size={13} /></button>
+      <button
         type="button" className="icon-btn pg-tier-card-del" onClick={() => onDelete(list)}
         aria-label={t('playground.tierlists.deleteAria', { name: list.name })} title={t('playground.tierlists.delete')}
       ><Trash2 size={13} /></button>
@@ -1463,6 +1523,17 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   const [deleteTarget, setDeleteTarget] = useState<TierList | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
+  const [shareTarget, setShareTarget] = useState<TierList | null>(null);
+  const [shareCode, setShareCode] = useState<string | null>(null);
+  const [shareLoading, setShareLoading] = useState(false);
+  const [shareError, setShareError] = useState<string | null>(null);
+  const [shareCopied, setShareCopied] = useState(false);
+  const [shareBusyRevoke, setShareBusyRevoke] = useState(false);
+  const shareSeqRef = useRef(0);
+  const [redeemOpen, setRedeemOpen] = useState(false);
+  const [redeemCode, setRedeemCode] = useState('');
+  const [redeemError, setRedeemError] = useState<string | null>(null);
+  const [redeemBusy, setRedeemBusy] = useState(false);
   const draftRef = useRef<TierDraft | null>(null);
   const savedNameRef = useRef('');
   const pendingRef = useRef<TierDraft | null>(null);
@@ -1750,6 +1821,161 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     }
   }
 
+  /* ---------- Tier list sharing (unlisted 8-char code) ---------- */
+
+  async function openShare(list: TierList) {
+    const seq = ++shareSeqRef.current;
+    setShareTarget(list); setShareCode(null); setShareError(null); setShareLoading(true); setShareCopied(false);
+    try {
+      const res = await api<any>('/api/playground/tierlists/share', { method: 'POST', body: { id: list.id } });
+      if (!res?.code) throw new Error('no code');
+      if (seq === shareSeqRef.current && aliveRef.current) setShareCode(String(res.code));
+    } catch (e: any) {
+      if (seq === shareSeqRef.current && aliveRef.current) setShareError(errorText(e, t, 'playground.tierlists.shareError'));
+    } finally {
+      if (seq === shareSeqRef.current && aliveRef.current) setShareLoading(false);
+    }
+  }
+
+  function closeShare() {
+    shareSeqRef.current++;
+    setShareTarget(null); setShareCode(null); setShareError(null); setShareLoading(false); setShareCopied(false); setShareBusyRevoke(false);
+  }
+
+  async function copyShareCode() {
+    if (!shareCode) return;
+    const ok = await copyToClipboard(shareCode);
+    if (ok) {
+      setShareCopied(true);
+      toast(t('playground.tierlists.shareCopiedToast'), 'ok', { id: 'pg-share-copy' });
+    } else {
+      toast(t('playground.tierlists.shareCopyFail'), 'err', { id: 'pg-share-copy' });
+    }
+  }
+
+  async function revokeShare() {
+    const target = shareTarget;
+    if (!target || shareBusyRevoke) return;
+    setShareBusyRevoke(true);
+    try {
+      await api('/api/playground/tierlists/share/delete', { method: 'POST', body: { id: target.id } });
+      closeShare();
+      toast(t('playground.tierlists.shareRevokedToast'), 'ok', { id: 'pg-share-revoke' });
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.tierlists.shareRevokeError'), 'err', { id: 'pg-share-revoke' });
+    } finally {
+      if (aliveRef.current) setShareBusyRevoke(false);
+    }
+  }
+
+  async function shareCurrentDraft() {
+    const cur = draftRef.current;
+    if (!cur || cur.isNew || !cur.createdAt) return;
+    commitName();
+    const started = Date.now();
+    while ((savingRef.current || pendingRef.current) && Date.now() - started < 5000) {
+      await new Promise((r) => setTimeout(r, 80));
+    }
+    await openShare(cur);
+  }
+
+  function openRedeem() {
+    setRedeemOpen(true); setRedeemCode(''); setRedeemError(null);
+  }
+
+  function closeRedeem() {
+    if (redeemBusy) return;
+    setRedeemOpen(false); setRedeemCode(''); setRedeemError(null);
+  }
+
+  async function submitRedeem(e?: FormEvent) {
+    e?.preventDefault();
+    if (redeemBusy) return;
+    const raw = redeemCode.trim();
+    const norm = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (norm.length !== 8) { setRedeemError(t('playground.tierlists.redeemInvalid')); return; }
+    setRedeemBusy(true); setRedeemError(null);
+    try {
+      const res = await api<any>('/api/playground/tierlists/redeem', { method: 'POST', body: { code: raw } });
+      const saved = (res?.tierlist || null) as TierList | null;
+      if (!saved) throw new Error('empty');
+      onTierListSaved(saved);
+      setRedeemOpen(false); setRedeemCode(''); setRedeemError(null);
+      toast(t('playground.tierlists.redeemToast', { name: saved.name }), 'ok', { id: 'pg-tier-redeem' });
+      openExisting(saved);
+    } catch (err: any) {
+      if (String(err?.message || '').includes('limit reached')) setRedeemError(t('playground.tierlists.limitReached', { max: '40' }));
+      else setRedeemError(errorText(err, t, 'playground.tierlists.redeemError'));
+    } finally {
+      if (aliveRef.current) setRedeemBusy(false);
+    }
+  }
+
+  const shareModals = (
+    <>
+      {shareTarget && (
+        <Modal className="pg-share-modal" labelledBy="pg-share-title" onClose={closeShare}>
+          <button type="button" className="icon-btn modal-close" onClick={closeShare} aria-label={t('common.close')}><X size={17} /></button>
+          <div className="kicker gold"><Share2 size={11} aria-hidden="true" /> {t('playground.tierlists.shareKicker')}</div>
+          <h2 id="pg-share-title" className="modal-title">{t('playground.tierlists.shareTitle')}</h2>
+          <p className="modal-lead">{t('playground.tierlists.shareLead')}</p>
+          {shareLoading ? (
+            <div className="add-games-state"><Loader text={t('common.loading')} /></div>
+          ) : shareError ? (
+            <div className="alert err" role="alert">
+              <span>{shareError}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { void openShare(shareTarget); }}>{t('common.retry')}</button>
+            </div>
+          ) : (
+            <>
+              <div className="pg-share-box">
+                <span className="pg-share-list-name">{shareTarget.name}</span>
+                <code className="pg-share-code" aria-label={t('playground.tierlists.shareCodeAria')}>{shareCode}</code>
+                <button type="button" className="btn btn-accent btn-sm pg-share-copy" onClick={() => { void copyShareCode(); }}>
+                  {shareCopied ? <Check size={13} aria-hidden="true" /> : <Copy size={13} aria-hidden="true" />} {shareCopied ? t('playground.tierlists.shareCopied') : t('playground.tierlists.shareCopy')}
+                </button>
+              </div>
+              <p className="pg-share-hint">{t('playground.tierlists.shareHint')}</p>
+            </>
+          )}
+          <div className="pg-share-foot">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={closeShare}>{t('common.close')}</button>
+            {shareCode && !shareLoading && (
+              <button type="button" className="btn btn-ghost btn-sm pg-share-revoke" onClick={() => { void revokeShare(); }} disabled={shareBusyRevoke}>
+                {shareBusyRevoke ? <Loader2 size={12} className="spin" aria-hidden="true" /> : <RotateCcw size={12} aria-hidden="true" />} {t('playground.tierlists.shareRevoke')}
+              </button>
+            )}
+          </div>
+        </Modal>
+      )}
+      {redeemOpen && (
+        <Modal className="pg-share-modal" labelledBy="pg-redeem-title" onClose={closeRedeem}>
+          <button type="button" className="icon-btn modal-close" onClick={closeRedeem} aria-label={t('common.close')}><X size={17} /></button>
+          <div className="kicker gold"><KeyRound size={11} aria-hidden="true" /> {t('playground.tierlists.redeemKicker')}</div>
+          <h2 id="pg-redeem-title" className="modal-title">{t('playground.tierlists.redeemTitle')}</h2>
+          <p className="modal-lead">{t('playground.tierlists.redeemLead')}</p>
+          <form className="pg-redeem-form" onSubmit={(e) => { void submitRedeem(e); }}>
+            <input
+              className="entry-input pg-redeem-input"
+              value={redeemCode}
+              onChange={(e) => { setRedeemCode(e.target.value.toUpperCase()); if (redeemError) setRedeemError(null); }}
+              placeholder="ABCD-EFGH"
+              maxLength={20}
+              autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              aria-label={t('playground.tierlists.redeemInputAria')}
+              disabled={redeemBusy}
+              data-autofocus
+            />
+            {redeemError && <div className="alert err" role="alert"><span>{redeemError}</span></div>}
+            <button type="submit" className="btn btn-accent pg-redeem-submit" disabled={redeemBusy || !redeemCode.trim()}>
+              {redeemBusy ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <KeyRound size={14} aria-hidden="true" />} {t('playground.tierlists.redeemSubmit')}
+            </button>
+          </form>
+        </Modal>
+      )}
+    </>
+  );
+
   /* ---------- List mode (no draft open) ---------- */
 
   if (!draft) {
@@ -1769,9 +1995,14 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             <span className="kicker gold"><ListOrdered size={11} aria-hidden="true" /> {t('playground.tierlists.kicker')}</span>
             <h3 className="panel-title">{t('playground.tierlists.heroTitle')}</h3>
           </div>
-          <button type="button" className="btn btn-accent pg-tier-new" onClick={startNew}>
-            <Plus size={14} aria-hidden="true" /> {t('playground.tierlists.new')}
-          </button>
+          <div className="pg-tier-hero-actions">
+            <button type="button" className="btn btn-ghost pg-tier-redeem" onClick={openRedeem}>
+              <KeyRound size={14} aria-hidden="true" /> {t('playground.tierlists.redeemOpen')}
+            </button>
+            <button type="button" className="btn btn-accent pg-tier-new" onClick={startNew}>
+              <Plus size={14} aria-hidden="true" /> {t('playground.tierlists.new')}
+            </button>
+          </div>
         </section>
 
         {tierlists.length === 0 ? (
@@ -1786,7 +2017,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             </div>
             <div className="pg-tier-cards">
               {tierlists.map((list) => (
-                <TierSavedListCard key={list.id} list={list} onOpen={openExisting} onDelete={setDeleteTarget} t={t} tp={tp} />
+                <TierSavedListCard key={list.id} list={list} onOpen={openExisting} onShare={(l) => { void openShare(l); }} onDelete={setDeleteTarget} t={t} tp={tp} />
               ))}
             </div>
           </>
@@ -1803,6 +2034,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             onCancel={() => setDeleteTarget(null)}
           />
         )}
+        {shareModals}
       </div>
     );
   }
@@ -1945,6 +2177,12 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
         {phase === 'board' && (
           <div className="pg-versus-head-actions">
             <div className="pg-save-slot" role="status" aria-live="polite">{statusNode}</div>
+            <button
+              type="button" className="btn btn-ghost btn-sm pg-tier-share-btn"
+              onClick={() => { void shareCurrentDraft(); }} disabled={saving || draft.isNew}
+            >
+              <Share2 size={13} aria-hidden="true" /> {t('playground.tierlists.share')}
+            </button>
             <button
               type="button" className="btn btn-ghost btn-sm pg-tier-add-toggle"
               onClick={() => { commitName(); setSelectedKey(null); setAddPickerOpen(true); }}
@@ -2292,6 +2530,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           onClose={() => { setAddPickerOpen(false); commitName(); }}
         />
       )}
+      {shareModals}
     </div>
   );
 }
@@ -2367,7 +2606,7 @@ function OstSavedCard({ item, onOpen, onDelete, t, tp }: {
             <span className={`tag ${champ ? 'gold' : ''}`}>{champ ? t('playground.ost.statusCompleted') : t('playground.ost.statusInProgress')}</span>
           </div>
           <span className="pg-ost-card-meta">
-            {item.filter && item.filter !== 'manual' ? `${t(`playground.ost.filter.${item.filter}`)} · ` : ''}
+            {item.filter && item.filter !== 'manual' ? `${ostModeLabel(item.filter, item.saga, t)} · ` : ''}
             {t('playground.ost.songsCount', { n: String(item.size) })} · {tp('playground.ost.gamesCount', item.games.length, { n: String(item.games.length) })} · {t('playground.ost.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}
           </span>
           <small className="pg-ost-card-when">{t('playground.ost.updated', { ago: timeAgo(item.updatedAt, t) })}</small>
@@ -2390,7 +2629,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
 }) {
   const { t, tp } = useI18n();
-  const [draft, setDraft] = useState<{ filter: OstFilter; games: PlaygroundGame[]; size: 16 | 32 } | null>(null);
+  const [draft, setDraft] = useState<{ filter: OstFilter; games: PlaygroundGame[]; size: 16 | 32; saga?: OstSaga | null } | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [drawing, setDrawing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -2435,9 +2674,10 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setPlayingSide(null);
   }, [shownMatch?.id]);
 
-  function openNew(preset?: { filter?: OstFilter; games?: PlaygroundGame[]; size?: 16 | 32 }) {
+  function openNew(preset?: { filter?: OstFilter; games?: PlaygroundGame[]; size?: 16 | 32; saga?: OstSaga | null }) {
     setActiveId(null);
-    setDraft({ filter: preset?.filter || 'manual', games: preset?.games ? [...preset.games] : [], size: preset?.size || 16 });
+    const filter = preset?.filter || 'manual';
+    setDraft({ filter, games: preset?.games ? [...preset.games] : [], size: preset?.size || 16, saga: filter === 'saga' ? (preset?.saga || null) : null });
     setPickerOpen(false);
     setNotice(null);
     setSelectedMatch(null);
@@ -2445,6 +2685,10 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setViewMode('duel');
     setPlayingSide(null);
     setSavedState(null);
+  }
+
+  function openSaga(saga: OstSaga) {
+    openNew({ filter: 'saga', saga, size: 16 });
   }
 
   function closeDraft() {
@@ -2480,24 +2724,29 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   }
 
   function changeFilter(f: OstFilter) {
-    setDraft((d) => (d ? { ...d, filter: f } : d));
+    setDraft((d) => (d ? { ...d, filter: f, saga: null } : d));
     setPickerOpen(false);
     setNotice(null);
   }
 
   async function drawSongs() {
     if (!draft || drawing) return;
-    const { filter, games, size } = draft;
+    const { filter, games, size, saga } = draft;
     if (filter === 'manual') {
       if (!games.length) { setNotice(t('playground.ost.pickAtLeastOne')); return; }
       if (games.length > size) { setNotice(t('playground.ost.tooManyGames', { size: String(size) })); return; }
     }
+    if (filter === 'saga' && !saga) { setNotice(t('playground.ost.errorDraw')); return; }
     setDrawing(true);
     setNotice(null);
     try {
+      const body: Record<string, any> = filter === 'manual'
+        ? { games, size, filter }
+        : filter === 'saga'
+          ? { size, filter, saga: saga!.id }
+          : { size, filter };
       const res = await api<any>('/api/playground/ost/draw', {
-        method: 'POST', timeoutMs: 90000,
-        body: filter === 'manual' ? { games, size, filter } : { size, filter },
+        method: 'POST', timeoutMs: 90000, body,
       });
       const validGame = new Set(games.map((g) => g.key));
       const songs: OstSong[] = (Array.isArray(res?.songs) ? res.songs : [])
@@ -2513,7 +2762,8 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
         setNotice(t('playground.ost.errorNotEnough'));
         return;
       }
-      const payload = { id: randomOstId(), size, games: usedGames, songs, picks: {}, champion: null, filter };
+      const payload: Record<string, any> = { id: randomOstId(), size, games: usedGames, songs, picks: {}, champion: null, filter };
+      if (filter === 'saga' && saga) payload.saga = saga.id;
       const savedRes = await api<any>('/api/playground/ost', { method: 'POST', body: payload });
       const now = Math.floor(Date.now() / 1000);
       const saved: OstTournament = savedRes?.ost || { ...payload, completed: false, createdAt: now, updatedAt: now };
@@ -2551,7 +2801,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
     setPlayingSide(null);
     try {
       const res = await api<any>('/api/playground/ost', {
-        method: 'POST', body: { id: active.id, size: active.size, games: active.games, songs: active.songs, picks, champion, filter: active.filter || 'manual' },
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, songs: active.songs, picks, champion, filter: active.filter || 'manual', saga: active.saga || null },
       });
       const saved: OstTournament = res?.ost || optimistic;
       if (res?.ost) onOstSaved(res.ost);
@@ -2612,9 +2862,32 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <h3 className="panel-title">{t('playground.ost.heroTitle')}</h3>
             <p className="panel-sub">{t('playground.ost.heroLead')}</p>
           </div>
-          <button type="button" className="btn btn-accent pg-tier-new" onClick={() => openNew()}>
-            <Plus size={14} aria-hidden="true" /> {t('playground.ost.new')}
-          </button>
+          <div className="pg-tier-hero-actions">
+            <button type="button" className="btn btn-accent pg-tier-new" onClick={() => openNew()}>
+              <Plus size={14} aria-hidden="true" /> {t('playground.ost.new')}
+            </button>
+          </div>
+        </section>
+
+        <section className="panel pg-ost-sagas">
+          <div className="pg-ost-sagas-head">
+            <div>
+              <span className="kicker gold"><Swords size={11} aria-hidden="true" /> {t('playground.ost.sagasKicker')}</span>
+              <h3 className="panel-title">{t('playground.ost.sagasTitle')}</h3>
+            </div>
+            <span className="tag">{tp('playground.ost.sagasCount', OST_SAGAS.length, { n: fmtInt(OST_SAGAS.length) })}</span>
+          </div>
+          <p className="pg-ost-sagas-lead">{t('playground.ost.sagasLead')}</p>
+          <div className="pg-ost-sagas-grid">
+            {OST_SAGAS.map((s) => (
+              <button
+                key={s.id} type="button" className="pg-ost-saga" onClick={() => openSaga(s)} title={s.name}
+              >
+                <span className="pg-ost-saga-ic" aria-hidden="true"><Swords size={12} /></span>
+                <span className="pg-ost-saga-name">{s.name}</span>
+              </button>
+            ))}
+          </div>
         </section>
 
         {ost.length === 0 ? (
@@ -2655,6 +2928,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   if (draft) {
     const tooMany = draft.filter === 'manual' && draft.games.length > draft.size;
     const AutoIcon = OST_FILTER_ICONS[draft.filter];
+    const isSagaDraft = draft.filter === 'saga' && !!draft.saga;
     return (
       <div className="pg-sub">
         <div className="pg-sub-head">
@@ -2662,7 +2936,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <ArrowLeft size={12} /> {t('playground.ost.backToList')}
           </button>
           <div className="pg-sub-heading">
-            <h2 className="pg-sub-title">{t('playground.ost.newTitle')}</h2>
+            <h2 className="pg-sub-title">{isSagaDraft ? draft.saga!.name : t('playground.ost.newTitle')}</h2>
           </div>
         </div>
 
@@ -2675,6 +2949,19 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
             <Disc3 size={26} className="pg-vs-setup-ic" aria-hidden="true" />
           </div>
 
+          {isSagaDraft ? (
+            <div className="pg-vs-field">
+              <span className="pg-vs-field-label">{t('playground.ost.sagaLabel')}</span>
+              <div className="pg-ost-auto pg-ost-auto-saga">
+                <span className="pg-ost-auto-ic" aria-hidden="true"><Swords size={20} /></span>
+                <div className="pg-ost-auto-copy">
+                  <b>{draft.saga!.name}</b>
+                  <p>{t('playground.ost.sagaLead')}</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+          <>
           <div className="pg-vs-field">
             <span className="pg-vs-field-label">{t('playground.ost.filterTitle')}</span>
             <div className="pg-vs-filters pg-ost-filters" role="radiogroup" aria-label={t('playground.ost.filterTitle')}>
@@ -2747,6 +3034,8 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
                 <p>{t(`playground.ost.auto.${draft.filter}`)}</p>
               </div>
             </div>
+          )}
+          </>
           )}
 
           <div className="pg-vs-field">
@@ -2899,7 +3188,7 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
           <h2 className="pg-sub-title">{t('playground.ost.titleFor', { size: String(active.size) })}</h2>
           <p className="mast-sub">
             {t('playground.versus.progress', { picked: String(bracket.pickedCount), total: String(bracket.totalMatches) })}
-            {active.filter && active.filter !== 'manual' ? ` · ${t(`playground.ost.filter.${active.filter}`)}` : ''}
+            {active.filter && active.filter !== 'manual' ? ` · ${ostModeLabel(active.filter, active.saga, t)}` : ''}
           </p>
         </div>
         <div className="pg-versus-head-actions">
@@ -3021,9 +3310,10 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
                   filter: active.filter || 'manual',
                   games: (active.filter || 'manual') === 'manual' ? active.games : [],
                   size: active.size,
+                  saga: active.filter === 'saga' ? ostSagaById(active.saga) : null,
                 })}
               >
-                <Shuffle size={13} aria-hidden="true" /> {(active.filter || 'manual') === 'manual' ? t('playground.ost.rematch') : t('playground.ost.rematchAuto')}
+                <Shuffle size={13} aria-hidden="true" /> {active.filter === 'saga' ? t('playground.ost.rematchSaga') : (active.filter || 'manual') === 'manual' ? t('playground.ost.rematch') : t('playground.ost.rematchAuto')}
               </button>
               <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setPlayingSide(null); setMobileRound(bracket.rounds.length); setViewMode('bracket'); }}>
                 <LayoutGrid size={13} aria-hidden="true" /> {t('playground.versus.viewBracket')}

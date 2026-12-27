@@ -1707,10 +1707,37 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la tier list.');
     return json(r.data || { ok: true, deleted: true });
   }
+  if (path === '/api/playground/tierlists/share' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/tierlists/share', { method: 'POST', timeoutMs: 15000, body: { id: body?.id } });
+    if (!r.ok) return cloudFail(r, 'No se pudo crear el código para compartir.');
+    return json(r.data || { ok: true });
+  }
+  if (path === '/api/playground/tierlists/share/delete' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/playground/tierlists/share/delete', { method: 'POST', body: { id: body?.id } });
+    if (!r.ok) return cloudFail(r, 'No se pudo desactivar el código.');
+    return json(r.data || { ok: true, revoked: true });
+  }
+  if (path === '/api/playground/tierlists/redeem' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const code = String(body?.code ?? '').slice(0, 40);
+    const rr = await cloudJson(env, request, '/social/playground/tierlists/redeem', { method: 'POST', timeoutMs: 15000, body: { code } });
+    if (!rr.ok) return cloudFail(rr, 'Código no válido.');
+    const snap = rr.data?.tierlist;
+    if (!snap || typeof snap !== 'object') return apiError('No se pudo canjear el código.', 502, 'share_failed');
+    const newId = 'pgt_' + crypto.randomUUID().replace(/-/g, '').toLowerCase();
+    const r = await cloudJson(env, request, '/social/playground/tierlists', {
+      method: 'POST', timeoutMs: 20000,
+      body: { id: newId, name: snap.name, tiers: snap.tiers, games: snap.games, placements: snap.placements, order: snap.order },
+    });
+    if (!r.ok) return cloudFail(r, 'No se pudo guardar la tier list.');
+    return json(r.data || { ok: true });
+  }
   if (path === '/api/playground/ost/draw' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const filterParam = String(body?.filter || 'manual');
-    const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' || filterParam === 'top' ? filterParam : 'manual';
+    const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' || filterParam === 'top' || filterParam === 'saga' ? filterParam : 'manual';
     const exclude = Array.isArray(body?.exclude)
       ? body.exclude.map((v) => String(v || '')).filter((v) => /^[A-Za-z0-9_-]{11}$/.test(v)).slice(0, 100)
       : [];
@@ -1718,6 +1745,10 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     let drawBody;
     if (filter === 'manual') {
       drawBody = { games: body?.games, size: body?.size, filter, ...drawBase };
+    } else if (filter === 'saga') {
+      const saga = String(body?.saga || '');
+      if (!/^[a-z0-9_]{2,32}$/.test(saga)) return apiError('Saga no válida.', 400, 'invalid_input');
+      drawBody = { size: body?.size, filter, saga, ...drawBase };
     } else if (filter === 'top') {
       // "Mejores OSTs": highest-rated IGDB games of all time (top 40 → up to 32 candidates).
       const tr = await cloudJson(env, request, '/igdb/search', { method: 'POST', timeoutMs: 15000, body: { top: true, limit: 40 } });
@@ -1746,13 +1777,13 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       if (!sel.games.length) return apiError('No hay juegos disponibles en tu repertorio para este modo.', 400, 'ost_no_games');
       drawBody = { games: sel.games, size: body?.size, filter, ...drawBase };
     }
-    const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 45000, body: drawBody });
+    const r = await cloudJson(env, request, '/social/playground/ost/draw', { method: 'POST', timeoutMs: 60000, body: drawBody });
     if (!r.ok) return cloudFail(r, 'No se pudieron sortear las canciones.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/ost' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter } });
+    const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter, saga: body?.saga ?? null } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la guerra de OSTs.');
     return json(r.data || { ok: true });
   }

@@ -491,3 +491,14 @@ CREATE TABLE IF NOT EXISTS playground_deletes (
   PRIMARY KEY (steamid, kind, ref)
 );
 CREATE INDEX IF NOT EXISTS idx_playground_deletes_user ON playground_deletes(steamid, deleted_at);
+
+-- Playground Tier List sharing (Worker 1.5.38): one unlisted share code per tier list.
+CREATE TABLE IF NOT EXISTS playground_tierlist_shares (
+  code TEXT PRIMARY KEY,
+  steamid TEXT NOT NULL,
+  uid TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  created_at INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_playground_tierlist_shares_owner ON playground_tierlist_shares(steamid, uid);

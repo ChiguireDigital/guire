@@ -18,6 +18,7 @@ const CODE_KEYS: Record<string, string> = {
   server_error: 'errors.server',
   timeout: 'errors.timeout',
   network: 'errors.network',
+  tierlist_share_not_found: 'playground.tierlists.redeemInvalid',
 };
 
 /**

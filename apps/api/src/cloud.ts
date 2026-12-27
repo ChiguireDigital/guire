@@ -1112,6 +1112,18 @@ export function deleteCloudPlaygroundTierList(userId: number, id: string, delete
   return socialRequest(userId, '/social/playground/tierlists/delete', { method: 'POST', body: { id, ...(deletedAt != null ? { deletedAt } : {}) }, timeoutMs: 10000 });
 }
 
+export function shareCloudTierList(userId: number, id: string): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists/share', { method: 'POST', body: { id }, timeoutMs: 15000 });
+}
+
+export function deleteCloudTierListShare(userId: number, id: string): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists/share/delete', { method: 'POST', body: { id }, timeoutMs: 10000 });
+}
+
+export function redeemCloudTierList(userId: number, code: string): Promise<CloudResult> {
+  return socialRequest(userId, '/social/playground/tierlists/redeem', { method: 'POST', body: { code }, timeoutMs: 15000 });
+}
+
 export function drawCloudPlaygroundOst(userId: number, payload: Record<string, any>): Promise<CloudResult> {
   return socialRequest(userId, '/social/playground/ost/draw', { method: 'POST', body: payload, timeoutMs: 35000 });
 }
