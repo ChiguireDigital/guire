@@ -8,7 +8,7 @@ import { ensureGameArt, queueGameArt } from './art.ts';
 import { ensurePrices, getUserPricing } from './prices.ts';
 import {
   getPlayerSummaries, getOwnedGames, getRecentlyPlayed, getBadges, getFriendList,
-  getPlayerAchievements, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails, getGameAchievements,
+  getPlayerAchievementsResult, getSchemaForGame, getGlobalAchievementPercentages, getAppDetails, getGameAchievements,
   getStoreItems, mapLimit, sleep,
 } from './steam.ts';
 import type { SteamGameAchievements } from './steam.ts';
@@ -833,7 +833,9 @@ export async function ensureGameAchievementsReady(userId: number, steamid: strin
       const total = Number((get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any)?.c || 0);
       if (total <= 0) return;
       const st: any = get('SELECT total, earned, skipped_reason FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
-      if (!st || Number(st.total || 0) !== total) {
+      // A skipped row (private game details / legacy marker) is retried every time the detail opens,
+      // so changing Steam privacy to Public is picked up without a full manual sync.
+      if (!st || Number(st.total || 0) !== total || !!st.skipped_reason) {
         await syncPlayerAchievements(userId, steamid, appid, { markSkipped: true, refreshCatalog: false });
       }
     } catch (e) {
@@ -854,17 +856,26 @@ async function syncPlayerAchievements(userId: number, steamid: string, appid: nu
   const totalRow = get('SELECT COUNT(*) AS c FROM achievements_catalog WHERE appid = ?', appid) as any;
   const total = Number(totalRow?.c || 0);
   if (total <= 0) return false;
-  const player = await getPlayerAchievements(steamid, appid);
-  if (!player) {
-    if (opts.markSkipped) {
-      run(
-        `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, 0, 'sin_estadisticas_publicas')
-         ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, skipped_reason = excluded.skipped_reason`,
-        userId, appid, nowSec(), total
-      );
+  const result = await getPlayerAchievementsResult(steamid, appid);
+  if (!result.ok) {
+    // Steam hides achievements (403 "Profile is not public" / private game details) or reports no
+    // stats. Do not leave stale earned counts/unlocks or pretend the catalog is 0% unlocked: mark
+    // the row as private so the UI can explain how to make them public. Transient errors keep the
+    // previous data and are retried later.
+    if (opts.markSkipped && (result.reason === 'private' || result.reason === 'no_stats')) {
+      const reason = result.reason === 'private' ? 'private' : 'no_stats';
+      tx(() => {
+        run('DELETE FROM user_achievements WHERE user_id = ? AND appid = ?', userId, appid);
+        run(
+          `INSERT INTO game_sync_state (user_id, appid, synced_at, total, earned, skipped_reason) VALUES (?, ?, ?, ?, 0, ?)
+           ON CONFLICT(user_id, appid) DO UPDATE SET synced_at = excluded.synced_at, total = excluded.total, earned = 0, skipped_reason = excluded.skipped_reason`,
+          userId, appid, nowSec(), total, reason
+        );
+      });
     }
     return false;
   }
+  const player = result.achievements || [];
   const earned = player.filter((a: any) => Number(a.achieved) === 1);
   tx(() => {
     run('DELETE FROM user_achievements WHERE user_id = ? AND appid = ?', userId, appid);

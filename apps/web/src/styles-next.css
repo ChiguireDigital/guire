@@ -1123,3 +1123,20 @@
 }
 .app-foot .igdb-attribution { color: var(--muted); }
 .app-foot .igdb-attribution:hover { color: var(--gold-2); }
+/* Game detail: achievements hidden by Steam privacy (Game details = Private / Friends Only). */
+.no-comp.is-private { border-style: solid; border-color: var(--line-gold); color: var(--gold-2); }
+.no-comp.is-private small { letter-spacing: .08em; text-transform: uppercase; }
+.ach-private { display: flex; align-items: flex-start; gap: 13px; padding: 15px 16px; border: 1px solid var(--line-gold); border-radius: 9px; background: radial-gradient(420px 160px at 94% 0%, rgba(217, 179, 108, .12), transparent 70%), rgba(9, 4, 5, .38); }
+.ach-private-ic { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: var(--gold-2); background: rgba(110, 20, 40, .3); border: 1px solid var(--line-gold); }
+.ach-private-copy { min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ach-private-copy b { font-family: var(--font-display); font-size: 18px; font-weight: 650; letter-spacing: -.2px; line-height: 1.2; color: var(--text); }
+.ach-private-copy p { margin: 0; max-width: 760px; font-size: 12.5px; line-height: 1.55; color: var(--muted); }
+.ach-private-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 4px; }
+.ach-private-actions .btn { min-height: 32px; justify-content: center; }
+@media (max-width: 760px) {
+  .ach-private { padding: 12px; gap: 10px; }
+  .ach-private-ic { width: 34px; height: 34px; flex-basis: 34px; }
+  .ach-private-copy b { font-size: 16px; }
+  .ach-private-actions { width: 100%; }
+  .ach-private-actions .btn { flex: 1 1 auto; }
+}

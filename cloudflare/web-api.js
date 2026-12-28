@@ -1213,8 +1213,9 @@ async function handleGameDetail(env, request, steamid, appid, url) {
     reviews = await loadGameReviews(env, request, steamid, appid, false);
     if (reviews.linked && !reviews.error) await cacheWrite(env, revKey, reviews, 60);
   }
+  const achPrivate = !!ach.private;
   const total = ach.available ? ach.total : 0;
-  const earned = ach.available ? ach.earned : 0;
+  const earned = ach.available && !achPrivate ? ach.earned : 0;
   const achievements = (ach.items || []).map((a) => ({
     apiname: a.apiname, name: a.name, description: a.description, hidden: !!a.hidden,
     iconUrl: a.icon, iconGrayUrl: a.iconGray, globalPercent: a.globalPercent ?? null,
@@ -1273,8 +1274,9 @@ async function handleGameDetail(env, request, steamid, appid, url) {
       playtimeHours: g.playtimeHours, playtime2WeeksMinutes: g.playtime2WeeksMinutes,
       lastPlayed: g.lastPlayed || null, isFamily: false,
     },
-    completion: total > 0 ? { earned, total, pct: round1((earned / total) * 100) } : null,
-    achievements, achievementGroups, plan, hasCatalog: achievements.length > 0, collectionEntry,
+    completion: total > 0 && !achPrivate ? { earned, total, pct: round1((earned / total) * 100) } : null,
+    achievementsPrivate: achPrivate,
+    achievements, achievementGroups, plan: achPrivate ? [] : plan, hasCatalog: achievements.length > 0, collectionEntry,
   });
 }
 

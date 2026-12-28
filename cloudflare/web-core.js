@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.4.22';
+export const WEB_VERSION = '0.4.23';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -448,7 +448,7 @@ export async function cloudJson(env, request, path, opts = {}) {
 }
 
 // ---------- Steam (through the existing Güire Cloud proxy) ----------
-export async function steamGet(env, path, params = {}) {
+export async function steamGet(env, path, params = {}, opts = {}) {
   const query = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) {
     if (v !== undefined && v !== null) query.set(k, String(v));
@@ -469,7 +469,14 @@ export async function steamGet(env, path, params = {}) {
         signal: AbortSignal.timeout(12000),
       });
     }
-    if (!res.ok) return null;
+    if (!res.ok) {
+      // Some Steam endpoints report expected states (private game details, no stats) as 400/403
+      // JSON bodies; callers that need the reason opt in via allowErrorBody.
+      if (opts.allowErrorBody) {
+        try { return await res.json(); } catch { /* fall through */ }
+      }
+      return null;
+    }
     return await res.json();
   } catch (e) {
     console.warn('[web] steam proxy error', path, e?.message || e);
@@ -823,26 +830,29 @@ export async function getAchievementCatalog(env, appid) {
 }
 
 export async function getPlayerAchievements(env, steamid, appid) {
-  const key = `pach:v1:${steamid}:${appid}`;
-  const res = await cached(env, key, PLAYER_ACH_TTL, async () => {
-    const j = await steamGet(env, '/ISteamUserStats/GetPlayerAchievements/v0001/', { steamid, appid, l: ACH_LANG });
-    const stats = j?.playerstats;
-    if (stats && Array.isArray(stats.achievements)) {
-      return {
-        ok: true,
-        achievements: stats.achievements.map((a) => ({
-          apiname: String(a?.apiname || ''),
-          achieved: Number(a?.achieved) === 1,
-          unlocktime: Number(a?.unlocktime) > 0 ? Number(a.unlocktime) : null,
-        })).filter((a) => a.apiname),
-      };
-    }
-    const error = String(stats?.error || '').toLowerCase();
-    if (/not public|private|profile/.test(error)) return { ok: false, reason: 'private' };
-    if (/no stats|does not have stats|no achievements|no stats for/i.test(error)) return { ok: false, reason: 'no_stats' };
-    return { ok: false, reason: 'unavailable' };
-  }, false);
-  return res.data || { ok: false, reason: 'unavailable' };
+  const key = `pach:v2:${steamid}:${appid}`;
+  // Only cache successful player lists: a privacy change to Public must be picked up on the next
+  // detail load instead of waiting for a negative cache entry to expire.
+  const hit = await cacheRead(env, key);
+  if (hit && hit.ok === true && Array.isArray(hit.achievements)) return hit;
+  const j = await steamGet(env, '/ISteamUserStats/GetPlayerAchievements/v0001/', { steamid, appid, l: ACH_LANG }, { allowErrorBody: true });
+  const stats = j?.playerstats;
+  if (stats && Array.isArray(stats.achievements)) {
+    const out = {
+      ok: true,
+      achievements: stats.achievements.map((a) => ({
+        apiname: String(a?.apiname || ''),
+        achieved: Number(a?.achieved) === 1,
+        unlocktime: Number(a?.unlocktime) > 0 ? Number(a.unlocktime) : null,
+      })).filter((a) => a.apiname),
+    };
+    await cacheWrite(env, key, out, PLAYER_ACH_TTL);
+    return out;
+  }
+  const error = String(stats?.error || '').toLowerCase();
+  if (/not public|private|profile/.test(error)) return { ok: false, reason: 'private' };
+  if (/no stats|does not have stats|no achievements|no stats for/i.test(error)) return { ok: false, reason: 'no_stats' };
+  return { ok: false, reason: 'unavailable' };
 }
 
 export async function getGameAchievements(env, steamid, appid) {
@@ -851,11 +861,11 @@ export async function getGameAchievements(env, steamid, appid) {
     getPlayerAchievements(env, steamid, appid),
   ]);
   if (!catalog) {
-    return { available: false, reason: player.ok ? 'unavailable' : (player.reason || 'unavailable'), earned: 0, total: 0, percent: 0, items: [], groups: [] };
+    return { available: false, private: !player.ok && player.reason === 'private', reason: player.ok ? 'unavailable' : (player.reason || 'unavailable'), earned: 0, total: 0, percent: 0, items: [], groups: [] };
   }
   const totalInCatalog = catalog.achievements.length;
   if (!totalInCatalog) {
-    return { available: false, reason: player.ok ? 'no_achievements' : (player.reason || 'no_achievements'), earned: 0, total: 0, percent: 0, items: [], groups: [] };
+    return { available: false, private: !player.ok && player.reason === 'private', reason: player.ok ? 'no_achievements' : (player.reason || 'no_achievements'), earned: 0, total: 0, percent: 0, items: [], groups: [] };
   }
   // The game has achievements; without a public player list we still show the catalog as locked.
   const byName = new Map((player.achievements || []).map((a) => [a.apiname, a]));
@@ -974,7 +984,7 @@ export async function getAchSummary(env, steamid, lib) {
       const g = candidates[cursor++];
       try {
         const ach = await getGameAchievements(env, steamid, g.appid);
-        if (!ach.available || !ach.total) continue;
+        if (!ach.available || !ach.total || ach.private) continue;
         const unlocked = [];
         for (const it of ach.items) if (it.achieved && it.unlocktime) unlocked.push([it.apiname, Number(it.unlocktime)]);
         let last = 0;

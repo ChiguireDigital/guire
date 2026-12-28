@@ -28,6 +28,34 @@ async function fetchJson(url: string, opts: any = {}, tries = 3, timeoutMs = 200
   return null;
 }
 
+/** Like fetchJson, but keeps the JSON body of 4xx responses (Steam reports privacy/no-stats there). */
+async function fetchSteamResult(url: string, tries = 2, timeoutMs = 15000): Promise<{ status: number; data: any }> {
+  let last: { status: number; data: any } = { status: 0, data: null };
+  for (let i = 0; i < tries; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
+      let data: any = null;
+      try { data = await res.json(); } catch { data = null; }
+      if (res.status === 429 || res.status === 503) {
+        last = { status: res.status, data };
+        await sleep(1200 * (i + 1));
+        continue;
+      }
+      if (res.ok) return { status: res.status, data };
+      if (res.status >= 500) {
+        last = { status: res.status, data };
+        await sleep(600 * (i + 1));
+        continue;
+      }
+      return { status: res.status, data };
+    } catch {
+      last = { status: 0, data: null };
+      await sleep(500 * (i + 1));
+    }
+  }
+  return last;
+}
+
 export function sleep(ms: number) {
   return new Promise((r) => setTimeout(r, ms));
 }
@@ -89,12 +117,27 @@ export async function getPlayerBans(steamid: string): Promise<any | null> {
   return j?.players?.[0] || null;
 }
 
-export async function getPlayerAchievements(steamid: string, appid: number): Promise<any[] | null> {
-  const j = await fetchJson(apiUrl('/ISteamUserStats/GetPlayerAchievements/v0001/', {
+export type PlayerAchievementsResult = {
+  ok: boolean;
+  reason: 'ok' | 'private' | 'no_stats' | 'unavailable';
+  achievements: any[] | null;
+};
+
+export async function getPlayerAchievementsResult(steamid: string, appid: number): Promise<PlayerAchievementsResult> {
+  const r = await fetchSteamResult(apiUrl('/ISteamUserStats/GetPlayerAchievements/v0001/', {
     steamid, appid, l: 'english', format: 'json',
   }));
-  if (!j || !j.playerstats || !j.playerstats.success) return null;
-  return Array.isArray(j.playerstats.achievements) ? j.playerstats.achievements : null;
+  const ps = r.data?.playerstats;
+  if (ps && ps.success && Array.isArray(ps.achievements)) return { ok: true, reason: 'ok', achievements: ps.achievements };
+  const error = String(ps?.error || '').toLowerCase();
+  if (r.status === 403 || /not public|private|profile/.test(error)) return { ok: false, reason: 'private', achievements: null };
+  if (/no stats|does not have stats|no achievements|no stats for/.test(error)) return { ok: false, reason: 'no_stats', achievements: null };
+  return { ok: false, reason: 'unavailable', achievements: null };
+}
+
+export async function getPlayerAchievements(steamid: string, appid: number): Promise<any[] | null> {
+  const r = await getPlayerAchievementsResult(steamid, appid);
+  return r.ok ? r.achievements : null;
 }
 
 export async function getSchemaForGame(appid: number, lang = 'english'): Promise<any[]> {

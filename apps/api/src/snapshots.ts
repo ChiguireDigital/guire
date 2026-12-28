@@ -157,7 +157,7 @@ export function buildAchievementRows(userId: number): AchievementSnapshotRow[] {
   const lang = uiLanguage(userId);
   let apps: any[] = [];
   try {
-    apps = all('SELECT appid, total, earned FROM game_sync_state WHERE user_id = ? AND total > 0 ORDER BY appid ASC', userId) as any[];
+    apps = all("SELECT appid, total, earned FROM game_sync_state WHERE user_id = ? AND total > 0 AND (skipped_reason IS NULL OR skipped_reason NOT IN ('private', 'sin_estadisticas_publicas')) ORDER BY appid ASC", userId) as any[];
   } catch { return []; }
   if (!apps.length) return [];
   let unlockRows: any[] = [];

@@ -112,7 +112,7 @@ export default function GameDetail() {
   }
 
   function load() {
-    api(apiPath).then((res) => {
+    api(apiPath, reloadTick > 0 ? { fresh: true } : undefined).then((res) => {
       setD(res);
       setErr(null);
       if (res.tradingCards) setCards(res.tradingCards);
@@ -230,6 +230,7 @@ export default function GameDetail() {
     ? Math.max(0, Math.round((Number(ug.playtimeHours || 0) + Number(entry.hoursOffset)) * 10) / 10)
     : (entry?.hours != null ? Number(entry.hours) : null);
   const comp = d.completion;
+  const achPrivate = !!d.achievementsPrivate;
   const ach = d.achievements || [];
   const groups: any[] = (d.achievementGroups || []).filter((gr: any) => Number(gr.total || 0) > 0);
   const isGrouped = groups.length > 1;
@@ -244,7 +245,7 @@ export default function GameDetail() {
   const filteredAch = achFilter === 'all' ? scopedAch : scopedAch.filter((a: any) => (achFilter === 'unlocked' ? a.unlocked : !a.unlocked));
   const visible = expanded ? filteredAch : filteredAch.slice(0, 10);
   const plan = d.plan || [];
-  const hasPlan = comp && plan.length > 0;
+  const hasPlan = !achPrivate && comp && plan.length > 0;
   const isPerfect = comp && comp.total > 0 && comp.earned === comp.total;
   const heroSources = [g.heroImage, steamHeroUrl(g.appid), g.coverImage, g.headerImage];
   const groupLabel = (gr: any) => gr.id === 0 && !gr.isDlc ? t('detail.baseGame') : (gr.name || t('detail.dlcTag'));
@@ -317,7 +318,12 @@ export default function GameDetail() {
             </div>
           </div>
           <div className="dossier-comp">
-            {comp ? (
+            {achPrivate ? (
+              <div className="no-comp is-private" title={t('detail.achievementsPrivateTitle')}>
+                <Lock size={16} aria-hidden="true" />
+                <small>{t('detail.achievementsPrivateShort')}</small>
+              </div>
+            ) : comp ? (
               <Ring pct={comp.pct} size={104} stroke={7}>
                 <b>{pctLabel(comp.pct)}</b>
                 <span>{comp.earned}/{comp.total}</span>
@@ -387,17 +393,41 @@ export default function GameDetail() {
               <h2 className="panel-title">{t('detail.achievementsTitle')} {scopedAch.length > 0 ? <span className="pt-count">({scopedAch.length})</span> : null}</h2>
             </div>
             <div className="ach-head-meta">
-              {scopedAch.length > 0 && (
+              {achPrivate && (
+                <span className="tag gold"><Lock size={10} aria-hidden="true" /> {t('detail.achievementsPrivateShort')}</span>
+              )}
+              {!achPrivate && scopedAch.length > 0 && (
                 <span className="mono-dim">
                   {pending === 1
                     ? t('detail.unlockedMeta', { earned: scopedEarned, pending })
                     : t('detail.unlockedMetaMany', { earned: scopedEarned, pending })}
                 </span>
               )}
-              {isPerfect ? <span className="tag gold">{t('detail.platinumTag')}</span> : comp && <span className="tag gold">{pctLabel(scopedPct)}</span>}
+              {!achPrivate && (isPerfect ? <span className="tag gold">{t('detail.platinumTag')}</span> : comp && <span className="tag gold">{pctLabel(scopedPct)}</span>)}
             </div>
           </div>
 
+          {achPrivate ? (
+            <div className="ach-private" role="status">
+              <span className="ach-private-ic" aria-hidden="true"><Lock size={19} /></span>
+              <div className="ach-private-copy">
+                <b>{t('detail.achievementsPrivateTitle')}</b>
+                <p>{t('detail.achievementsPrivateText')}</p>
+                <div className="ach-private-actions">
+                  <button
+                    type="button" className="btn btn-accent btn-sm"
+                    onClick={(e) => openExternal('https://steamcommunity.com/my/edit/settings', e)}
+                  >
+                    {t('detail.achievementsPrivateOpen')} <ExternalLink size={11} aria-hidden="true" />
+                  </button>
+                  <button type="button" className="btn btn-ghost btn-sm" onClick={reload}>
+                    {t('detail.achievementsPrivateRetry')}
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+          <>
           {isGrouped && (
             <div
               className="ach-group-tabs"
@@ -498,6 +528,8 @@ export default function GameDetail() {
             </>
           )}
           </div>
+          </>
+          )}
         </section>
       </div>
 

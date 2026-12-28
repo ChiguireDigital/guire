@@ -999,7 +999,7 @@ function getAchByYear(userId: number) {
 }
 
 function progressMap(userId: number) {
-  const rows = all('SELECT appid, total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND total > 0', userId);
+  const rows = all("SELECT appid, total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND total > 0 AND (skipped_reason IS NULL OR skipped_reason NOT IN ('private', 'sin_estadisticas_publicas'))", userId);
   const m = new Map<number, { earned: number; total: number; pct: number }>();
   for (const r of rows) {
     const total = Number(r.total); const earned = Math.min(total, Number(r.earned || 0));
@@ -1693,7 +1693,8 @@ app.get('/api/games/:appid', async (c) => {
     await ensureAchLocale(appid, uiLang).catch(() => {});
   }
   if (!user.is_demo && (!row.cover_image || !row.card_image || !row.hero_image)) queueGameArt([appid]);
-  const st = get('SELECT total, earned, synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
+  const st: any = get('SELECT total, earned, skipped_reason, synced_at FROM game_sync_state WHERE user_id = ? AND appid = ?', userId, appid);
+  const achPrivate = st?.skipped_reason === 'private' || st?.skipped_reason === 'sin_estadisticas_publicas';
   const achRows = all(
     `SELECT ac.apiname,
             COALESCE(ai.display_name, ac.display_name) AS display_name,
@@ -1765,7 +1766,7 @@ app.get('/api/games/:appid', async (c) => {
     if (id !== 0 && groupAgg.has(id)) achievementGroups.push(groupAgg.get(id));
   }
   const total = achievements.length || Number(st?.total || 0);
-  const earned = unlocked.length || Number(st?.earned || 0);
+  const earned = achPrivate ? 0 : (unlocked.length || Number(st?.earned || 0));
   const categories = parseJson<string[]>(row.categories, []);
   let reviewSummary: any = cacheGet(`steamreviews:${appid}`, 7 * 86400);
   if (!reviewSummary && !user.is_demo) {
@@ -1802,8 +1803,9 @@ app.get('/api/games/:appid', async (c) => {
       lastPlayed: row.rtime_last_played ? Number(row.rtime_last_played) : null,
       isFamily: !!row.is_family,
     },
-    completion: total > 0 ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
-    achievements, achievementGroups, plan, hasCatalog: achRows.length > 0,
+    completion: total > 0 && !achPrivate ? { earned, total, pct: Math.round((earned / total) * 1000) / 10 } : null,
+    achievementsPrivate: achPrivate,
+    achievements, achievementGroups, plan: achPrivate ? [] : plan, hasCatalog: achRows.length > 0,
     collectionEntry: getCollectionEntry(userId, 'steam', String(appid), false),
   });
 });
