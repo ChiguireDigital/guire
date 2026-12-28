@@ -540,36 +540,6 @@
   .review-body { font-size: 12.5px; }
   .review-card-foot .review-likes { width: 100%; }
 
-  /* ---------- FRIENDS (ledger as a compact contact list) ---------- */
-  .friends-ledger .fr-ledger-mast { padding-bottom: 12px; gap: 12px; }
-  .friends-ledger .fr-ledger-mast .fr-ledger-kicker { display: none; }
-  .friends-ledger .fr-ledger-title { font-size: 28px; margin-top: 0; }
-  .friends-ledger .fr-ledger-count { margin-top: 8px; }
-  .friends-ledger .fr-ledger-summary { border-left-width: 2px; }
-  .friends-ledger .fr-ledger-sum-cell { padding: 9px 10px; }
-  .friends-ledger .fr-ledger-sum-v { font-size: 21px; }
-  .friends-ledger .fr-ledger-toolbar { padding: 12px 0 8px; gap: 8px; }
-  .friends-ledger .fr-ledger-roster-title { font-size: 21px; margin-top: 3px; }
-  .friends-ledger .fr-ledger-tools { gap: 6px; }
-  .friends-ledger .fr-ledger-search { height: 40px; border-radius: 8px; }
-  .friends-ledger .fr-ledger-refresh { height: 40px; padding: 0 10px; }
-  .friends-ledger .fr-ledger-row {
-    grid-template-columns: 44px minmax(0, 1fr) auto; grid-template-rows: auto auto; column-gap: 11px; row-gap: 1px;
-    align-items: center; min-height: 0; padding: 11px 2px; background: transparent !important; box-shadow: none !important;
-  }
-  .friends-ledger .fr-ledger-row:nth-child(even) { background: transparent; }
-  .friends-ledger .fr-ledger-row:active { background: var(--fr-row-alt) !important; }
-  .friends-ledger .fr-ledger-idx { display: none; }
-  .friends-ledger .fr-ledger-avatar { grid-column: 1; grid-row: 1 / span 2; width: 44px; height: 44px; align-self: center; }
-  .friends-ledger .fr-ledger-avatar .avatar { width: 44px !important; height: 44px !important; }
-  .friends-ledger .fr-ledger-info { grid-column: 2; grid-row: 1; align-self: end; }
-  .friends-ledger .fr-ledger-name { font-size: 15px; font-weight: 600; }
-  .friends-ledger .fr-ledger-tenure { grid-column: 2; grid-row: 2; align-self: start; display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
-  .friends-ledger .fr-ledger-tenure b { font-size: 11px; }
-  .friends-ledger .fr-ledger-tenure span { font-size: 11px; margin-top: 0; }
-  .friends-ledger .fr-ledger-compare { grid-column: 3; grid-row: 1 / span 2; align-self: center; justify-self: end; margin: 0; height: 36px; padding: 0 10px; font-size: 11.5px; }
-  .friends-ledger .fr-ledger-compare svg { display: inline; color: var(--gold-2); }
-
   /* ---------- PROFILES ---------- */
   .pf-back { margin-bottom: -4px; font-size: 12.5px; padding: 4px 0; }
   .prof-hero { border-radius: 12px; }

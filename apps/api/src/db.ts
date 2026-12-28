@@ -528,6 +528,12 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     persona_name TEXT,
     avatar_url TEXT,
     friend_since INTEGER,
+    profile_url TEXT,
+    persona_state INTEGER,
+    game_id TEXT,
+    game_name TEXT,
+    last_logoff INTEGER,
+    visibility INTEGER,
     PRIMARY KEY (user_id, friend_steamid)
   );
   CREATE TABLE IF NOT EXISTS backlog (
@@ -737,6 +743,13 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     if (!gameCols.includes('art_fetched_at')) database.exec('ALTER TABLE games ADD COLUMN art_fetched_at INTEGER');
     if (!gameCols.includes('art_version')) database.exec('ALTER TABLE games ADD COLUMN art_version INTEGER DEFAULT 0');
     if (!gameCols.includes('details_lang')) database.exec('ALTER TABLE games ADD COLUMN details_lang TEXT');
+    const friendsCols = (database.prepare('PRAGMA table_info(friends)').all() as any[]).map((r) => r.name);
+    if (!friendsCols.includes('profile_url')) database.exec('ALTER TABLE friends ADD COLUMN profile_url TEXT');
+    if (!friendsCols.includes('persona_state')) database.exec('ALTER TABLE friends ADD COLUMN persona_state INTEGER');
+    if (!friendsCols.includes('game_id')) database.exec('ALTER TABLE friends ADD COLUMN game_id TEXT');
+    if (!friendsCols.includes('game_name')) database.exec('ALTER TABLE friends ADD COLUMN game_name TEXT');
+    if (!friendsCols.includes('last_logoff')) database.exec('ALTER TABLE friends ADD COLUMN last_logoff INTEGER');
+    if (!friendsCols.includes('visibility')) database.exec('ALTER TABLE friends ADD COLUMN visibility INTEGER');
     const colCols = (database.prepare('PRAGMA table_info(collection_entries)').all() as any[]).map((r) => r.name);
     if (!colCols.includes('completed_date')) database.exec('ALTER TABLE collection_entries ADD COLUMN completed_date TEXT');
     if (!colCols.includes('completed_month_only')) {
@@ -1010,6 +1023,8 @@ export function pruneAppCache(): number {
     ['reviewgame:%', 30 * 86400],
     ['revsearch:%', 7 * 86400],
     ['profilebg:%', 30 * 86400],
+    ['profilebgTry:%', 2 * 86400],
+    ['friendsPresence:%', 7 * 86400],
     ['steamcards:%', 30 * 86400],
     ['paidids:%', 30 * 86400],
     ['achloc:%', 30 * 86400],

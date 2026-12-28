@@ -12,6 +12,7 @@ import {
   getGameAchievements, getAchievementCatalog, getPlayerAchievements, getAchSummary, getAchSummaryCached,
   completionFor, getFriends, getFriendIds, getLibrary, getPrefs, effectiveTz, tzToday, tzDate, tzYear,
   UI_LANGS, libGameFromOwned, fallbackArt, APP_VERSION, savePrefs, getSteamBgInfo, effectiveCover,
+  getCachedSteamBgs, warmSteamBackgrounds, FRIEND_BG_BATCH, steamBgCooldownUntil,
   hotRead, hotWrite, hotDelete, hotInvalidate, edgeGetJson, edgeSetJson,
 } from './web-core.js';
 import {
@@ -1488,13 +1489,48 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
 
   // ---- friends ----
+  // Roster (10 min) + live Steam presence (60 s) + Steam profile backgrounds (cached 30 days).
+  // Each request warms one small batch of missing backgrounds; the page revalidates while
+  // bgPending > 0 so cards fill in progressively from a cold cache.
   if (path === '/api/friends' && method === 'GET') {
-    const data = await getFriends(env, steamid);
-    const friends = (data.friends || []).map((f) => ({
-      steamid: f.steamid, personaName: f.personaName, avatarUrl: f.avatarUrl,
-      friendSince: f.friendSince || null, years: ageYears(f.friendSince),
-    }));
-    return json({ friends, count: friends.length, oldest: friends[0] || null, private: !!data.private });
+    const fresh = url.searchParams.get('fresh') === '1';
+    const warm = url.searchParams.get('warm') === '1';
+    const data = await getFriends(env, steamid, { fresh });
+    const raw = data.friends || [];
+    const rank = (f) => (f.gameExtraInfo ? 0 : (Number(f.personaState || 0) > 0 ? 1 : 2));
+    const priority = [...raw].sort((a, b) => rank(a) - rank(b)).map((f) => f.steamid);
+    const { bgs, tried } = await getCachedSteamBgs(env, priority);
+    const needsBg = (id) => { const b = bgs.get(id); return !(b && (b.url || b.video)) && !tried.has(id); };
+    const pendingBefore = priority.filter(needsBg);
+    let bgPending = pendingBefore.length;
+    if (warm && pendingBefore.length) {
+      await warmSteamBackgrounds(env, pendingBefore.slice(0, FRIEND_BG_BATCH)).catch(() => ({ attempted: 0, paused: false }));
+      const after = await getCachedSteamBgs(env, pendingBefore);
+      for (const [id, b] of after.bgs) bgs.set(id, b);
+      for (const id of after.tried) tried.add(id);
+      bgPending = pendingBefore.filter(needsBg).length;
+    }
+    const bgPaused = (await steamBgCooldownUntil(env)) > 0;
+    const friends = raw.map((f) => {
+      const bg = bgs.get(f.steamid);
+      return {
+        steamid: f.steamid, personaName: f.personaName, avatarUrl: f.avatarUrl,
+        profileUrl: f.profileUrl || `https://steamcommunity.com/profiles/${f.steamid}/`,
+        friendSince: f.friendSince || null, years: ageYears(f.friendSince),
+        personaState: Number(f.personaState || 0),
+        gameName: f.gameExtraInfo || null, gameId: f.gameId || null,
+        lastLogOff: f.lastLogOff || null,
+        communityVisibility: Number(f.communityVisibility || 0),
+        background: bg && (bg.url || bg.video) ? { url: bg.url || null, video: bg.video || null } : null,
+      };
+    });
+    const playing = friends.filter((f) => f.gameName).length;
+    const online = friends.filter((f) => !f.gameName && f.personaState > 0).length;
+    return json({
+      friends, count: friends.length, oldest: friends[0] || null,
+      playing, online, offline: friends.length - playing - online,
+      private: !!data.private, bgPending, bgPaused,
+    });
   }
   {
     const m = path.match(/^\/api\/friends\/(\d{17})\/compare$/);

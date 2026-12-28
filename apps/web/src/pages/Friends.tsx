@@ -1,64 +1,358 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { Download, Loader2, RefreshCw, Scale, Search, Share2, Trophy, Users, X } from 'lucide-react';
+import { ArrowRight, Download, Loader2, MoreVertical, Palette, Plus, RefreshCw, Scale, Search, Share2, Shield, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { fmtDate, fmtDecimal, fmtInt, fmtPlaytime, pctLabel, steamCoverUrl, steamHeroUrl } from '../format';
-import { Avatar, Cover, Empty, Loader } from '../components/Bits';
+import { fmtDate, fmtInt, fmtPlaytime, initials, pctLabel, steamCoverUrl, steamHeroUrl, timeAgo } from '../format';
+import { Cover, Empty, Loader } from '../components/Bits';
 import Modal from '../components/Modal';
+import ChallengeModal from '../components/ChallengeModal';
+import { openExternal } from '../external';
+
+const STEAM_FRIENDS_URL = 'https://steamcommunity.com/my/friends/';
+const STEAM_ADD_URL = 'https://steamcommunity.com/my/friends/add';
 
 function norm(s: string): string {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 }
 
+type TFn = (key: string, vars?: Record<string, string | number>) => string;
+type FriendGroup = 'playing' | 'online' | 'offline';
+type PresenceDot = 'playing' | 'online' | 'away' | 'busy' | 'offline';
 type CompareState = { friend: any; loading: boolean; data: any | null; error: string | null };
+type PopState = { id: string; anchor: HTMLElement };
+
+/** Jugando (cualquier estado con juego activo) · En línea (ausente, ocupado, no molestar…) · Sin conexión. */
+function groupOf(f: any): FriendGroup {
+  if (f?.gameName) return 'playing';
+  return Number(f?.personaState || 0) > 0 ? 'online' : 'offline';
+}
+
+function stateLabelKey(state: number): string {
+  if (state === 2) return 'friends.presenceBusy';
+  if (state === 3) return 'friends.presenceAway';
+  if (state === 4) return 'friends.presenceDnd';
+  if (state === 1 || state === 5 || state === 6) return 'friends.presenceOnline';
+  return 'friends.presenceOffline';
+}
+
+type Presence = { group: FriendGroup; dot: PresenceDot; label: string; suffix: string; detail: string };
+
+/** Steam personastate: 0 sin conexión · 1 en línea · 2 ocupado · 3 ausente · 4 no molestar · 5/6 en línea. */
+function describePresence(f: any, t: TFn): Presence {
+  const state = Number(f?.personaState || 0);
+  if (f?.gameName) {
+    const game = String(f.gameName);
+    const away = state === 3 || state === 4;
+    const suffix = state > 1 && state !== 5 && state !== 6 ? `· ${t(stateLabelKey(state))}` : '';
+    const detail = away
+      ? t('friends.presenceAwayPlaying', { game })
+      : t('friends.presencePlaying', { game });
+    return { group: 'playing', dot: 'playing', label: game, suffix, detail };
+  }
+  if (state > 0) {
+    const dot: PresenceDot = state === 2 ? 'busy' : state === 3 || state === 4 ? 'away' : 'online';
+    const label = t(stateLabelKey(state));
+    return { group: 'online', dot, label, suffix: '', detail: label };
+  }
+  const label = f?.lastLogOff ? t('friends.lastSeen', { ago: timeAgo(f.lastLogOff, t) }) : t('friends.presenceOffline');
+  return { group: 'offline', dot: 'offline', label, suffix: '', detail: label };
+}
+
+function useReducedMotion(): boolean {
+  const [reduced, setReduced] = useState<boolean>(() => {
+    try { return !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch { return false; }
+  });
+  useEffect(() => {
+    let mq: MediaQueryList | null = null;
+    try { mq = window.matchMedia('(prefers-reduced-motion: reduce)'); } catch { return; }
+    const onChange = () => setReduced(!!mq && mq.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq?.removeEventListener?.('change', onChange);
+  }, []);
+  return reduced;
+}
+
+/** Tarjeta de amigo: avatar nítido, fondo de Steam (vídeo en hover/foco) y fondo vino si no tiene arte. */
+function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: boolean; reducedMotion: boolean; onOpen: (f: any, el: HTMLElement) => void }) {
+  const { t } = useI18n();
+  const p = describePresence(f, t);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoOn, setVideoOn] = useState(false);
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
+  const bg = f.background || null;
+  const videoUrl = bg?.video || null;
+
+  useEffect(() => { if (videoRef.current) videoRef.current.muted = true; }, [videoUrl]);
+
+  // Al abrir el mini-perfil la tarjeta deja de reproducir su vídeo (solo suena/avanza la activa).
+  useEffect(() => {
+    if (!selected) return;
+    const v = videoRef.current;
+    if (v) { try { v.pause(); v.currentTime = 0; } catch { /* noop */ } }
+    setVideoOn(false);
+  }, [selected]);
+
+  function play() {
+    if (selectedRef.current || reducedMotion) return;
+    const v = videoRef.current;
+    if (!v) return;
+    try { const pr = v.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch { /* noop */ }
+  }
+  function stop() {
+    const v = videoRef.current;
+    if (!v) return;
+    try { v.pause(); v.currentTime = 0; } catch { /* noop */ }
+    setVideoOn(false);
+  }
+
+  const avatar = f.avatarUrl
+    ? <img className="frv-av" src={f.avatarUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+    : <span className="frv-av frv-av-ph" aria-hidden="true">{initials(f.personaName)}</span>;
+
+  return (
+    <article
+      className={`frv-card${p.group === 'offline' ? ' is-offline' : ''}${selected ? ' is-selected' : ''}${videoOn ? ' is-video-on' : ''}`}
+      data-frv-id={f.steamid}
+      onMouseEnter={play}
+      onMouseLeave={stop}
+      onFocus={(e) => { const el = e.target as HTMLElement; if (el.matches && el.matches(':focus-visible')) play(); }}
+      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) stop(); }}
+    >
+      <div className={`frv-bg${bg?.url ? '' : ' is-fallback'}`} aria-hidden="true">
+        {bg?.url
+          ? <img className="frv-bg-img" src={bg.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+          : f.avatarUrl
+            ? <img className="frv-bg-fallback" src={f.avatarUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+            : <span className="frv-bg-initial">{initials(f.personaName)}</span>}
+        {videoUrl && (
+          <video
+            ref={videoRef}
+            className="frv-video"
+            muted
+            loop
+            playsInline
+            preload="none"
+            src={videoUrl}
+            onPlaying={() => setVideoOn(true)}
+            onPause={() => setVideoOn(false)}
+          />
+        )}
+      </div>
+      <div className="frv-veil" aria-hidden="true" />
+      <div className="frv-wine" aria-hidden="true" />
+      {avatar}
+      <div className="frv-txt">
+        <div className="frv-name" title={f.personaName}>{f.personaName}</div>
+        <div className={`frv-act is-${p.group}${p.group === 'online' ? ` tone-${p.dot}` : ''}`}>
+          {p.group !== 'offline' && <span className={`frv-dot is-${p.dot}`} aria-hidden="true" />}
+          <span className="frv-act-label">{p.label}</span>
+          {p.suffix && <span className="frv-away">{p.suffix}</span>}
+        </div>
+      </div>
+      <button
+        type="button"
+        className="frv-more"
+        aria-label={t('friends.optionsAria', { name: f.personaName })}
+        onClick={(e) => onOpen(f, e.currentTarget)}
+      >
+        <MoreVertical size={16} aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className="frv-hit"
+        aria-haspopup="dialog"
+        aria-expanded={selected}
+        aria-label={t('friends.cardAria', { name: f.personaName, detail: p.detail })}
+        onClick={(e) => onOpen(f, e.currentTarget)}
+      />
+    </article>
+  );
+}
+
+/** Pequeño selector de juego para lanzar un reto desde Amigos (reutiliza el ChallengeModal existente). */
+function ChallengePickModal({ friend, onClose, onPicked }: { friend: any; onClose: () => void; onPicked: (game: any, achievements: any[]) => void }) {
+  const { t } = useI18n();
+  const [games, setGames] = useState<any[] | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [busyId, setBusyId] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api('/api/games').then((res) => {
+      if (!alive) return;
+      const list = (Array.isArray(res?.games) ? res.games : []).filter((g: any) => g.completion && Number(g.completion.total) > 0);
+      setGames(list);
+    }).catch((e) => { if (alive) setErr(friendlyError(e, t)); });
+    return () => { alive = false; };
+  }, [t]);
+
+  const filtered = useMemo(() => {
+    const list = games || [];
+    const qn = norm(q.trim());
+    const out = qn ? list.filter((g) => norm(g.name).includes(qn)) : list;
+    return out.slice(0, 80);
+  }, [games, q]);
+
+  async function pick(g: any) {
+    if (busyId) return;
+    setBusyId(String(g.appid));
+    setErr(null);
+    try {
+      const detail = await api(`/api/games/${g.appid}`);
+      const achievements = Array.isArray(detail?.achievements) ? detail.achievements : [];
+      if (!achievements.length) {
+        setErr(t('friends.challengeNoAch'));
+        setBusyId(null);
+        return;
+      }
+      onPicked(detail?.game || g, achievements);
+      setBusyId(null);
+    } catch (e) {
+      setErr(friendlyError(e, t));
+      setBusyId(null);
+    }
+  }
+
+  return (
+    <Modal className="frv-chpick-modal" labelledBy="frv-chpick-title" onClose={onClose}>
+      <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
+      <div className="kicker gold"><Swords size={11} aria-hidden="true" /> {t('friends.challengePickKicker')}</div>
+      <h2 id="frv-chpick-title" className="modal-title">{t('friends.challengePickTitle', { name: friend.personaName })}</h2>
+      <p className="modal-lead">{t('friends.challengePickLead')}</p>
+      <div className="frv-chpick-search">
+        <Search size={14} aria-hidden="true" />
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          placeholder={t('friends.challengeSearch')}
+          aria-label={t('friends.challengeSearch')}
+          data-autofocus
+          autoComplete="off"
+          spellCheck={false}
+        />
+        {q && <button type="button" className="icon-clear" onClick={() => setQ('')} aria-label={t('common.clearSearch')}><X size={13} /></button>}
+      </div>
+      {err && <div className="alert err" role="alert" style={{ marginTop: 12 }}>{err}</div>}
+      {!games && !err && (
+        <div className="cmp-loading"><Loader2 size={18} className="spin" /><div><b>{t('common.loading')}</b></div></div>
+      )}
+      {games && filtered.length === 0 && (
+        <div className="inline-empty small frv-chpick-empty">
+          {games.length === 0 ? t('friends.challengeNoGames') : t('friends.emptyText', { q: q.trim() })}
+        </div>
+      )}
+      {games && filtered.length > 0 && (
+        <div className="frv-chpick-list">
+          {filtered.map((g: any) => (
+            <button type="button" key={g.appid} className="frv-chpick-row" disabled={!!busyId} onClick={() => pick(g)}>
+              <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="c-xxs" />
+              <span className="frv-chpick-name">{g.name}</span>
+              <span className="frv-chpick-meta">{g.completion ? `${g.completion.earned}/${g.completion.total}` : ''}</span>
+              {busyId === String(g.appid) ? <Loader2 size={14} className="spin" aria-hidden="true" /> : <ArrowRight size={14} aria-hidden="true" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
 
 export default function FriendsPage() {
   const { t, tp } = useI18n();
+  const { toast } = useApp();
   const [d, setD] = useState<any>(() => peekCache('/api/friends'));
   const [err, setErr] = useState<string | null>(null);
-  const [modal, setModal] = useState<CompareState | null>(null);
-  const [q, setQ] = useState('');
   const [fq, setFq] = useState('');
-  const [visibleFriends, setVisibleFriends] = useState(40);
+  const [status, setStatus] = useState<'all' | FriendGroup>('all');
+  const [sort, setSort] = useState<'steam' | 'name' | 'last'>('steam');
   const [refreshing, setRefreshing] = useState(false);
-  useEffect(() => { setVisibleFriends(40); }, [fq]);
+  const [modal, setModal] = useState<CompareState | null>(null);
+  const [cq, setCq] = useState('');
+  const [sel, setSel] = useState<PopState | null>(null);
+  const [popPos, setPopPos] = useState<{ top: number; left: number; side: 'above' | 'below' } | null>(null);
+  const [challengePick, setChallengePick] = useState<any | null>(null);
+  const [challengeRun, setChallengeRun] = useState<{ friend: any; game: any; achievements: any[] } | null>(null);
   const [params, setParams] = useSearchParams();
+  const popRef = useRef<HTMLDivElement | null>(null);
+  const focusedPopRef = useRef<string | null>(null);
+  const bgAttemptsRef = useRef(0);
   const compareOpenedRef = useRef<string | null>(null);
+  const reducedMotion = useReducedMotion();
 
-  useEffect(() => {
-    api('/api/friends').then((res) => { setD(res); setErr(null); }).catch((e) => setErr(friendlyError(e, t)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const allFriends: any[] = useMemo(() => (Array.isArray(d?.friends) ? d.friends : []), [d]);
+  const playingCount = Number(d?.playing ?? allFriends.filter((f) => groupOf(f) === 'playing').length);
+  const onlineCount = Number(d?.online ?? allFriends.filter((f) => groupOf(f) === 'online').length);
+  const offlineCount = Number(d?.offline ?? Math.max(0, allFriends.length - playingCount - onlineCount));
+  const selFriend = sel ? allFriends.find((f) => f.steamid === sel.id) || null : null;
 
-  useEffect(() => {
-    const target = params.get('compare');
-    if (!target || !d?.friends || compareOpenedRef.current === target) return;
-    const f = d.friends.find((x: any) => x.steamid === target);
-    if (!f) return;
-    compareOpenedRef.current = target;
-    void openCompare(f);
-    const next = new URLSearchParams(params);
-    next.delete('compare');
-    setParams(next, { replace: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [params, d]);
+  const groups = useMemo(() => {
+    const qn = norm(fq.trim());
+    const defs: { key: FriendGroup; title: string; total: number }[] = [
+      { key: 'playing', title: t('friends.groupPlaying'), total: playingCount },
+      { key: 'online', title: t('friends.groupOnline'), total: onlineCount },
+      { key: 'offline', title: t('friends.groupOffline'), total: offlineCount },
+    ];
+    return defs
+      .filter((g) => status === 'all' || g.key === status)
+      .map((g) => {
+        let list = allFriends.filter((f) => groupOf(f) === g.key);
+        if (qn) list = list.filter((f) => norm(f.personaName).includes(qn) || (f.gameName && norm(f.gameName).includes(qn)));
+        if (sort === 'name') list = [...list].sort((a, b) => String(a.personaName || '').localeCompare(String(b.personaName || ''), 'es', { sensitivity: 'base' }));
+        else if (sort === 'last') list = [...list].sort((a, b) => Number(b.lastLogOff || 0) - Number(a.lastLogOff || 0));
+        return { ...g, list };
+      })
+      .filter((g) => !qn || g.list.length > 0);
+  }, [allFriends, fq, status, sort, t, playingCount, onlineCount, offlineCount]);
+  const totalShown = groups.reduce((n, g) => n + g.list.length, 0);
+
+  const load = useCallback(async (opts: { force?: boolean; warm?: boolean; silent?: boolean } = {}) => {
+    try {
+      const qs = opts.force ? '?fresh=1' : opts.warm ? '?warm=1' : '';
+      const res = await api('/api/friends' + qs, { fresh: true });
+      setD(res);
+      setErr(null);
+      return res;
+    } catch (e: any) {
+      if (!opts.silent) setErr(friendlyError(e, t));
+      return null;
+    }
+  }, [t]);
+
+  const closePop = useCallback((restoreFocus = false) => {
+    if (restoreFocus && sel) {
+      const hit = document.querySelector<HTMLElement>(`.frv-card[data-frv-id="${sel.id}"] .frv-hit`);
+      if (hit) hit.focus({ preventScroll: true });
+    }
+    focusedPopRef.current = null;
+    setSel(null);
+    setPopPos(null);
+  }, [sel]);
+
+  function openPop(f: any, el: HTMLElement) {
+    if (sel && sel.id === f.steamid) { closePop(true); return; }
+    const card = el.closest<HTMLElement>('.frv-card') || el;
+    focusedPopRef.current = null;
+    setPopPos(null);
+    setSel({ id: f.steamid, anchor: card });
+  }
 
   async function refreshFriendsList() {
+    if (refreshing) return;
     setRefreshing(true);
-    try {
-      const res = await api('/api/friends?fresh=1', { fresh: true });
-      setD(res); setErr(null);
-    } catch (e: any) {
-      setErr(friendlyError(e, t));
-    } finally { setRefreshing(false); }
+    bgAttemptsRef.current = 0;
+    const res = await load({ force: true });
+    setRefreshing(false);
+    if (res) toast(t('friends.refreshed'), 'ok');
   }
 
   async function openCompare(friend: any) {
-    setQ('');
+    setCq('');
     setModal({ friend, loading: true, data: null, error: null });
     try {
       const res = await api(`/api/friends/${friend.steamid}/compare`, { method: 'POST' });
@@ -69,6 +363,105 @@ export default function FriendsPage() {
     }
   }
 
+  // Carga inicial (el roster cacheado pinta al instante; luego llega la presencia en vivo).
+  useEffect(() => {
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // Fondos de Steam: el servidor calienta un lote pequeño por petición y aquí se revalida mientras
+  // falten. Si Steam bloquea temporalmente la lectura de perfiles (bgPaused) se detiene el sondeo.
+  useEffect(() => {
+    const pending = Number(d?.bgPending || 0);
+    const paused = !!d?.bgPaused;
+    if (pending <= 0 || paused) { bgAttemptsRef.current = 0; return; }
+    if (bgAttemptsRef.current >= 20) return;
+    bgAttemptsRef.current += 1;
+    const timer = window.setTimeout(() => { void load({ warm: true, silent: true }); }, 700);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [d]);
+
+  // Presencia en vivo: una revalidación silenciosa por minuto mientras la pestaña esté visible.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState !== 'visible') return;
+      void load({ silent: true });
+    }, 60000);
+    return () => window.clearInterval(timer);
+  }, [load]);
+
+  // Enlace profundo /amigos?compare=<steamid> desde el perfil de un amigo.
+  useEffect(() => {
+    const target = params.get('compare');
+    if (!target || !allFriends.length || compareOpenedRef.current === target) return;
+    const f = allFriends.find((x) => x.steamid === target);
+    if (!f) return;
+    compareOpenedRef.current = target;
+    void openCompare(f);
+    const next = new URLSearchParams(params);
+    next.delete('compare');
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [params, allFriends]);
+
+  // Popover anclado a la tarjeta (fixed, se coloca bajo la tarjeta o encima si no cabe).
+  useLayoutEffect(() => {
+    if (!sel || !popRef.current) return;
+    if (!sel.anchor.isConnected) { setSel(null); return; }
+    const r = sel.anchor.getBoundingClientRect();
+    const w = popRef.current.offsetWidth || 306;
+    const h = popRef.current.offsetHeight || 300;
+    const pad = 10, gap = 8;
+    const left = Math.max(pad, Math.min(r.left, window.innerWidth - w - pad));
+    let top = r.bottom + gap;
+    let side: 'above' | 'below' = 'below';
+    if (top + h > window.innerHeight - pad && r.top - gap - h >= pad) { top = r.top - gap - h; side = 'above'; }
+    top = Math.max(pad, Math.min(top, window.innerHeight - h - pad));
+    setPopPos({ top, left, side });
+  }, [sel, selFriend]);
+
+  // Al abrir el popover, el foco va a la acción principal (Ver perfil) sin robar scroll.
+  useEffect(() => {
+    if (!sel || !popPos) return;
+    if (focusedPopRef.current === sel.id) return;
+    focusedPopRef.current = sel.id;
+    popRef.current?.querySelector<HTMLElement>('.frv-pop-act.primary')?.focus({ preventScroll: true });
+  }, [sel, popPos]);
+
+  // Esc, clic fuera, scroll o resize cierran el popover.
+  useEffect(() => {
+    if (!sel) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); closePop(true); } };
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (popRef.current && popRef.current.contains(target)) return;
+      if ((target as HTMLElement).closest && (target as HTMLElement).closest('.frv-card')) return;
+      closePop(false);
+    };
+    const onScroll = () => closePop(false);
+    const onResize = () => closePop(false);
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('pointerdown', onDown);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onResize);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [sel, closePop]);
+
+  // Si un filtro o la búsqueda ocultan a la persona seleccionada, su popover se cierra.
+  useEffect(() => {
+    if (!sel) return;
+    const visible = groups.some((g) => g.list.some((f: any) => f.steamid === sel.id));
+    if (!visible) closePop(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [groups, sel]);
+
   if (err && !d) {
     return (
       <div className="panel">
@@ -76,104 +469,236 @@ export default function FriendsPage() {
       </div>
     );
   }
-  if (!d) return <div className="page-loader"><Loader text={t('friends.loading')} /></div>;
+  if (!d) {
+    return (
+      <div className="friends-v2 frv-page frv-skeleton" aria-busy="true">
+        <span className="sr-only">{t('friends.loading')}</span>
+        <div className="frv-head">
+          <div className="frv-head-l">
+            <span className="frv-sk frv-sk-kicker" />
+            <span className="frv-sk frv-sk-title" />
+            <span className="frv-sk frv-sk-sub" />
+          </div>
+        </div>
+        <div className="frv-bar">
+          <span className="frv-sk frv-sk-input" />
+          <span className="frv-sk frv-sk-sel" />
+          <span className="frv-sk frv-sk-sel" />
+          <span className="frv-sk frv-sk-btn" />
+        </div>
+        <div className="frv-sk-group">
+          <span className="frv-sk frv-sk-h2" />
+          <div className="frv-sk-grid">
+            {[0, 1, 2, 3, 4, 5].map((i) => (
+              <div key={i} className="frv-sk-card">
+                <span className="frv-sk frv-sk-av" />
+                <div className="frv-sk-lines"><span className="frv-sk frv-sk-line" /><span className="frv-sk frv-sk-line short" /></div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
 
-  const fqNorm = norm(fq.trim());
-  const friends: any[] = fqNorm ? d.friends.filter((f: any) => norm(f.personaName).includes(fqNorm)) : d.friends;
+  const showPrivate = allFriends.length === 0 && !!d.private;
+  const showEmptyRoster = allFriends.length === 0 && !d.private;
+  const hasQuery = fq.trim().length > 0;
+  const sp = selFriend ? describePresence(selFriend, t) : null;
+  const popBg = selFriend?.background || null;
 
   return (
     <>
       {err && <RetryBanner onRetry={refreshFriendsList} busy={refreshing} />}
-      <div className="friends-ledger">
-        <header className="fr-ledger-mast">
-          <div className="fr-ledger-mast-main">
-            <div className="fr-ledger-kicker">{t('friends.kicker')}</div>
-            <h1 className="fr-ledger-title">{t('friends.title')}</h1>
-            <span className="fr-ledger-count">{tp('friends.tag', d.count, { n: fmtInt(d.count) })}</span>
+      <div className="friends-v2 frv-page">
+        <header className="frv-head">
+          <div className="frv-head-l">
+            <div className="frv-kicker">{t('friends.kicker')}</div>
+            <div className="frv-title-row">
+              <h1 className="frv-title">{t('friends.title')}</h1>
+              <p className="frv-sum">
+                <b>{tp('friends.count', Number(d.count || 0), { n: fmtInt(d.count || 0) })}</b>
+                <span className="frv-sum-sep" aria-hidden="true">·</span>
+                <span className="frv-sum-on">{t('friends.playingNow', { n: fmtInt(playingCount) })}</span>
+              </p>
+            </div>
           </div>
-          <div className="fr-ledger-summary">
-            <div className="fr-ledger-sum-cell">
-              <span className="fr-ledger-sum-k">{t('friends.kpiFriends')}</span>
-              <span className="fr-ledger-sum-v">{fmtInt(d.count)}</span>
-            </div>
-            <div className="fr-ledger-sum-cell fr-ledger-sum-oldest">
-              <span className="fr-ledger-sum-k">{t('friends.kpiOldest')}</span>
-              <span className="fr-ledger-sum-v fr-ledger-sum-name">{d.oldest ? d.oldest.personaName : '—'}</span>
-              <span className="fr-ledger-sum-s">
-                {d.oldest ? t('friends.oldestSince', { date: fmtDate(d.oldest.friendSince, { month: 'short', year: 'numeric' }), years: d.oldest.years != null ? fmtDecimal(d.oldest.years) : '' }) : t('friends.noDate')}
-              </span>
-            </div>
+          <div className="frv-head-r">
+            <a className="btn frv-btn" href={STEAM_FRIENDS_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(STEAM_FRIENDS_URL, e)}>
+              <Users size={15} aria-hidden="true" />
+              <span className="frv-lbl-long">{t('friends.manageFriends')}</span>
+              <span className="frv-lbl-short">{t('friends.manageFriendsShort')}</span>
+            </a>
+            <a className="btn frv-btn frv-btn-accent" href={STEAM_ADD_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(STEAM_ADD_URL, e)}>
+              <Plus size={15} aria-hidden="true" />
+              <span>{t('friends.addFriend')}</span>
+            </a>
           </div>
         </header>
 
-        <div className="fr-ledger-toolbar">
-          <div>
-            <div className="fr-ledger-kicker">{t('friends.rosterKicker', { shown: Math.min(friends.length, visibleFriends), total: d.count })}</div>
-            <h2 className="fr-ledger-roster-title">{t('friends.rosterTitle')}</h2>
+        <div className="frv-bar" role="search">
+          <div className="frv-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              value={fq}
+              onChange={(e) => setFq(e.target.value)}
+              placeholder={t('friends.searchFriendPlaceholder')}
+              aria-label={t('friends.searchFriendAria')}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            {fq && <button type="button" className="frv-clear" onClick={() => setFq('')} aria-label={t('common.clearSearch')}><X size={14} /></button>}
           </div>
-          <div className="fr-ledger-tools">
-            <div className="fr-ledger-search">
-              <Search size={14} aria-hidden="true" />
-              <input
-                value={fq} onChange={(e) => setFq(e.target.value)}
-                placeholder={t('friends.searchPlaceholder')} aria-label={t('friends.searchAria')}
-              />
-              {fq && <button type="button" className="icon-clear" onClick={() => setFq('')} aria-label={t('common.clearFilter')}><X size={13} /></button>}
+          <select className="frv-sel" value={status} onChange={(e) => setStatus(e.target.value as any)} aria-label={t('friends.filterAria')}>
+            <option value="all">{t('friends.filterAll')}</option>
+            <option value="playing">{t('friends.filterPlaying')}</option>
+            <option value="online">{t('friends.filterOnline')}</option>
+            <option value="offline">{t('friends.filterOffline')}</option>
+          </select>
+          <select className="frv-sel" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label={t('friends.sortAria')}>
+            <option value="steam">{t('friends.sortSteam')}</option>
+            <option value="name">{t('friends.sortName')}</option>
+            <option value="last">{t('friends.sortLast')}</option>
+          </select>
+          <button
+            type="button"
+            className="frv-icon-btn"
+            onClick={refreshFriendsList}
+            disabled={refreshing}
+            aria-label={t('friends.refresh')}
+            title={t('friends.refreshHint')}
+          >
+            <RefreshCw size={16} className={refreshing ? 'spin' : ''} aria-hidden="true" />
+          </button>
+        </div>
+
+        <div className="frv-groups" aria-live="polite">
+          {showPrivate ? (
+            <div className="frv-blank">
+              <span className="frv-blank-ic"><Shield size={18} aria-hidden="true" /></span>
+              <h2>{t('friends.privateTitle')}</h2>
+              <p>{t('friends.privateText')}</p>
+              <a className="btn frv-btn-accent frv-blank-btn" href={STEAM_FRIENDS_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(STEAM_FRIENDS_URL, e)}>
+                <span>{t('friends.openSteam')}</span>
+              </a>
             </div>
-            <button type="button" className="fr-ledger-refresh" onClick={refreshFriendsList} disabled={refreshing} title={t('friends.refreshHint')}>
-              <RefreshCw size={12} className={refreshing ? 'spin' : ''} /> {t('friends.refresh')}
+          ) : showEmptyRoster ? (
+            <div className="frv-blank">
+              <span className="frv-blank-ic"><Users size={18} aria-hidden="true" /></span>
+              <h2>{t('friends.emptyRosterTitle')}</h2>
+              <p>{t('friends.emptyRosterText')}</p>
+              <button type="button" className="btn frv-btn-accent frv-blank-btn" onClick={refreshFriendsList} disabled={refreshing}>{t('friends.refresh')}</button>
+            </div>
+          ) : totalShown === 0 ? (
+            <div className="frv-blank">
+              <span className="frv-blank-ic"><Search size={18} aria-hidden="true" /></span>
+              <h2>{t('friends.emptyTitle')}</h2>
+              <p>{hasQuery ? t('friends.emptyText', { q: fq.trim() }) : t('friends.statusEmpty')}</p>
+              <button
+                type="button"
+                className="btn frv-btn-accent frv-blank-btn"
+                onClick={() => { if (hasQuery) setFq(''); else setStatus('all'); }}
+              >
+                {hasQuery ? t('common.clearSearch') : t('friends.filterAll')}
+              </button>
+            </div>
+          ) : groups.map((g) => (
+            g.list.length === 0 ? null : (
+              <section className="frv-group" key={g.key} aria-labelledby={`frv-g-${g.key}`}>
+                <div className="frv-ghead">
+                  <h2 id={`frv-g-${g.key}`}>{g.title}</h2>
+                  <span className="frv-gcount">{hasQuery ? t('friends.countOf', { shown: g.list.length, total: g.total }) : fmtInt(g.total)}</span>
+                  <span className="frv-gsep" aria-hidden="true" />
+                </div>
+                <div className="frv-grid">
+                  {g.list.map((f: any) => (
+                    <FriendCard key={f.steamid} f={f} selected={sel?.id === f.steamid} reducedMotion={reducedMotion} onOpen={openPop} />
+                  ))}
+                </div>
+              </section>
+            )
+          ))}
+        </div>
+      </div>
+
+      {sel && selFriend && sp && (
+        <div
+          ref={popRef}
+          className="frv-pop"
+          role="dialog"
+          aria-label={selFriend.personaName}
+          style={{ left: popPos?.left ?? 0, top: popPos?.top ?? 0, visibility: popPos ? 'visible' : 'hidden' }}
+        >
+          <div className="frv-pop-hero">
+            <div className={`frv-bg${popBg?.url ? '' : ' is-fallback'}`} aria-hidden="true">
+              {popBg?.url
+                ? <img className="frv-bg-img" src={popBg.url} alt="" referrerPolicy="no-referrer" />
+                : selFriend.avatarUrl
+                  ? <img className="frv-bg-fallback" src={selFriend.avatarUrl} alt="" referrerPolicy="no-referrer" />
+                  : <span className="frv-bg-initial">{initials(selFriend.personaName)}</span>}
+            </div>
+            <button type="button" className="frv-pop-x" onClick={() => closePop(true)} aria-label={t('common.close')}><X size={14} /></button>
+          </div>
+          <div className="frv-pop-body">
+            <div className="frv-pop-id">
+              {selFriend.avatarUrl
+                ? <img className="frv-pop-av" src={selFriend.avatarUrl} alt="" referrerPolicy="no-referrer" />
+                : <span className="frv-pop-av frv-pop-av-ph" aria-hidden="true">{initials(selFriend.personaName)}</span>}
+              <div className="frv-pop-idtxt">
+                <b>{selFriend.personaName}</b>
+                <div className={`frv-act is-${sp.group}${sp.group === 'online' ? ` tone-${sp.dot}` : ''}`}>
+                  {sp.group !== 'offline' && <span className={`frv-dot is-${sp.dot}`} aria-hidden="true" />}
+                  <span className="frv-act-label">{sp.detail}</span>
+                </div>
+              </div>
+            </div>
+            {selFriend.friendSince ? (
+              <p className="frv-pop-since">{t('friends.friendSince', { date: fmtDate(selFriend.friendSince, { month: 'long', year: 'numeric' }) })}</p>
+            ) : null}
+            <div className="frv-pop-actions">
+              <Link to={`/amigos/${selFriend.steamid}`} className="frv-pop-act primary" onClick={() => closePop(false)}>
+                <UserRound size={16} aria-hidden="true" />
+                <span>{t('friends.actionProfile')}</span>
+                <ArrowRight size={15} aria-hidden="true" />
+              </Link>
+              <button type="button" className="frv-pop-act" onClick={() => { const f = selFriend; closePop(false); void openCompare(f); }}>
+                <Scale size={16} aria-hidden="true" />
+                <span>{t('friends.compareBtn')}</span>
+              </button>
+              <button type="button" className="frv-pop-act" onClick={() => { const f = selFriend; closePop(false); setChallengePick(f); }}>
+                <Swords size={16} aria-hidden="true" />
+                <span>{t('friends.actionChallenge')}</span>
+              </button>
+            </div>
+            <button type="button" className="frv-pop-plus" onClick={() => toast(t('friends.plusBgToast'), 'ok')} title={t('friends.plusBgToast')}>
+              <Palette size={15} aria-hidden="true" />
+              <span>{t('friends.plusBg')}</span>
+              <span className="frv-plus-chip">Plus</span>
             </button>
           </div>
         </div>
+      )}
 
-        {d.friends.length === 0 ? (
-          <div className="fr-ledger-empty">
-            <Users size={20} aria-hidden="true" />
-            <b>{t('friends.noFriendsTitle')}</b>
-            <p>{t('friends.noFriendsText')}</p>
-          </div>
-        ) : friends.length === 0 ? (
-          <div className="fr-ledger-empty">
-            <Search size={20} aria-hidden="true" />
-            <p>{t('friends.emptyText', { q: fq })}</p>
-            <button type="button" className="fr-ledger-reset" onClick={() => setFq('')}>{t('common.clearFilter')}</button>
-          </div>
-        ) : (
-          <div className="fr-ledger-list">
-            {friends.slice(0, visibleFriends).map((f: any, i: number) => (
-              <article className="fr-ledger-row" key={f.steamid}>
-                <span className="fr-ledger-idx" aria-hidden="true">{String(i + 1).padStart(2, '0')}</span>
-                <Link to={`/amigos/${f.steamid}`} className="fr-ledger-avatar" aria-label={t('profile.openFriend', { name: f.personaName || t('shell.steamUser') })}>
-                  <Avatar name={f.personaName} url={f.avatarUrl} size={44} />
-                </Link>
-                <div className="fr-ledger-info">
-                  <Link to={`/amigos/${f.steamid}`} className="fr-ledger-name">{f.personaName}</Link>
-                </div>
-                <div className="fr-ledger-tenure">
-                  <b>{f.years ? t('friends.yearsAgo', { n: fmtDecimal(f.years) }) : '—'}</b>
-                  <span>{f.friendSince ? t('friends.since', { date: fmtDate(f.friendSince, { month: 'short', year: 'numeric' }) }) : '—'}</span>
-                </div>
-                <button
-                  type="button"
-                  className="fr-ledger-compare"
-                  onClick={() => openCompare(f)}
-                  aria-label={t('friends.compareAria', { name: f.personaName || t('shell.steamUser') })}
-                >
-                  <Scale size={14} aria-hidden="true" />
-                  <span>{t('friends.compareBtn')}</span>
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-        {friends.length > visibleFriends && (
-          <button type="button" className="fr-ledger-loadmore" onClick={() => setVisibleFriends((n) => n + 40)}>
-            {t('common.loadMore')} ({friends.length - visibleFriends})
-          </button>
-        )}
-      </div>
-
-      {modal && <CompareModal state={modal} q={q} setQ={setQ} onClose={() => setModal(null)} />}
+      {modal && <CompareModal state={modal} q={cq} setQ={setCq} onClose={() => setModal(null)} />}
+      {challengePick && !challengeRun && (
+        <ChallengePickModal
+          friend={challengePick}
+          onClose={() => setChallengePick(null)}
+          onPicked={(game, achievements) => {
+            const friend = challengePick;
+            setChallengePick(null);
+            setChallengeRun({ friend, game, achievements });
+          }}
+        />
+      )}
+      {challengeRun && (
+        <ChallengeModal
+          game={challengeRun.game}
+          achievements={challengeRun.achievements}
+          defaultFriend={challengeRun.friend}
+          onClose={() => setChallengeRun(null)}
+        />
+      )}
     </>
   );
 }

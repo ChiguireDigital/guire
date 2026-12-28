@@ -12,7 +12,7 @@ import {
   cacheGet, cacheSet, pruneAppCache, closeDb, runAutoBackup,
   listBackups, backupsDirectory, createBackup, restoreBackup, validateBackup,
 } from './db.ts';
-import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, ensureGameAchievementsReady, refreshFriends, forgetSyncUser } from './sync.ts';
+import { startSync, isSyncRunning, lightSync, ensureAchLocale, ensureAchGroups, ensureGameAchievementsReady, refreshFriends, refreshFriendsPresence, FRIENDS_PRESENCE_TTL, forgetSyncUser } from './sync.ts';
 import { queueGameArt } from './art.ts';
 import { pricingOfUser, getUserPricing } from './prices.ts';
 import { hasEmbeddedWebDist, serveEmbeddedWeb, serveStaticAsset } from './embedded.ts';
@@ -61,6 +61,8 @@ import {
 import {
   ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
   invalidateSocialCaches, forgetSocialUser,
+  peekSteamProfileBackground, isSteamProfileBackgroundPending, warmSteamProfileBackgrounds, FRIEND_BG_BATCH,
+  steamProfileBackgroundCooldownUntil,
 } from './profile.ts';
 
 const app = new Hono();
@@ -2367,31 +2369,69 @@ app.get('/api/achievements/year/:year', async (c) => {
 });
 
 // ---------- friends ----------
+/** Background warm-up order: Jugando first (top of the page), then En línea, then Sin conexión. */
+function friendDisplayRank(f: { gameName?: string | null; personaState?: number }): number {
+  if (f.gameName) return 0;
+  return Number(f.personaState || 0) > 0 ? 1 : 2;
+}
+
 app.get('/api/friends', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const force = c.req.query('fresh') === '1';
+  const warm = c.req.query('warm') === '1';
+  let failMarker: any = null;
   if (!user.is_demo) {
-    const force = c.req.query('fresh') === '1';
     const uid = Number(user.id);
     const marker = cacheGet(`friendsSync:${uid}`, 15 * 60);
-    const failMarker = cacheGet(`friendsSyncFail:${uid}`, 15 * 60);
+    failMarker = cacheGet(`friendsSyncFail:${uid}`, 15 * 60);
     const countRow: any = get('SELECT COUNT(*) AS c FROM friends WHERE user_id = ?', uid);
     const hasFriends = Number(countRow?.c || 0) > 0;
     if (force) {
       await refreshFriends(user).catch(() => {});
     } else if (!failMarker && (!marker || !hasFriends)) {
-      // Serve the cached roster immediately (stale-while-revalidate) so an offline/slow Steam
-      // never blocks the Friends page; the negative failure marker prevents retrying every call.
-      if (hasFriends) void refreshFriends(user).catch(() => {});
-      else await refreshFriends(user).catch(() => {});
+      // The page paints the cached roster instantly from peekCache; the API waits for Steam so the
+      // response already carries live presence. A Steam failure keeps the cached rows on screen.
+      await refreshFriends(user).catch(() => {});
+    } else if (hasFriends && !failMarker && !cacheGet(`friendsPresence:${uid}`, FRIENDS_PRESENCE_TTL)) {
+      // Live presence at most once a minute: state, current game, last logoff and visibility.
+      await refreshFriendsPresence(user).catch(() => {});
     }
+    failMarker = cacheGet(`friendsSyncFail:${uid}`, 15 * 60);
   }
-  const rows = all('SELECT friend_steamid, persona_name, avatar_url, friend_since FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC', user.id);
-  const friends = rows.map((f: any) => ({
-    steamid: f.friend_steamid, personaName: f.persona_name, avatarUrl: f.avatar_url,
+  const rows = all(
+    `SELECT friend_steamid, persona_name, avatar_url, friend_since, profile_url, persona_state, game_id, game_name, last_logoff, visibility
+     FROM friends WHERE user_id = ? ORDER BY (friend_since IS NULL), friend_since ASC`,
+    user.id
+  );
+  const base = rows.map((f: any) => ({
+    steamid: String(f.friend_steamid), personaName: f.persona_name, avatarUrl: f.avatar_url,
+    profileUrl: f.profile_url || `https://steamcommunity.com/profiles/${f.friend_steamid}/`,
     friendSince: f.friend_since, years: ageYears(f.friend_since),
+    personaState: Number(f.persona_state || 0),
+    gameName: f.game_name || null, gameId: f.game_id || null,
+    lastLogOff: Number(f.last_logoff) > 0 ? Number(f.last_logoff) : null,
+    communityVisibility: Number(f.visibility || 0),
   }));
-  return c.json({ friends, count: friends.length, oldest: friends[0] || null });
+  // The first page load never waits on Steam profile pages: the client revalidates with ?warm=1
+  // while bgPending > 0 and the server resolves one small batch per request (or pauses on 403/429).
+  const priority = [...base].sort((a, b) => friendDisplayRank(a) - friendDisplayRank(b)).map((f) => f.steamid);
+  const pendingBefore = priority.filter(isSteamProfileBackgroundPending).length;
+  if (warm && pendingBefore > 0) await warmSteamProfileBackgrounds(priority, FRIEND_BG_BATCH).catch(() => ({ attempted: 0, paused: false }));
+  const friends = base.map((f) => {
+    const bg = peekSteamProfileBackground(f.steamid);
+    return { ...f, background: bg.url || bg.video ? { url: bg.url, video: bg.video } : null };
+  });
+  const bgPending = pendingBefore > 0 ? priority.filter(isSteamProfileBackgroundPending).length : 0;
+  const bgPaused = steamProfileBackgroundCooldownUntil() > 0;
+  const playing = friends.filter((f) => f.gameName).length;
+  const online = friends.filter((f) => !f.gameName && f.personaState > 0).length;
+  return c.json({
+    friends, count: friends.length, oldest: friends[0] || null,
+    playing, online, offline: friends.length - playing - online,
+    private: friends.length === 0 && !!failMarker,
+    bgPending, bgPaused,
+  });
 });
 
 // ---------- Social reviews feed, profiles + cover framing (1.2.0) ----------

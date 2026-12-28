@@ -3,7 +3,7 @@ import {
   getCloudProfile, getCloudReviewsFeed, getCloudReviewKeys, saveCloudProfileCover,
   hasCloudSync,
 } from './cloud.ts';
-import { getStoreItems, storeAssetUrl, getOwnedGames } from './steam.ts';
+import { getStoreItems, storeAssetUrl, getOwnedGames, sleep } from './steam.ts';
 import { applyCloudFavorites, loadLocalFavorites } from './favorites.ts';
 
 export class ProfileError extends Error {
@@ -192,6 +192,22 @@ function profileBgFromCache(cached: any): SteamProfileBackground {
   };
 }
 
+type SteamBgFetch = { info: SteamProfileBackground; ok: boolean; blocked: boolean };
+
+/** Fetches and parses one public Steam profile page; surfaces blocked/transient failures for bulk jobs. */
+async function fetchSteamProfileBackgroundPage(steamid: string): Promise<SteamBgFetch> {
+  try {
+    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { info: EMPTY_PROFILE_BG, ok: false, blocked: res.status === 403 || res.status === 429 };
+    return { info: extractSteamProfileBackgroundInfo(await res.text()), ok: true, blocked: false };
+  } catch {
+    return { info: EMPTY_PROFILE_BG, ok: false, blocked: false };
+  }
+}
+
 export async function getSteamProfileBackgroundInfo(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<SteamProfileBackground> {
   if (!validSteamId(steamid)) return EMPTY_PROFILE_BG;
   const key = `profilebg:v3:${steamid}`;
@@ -203,21 +219,10 @@ export async function getSteamProfileBackgroundInfo(steamid: string, opts: { for
     const prev = profileBgInflight.get(steamid);
     if (prev) return prev;
     const task = (async () => {
-      let info: SteamProfileBackground = EMPTY_PROFILE_BG;
-      let fetched = false;
-      try {
-        const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
-          headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire/1.2', 'accept-language': 'en-US,en;q=0.8' },
-          signal: AbortSignal.timeout(8000),
-        });
-        if (res.ok) {
-          fetched = true;
-          info = extractSteamProfileBackgroundInfo(await res.text());
-        }
-      } catch { /* fall back to last known cover */ }
-      if (fetched) {
-        cacheSet(key, { url: info.url || '', video: info.video || '', fetchedAt: nowSec() });
-        return info;
+      const r = await fetchSteamProfileBackgroundPage(steamid);
+      if (r.ok) {
+        cacheSet(key, { url: r.info.url || '', video: r.info.video || '', fetchedAt: nowSec() });
+        return r.info;
       }
       return cachedBg;
     })().finally(() => profileBgInflight.delete(steamid));
@@ -243,6 +248,83 @@ export async function getSteamProfileBackgroundInfo(steamid: string, opts: { for
 
 export async function getSteamProfileBackground(steamid: string, opts: { force?: boolean; maxAgeSec?: number } = {}): Promise<string | null> {
   return (await getSteamProfileBackgroundInfo(steamid, opts)).url;
+}
+
+// ---------- Friends page: cached Steam backgrounds + polite bulk warm-up ----------
+// Steam's public profile pages sit behind bot protection: a cold roster warms a few profiles per
+// request with low concurrency and pauses on 403/429 instead of hammering. Resolved profiles (with
+// or without a background) rest for 6 h; failures stay pending and retry after the cooldown.
+export const FRIEND_BG_BATCH = 8;
+const FRIEND_BG_CONCURRENCY = 2;
+const FRIEND_BG_GAP_MS = 300;
+const FRIEND_BG_TRY_TTL = 6 * 3600;
+const FRIEND_BG_COOLDOWN_KEY = 'profilebgCooldown:v1';
+const FRIEND_BG_COOLDOWN_SEC = 20 * 60;
+const FRIEND_BG_MAX_FAILURES = 2;
+
+/** Cached background for a Steam profile without touching the network. */
+export function peekSteamProfileBackground(steamid: string): SteamProfileBackground {
+  if (!validSteamId(steamid)) return EMPTY_PROFILE_BG;
+  return profileBgFromCache(cacheGet(`profilebg:v3:${steamid}`, 30 * 86400));
+}
+
+/** True while a friend still lacks a background and nobody resolved it recently. */
+export function isSteamProfileBackgroundPending(steamid: string): boolean {
+  if (!validSteamId(steamid)) return false;
+  const bg = peekSteamProfileBackground(steamid);
+  if (bg.url || bg.video) return false;
+  return !cacheGet(`profilebgTry:v1:${steamid}`, FRIEND_BG_TRY_TTL);
+}
+
+/** Epoch seconds until which background warm-up is paused after a block/failure burst (0 = ready). */
+export function steamProfileBackgroundCooldownUntil(): number {
+  const c = cacheGet(FRIEND_BG_COOLDOWN_KEY, 7 * 86400);
+  return c && Number(c.until) > nowSec() ? Number(c.until) : 0;
+}
+
+export type FriendBgWarmResult = { attempted: number; paused: boolean };
+
+/**
+ * Resolves up to `limit` missing friend backgrounds (display priority order: Jugando → En línea →
+ * Sin conexión). Each profile is fetched at most once per run with low concurrency and spacing; an
+ * HTTP 403/429 or repeated failure stops the batch and pauses warm-up for FRIEND_BG_COOLDOWN_SEC.
+ * Profiles reached without a background rest 6 h; failed ones remain pending.
+ */
+export async function warmSteamProfileBackgrounds(steamids: string[], limit = FRIEND_BG_BATCH): Promise<FriendBgWarmResult> {
+  if (steamProfileBackgroundCooldownUntil() > 0) return { attempted: 0, paused: true };
+  const todo: string[] = [];
+  for (const id of steamids) {
+    if (todo.length >= limit) break;
+    if (isSteamProfileBackgroundPending(id)) todo.push(id);
+  }
+  if (!todo.length) return { attempted: 0, paused: false };
+  let idx = 0, attempted = 0, failures = 0, blocked = false, stop = false;
+  const worker = async () => {
+    while (!stop) {
+      const i = idx++;
+      if (i >= todo.length) return;
+      if (i >= FRIEND_BG_CONCURRENCY) await sleep(FRIEND_BG_GAP_MS);
+      if (stop) return;
+      const id = todo[i];
+      const r = await fetchSteamProfileBackgroundPage(id);
+      attempted++;
+      if (r.ok) {
+        cacheSet(`profilebg:v3:${id}`, { url: r.info.url || '', video: r.info.video || '', fetchedAt: nowSec() });
+        cacheSet(`profilebgTry:v1:${id}`, { at: nowSec(), ok: !!(r.info.url || r.info.video) });
+      } else {
+        failures++;
+        if (r.blocked) { blocked = true; stop = true; }
+        else if (failures >= FRIEND_BG_MAX_FAILURES) stop = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FRIEND_BG_CONCURRENCY, todo.length) }, () => worker()));
+  let paused = false;
+  if (blocked || failures >= FRIEND_BG_MAX_FAILURES) {
+    paused = true;
+    cacheSet(FRIEND_BG_COOLDOWN_KEY, { until: nowSec() + FRIEND_BG_COOLDOWN_SEC, at: nowSec(), reason: blocked ? 'blocked' : 'error' });
+  }
+  return { attempted, paused };
 }
 
 type ReviewGameMeta = { name: string; headerImage: string; coverImage: string | null };

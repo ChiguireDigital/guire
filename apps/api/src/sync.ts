@@ -725,6 +725,8 @@ export async function ensureAchCatalog(appid: number) {
 }
 
 const FRIENDS_SYNC_LIMIT = 1000;
+/** Steam presence (playing / online / away / offline) is considered live for this many seconds. */
+export const FRIENDS_PRESENCE_TTL = 60;
 
 /** Reloads the Steam friend list for a user. Returns false when Steam still reports it as private/unavailable. */
 export async function refreshFriends(user: any): Promise<boolean> {
@@ -748,17 +750,63 @@ export async function refreshFriends(user: any): Promise<boolean> {
       run('DELETE FROM friends WHERE user_id = ?', Number(user.id));
       for (const id of ids) {
         const s = byId.get(id);
-        run('INSERT OR REPLACE INTO friends (user_id, friend_steamid, persona_name, avatar_url, friend_since) VALUES (?, ?, ?, ?, ?)',
-          Number(user.id), id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null);
+        run(
+          `INSERT OR REPLACE INTO friends
+             (user_id, friend_steamid, persona_name, avatar_url, friend_since, profile_url, persona_state, game_id, game_name, last_logoff, visibility)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          Number(user.id), id, s?.personaname || `Steam ${id.slice(-4)}`, s?.avatarfull || null, sinceBy.get(id) || null,
+          s?.profileurl || null, s ? (Number(s.personastate ?? 0) || 0) : null,
+          s?.gameid ? String(s.gameid) : null, s?.gameextrainfo || null,
+          Number(s?.lastlogoff) > 0 ? Number(s.lastlogoff) : null,
+          s ? (Number(s.communityvisibilitystate ?? 0) || 0) : null
+        );
       }
     });
     if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) {
       cacheSet(`friendsSync:${user.id}`, { syncedAt: nowSec(), count: ids.length });
+      cacheSet(`friendsPresence:${user.id}`, { at: nowSec() });
+      cacheSet(`friendsSyncFail:${user.id}`, null);
     }
     return true;
   } catch (e) {
     console.warn('[friends] refresh failed (private?)', e);
     try { if (get('SELECT 1 AS x FROM users WHERE id = ?', Number(user.id))) cacheSet(`friendsSyncFail:${user.id}`, { at: nowSec() }); } catch { /* noop */ }
+    return false;
+  }
+}
+
+/**
+ * Live presence refresh: re-reads Steam player summaries for the cached roster and updates
+ * persona/avatar + presence columns (state, current game, last logoff, visibility) without
+ * re-downloading the friend list. Cheap enough to run once per minute while Amigos is open.
+ */
+export async function refreshFriendsPresence(user: any): Promise<boolean> {
+  try {
+    const uid = Number(user.id);
+    const rows = all('SELECT friend_steamid FROM friends WHERE user_id = ?', uid);
+    const ids = rows.map((r: any) => String(r.friend_steamid));
+    if (!ids.length) return false;
+    const summaries = await getPlayerSummaries(ids);
+    if (!summaries.length) return false;
+    tx(() => {
+      for (const s of summaries) {
+        run(
+          `UPDATE friends SET persona_name = COALESCE(?, persona_name), avatar_url = COALESCE(?, avatar_url),
+             profile_url = COALESCE(?, profile_url), persona_state = ?, game_id = ?, game_name = ?, last_logoff = ?,
+             visibility = COALESCE(?, visibility)
+           WHERE user_id = ? AND friend_steamid = ?`,
+          s.personaname || null, s.avatarfull || null, s.profileurl || null,
+          Number(s.personastate ?? 0) || 0, s.gameid ? String(s.gameid) : null, s.gameextrainfo || null,
+          Number(s.lastlogoff) > 0 ? Number(s.lastlogoff) : null,
+          s.communityvisibilitystate != null ? (Number(s.communityvisibilitystate) || 0) : null,
+          uid, String(s.steamid)
+        );
+      }
+    });
+    if (get('SELECT 1 AS x FROM users WHERE id = ?', uid)) cacheSet(`friendsPresence:${uid}`, { at: nowSec() });
+    return true;
+  } catch (e) {
+    console.warn('[friends] presence refresh failed', e);
     return false;
   }
 }

@@ -17,6 +17,7 @@ import '@app/styles-100.css';
 import '@app/styles-social.css';
 import '@app/styles-map.css';
 import '@app/styles-next.css';
+import '@app/styles-friends.css';
 import './web.css';
 import '@app/styles-mobile.css';
 import App from '@app/App';

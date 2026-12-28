@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.4.23';
+export const WEB_VERSION = '0.4.24';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -18,6 +18,8 @@ export const ART_TTL = 14 * 86400;
 export const OWNED_TTL = 10 * 60;
 export const PROFILE_TTL = 10 * 60;
 export const FRIENDS_TTL = 10 * 60;
+export const FRIENDS_ROSTER_TTL = 10 * 60;
+export const FRIENDS_PRESENCE_TTL = 60;
 export const ACH_CATALOG_TTL = 12 * 3600;
 export const PLAYER_ACH_TTL = 5 * 60;
 export const APPDETAILS_TTL = 7 * 86400;
@@ -1017,43 +1019,72 @@ export function completionFor(summary, appid) {
 }
 
 // ---------- friends ----------
-export async function getFriends(env, steamid) {
-  const key = `friends:v2:${steamid}`;
-  const res = await cached(env, key, FRIENDS_TTL, async () => {
+async function fetchFriendSummaries(env, ids) {
+  const players = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const j = await steamGet(env, '/ISteamUser/GetPlayerSummaries/v0002/', { steamids: ids.slice(i, i + 100).join(',') });
+    players.push(...(j?.response?.players || []));
+  }
+  if (!players.length) return null;
+  return players.map((p) => normalizeProfile(p)).filter(Boolean);
+}
+
+/**
+ * Friend roster (10 min cache) + live Steam presence (60 s cache): persona state, current game,
+ * last logoff and visibility stay fresh without re-downloading the friend list every minute.
+ * `opts.fresh` forces a new presence read (manual Actualizar) and keeps the previous one if Steam fails.
+ */
+export async function getFriends(env, steamid, opts = {}) {
+  const rosterKey = `friendsroster:v1:${steamid}`;
+  const rosterRes = await cached(env, rosterKey, FRIENDS_ROSTER_TTL, async () => {
     const list = await steamGet(env, '/ISteamUser/GetFriendList/v0001/', { steamid, relationship: 'friend' });
     if (!list) return null;
     if (!list?.friendslist && !list?.response) return { private: true, friends: [] };
     const raw = (Array.isArray(list?.friendslist?.friends) ? list.friendslist.friends : [])
       .map((f) => ({ id: String(f?.steamid || ''), since: Number(f?.friend_since) || null }))
       .filter((f) => validSteamId(f.id));
-    if (!raw.length) return { private: false, friends: [] };
-    const since = new Map(raw.map((f) => [f.id, f.since]));
-    const ids = raw.map((f) => f.id);
-    const players = [];
-    for (let i = 0; i < ids.length; i += 100) {
-      const j = await steamGet(env, '/ISteamUser/GetPlayerSummaries/v0002/', { steamids: ids.slice(i, i + 100).join(',') });
-      players.push(...(j?.response?.players || []));
-    }
-    const friends = players.map((p) => normalizeProfile(p)).filter(Boolean).map((p) => ({
-      steamid: p.steamid,
-      personaName: p.personaName,
-      avatarUrl: p.avatarUrl,
-      profileUrl: p.profileUrl,
-      personaState: p.personaState,
-      gameExtraInfo: p.gameExtraInfo,
-      gameId: p.gameId,
-      lastLogOff: p.lastLogOff,
-      friendSince: since.get(p.steamid) || null,
-    }));
-    friends.sort((a, b) => {
-      const as = a.friendSince == null ? Number.MAX_SAFE_INTEGER : a.friendSince;
-      const bs = b.friendSince == null ? Number.MAX_SAFE_INTEGER : b.friendSince;
-      if (as !== bs) return as - bs;
-      return a.personaName.localeCompare(b.personaName, 'es', { sensitivity: 'base' });
-    });
-    return { private: false, friends };
+    return { private: false, friends: raw };
   });
-  return res.data || { private: true, friends: [] };
+  const roster = rosterRes.data;
+  if (!roster) return { private: true, friends: [] };
+  if (roster.private || !roster.friends?.length) return { private: !!roster.private, friends: [] };
+  const ids = roster.friends.map((f) => f.id);
+  const since = new Map(roster.friends.map((f) => [f.id, f.since]));
+  const presKey = `friendspresence:v1:${steamid}`;
+  let players = null;
+  if (opts.fresh) {
+    players = await fetchFriendSummaries(env, ids);
+    if (players && players.length) await cacheWrite(env, presKey, { players, at: nowSec() }, FRIENDS_PRESENCE_TTL);
+    else players = (await cacheRead(env, presKey, true))?.players || [];
+  } else {
+    const hit = await cacheRead(env, presKey);
+    if (hit && Array.isArray(hit.players)) players = hit.players;
+    else {
+      players = await fetchFriendSummaries(env, ids);
+      if (players && players.length) await cacheWrite(env, presKey, { players, at: nowSec() }, FRIENDS_PRESENCE_TTL);
+      else players = (await cacheRead(env, presKey, true))?.players || [];
+    }
+  }
+  const byId = new Map((players || []).map((p) => [String(p.steamid), p]));
+  const friends = ids.map((id) => byId.get(id)).filter(Boolean).map((p) => ({
+    steamid: p.steamid,
+    personaName: p.personaName,
+    avatarUrl: p.avatarUrl,
+    profileUrl: p.profileUrl,
+    personaState: p.personaState,
+    gameExtraInfo: p.gameExtraInfo,
+    gameId: p.gameId,
+    lastLogOff: p.lastLogOff,
+    communityVisibility: p.communityVisibility,
+    friendSince: since.get(p.steamid) || null,
+  }));
+  friends.sort((a, b) => {
+    const as = a.friendSince == null ? Number.MAX_SAFE_INTEGER : a.friendSince;
+    const bs = b.friendSince == null ? Number.MAX_SAFE_INTEGER : b.friendSince;
+    if (as !== bs) return as - bs;
+    return a.personaName.localeCompare(b.personaName, 'es', { sensitivity: 'base' });
+  });
+  return { private: false, friends };
 }
 
 export async function getFriendIds(env, steamid) {
@@ -1174,25 +1205,128 @@ export function extractSteamProfileBackgroundInfo(html) {
 const STEAM_BG_TTL = 15 * 60;
 const STEAM_BG_KEEP = 30 * 86400;
 
+const steamBgInflight = new Map();
+
+async function fetchSteamBgPage(steamid) {
+  try {
+    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
+      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire-Web/0.2', 'accept-language': 'en-US,en;q=0.8' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return { info: { url: null, video: null }, ok: false, blocked: res.status === 403 || res.status === 429 };
+    return { info: extractSteamProfileBackgroundInfo(await res.text()), ok: true, blocked: false };
+  } catch {
+    return { info: { url: null, video: null }, ok: false, blocked: false };
+  }
+}
+
 /** Public Steam profile background (image + optional animated video), cached in web_cache. */
 export async function getSteamBgInfo(env, steamid, opts = {}) {
   const key = `steambg:v1:${steamid}`;
   const cached = await cacheRead(env, key, true);
   const age = cached ? nowSec() - Number(cached.fetchedAt || 0) : Infinity;
   const cachedBg = { url: cached?.url || null, video: cached?.video || null };
-  if (cachedBg.url && !opts.force && age <= STEAM_BG_TTL) return cachedBg;
-  try {
-    const res = await fetch(`https://steamcommunity.com/profiles/${steamid}/?l=english`, {
-      headers: { 'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Guire-Web/0.2', 'accept-language': 'en-US,en;q=0.8' },
-      signal: AbortSignal.timeout(8000),
-    });
-    if (res.ok) {
-      const info = extractSteamProfileBackgroundInfo(await res.text());
-      if (info.url || info.video) await cacheWrite(env, key, { url: info.url || '', video: info.video || '', fetchedAt: nowSec() }, STEAM_BG_KEEP);
-      return info;
+  if (cached && !opts.force && age <= STEAM_BG_TTL) return cachedBg;
+  const prev = steamBgInflight.get(steamid);
+  if (prev) return prev;
+  const task = (async () => {
+    const r = await fetchSteamBgPage(steamid);
+    if (r.ok) {
+      await cacheWrite(env, key, { url: r.info.url || '', video: r.info.video || '', fetchedAt: nowSec() }, STEAM_BG_KEEP);
+      return r.info;
     }
-  } catch { /* fall back to the cached/known cover */ }
-  return cachedBg;
+    return cachedBg;
+  })().finally(() => { if (steamBgInflight.get(steamid) === task) steamBgInflight.delete(steamid); });
+  steamBgInflight.set(steamid, task);
+  return task;
+}
+
+// ---------- Friends page: cached Steam backgrounds + polite bulk warm-up ----------
+// Steam's public profile pages sit behind bot protection: a cold roster warms a few profiles per
+// request with low concurrency and pauses on 403/429 instead of hammering. Resolved profiles (with
+// or without a background) rest for 6 h; failures stay pending and retry after the cooldown.
+export const FRIEND_BG_BATCH = 8;
+const FRIEND_BG_CONCURRENCY = 2;
+const FRIEND_BG_GAP_MS = 300;
+const FRIEND_BG_TRY_TTL = 6 * 3600;
+const FRIEND_BG_COOLDOWN_KEY = 'steambgcooldown:v1';
+const FRIEND_BG_COOLDOWN_SEC = 20 * 60;
+const FRIEND_BG_MAX_FAILURES = 2;
+
+/** Epoch seconds until which background warm-up is paused after a block/failure burst (0 = ready). */
+export async function steamBgCooldownUntil(env) {
+  const c = await cacheRead(env, FRIEND_BG_COOLDOWN_KEY, true);
+  return c && Number(c.until) > nowSec() ? Number(c.until) : 0;
+}
+
+/**
+ * Batch-reads cached friend backgrounds (`steambg:v1:<id>`) and recent resolved markers
+ * (`steambgtry:v1:<id>`) from web_cache in a few D1 queries instead of one per friend.
+ */
+export async function getCachedSteamBgs(env, ids) {
+  const bgs = new Map();
+  const tried = new Set();
+  const valid = [...new Set((ids || []).filter(validSteamId))];
+  const now = nowSec();
+  for (let i = 0; i < valid.length; i += 50) {
+    const chunk = valid.slice(i, i + 50);
+    const keys = [];
+    for (const id of chunk) { keys.push(`steambg:v1:${id}`); keys.push(`steambgtry:v1:${id}`); }
+    try {
+      const res = await env.DB.prepare(`SELECT k, v, expires_at FROM web_cache WHERE k IN (${keys.map(() => '?').join(',')})`)
+        .bind(...keys).all();
+      for (const row of res.results || []) {
+        const k = String(row.k || '');
+        if (k.startsWith('steambg:v1:')) {
+          try {
+            const v = JSON.parse(row.v);
+            bgs.set(k.slice('steambg:v1:'.length), { url: v?.url || null, video: v?.video || null });
+          } catch { /* skip broken row */ }
+        } else if (k.startsWith('steambgtry:v1:') && Number(row.expires_at) > now) {
+          tried.add(k.slice('steambgtry:v1:'.length));
+        }
+      }
+    } catch { /* cache is best effort */ }
+  }
+  return { bgs, tried };
+}
+
+/**
+ * Resolves up to `limit` pending friend backgrounds (display priority order) with low concurrency
+ * and spacing; an HTTP 403/429 or repeated failure stops the batch and pauses warm-up for
+ * FRIEND_BG_COOLDOWN_SEC. Resolved profiles rest 6 h; failed ones remain pending.
+ */
+export async function warmSteamBackgrounds(env, ids, limit = FRIEND_BG_BATCH) {
+  if ((await steamBgCooldownUntil(env)) > 0) return { attempted: 0, paused: true };
+  const todo = (ids || []).filter(validSteamId).slice(0, limit);
+  if (!todo.length) return { attempted: 0, paused: false };
+  let idx = 0, attempted = 0, failures = 0, blocked = false, stop = false;
+  const worker = async () => {
+    while (!stop) {
+      const i = idx++;
+      if (i >= todo.length) return;
+      if (i >= FRIEND_BG_CONCURRENCY) await new Promise((r) => setTimeout(r, FRIEND_BG_GAP_MS));
+      if (stop) return;
+      const id = todo[i];
+      const r = await fetchSteamBgPage(id);
+      attempted++;
+      if (r.ok) {
+        await cacheWrite(env, `steambg:v1:${id}`, { url: r.info.url || '', video: r.info.video || '', fetchedAt: nowSec() }, STEAM_BG_KEEP);
+        await cacheWrite(env, `steambgtry:v1:${id}`, { at: nowSec(), ok: !!(r.info.url || r.info.video) }, FRIEND_BG_TRY_TTL);
+      } else {
+        failures++;
+        if (r.blocked) { blocked = true; stop = true; }
+        else if (failures >= FRIEND_BG_MAX_FAILURES) stop = true;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(FRIEND_BG_CONCURRENCY, todo.length) }, () => worker()));
+  let paused = false;
+  if (blocked || failures >= FRIEND_BG_MAX_FAILURES) {
+    paused = true;
+    await cacheWrite(env, FRIEND_BG_COOLDOWN_KEY, { until: nowSec() + FRIEND_BG_COOLDOWN_SEC, at: nowSec(), reason: blocked ? 'blocked' : 'error' }, 7 * 86400);
+  }
+  return { attempted, paused };
 }
 
 function clampNum(v, min, max, fallback) {
