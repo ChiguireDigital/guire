@@ -623,9 +623,9 @@ async function runUsageAlerts(env, now = new Date()) {
       : a.kind === 'daily' ? `- ${a.label} de ayer superó el umbral: ${a.used} > ${a.limit}`
         : `- Sync de …${a.account} al ${Math.max(a.reqPct, a.rowPct)}%`),
     '', 'Umbrales configurables en config.monitor_thresholds; detalle en GET /usage del panel admin.');
-  const alertLevel = ['ok', 'watch', 'critical', 'emergency', 'out'][severity] || summary.level;
+  const levelNote = summary.level !== 'ok' ? ` (nivel ${summary.level})` : '';
   const sent = await sendCloudOpsEmail(env, {
-    subject: `[Güire] Alerta de uso y cuotas — nivel ${alertLevel} (${alerts.length} aviso${alerts.length === 1 ? '' : 's'})`,
+    subject: `[Güire] Alerta de uso y cuotas — ${alerts.length} aviso${alerts.length === 1 ? '' : 's'}${levelNote}`,
     text: lines.join('\n'),
   });
   if (sent) {
@@ -6559,7 +6559,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.46' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.47' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
