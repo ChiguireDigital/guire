@@ -1790,8 +1790,6 @@ const fr: Record<string, string> = {
   'friends.cardAria': '{name} — {detail}. Ouvrir les options',
   'friends.actionProfile': 'Voir le profil',
   'friends.actionChallenge': 'Défier',
-  'friends.plusBg': 'Personnaliser le fond avec un GIF',
-  'friends.plusBgToast': 'Fond de profil avec GIF · disponible avec Plus',
   'friends.privateTitle': 'Liste d’amis privée',
   'friends.privateText': 'Votre liste d’amis Steam est privée. Ouvrez-la dans Steam → Profil → Modifier le profil → Confidentialité pour voir vos amis ici.',
   'friends.openSteam': 'Ouvrir Steam',

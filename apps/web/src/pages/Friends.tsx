@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { ArrowRight, Download, Loader2, MoreVertical, Palette, Plus, RefreshCw, Scale, Search, Share2, Shield, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
+import { ArrowRight, Download, Loader2, MoreVertical, Plus, RefreshCw, Scale, Search, Share2, Shield, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
@@ -670,11 +670,6 @@ export default function FriendsPage() {
                 <span>{t('friends.actionChallenge')}</span>
               </button>
             </div>
-            <button type="button" className="frv-pop-plus" onClick={() => toast(t('friends.plusBgToast'), 'ok')} title={t('friends.plusBgToast')}>
-              <Palette size={15} aria-hidden="true" />
-              <span>{t('friends.plusBg')}</span>
-              <span className="frv-plus-chip">Plus</span>
-            </button>
           </div>
         </div>
       )}

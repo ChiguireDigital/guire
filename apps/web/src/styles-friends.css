@@ -77,7 +77,7 @@
 }
 .frv-sel:hover { border-color: var(--line-3, rgba(243, 234, 226, .24)); color: var(--text); }
 .frv-sel option { background: #170C10; color: var(--text); }
-.frv-sel:focus-visible, .frv-icon-btn:focus-visible, .frv-search input:focus-visible, .frv-btn:focus-visible, .frv-pop-act:focus-visible, .frv-pop-x:focus-visible, .frv-pop-plus:focus-visible, .frv-chpick-row:focus-visible {
+.frv-sel:focus-visible, .frv-icon-btn:focus-visible, .frv-search input:focus-visible, .frv-btn:focus-visible, .frv-pop-act:focus-visible, .frv-pop-x:focus-visible, .frv-chpick-row:focus-visible {
   outline: 2px solid var(--gold-2, #F0D49A); outline-offset: 2px;
 }
 .frv-icon-btn {
@@ -264,20 +264,6 @@
   color: #1B0D10; font-weight: 650; border-color: rgba(240, 212, 154, .7); margin-bottom: 2px;
 }
 .frv-pop-act.primary:hover { background: linear-gradient(165deg, #F7DFAC, #E3BF7A 65%, #CBA45F); color: #1B0D10; }
-.frv-pop-plus {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  margin-top: 8px; padding: 10px 8px 2px; border-top: 1px solid var(--line);
-  background: transparent; border-left: 0; border-right: 0; border-bottom: 0; cursor: pointer;
-  font-family: var(--font-body); font-size: 13px; color: var(--muted); text-align: left;
-}
-.frv-pop-plus:hover { color: var(--text-2); }
-.frv-pop-plus > span:first-of-type { flex: 1; }
-.frv-plus-chip {
-  display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px;
-  font-family: var(--font-mono); font-size: 10px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
-  color: var(--gold-2, #F0D49A); background: rgba(217, 179, 108, .12);
-  border: 1px solid rgba(217, 179, 108, .38); line-height: 1.5;
-}
 
 /* ---------------------------------------------------------------- Estados vacíos / privacidad */
 .frv-blank {
