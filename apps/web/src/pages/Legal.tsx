@@ -193,6 +193,7 @@ function PrivacyDoc() {
             <li><b>Cookie temporal <code>guire_web_state</code>:</b> se usa durante el inicio de sesión con Steam OpenID y caduca en minutos.</li>
             <li><b>Preferencias:</b> idioma y zona horaria (en D1 como <code>web_prefs</code> y en el almacenamiento local del navegador).</li>
             <li><b>Datos técnicos:</b> Cloudflare procesa tu dirección IP, agente de usuario y marcas de tiempo para entregar y proteger el Servicio y aplicar límites de tasa.</li>
+            <li><b>Diagnóstico de errores:</b> si la web falla, se envía un registro técnico con el mensaje y la traza del error, la ruta, la versión, tu navegador y, si tienes sesión iniciada, tu SteamID. No incluye los campos de formularios ni los parámetros de la URL. Se usa solo para detectar y corregir fallos, se conserva 30 días y no se emplea para publicidad ni para crear perfiles.</li>
           </ul>
           <p>
             Güire no usa cookies publicitarias ni herramientas propias de analítica o seguimiento. El modo de
@@ -238,6 +239,7 @@ function PrivacyDoc() {
             <li><b>Reportes de problemas:</b> se conservan para soporte; al eliminar tu cuenta se anonimizan (se elimina el vínculo con tu SteamID) salvo que pidas su borrado total.</li>
             <li><b>Limpieza automática diaria en Güire Cloud:</b> caché de IGDB/YouTube caducada, tombstones de borrado con más de 90 días, sesiones recientes de amigos con más de 30 días, presencia con más de 7 días, sesiones recientes de escritorio con más de 365 días, contadores de límite de tasa con más de 2 días y cuotas diarias de sincronización con más de 30 días.</li>
             <li><b>Cookies:</b> la sesión web dura hasta 30 días o hasta que cierres sesión; la cookie de estado caduca en minutos.</li>
+            <li><b>Registros de errores:</b> los diagnósticos técnicos de errores de la web se eliminan automáticamente a los 30 días.</li>
             <li><b>Libro de Reclamaciones:</b> durante el tiempo necesario para atender la hoja y acreditar su cumplimiento ante la autoridad.</li>
           </ul>
         </section>

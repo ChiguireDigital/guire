@@ -467,6 +467,176 @@ async function handleUsage(request, env) {
   return json(await buildUsageSummary(env));
 }
 
+// ---------- Operations monitoring (Worker 1.5.46): error events + email alerts in D1 `error_events` ----------
+const ERROR_EVENT_RETENTION_DAYS = 30;
+const ERROR_ALERT_COOLDOWN_SEC = 30 * 60;
+const USAGE_ALERT_DEFAULTS = {
+  requestsDaily: 300000, rowsReadDaily: 80000000, rowsWrittenDaily: 1500000, dbSizeBytes: 4000000000,
+  syncRequestPct: 80, syncRowsPct: 80, monthlyWatchPct: 70,
+};
+
+function cloudFingerprint(str) {
+  let h = 0x811c9dc5;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+
+async function sendCloudOpsEmail(env, { subject, text }) {
+  const mailer = env && env.EMAIL;
+  if (!mailer || typeof mailer.send !== 'function') return false;
+  try {
+    await mailer.send({
+      from: { email: 'soporte@guire.app', name: 'Güire · Monitor' },
+      to: 'soporte@guire.app',
+      subject: String(subject || '[Güire] Aviso').slice(0, 180),
+      text: String(text || '').slice(0, 3800),
+    });
+    return true;
+  } catch (e) {
+    console.error('[ops email]', e?.code || e?.message || e);
+    return false;
+  }
+}
+
+async function recordCloudError(env, entry) {
+  const now = Math.floor(Date.now() / 1000);
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  const source = String(entry.source || 'cloud').slice(0, 32);
+  const kind = String(entry.kind || 'server').slice(0, 32);
+  const message = String(entry.message || 'Error').replace(/\s+/g, ' ').trim().slice(0, 400) || 'Error';
+  const route = String(entry.route || '/').split(/[?#]/)[0].slice(0, 160);
+  const stack = entry.stack ? String(entry.stack).slice(0, 1800) : null;
+  const fingerprint = cloudFingerprint(`${source}|${kind}|${route}|${message.toLowerCase().slice(0, 200)}`);
+  let shouldAlert = true;
+  try {
+    const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
+    if (recent) shouldAlert = false;
+  } catch { /* keep alert */ }
+  let id = 0;
+  try {
+    const res = await env.DB.prepare(
+      `INSERT INTO error_events (source, kind, fingerprint, message, stack, route, status, app_version, user_agent, steamid, created_at, created_day, alerted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      source, kind, fingerprint, message, stack, route, entry.status == null ? null : Number(entry.status), null,
+      entry.userAgent ? String(entry.userAgent).slice(0, 220) : null, null, now, day, shouldAlert ? now : null
+    ).run();
+    id = Number(res?.meta?.last_row_id || res?.meta?.lastRowId || 0);
+  } catch (e) {
+    console.error('[error_events insert cloud]', e);
+    return { id: 0, alerted: false };
+  }
+  let alerted = false;
+  if (shouldAlert) {
+    const label = source === 'cloud' ? 'Error del servidor Güire Cloud' : `Error (${source})`;
+    const text = [
+      `${label} (${kind}) en ${route}`,
+      `Mensaje: ${message}`,
+      entry.status ? `HTTP: ${entry.status}` : '',
+      `Hora UTC: ${new Date(now * 1000).toISOString()}`,
+      `Huella: ${fingerprint} · evento #${id}`,
+      stack ? `\nStack:\n${stack}` : '',
+      '\nEventos iguales agrupados: sin aviso repetido en 30 minutos.',
+    ].filter(Boolean).join('\n');
+    alerted = await sendCloudOpsEmail(env, { subject: `[Güire Cloud] ${label}: ${message.slice(0, 80)}`, text });
+    try { await env.DB.prepare('UPDATE error_events SET alerted_at = ? WHERE id = ?').bind(alerted ? now : null, id).run(); } catch { /* best effort */ }
+  }
+  return { id, alerted };
+}
+
+async function readMonitorConfig(env) {
+  const out = { thresholds: { ...USAGE_ALERT_DEFAULTS }, last: null };
+  try {
+    const r = await env.DB.prepare("SELECT v FROM config WHERE k = 'monitor_thresholds'").first();
+    if (r?.v) out.thresholds = { ...out.thresholds, ...(JSON.parse(r.v) || {}) };
+  } catch { /* defaults */ }
+  try {
+    const r = await env.DB.prepare("SELECT v FROM config WHERE k = 'usage_alert_last'").first();
+    if (r?.v) out.last = JSON.parse(r.v) || null;
+  } catch { /* no previous alert */ }
+  return out;
+}
+
+async function runUsageAlerts(env, now = new Date()) {
+  // Early-warning monitor for Workers Paid + D1 usage and per-account sync quota.
+  const cfg = await readMonitorConfig(env);
+  const thresholds = cfg.thresholds;
+  const summary = await buildUsageSummary(env, now);
+  const today = now.toISOString().slice(0, 10);
+  const yDate = new Date(now.getTime() - 86400000).toISOString().slice(0, 10);
+  const alerts = [];
+  let severity = 0;
+  for (const m of summary.metrics) {
+    if (m.pct != null && m.pct >= thresholds.monthlyWatchPct) {
+      alerts.push({ kind: 'monthly', id: m.id, pct: m.pct, used: m.used, limit: m.limit, level: m.level });
+      severity = Math.max(severity, m.pct >= 100 ? 4 : m.pct >= 95 ? 3 : m.pct >= 85 ? 2 : 1);
+    }
+  }
+  let yRow = null;
+  try { yRow = await env.DB.prepare('SELECT day, requests, rows_read, rows_written, db_size FROM usage_daily WHERE day = ?').bind(yDate).first(); } catch { /* ignore */ }
+  if (yRow) {
+    const checks = [
+      ['requests', Number(yRow.requests || 0), thresholds.requestsDaily, 'Solicitudes del Worker'],
+      ['rowsRead', Number(yRow.rows_read || 0), thresholds.rowsReadDaily, 'Filas D1 leídas'],
+      ['rowsWritten', Number(yRow.rows_written || 0), thresholds.rowsWrittenDaily, 'Filas D1 escritas'],
+      ['dbSize', Number(yRow.db_size || 0), thresholds.dbSizeBytes, 'Tamaño D1 (bytes)'],
+    ];
+    for (const [id, used, limit, label] of checks) {
+      if (used > limit) { alerts.push({ kind: 'daily', id, label, used, limit, day: yDate }); severity = Math.max(severity, 2); }
+    }
+  }
+  let syncTop = [];
+  try {
+    const r = await env.DB.prepare('SELECT steamid, requests, rows_written FROM sync_quota WHERE day = ? ORDER BY rows_written DESC, requests DESC LIMIT 8').bind(yDate).all();
+    syncTop = r?.results || [];
+  } catch { /* ignore */ }
+  for (const row of syncTop) {
+    const reqPct = Math.round((Number(row.requests || 0) / SYNC_DAILY_REQUEST_LIMIT) * 1000) / 10;
+    const rowPct = Math.round((Number(row.rows_written || 0) / SYNC_DAILY_ROW_LIMIT) * 1000) / 10;
+    if (reqPct >= thresholds.syncRequestPct || rowPct >= thresholds.syncRowsPct) {
+      alerts.push({ kind: 'sync', account: String(row.steamid || '').slice(-6), requests: Number(row.requests || 0), rowsWritten: Number(row.rows_written || 0), reqPct, rowPct });
+      severity = Math.max(severity, 2);
+    }
+  }
+  if (!alerts.length) return { ok: true, level: summary.level, severity: 0, alerts: [] };
+  const last = cfg.last;
+  if (last && last.day === today && Number(last.severity || 0) >= severity) {
+    return { ok: true, skipped: true, level: summary.level, severity, alerts: alerts.length };
+  }
+  const lines = [
+    `Resumen de uso de Güire (${today}, UTC)`,
+    `Nivel general (30 días): ${summary.level}`,
+    '',
+    'Métricas de los últimos 30 días (aprox., muestreo 1/5 en Güire Cloud):',
+    ...summary.metrics.map((m) => `- ${m.label}: ${m.used ?? '—'} ${m.unit} / ${m.limit} (${m.pct == null ? '—' : m.pct + '%'}) [${m.level}]`),
+    '',
+    `Ayer (${yDate}): ${yRow ? `solicitudes ${yRow.requests}, filas leídas ${yRow.rows_read}, filas escritas ${yRow.rows_written}, tamaño D1 ${yRow.db_size} bytes` : 'sin datos'}`,
+  ];
+  const syncAlerts = alerts.filter((a) => a.kind === 'sync');
+  if (syncAlerts.length) {
+    lines.push('', 'Cuentas cerca del límite diario de sync (30.000 solicitudes / 1.500.000 filas):');
+    for (const a of syncAlerts) lines.push(`- SteamID …${a.account}: ${a.requests} solicitudes (${a.reqPct}%), ${a.rowsWritten} filas escritas (${a.rowPct}%)`);
+  }
+  lines.push('', 'Disparadores:',
+    ...alerts.map((a) => a.kind === 'monthly' ? `- ${a.id}: ${a.pct}% del límite mensual (${a.used} / ${a.limit})`
+      : a.kind === 'daily' ? `- ${a.label} de ayer superó el umbral: ${a.used} > ${a.limit}`
+        : `- Sync de …${a.account} al ${Math.max(a.reqPct, a.rowPct)}%`),
+    '', 'Umbrales configurables en config.monitor_thresholds; detalle en GET /usage del panel admin.');
+  const alertLevel = ['ok', 'watch', 'critical', 'emergency', 'out'][severity] || summary.level;
+  const sent = await sendCloudOpsEmail(env, {
+    subject: `[Güire] Alerta de uso y cuotas — nivel ${alertLevel} (${alerts.length} aviso${alerts.length === 1 ? '' : 's'})`,
+    text: lines.join('\n'),
+  });
+  if (sent) {
+    try {
+      await env.DB.prepare("INSERT INTO config (k, v) VALUES ('usage_alert_last', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+        .bind(JSON.stringify({ day: today, severity, at: Math.floor(now.getTime() / 1000), alerts: alerts.map((a) => a.kind + ':' + (a.id || a.account)) })).run();
+    } catch { /* best effort */ }
+  }
+  return { ok: true, sent, level: summary.level, severity, alerts: alerts.length };
+}
+
 // ---------- public configuration (Ko-fi support link) ----------
 async function handleConfig(request, env) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
@@ -6377,6 +6547,7 @@ async function runRetentionPurge(env, nowSec = Math.floor(Date.now() / 1000)) {
   await runDelete('presence', 'DELETE FROM presence WHERE updated_at < ?', daysAgo(PRESENCE_RETENTION_DAYS));
   await runDelete('recent_sessions', 'DELETE FROM recent_sessions WHERE updated_at < ?', daysAgo(RECENT_SESSION_RETENTION_DAYS));
   await runDelete('rate_limits', 'DELETE FROM rate_limits WHERE updated_at < ?', daysAgo(RATE_LIMIT_RETENTION_DAYS));
+  await runDelete('error_events', 'DELETE FROM error_events WHERE created_at < ?', daysAgo(ERROR_EVENT_RETENTION_DAYS));
   await runDelete('admin_login_locks', 'DELETE FROM admin_login_locks WHERE updated_at < ? AND locked_until < ?', daysAgo(2), nowSec);
   const quotaCutoff = new Date((nowSec - SYNC_QUOTA_RETENTION_DAYS * 86400) * 1000).toISOString().slice(0, 10);
   await runDelete('sync_quota', 'DELETE FROM sync_quota WHERE day < ?', quotaCutoff);
@@ -6388,7 +6559,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.45' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.46' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -6485,22 +6656,61 @@ export default {
     const reqEnv = meterDb ? new Proxy(env, {
       get(target, prop, receiver) { return prop === 'DB' ? meterDb : Reflect.get(target, prop, receiver); },
     }) : env;
+    let res;
     try {
-      return await handleWorkerRequest(request, reqEnv, ctx);
+      res = await handleWorkerRequest(request, reqEnv, ctx);
     } catch (e) {
       // Async route handlers return promises; catch their rejections here so a failure (for example
       // a D1 batch error) becomes a controlled 500 instead of an unhandled rejection.
       console.error('[worker]', e);
+      const task = recordCloudError(env, {
+        source: 'cloud', kind: 'server', message: `${e?.name || 'Error'}: ${e?.message || String(e)}`,
+        stack: e?.stack || '', route: new URL(request.url).pathname, status: 500, userAgent: request.headers.get('user-agent') || '',
+      }).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task); else await task;
       return err('Internal error', 500);
     } finally {
       addUsageSample(env, ctx, sampled, meter);
     }
+    if (res && res.status >= 500) {
+      const route = new URL(request.url).pathname;
+      const task = (async () => {
+        const body = await res.clone().text().catch(() => '');
+        await recordCloudError(env, {
+          source: 'cloud', kind: 'server', message: `HTTP ${res.status} en ${route}${body ? `: ${body}` : ''}`,
+          route, status: res.status, userAgent: request.headers.get('user-agent') || '',
+        });
+      })().catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+    }
+    return res;
   },
   async scheduled(event, env, ctx) {
-    const task = runRetentionPurge(env)
-      .then((res) => console.log('[retention] purge', JSON.stringify(res)))
-      .catch((e) => console.error('[retention] purge failed', e));
+    const task = (async () => {
+      const started = Math.floor(Date.now() / 1000);
+      let alerts = null, purge = null, error = null;
+      try {
+        alerts = await runUsageAlerts(env);
+        console.log('[usage alerts]', JSON.stringify(alerts));
+      } catch (e) {
+        error = `alerts: ${e?.message || e}`;
+        console.error('[usage alerts] failed', e);
+      }
+      try {
+        purge = await runRetentionPurge(env);
+        console.log('[retention] purge', JSON.stringify(purge));
+      } catch (e) {
+        error = `${error ? error + '; ' : ''}purge: ${e?.message || e}`;
+        console.error('[retention] purge failed', e);
+      }
+      try {
+        await env.DB.prepare("INSERT INTO config (k, v) VALUES ('usage_alert_last_run', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
+          .bind(JSON.stringify({ at: started, finishedAt: Math.floor(Date.now() / 1000), cron: event?.cron || null, alerts, error })).run();
+      } catch { /* best effort */ }
+    })();
     if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
     else await task;
   },
 };
+
+export { runUsageAlerts, runRetentionPurge };

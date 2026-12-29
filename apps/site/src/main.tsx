@@ -22,16 +22,19 @@ import './web.css';
 import '@app/styles-mobile.css';
 import '@app/styles-lanzamientos.css';
 import '@app/styles-legal.css';
+import '@app/styles-onboarding.css';
 import App from '@app/App';
 import ErrorBoundary from '@app/components/ErrorBoundary';
 import { AppProvider } from '@app/store';
 import { UpdateProvider } from '@app/update';
 import { I18nProvider } from '@app/i18n';
 import { initPwaInstall } from '@app/components/PwaInstall';
+import { initErrorReporting } from '@app/errorReporting';
 import WebRealtime from './WebRealtime';
 
 if (typeof document !== 'undefined') document.documentElement.classList.add('guire-web');
 initPwaInstall();
+initErrorReporting();
 
 // The service worker makes Güire installable and keeps the last app shell for offline launches.
 // Only production builds register it (Vite dev server has no /sw.js).

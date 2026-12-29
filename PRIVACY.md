@@ -86,12 +86,17 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
   SteamID if you are signed in. When you delete your account, the SteamID link is removed from your
   reports (anonymized); the message and optional screenshot are kept for support unless you ask us
   to delete them.
+- **Error diagnostics (web):** if the web app fails, it sends a technical record with the error
+  message and stack, route path, app version, browser user agent and, when signed in, your SteamID
+  (never form fields or URL query parameters). It is used only to detect and fix failures, kept
+  for 30 days and never used for advertising or profiling.
 - **Usage meter:** aggregated daily counters (UTC day, request count, database rows read/written, and
   database size) used to keep the service within its free/paid limits. It does not record IP
   addresses or identities.
 
 The full Steam library, achievements, and friends list are not stored in Güire Cloud: they are read
 from Steam on each device. App preferences (language, time zone, widget) and supporter status stay local.
+Web error diagnostics older than 30 days are removed automatically by the daily retention job.
 
 ## Catalog search (IGDB)
 

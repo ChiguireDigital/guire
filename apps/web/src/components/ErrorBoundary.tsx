@@ -2,6 +2,7 @@ import { Component } from 'react';
 import type { ErrorInfo, ReactNode } from 'react';
 import { AlertTriangle, RefreshCw, RotateCcw } from 'lucide-react';
 import { useI18n } from '../i18n';
+import { reportBoundaryError } from '../errorReporting';
 
 type Props = {
   children: ReactNode;
@@ -22,6 +23,7 @@ class BoundaryInner extends Component<InnerProps, { error: Error | null }> {
 
   componentDidCatch(error: Error, info: ErrorInfo) {
     console.error('[ui] render error', error, info);
+    reportBoundaryError(error, info?.componentStack || '');
   }
 
   componentDidUpdate(prev: InnerProps) {

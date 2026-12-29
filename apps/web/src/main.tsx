@@ -21,7 +21,9 @@ import './styles-friends.css';
 import './styles-mobile.css';
 import './styles-lanzamientos.css';
 import './styles-legal.css';
+import './styles-onboarding.css';
 import App from './App';
+import { initErrorReporting } from './errorReporting';
 import GameWidget from './pages/Widget';
 import ErrorBoundary from './components/ErrorBoundary';
 import { AppProvider } from './store';
@@ -30,6 +32,7 @@ import { I18nProvider } from './i18n';
 
 // The taskbar widget window only needs the lightweight widget view (no session/update checks).
 const isWidget = window.location.pathname === '/widget';
+initErrorReporting();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

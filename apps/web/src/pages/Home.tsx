@@ -138,6 +138,11 @@ export default function HomePage() {
   const liveChFingerprint = useRef('');
   const user = me.user;
 
+  // First-run web onboarding: new web accounts see the welcome guide once before Home.
+  useEffect(() => {
+    if (isWebApp() && me && me.webOnboardingDone === false) navigate('/onboarding', { replace: true });
+  }, [me, navigate]);
+
   function load(fresh = false, follow = false) {
     if (!follow) followUps.current = 0;
     // Never overlap dashboard requests (intervals, focus and game-state events share the same guard).

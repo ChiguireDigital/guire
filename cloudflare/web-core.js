@@ -7,7 +7,7 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.4.31';
+export const WEB_VERSION = '0.4.32';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -392,6 +392,7 @@ export async function getPrefs(env, request, steamid) {
     systemTimezone: fallbackTz,
     timezoneCustom: validTimeZone(stored.timezone) && stored.timezone !== fallbackTz,
     widgetEnabled: stored.widgetEnabled !== false,
+    webOnboardingDone: stored.webOnboardingDone === true,
   };
 }
 
@@ -405,6 +406,7 @@ export async function savePrefs(env, steamid, patch) {
   if (patch.language !== undefined) stored.language = patch.language;
   if (patch.timezone !== undefined) stored.timezone = patch.timezone || '';
   if (patch.widgetEnabled !== undefined) stored.widgetEnabled = !!patch.widgetEnabled;
+  if (patch.webOnboardingDone !== undefined) stored.webOnboardingDone = !!patch.webOnboardingDone;
   await env.DB.prepare('INSERT INTO config (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v').bind(key, JSON.stringify(stored)).run();
   PREFS_MEM.set(key, { at: Date.now(), value: stored });
   return stored;

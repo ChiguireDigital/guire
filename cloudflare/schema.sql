@@ -557,3 +557,23 @@ CREATE TABLE IF NOT EXISTS legal_claims (
   email_message_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_legal_claims_created ON legal_claims(created_at);
+
+-- Operational error telemetry (migration 0021): client/server error events for alerting.
+CREATE TABLE IF NOT EXISTS error_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  source TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  message TEXT NOT NULL,
+  stack TEXT,
+  route TEXT,
+  status INTEGER,
+  app_version TEXT,
+  user_agent TEXT,
+  steamid TEXT,
+  created_at INTEGER NOT NULL,
+  created_day TEXT NOT NULL,
+  alerted_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_error_events_created ON error_events(created_at);
+CREATE INDEX IF NOT EXISTS idx_error_events_fp ON error_events(fingerprint, alerted_at);

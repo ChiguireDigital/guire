@@ -16,7 +16,7 @@ import { handleAppApi, serializeUser, ageYears } from './web-api.js';
 
 async function handleHealth(env) {
   const access = await getAccess(env).catch(() => ({ mode: 'private', privateBeta: true }));
-  return json({ ok: true, name: 'Güire', version: '1.2.13-next.32', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
+  return json({ ok: true, name: 'Güire', version: '1.2.13-next.33', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
 }
 
 /** Desktop-compatible /api/me: 401 when signed out, full user payload when signed in. */
@@ -26,11 +26,12 @@ async function handleMe(request, env) {
   const access = await getAccess(env);
   if (!accessAllows(access, steamid)) return apiError('Not authenticated', 401, 'auth_required');
   // Snapshot-backed library (same 375 rows, flags and art as desktop); falls back to Steam live.
-  const [profile, lib, friends, createdRow] = await Promise.all([
+  const [profile, lib, friends, createdRow, prefs] = await Promise.all([
     getProfileLoose(env, steamid),
     getLibrary(env, steamid).catch(() => null),
     getFriends(env, steamid).catch(() => ({ friends: [] })),
     env.DB.prepare('SELECT created_at FROM users WHERE steamid = ?').bind(steamid).first().catch(() => null),
+    getPrefs(env, request, steamid).catch(() => null),
   ]);
   const vitrine = (lib?.games || []).slice(0, 5).map((item) => ({
     appid: item.appid, name: item.name, iconUrl: item.iconUrl, coverImage: item.coverImage, headerImage: item.headerImage,
@@ -44,6 +45,7 @@ async function handleMe(request, env) {
     supportTotalCents: 0,
     cloud: { enabled: true, linked: true, steamid },
     vitrine,
+    webOnboardingDone: !!(prefs && prefs.webOnboardingDone),
   });
 }
 
@@ -65,11 +67,11 @@ function isClaimDoc(v) { return /^[A-Za-z0-9-]{5,20}$/.test(v); }
 function isClaimPhone(v) { return /^[+]?[\d\s().-]{6,30}$/.test(v); }
 function limaStamp(sec) { return new Date((sec - 5 * 3600) * 1000).toISOString().slice(0, 19).replace('T', ' '); }
 
-async function durableLegalRate(env, key, limit, windowMs) {
+async function durablePublicRate(env, prefix, key, limit, windowMs) {
   const nowMs = Date.now();
   const windowSec = Math.max(1, Math.floor(windowMs / 1000));
   const bucket = Math.floor(nowMs / windowMs);
-  const rowKey = `legal-claim:${key}:${bucket}`;
+  const rowKey = `${prefix}:${key}:${bucket}`;
   const now = Math.floor(nowMs / 1000);
   try {
     const row = await env.DB.prepare(
@@ -81,11 +83,12 @@ async function durableLegalRate(env, key, limit, windowMs) {
     const retryAfter = Math.max(1, Math.ceil(((bucket + 1) * windowMs - nowMs) / 1000));
     return { allowed: count <= limit, count, retryAfter };
   } catch (e) {
-    console.error('[legal claim rate] durable limiter failed; using memory fallback', e);
-    const blocked = rateLimited(`legal-claim:${key}:${bucket}`, limit, windowMs);
+    console.error(`[${prefix} rate] durable limiter failed; using memory fallback`, e);
+    const blocked = rateLimited(`${prefix}:${key}:${bucket}`, limit, windowMs);
     return { allowed: !blocked, count: 0, retryAfter: 60 };
   }
 }
+function durableLegalRate(env, key, limit, windowMs) { return durablePublicRate(env, 'legal-claim', key, limit, windowMs); }
 
 function parseClaimBody(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Solicitud inválida.' };
@@ -228,7 +231,118 @@ async function handleLegalClaimSubmit(request, env, url) {
   return json({ ok: true, code, claim: { ...claim, accepted: true, email: { sent: !!email.sent, status: email.status } } });
 }
 
-const PUBLIC_API = new Set(['/api/health', '/api/me', '/api/prefs', '/api/local/steam-accounts', '/api/auth/steam', '/api/auth/steam/callback', '/api/auth/logout', '/api/legal/claims']);
+// ---------- Operational error telemetry + email alerts (D1 `error_events`, 30-day retention in cloud cron) ----------
+const TELEMETRY_BODY_LIMIT = 8192;
+const ERROR_ALERT_COOLDOWN_SEC = 30 * 60;
+const IGNORED_CLIENT_ERROR_RE = /^(Script error\.?|ResizeObserver loop.*|Loading chunk .* failed|Failed to fetch|NetworkError.*|Load failed|AbortError.*|The user aborted a request.*|Cancelled)/i;
+
+function fnv1aHex(str) {
+  let h = 0x811c9dc5;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
+  return h.toString(16).padStart(8, '0');
+}
+function sanitizeRoutePath(v) {
+  const raw = String(v || '/');
+  const path = raw.split(/[?#]/)[0].replace(/\/{2,}/g, '/').slice(0, 160);
+  return path.startsWith('/') ? path : '/';
+}
+async function sendWebOpsEmail(env, { subject, text }) {
+  const mailer = env && env.EMAIL;
+  if (!mailer || typeof mailer.send !== 'function') return false;
+  try {
+    await mailer.send({
+      from: { email: LEGAL_SUPPORT_EMAIL, name: 'Güire · Monitor' },
+      to: LEGAL_SUPPORT_EMAIL,
+      subject: String(subject || '[Güire] Aviso').slice(0, 180),
+      text: String(text || '').slice(0, 3800),
+    });
+    return true;
+  } catch (e) {
+    console.error('[ops email]', e?.code || e?.message || e);
+    return false;
+  }
+}
+async function recordErrorEvent(env, entry) {
+  const now = nowSec();
+  const day = new Date(now * 1000).toISOString().slice(0, 10);
+  const source = String(entry.source || 'web').slice(0, 32);
+  const kind = String(entry.kind || 'error').slice(0, 32);
+  const message = String(entry.message || 'Error').replace(/\s+/g, ' ').trim().slice(0, 400) || 'Error';
+  const route = sanitizeRoutePath(entry.route);
+  const stack = entry.stack ? String(entry.stack).slice(0, 1800) : null;
+  const fingerprint = fnv1aHex(`${source}|${kind}|${route}|${message.toLowerCase().slice(0, 200)}`);
+  let shouldAlert = true;
+  try {
+    const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
+    if (recent) shouldAlert = false;
+  } catch { /* if lookup fails, keep alert */ }
+  let id = 0;
+  try {
+    const res = await env.DB.prepare(
+      `INSERT INTO error_events (source, kind, fingerprint, message, stack, route, status, app_version, user_agent, steamid, created_at, created_day, alerted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(
+      source, kind, fingerprint, message, stack, route,
+      entry.status == null ? null : Number(entry.status),
+      entry.appVersion ? String(entry.appVersion).slice(0, 40) : null,
+      entry.userAgent ? String(entry.userAgent).slice(0, 220) : null,
+      entry.steamid ? String(entry.steamid).slice(0, 20) : null,
+      now, day, shouldAlert ? now : null
+    ).run();
+    id = Number(res?.meta?.last_row_id || res?.meta?.lastRowId || 0);
+  } catch (e) {
+    console.error('[error_events insert]', e);
+    return { id: 0, alerted: false };
+  }
+  let alerted = false;
+  if (shouldAlert) {
+    const label = source === 'web-server' ? 'Error del servidor web' : 'Error de cliente web';
+    const lines = [
+      `${label} (${kind}) en ${route}`,
+      `Mensaje: ${message}`,
+      entry.status ? `HTTP: ${entry.status}` : '',
+      entry.appVersion ? `Versión: ${entry.appVersion}` : '',
+      entry.userAgent ? `Navegador: ${entry.userAgent}` : '',
+      `Hora UTC: ${new Date(now * 1000).toISOString()}`,
+      `Huella: ${fingerprint} · evento #${id}`,
+      stack ? `\nStack:\n${stack}` : '',
+      '\nLos eventos iguales se agrupan y no vuelven a avisar durante 30 minutos.',
+    ].filter(Boolean);
+    alerted = await sendWebOpsEmail(env, { subject: `[Güire Web] ${label}: ${message.slice(0, 80)}`, text: lines.join('\n') });
+    try { await env.DB.prepare('UPDATE error_events SET alerted_at = ? WHERE id = ?').bind(alerted ? now : null, id).run(); } catch { /* best effort */ }
+  }
+  return { id, alerted, fingerprint };
+}
+async function handleTelemetryError(request, env, url) {
+  if (request.method !== 'POST') return apiError('Method not allowed', 405, 'method_not_allowed');
+  const origin = request.headers.get('origin');
+  if (origin && origin !== url.origin) return apiError('Origen no permitido', 403, 'forbidden');
+  const limited = await durablePublicRate(env, 'telemetry-error', clientKey(request), 30, 10 * 60 * 1000);
+  if (!limited.allowed) {
+    const res = apiError('Too many error reports', 429, 'rate_limited');
+    res.headers.set('retry-after', String(limited.retryAfter || 60));
+    return res;
+  }
+  const raw = await request.text().catch(() => '');
+  if (!raw || raw.length > TELEMETRY_BODY_LIMIT) return apiError('Invalid payload', 400, 'invalid_input');
+  let body = null;
+  try { body = JSON.parse(raw); } catch { return apiError('Invalid payload', 400, 'invalid_input'); }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return apiError('Invalid payload', 400, 'invalid_input');
+  const kind = ['error', 'unhandledrejection', 'boundary', 'server'].includes(body.kind) ? body.kind : 'error';
+  const message = collapseClaimText(body.message).slice(0, 400);
+  if (!message) return apiError('Invalid payload', 400, 'invalid_input');
+  if (kind !== 'server' && IGNORED_CLIENT_ERROR_RE.test(message)) return json({ ok: true, ignored: true });
+  const route = sanitizeRoutePath(body.route);
+  const stack = typeof body.stack === 'string' ? body.stack.slice(0, 1800) : null;
+  const version = collapseClaimText(body.version).slice(0, 40);
+  const userAgent = String(request.headers.get('user-agent') || '').slice(0, 220);
+  const steamid = await sessionSteamId(request, env).catch(() => null);
+  const recorded = await recordErrorEvent(env, { source: 'web-client', kind, message, stack, route, appVersion: version, userAgent, steamid });
+  return json({ ok: true, id: recorded.id || undefined, alerted: recorded.alerted });
+}
+
+const PUBLIC_API = new Set(['/api/health', '/api/me', '/api/prefs', '/api/local/steam-accounts', '/api/auth/steam', '/api/auth/steam/callback', '/api/auth/logout', '/api/legal/claims', '/api/telemetry/error']);
 
 async function handleApi(request, env, url) {
   const path = url.pathname;
@@ -240,6 +354,8 @@ async function handleApi(request, env, url) {
   if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env, url);
   // Public legal form (Libro de Reclamaciones Virtual): no session required; rate-limited + validated.
   if (path === '/api/legal/claims') return handleLegalClaimSubmit(request, env, url);
+  // Operational client/server error telemetry (rate-limited; stores + emails throttled alerts).
+  if (path === '/api/telemetry/error') return handleTelemetryError(request, env, url);
 
   // Preferences and the local-accounts probe are used before sign-in (login page language, etc.).
   const maybeUser = await sessionSteamId(request, env);
@@ -261,7 +377,11 @@ async function handleApi(request, env, url) {
       if (!maybeUser) return apiError('Not authenticated', 401, 'auth_required');
       patch.widgetEnabled = !!body.widgetEnabled;
     }
-    if (body?.language === undefined && body?.timezone === undefined && body?.widgetEnabled === undefined) return apiError('No preferences to update', 400, 'invalid_input');
+    if (body?.webOnboardingDone !== undefined) {
+      if (!maybeUser) return apiError('Not authenticated', 401, 'auth_required');
+      patch.webOnboardingDone = !!body.webOnboardingDone;
+    }
+    if (body?.language === undefined && body?.timezone === undefined && body?.widgetEnabled === undefined && body?.webOnboardingDone === undefined) return apiError('No preferences to update', 400, 'invalid_input');
     const { savePrefs } = await import('./web-core.js');
     await savePrefs(env, maybeUser || '', patch);
     return json({ ok: true, ...(await getPrefs(env, request, maybeUser)) });
@@ -341,11 +461,22 @@ const LEGACY_REDIRECTS = {
 };
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
       if (url.pathname.startsWith('/api/')) {
-        return await handleApi(request, env, url);
+        const res = await handleApi(request, env, url);
+        if (res.status >= 500 && url.pathname !== '/api/telemetry/error') {
+          const task = (async () => {
+            const body = await res.clone().text().catch(() => '');
+            await recordErrorEvent(env, {
+              source: 'web-server', kind: 'server', message: `HTTP ${res.status} en ${url.pathname}${body ? `: ${body}` : ''}`,
+              route: url.pathname, status: res.status, userAgent: request.headers.get('user-agent') || '', steamid: null,
+            });
+          })().catch(() => {});
+          if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task);
+        }
+        return res;
       }
       if ((request.method === 'GET' || request.method === 'HEAD') && LEGACY_REDIRECTS[url.pathname]) {
         return new Response(null, { status: 302, headers: { location: LEGACY_REDIRECTS[url.pathname] + url.search, 'cache-control': 'no-store' } });
@@ -355,6 +486,11 @@ export default {
       return new Response('Güire Web API', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });
     } catch (e) {
       console.error('[web-worker]', e);
+      const task = recordErrorEvent(env, {
+        source: 'web-server', kind: 'server', message: `${e?.name || 'Error'}: ${e?.message || String(e)}`,
+        stack: e?.stack || '', route: url.pathname, status: 500, userAgent: request.headers.get('user-agent') || '', steamid: null,
+      }).catch(() => {});
+      if (ctx && typeof ctx.waitUntil === 'function') ctx.waitUntil(task); else await task;
       if (url.pathname.startsWith('/api/')) return apiError('Error interno', 500, 'internal');
       return new Response('Internal error', { status: 500 });
     }

@@ -6,6 +6,8 @@ import { errorText as apiErrorText } from '../errors';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { Logo } from '../components/Bits';
+import { isWebApp } from '../version';
+import WebOnboarding from './WebOnboarding';
 
 const STEPS = [
   { at: 0, key: 'onboarding.step1' },
@@ -16,7 +18,12 @@ const STEPS = [
   { at: 94, key: 'onboarding.step6' },
 ];
 
+/** Route `/onboarding`: first-run welcome guide on the web, Steam sync progress on desktop. */
 export default function Onboarding() {
+  return isWebApp() ? <WebOnboarding /> : <DesktopSyncOnboarding />;
+}
+
+function DesktopSyncOnboarding() {
   const { me, refreshMe, toast } = useApp();
   const { t } = useI18n();
   const navigate = useNavigate();

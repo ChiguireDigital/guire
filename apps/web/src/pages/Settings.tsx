@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Mail, Power, RefreshCw, Share, Smartphone, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Mail, Power, RefreshCw, Share, Smartphone, Sparkles, Trash2, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
 import { errorText } from '../errors';
@@ -537,6 +537,9 @@ export default function SettingsPage() {
           <div className="panel-actions">
             <button className="btn btn-accent" onClick={openFeedback}><Bug size={13} /> {t('settings.reportProblem')}</button>
             <SupportEmailLink className="btn btn-ghost"><Mail size={13} /> {SUPPORT_EMAIL}</SupportEmailLink>
+            {isWebApp() && (
+              <button type="button" className="btn btn-ghost" onClick={() => navigate('/onboarding?replay=1')}><Sparkles size={13} /> {t('onboarding.webReplay')}</button>
+            )}
             <a className="btn btn-ghost" href={GUIDE_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(GUIDE_URL, e)}><BookOpen size={13} /> {t('settings.guide')} <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">{t('settings.helpFineprint')}</p>
