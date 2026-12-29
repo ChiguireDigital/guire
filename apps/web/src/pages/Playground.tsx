@@ -3,8 +3,8 @@ import type { ChangeEvent, CSSProperties, FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, Download, ExternalLink, Gamepad2,
-  GripVertical, Image as ImageIcon, ImagePlus, KeyRound, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
-  Plus, RotateCcw, Send, Share2, Shuffle, Star, Swords, Trash2, Trophy, X,
+  GripVertical, Image as ImageIcon, ImagePlus, KeyRound, LayoutGrid, ListOrdered, Loader2, Maximize2, Music2, Palette, Pencil, Play,
+  Plus, RotateCcw, Share2, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
@@ -13,7 +13,7 @@ import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtInt, timeAgo } from '../format';
-import { Avatar, Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, Loader } from '../components/Bits';
 import ConfirmDialog from '../components/ConfirmDialog';
 import Modal from '../components/Modal';
 import PlaygroundPicker, { toPlaygroundGame } from '../components/PlaygroundPicker';
@@ -55,10 +55,6 @@ type OstBracketMatch = {
   left: OstSong | null; right: OstSong | null; winner: OstSong | null;
 };
 type OstBracket = { rounds: OstBracketMatch[][]; champion: OstSong | null; totalMatches: number; pickedCount: number; currentRound: number };
-type PlaygroundSuggestion = {
-  id: number; message: string; authorName: string; authorAvatar: string | null; createdAt: number; mine: boolean;
-};
-
 type BracketMatch = {
   id: string; round: number; index: number;
   left: PlaygroundGame | null; right: PlaygroundGame | null; winner: PlaygroundGame | null;
@@ -3999,105 +3995,6 @@ function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, toast }: {
   );
 }
 
-function SuggestionsPanel({ suggestions, linked, cloudOk, onSuggestion, onRetry }: {
-  suggestions: PlaygroundSuggestion[];
-  linked: boolean;
-  cloudOk: boolean;
-  onSuggestion: (s: PlaygroundSuggestion) => void;
-  onRetry: () => void;
-}) {
-  const { t, tp } = useI18n();
-  const { toast } = useApp();
-  const [message, setMessage] = useState('');
-  const [sending, setSending] = useState(false);
-  const ready = linked && cloudOk;
-  const trimmed = message.trim();
-  const canSend = ready && !sending && trimmed.length >= 4;
-
-  async function submit(e: FormEvent) {
-    e.preventDefault();
-    if (!canSend) return;
-    setSending(true);
-    try {
-      const res = await api<any>('/api/playground/suggestions', { method: 'POST', body: { message: trimmed } });
-      if (res?.suggestion) onSuggestion(res.suggestion);
-      setMessage('');
-      toast(t('playground.suggestions.sent'), 'ok', { id: 'pg-suggestion-sent' });
-    } catch (err: any) {
-      toast(errorText(err, t, 'playground.suggestions.error'), 'err');
-    } finally {
-      setSending(false);
-    }
-  }
-
-  return (
-    <section className="panel pg-suggest-panel">
-      <div className="pg-suggest-intro">
-        <span className="kicker gold"><Lightbulb size={11} aria-hidden="true" /> {t('playground.suggestions.kicker')}</span>
-        <h2 className="panel-title">{t('playground.suggestions.title')}</h2>
-      </div>
-      <div className="pg-suggest-cols">
-        <form className="pg-suggest-form" onSubmit={submit}>
-          <label className="entry-field" htmlFor="pg-suggest-input">
-            <span>{t('playground.suggestions.label')}</span>
-            <textarea
-              id="pg-suggest-input" className="entry-textarea pg-suggest-textarea" rows={4} maxLength={280}
-              value={message}
-              onChange={(e) => setMessage(e.target.value)} disabled={sending || !ready}
-            />
-          </label>
-          <div className="pg-suggest-form-foot">
-            <span className="pg-suggest-count" aria-hidden="true">{message.length}/280</span>
-            <button type="submit" className="btn btn-accent btn-sm" disabled={!canSend}>
-              {sending ? <Loader2 size={13} className="spin" /> : <Send size={13} />}
-              {sending ? t('playground.suggestions.sending') : t('playground.suggestions.send')}
-            </button>
-          </div>
-          {!linked && (
-            <div className="catalog-note info" role="note"><AlertCircle size={14} /><span>{t('playground.suggestions.unlinked')}</span></div>
-          )}
-          {linked && !cloudOk && (
-            <div className="catalog-note info" role="status">
-              <AlertCircle size={14} /><span>{t('playground.suggestions.cloudDown')}</span>
-              <button type="button" className="btn btn-ghost btn-sm" onClick={onRetry}>{t('common.retry')}</button>
-            </div>
-          )}
-        </form>
-        <div className="pg-suggest-feed">
-          <div className="pg-suggest-feed-head">
-            <span className="kicker">{t('playground.suggestions.listTitle')}</span>
-            {cloudOk && <span className="tag">{tp('playground.suggestions.count', suggestions.length, { n: fmtInt(suggestions.length) })}</span>}
-          </div>
-          {cloudOk && suggestions.length === 0 && (
-            <div className="pg-suggest-empty">
-              <MessageCirclePlus size={20} aria-hidden="true" />
-              <b>{t('playground.suggestions.emptyTitle')}</b>
-              <span>{t('playground.suggestions.emptyText')}</span>
-            </div>
-          )}
-          {suggestions.length > 0 && (
-            <ul className="pg-suggest-list">
-              {suggestions.map((s) => (
-                <li key={s.id} className={`pg-suggest-item ${s.mine ? 'is-mine' : ''}`}>
-                  <Avatar name={s.authorName} url={s.authorAvatar} size={32} />
-                  <div className="pg-suggest-body">
-                    <div className="pg-suggest-head">
-                      <b>{s.authorName}</b>
-                      {s.mine && <span className="tag gold pg-suggest-you">{t('playground.suggestions.you')}</span>}
-                      <span className="pg-suggest-when">{timeAgo(s.createdAt, t)}</span>
-                    </div>
-                    <p className="pg-suggest-text">{s.message}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Playground page                                                     */
 /* ------------------------------------------------------------------ */
@@ -4198,13 +4095,6 @@ export default function PlaygroundPage() {
     });
   }
 
-  function handleSuggestion(s: PlaygroundSuggestion) {
-    setData((prev: any) => {
-      const rest = (prev?.suggestions || []).filter((x: PlaygroundSuggestion) => x.id !== s.id);
-      return { ...(prev || {}), suggestions: [s, ...rest].slice(0, 50) };
-    });
-  }
-
   function handleTierListSaved(saved: TierList) {
     setData((prev: any) => {
       const rest = (prev?.tierlists || []).filter((x: TierList) => x.id !== saved.id);
@@ -4262,9 +4152,6 @@ export default function PlaygroundPage() {
   const versus: VersusTournament[] = Array.isArray(data.versus) ? data.versus : [];
   const tierlists: TierList[] = Array.isArray(data.tierlists) ? data.tierlists : [];
   const ostList: OstTournament[] = Array.isArray(data.ost) ? data.ost : [];
-  const suggestions: PlaygroundSuggestion[] = Array.isArray(data.suggestions) ? data.suggestions : [];
-  const linked = data.linked !== false;
-  const cloudOk = data.cloudOk !== false;
 
   // Card previews come from the user's own saved picks; when a reto has no picks yet, each card
   // shows a cover collage built from the user's repertoire instead of a generic emblem icon.
@@ -4498,14 +4385,6 @@ export default function PlaygroundPage() {
               </button>
             </article>
           </div>
-
-          <SuggestionsPanel
-            suggestions={suggestions}
-            linked={linked}
-            cloudOk={cloudOk}
-            onSuggestion={handleSuggestion}
-            onRetry={() => setReloadTick((n) => n + 1)}
-          />
         </>
       )}
     </>

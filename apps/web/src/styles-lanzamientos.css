@@ -94,28 +94,28 @@
 
 /* ---------- Próximos lanzamientos: rail + agenda ---------- */
 .lz-cal { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 20px; align-items: start; padding: 8px var(--lz-pad) 72px; }
-.lz-rail { position: sticky; top: 114px; min-width: 0; }
-.lz-railhead { height: 48px; display: flex; align-items: baseline; gap: 8px; }
-.lz-railhead b { font-family: var(--font-display); font-size: 32px; font-weight: 700; letter-spacing: -1px; line-height: 1; color: var(--gold-2); font-variant-numeric: tabular-nums; }
+.lz-rail { position: sticky; top: 110px; min-width: 0; max-height: calc(100dvh - 118px); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding-right: 2px; }
+.lz-railhead { height: 36px; display: flex; align-items: baseline; gap: 7px; }
+.lz-railhead b { font-family: var(--font-display); font-size: 27px; font-weight: 700; letter-spacing: -1px; line-height: 1; color: var(--gold-2); font-variant-numeric: tabular-nums; }
 .lz-railhead b svg { display: block; }
-.lz-railhead span { font-family: var(--font-mono); font-size: 12.5px; letter-spacing: .06em; color: var(--muted); }
+.lz-railhead span { font-family: var(--font-mono); font-size: 11.5px; letter-spacing: .06em; color: var(--muted); }
 .lz-railmonths { display: flex; flex-direction: column; }
 .lz-rmonth {
-  appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 8px;
-  width: 100%; height: 40px; padding: 0 10px; border: 0; border-radius: 4px;
-  background: transparent; color: var(--text-2); font-family: var(--font-body); font-size: 14px; font-weight: 600;
+  appearance: none; display: flex; align-items: center; justify-content: space-between; gap: 6px;
+  width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 4px;
+  background: transparent; color: var(--text-2); font-family: var(--font-body); font-size: 13px; font-weight: 600;
   text-align: left; cursor: pointer; transition: background .14s ease, color .14s ease;
 }
 .lz-rmonth:hover { background: rgba(243, 234, 226, .045); color: var(--text); }
 .lz-rmonth.is-active { background: linear-gradient(90deg, #4A0D1B 0%, rgba(74, 13, 27, .62) 64%, rgba(74, 13, 27, .18) 100%); color: var(--gold-2); box-shadow: inset 2px 0 0 var(--gold); }
 .lz-rdot { width: 4px; height: 4px; border-radius: 50%; background: var(--faint); flex-shrink: 0; }
 .lz-rmonth.is-active .lz-rdot { background: var(--gold-2); }
-.lz-rmonth.is-tba { height: 56px; margin-top: 2px; padding-top: 12px; border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; align-items: flex-start; }
+.lz-rmonth.is-tba { height: 38px; margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; align-items: center; }
 .lz-rmonth.is-tba.is-active { box-shadow: inset 2px 0 0 var(--gold); }
-.lz-rmonth.is-agenda { height: 44px; margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; align-items: center; }
+.lz-rmonth.is-agenda { height: 34px; margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; align-items: center; }
 .lz-ragcount {
-  display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px;
-  font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; color: var(--text-2); background: rgba(243, 234, 226, .07); border: 1px solid var(--line);
+  display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 9px;
+  font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--text-2); background: rgba(243, 234, 226, .07); border: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
 .lz-rmonth.is-agenda.is-active .lz-ragcount { color: #1B0D10; background: var(--gold-2); border-color: rgba(240, 212, 154, .7); }
@@ -250,24 +250,24 @@
 
 /* ---------- Reseñas globales ---------- */
 .lz-revband {
-  min-height: 112px; display: flex; align-items: center; gap: 28px; flex-wrap: wrap;
-  padding: 16px var(--lz-pad); border-bottom: 1px solid var(--line);
+  min-height: 78px; display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+  padding: 10px var(--lz-pad); border-bottom: 1px solid var(--line);
   background: linear-gradient(92deg, rgba(74, 13, 27, .46) 0%, rgba(40, 11, 19, .3) 48%, rgba(19, 10, 13, 0) 100%);
 }
-.lz-revscore { display: flex; align-items: baseline; gap: 6px; }
-.lz-revscore b { font-family: var(--font-display); font-size: 56px; font-weight: 700; letter-spacing: -2px; line-height: .9; color: var(--text); font-variant-numeric: tabular-nums; }
-.lz-revscore span { font-family: var(--font-mono); font-size: 14px; color: var(--muted); }
-.lz-revstats { display: flex; align-items: baseline; gap: 24px; flex-wrap: wrap; }
-.lz-revstats span { display: inline-flex; align-items: baseline; gap: 6px; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
-.lz-revstats b { font-family: var(--font-mono); font-size: 17px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
+.lz-revscore { display: flex; align-items: baseline; gap: 5px; }
+.lz-revscore b { font-family: var(--font-display); font-size: 42px; font-weight: 700; letter-spacing: -1.5px; line-height: .9; color: var(--text); font-variant-numeric: tabular-nums; }
+.lz-revscore span { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); }
+.lz-revstats { display: flex; align-items: baseline; gap: 18px; flex-wrap: wrap; }
+.lz-revstats span { display: inline-flex; align-items: baseline; gap: 5px; font-size: 13px; color: var(--muted); white-space: nowrap; }
+.lz-revstats b { font-family: var(--font-mono); font-size: 15.5px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
 .lz-revall {
-  appearance: none; margin-left: auto; display: inline-flex; align-items: center; gap: 7px; height: 40px; padding: 0 2px;
+  appearance: none; margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 2px;
   border: 0; border-bottom: 1px solid var(--line-2); background: transparent; color: var(--text);
-  font-family: var(--font-body); font-size: 13.5px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none;
+  font-family: var(--font-body); font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap; text-decoration: none;
 }
 .lz-revall:hover { color: var(--gold-2); border-color: var(--line-gold); }
 
-.lz-revcols { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: 24px; align-items: start; }
+.lz-revcols { display: grid; grid-template-columns: minmax(0, 600px) minmax(0, 1fr); gap: 24px; align-items: start; margin-top: 24px; }
 .lz-best, .lz-cites { min-width: 0; }
 .lz-sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 42px; border-bottom: 1px solid var(--line-2); padding-bottom: 6px; }
 .lz-sechead h2 { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -.4px; line-height: 1.15; color: var(--text); }
@@ -427,13 +427,13 @@
 
   /* Reseñas en móvil */
   .lz-panel[data-panel="reviews"] { padding: 16px 16px calc(104px + env(safe-area-inset-bottom, 0px)); }
-  .lz-revband { gap: 10px 18px; padding: 14px 16px 12px; min-height: 0; margin: 0 -16px; }
-  .lz-revscore b { font-size: 46px; letter-spacing: -1.6px; }
-  .lz-revstats { gap: 6px 14px; }
-  .lz-revstats span { font-size: 12.5px; gap: 4px; }
-  .lz-revstats b { font-size: 14.5px; }
-  .lz-revall { margin-left: 0; height: 36px; font-size: 13px; }
-  .lz-revcols { gap: 28px; }
+  .lz-revband { gap: 8px 14px; padding: 10px 16px 9px; min-height: 0; margin: 0 -16px; }
+  .lz-revscore b { font-size: 36px; letter-spacing: -1.2px; }
+  .lz-revstats { gap: 5px 12px; }
+  .lz-revstats span { font-size: 12px; gap: 4px; }
+  .lz-revstats b { font-size: 13.5px; }
+  .lz-revall { margin-left: 0; height: 30px; font-size: 12.5px; }
+  .lz-revcols { gap: 24px; margin-top: 18px; }
   .lz-sechead { min-height: 40px; }
   .lz-sechead h2 { font-size: 21px; }
   .lz-besttable col.c-avg { width: 56px; }

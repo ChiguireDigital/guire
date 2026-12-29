@@ -269,7 +269,7 @@ export default function FriendProfile() {
         cover={data.cover}
       />
 
-      <TopFiveShowcase favorites={data.favorites} />
+      <TopFiveShowcase favorites={data.favorites} guestView />
 
       <div className="pf-layout">
         <section className="panel pf-panel">

@@ -36,9 +36,12 @@ export function topFiveKey(item: { owned?: boolean; source?: string; sourceId?: 
   return item.owned ? `owned:steam:${sourceId}` : `ext:${item.source || 'steam'}:${sourceId}`;
 }
 
-export function topFiveHref(item: TopFiveItem): string {
-  if (item.owned) return `/juegos/${encodeURIComponent(String(item.sourceId))}`;
-  return `/juegos/ext/${encodeURIComponent(item.source === 'igdb' ? 'igdb' : 'steam')}/${encodeURIComponent(String(item.sourceId))}`;
+export function topFiveHref(item: TopFiveItem, guest = false): string {
+  // On someone else's profile an `owned` Steam favorite is owned by *them*, not by the viewer, so
+  // it must open the catalog/external dossier instead of the viewer's local library route.
+  if (item.owned && !guest) return `/juegos/${encodeURIComponent(String(item.sourceId))}`;
+  const source = item.owned ? 'steam' : (item.source === 'igdb' ? 'igdb' : 'steam');
+  return `/juegos/ext/${encodeURIComponent(source)}/${encodeURIComponent(String(item.sourceId))}`;
 }
 
 function coverAppid(item: TopFiveItem): number {
@@ -59,12 +62,15 @@ function normalizeState(raw: any): TopFiveState {
 export function TopFiveShowcase({
   favorites,
   editable = false,
+  guestView = false,
   busyKey = null,
   onRemove,
   onSetFavorite,
 }: {
   favorites: TopFiveState | null | undefined;
   editable?: boolean;
+  /** True when rendering another user's profile: owned Steam favorites open the catalog dossier. */
+  guestView?: boolean;
   busyKey?: string | null;
   onRemove?: (item: TopFiveItem) => void | Promise<void>;
   onSetFavorite?: (item: TopFiveItem, nextFavoriteKey: string | null) => void | Promise<void>;
@@ -101,7 +107,7 @@ export function TopFiveShowcase({
                   <Star size={13} fill="currentColor" strokeWidth={1.6} />
                 </span>
               )}
-              <Link to={topFiveHref(item)} className="pf-top5-link" title={item.name}>
+              <Link to={topFiveHref(item, guestView)} className="pf-top5-link" title={item.name}>
                 <span className="pf-top5-art">
                   <Cover
                     appid={coverAppid(item)}

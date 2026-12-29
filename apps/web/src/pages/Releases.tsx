@@ -1076,7 +1076,7 @@ export default function ReleasesPage() {
       return <ErrorState title={t('releases.errorReviews')} detail={revErr} retryLabel={t('releases.retry')} onRetry={() => { void fetchReviews(true); }} />;
     }
     if (!reviews) return null;
-    const { stats, topRated, quotes, minReviews } = reviews;
+    const { stats, topRated, quotes } = reviews;
     return (
       <>
         <div className="lz-revband">
@@ -1098,7 +1098,6 @@ export default function ReleasesPage() {
           <section className="lz-best" aria-labelledby="lz-best-title">
             <div className="lz-sechead">
               <h2 id="lz-best-title">{t('releases.bestTitle')}</h2>
-              <span>{t('releases.bestSub', { n: minReviews })}</span>
             </div>
             {topRated.length === 0 ? (
               <p className="lz-best-empty">{t('releases.noTopRated')}</p>
