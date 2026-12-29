@@ -329,7 +329,7 @@ function embeddedAssetResponse(request, url) {
     headers: {
       'content-type': asset.t || 'application/octet-stream',
       'content-length': String(bytes.length),
-      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') || pathname === '/sw.js' || pathname === '/sw-assets.json' ? 'no-cache' : (immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
+      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') || pathname === '/sw.js' || pathname === '/sw-assets.json' ? 'public, no-cache, no-transform' : (immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
       ...SECURITY_HEADERS,
       'content-security-policy': EMBEDDED_CSP,
     },
