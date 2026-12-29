@@ -1,6 +1,8 @@
 # Güire Privacy Policy
 
-**Last updated:** 2026-12-24
+**Last updated:** 2026-12-29
+
+> The canonical, official version of this policy is published in Spanish at **https://guire.app/privacidad** (together with the Terms at https://guire.app/terminos and the Libro de Reclamaciones Virtual at https://guire.app/libro-reclamaciones). This repository copy is provided for transparency; the Spanish version prevails.
 
 Güire is a free, open-source desktop app for Windows (GPL-3.0-only) that brings together your Steam
 playtime, achievements, and library. This policy explains what data the app handles, what is sent to
@@ -56,14 +58,30 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
 - **Social features you choose to use:** your live presence ("playing now" and friends' recent
   sessions), your profile cover image and position (shown to your Steam friends on your profile),
   reviews you publish in **Reseñas de amigos** (with your Steam name and avatar), **likes** you give
-  to reviews (stored as the review target, review author and liker SteamID), and challenges and
+  to reviews (stored as the review target, review author and liker SteamID), **comments** you write
+  on reviews (text, author and timestamps), challenges and
   replies you send or receive, including any screenshot you attach to a challenge reply. Published
   reviews are visible to your Steam friends (friends' reviews) and, in **Reseñas generales**, to
-  other signed-in Güire users together with the names/avatars of people who liked them. Challenge
+  other signed-in Güire users together with the names/avatars of people who liked them. Comments are
+  visible on the review they belong to and deleted when you delete them or your account. Challenge
   content is visible to the two participants. To verify a challenge trophy, Güire Cloud asks Steam
   whether the challenged account has unlocked the requested achievement (or all achievements for a
   platinum); this requires the challenged user's Steam profile and game details to be public and
   only the resulting verification status is stored, not the achievement list.
+- **Playground and Lanzamientos:** your Playground ballots and battles (personal GOTYs, yearly
+  favorites, versus, tier lists and OST battles, including custom tier-list items with their name
+  and optional compressed photo, and Community Suggestions) and your **Mi agenda** of upcoming
+  releases (saved game identifiers and add/remove timestamps).
+- **Libro de Reclamaciones:** when you submit the public virtual complaints book form at
+  https://guire.app/libro-reclamaciones we store the consumer details you provide (full name,
+  document type and number, address, phone, email; parent/guardian details when the consumer is a
+  minor), the claim type (reclamo/queja), detail, request, correlative code, Lima date/time and
+  email delivery status, to handle the claim under Peru's Ley N.º 29571 and D.S. N.º 011-2011-PCM.
+- **Web cookies:** guire_web_session (random session token; only its SHA-256 hash is stored in D1,
+  30 days, HttpOnly/Secure/SameSite=Lax, deleted on sign-out) and the short-lived guire_web_state
+  OpenID login cookie; language/timezone preferences (web_prefs). Cloudflare processes technical
+  request data (IP address, user agent, timestamps) to deliver and protect the service and enforce
+  rate limits. Güire uses no advertising cookies or own analytics.
 - **Problem reports:** the message you write, optional screenshot, app version, screen name, and
   SteamID if you are signed in. When you delete your account, the SteamID link is removed from your
   reports (anonymized); the message and optional screenshot are kept for support unless you ask us
@@ -153,6 +171,10 @@ We may update this policy as the app evolves. Changes are published in this repo
 
 ## Contact
 
-Questions or data requests (including deleting a problem report): open an issue at
-<https://github.com/ChiguireDigital/guire/issues> or use the in-app problem report form. You can also
-read the full policy at <https://github.com/ChiguireDigital/guire/blob/main/PRIVACY.md>.
+Questions or data requests (including deleting a problem report): write to **soporte@guire.app**, use
+the in-app problem report form, open an issue at
+<https://github.com/ChiguireDigital/guire/issues>, or use the Libro de Reclamaciones Virtual at
+<https://guire.app/libro-reclamaciones>. The official policy is published at
+<https://guire.app/privacidad> (Spanish; the Spanish version prevails) and support information is at
+<https://guire.app/soporte>. You can also read the repository copy at
+<https://github.com/ChiguireDigital/guire/blob/main/PRIVACY.md>.

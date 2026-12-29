@@ -40,6 +40,7 @@ const GoalsPage = lazyWithRetry(() => import('./pages/Goals'));
 const ListsPage = lazyWithRetry(() => import('./pages/Lists'));
 const PlaygroundPage = lazyWithRetry(() => import('./pages/Playground'));
 const SettingsPage = lazyWithRetry(() => import('./pages/Settings'));
+const LegalPage = lazyWithRetry(() => import('./pages/Legal'));
 const GameWidget = lazyWithRetry(() => import('./pages/Widget'));
 
 function FullLoader() {
@@ -66,6 +67,10 @@ export default function App() {
       <Routes>
         <Route path="/widget" element={<ErrorBoundary><GameWidget /></ErrorBoundary>} />
         <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <ErrorBoundary><Login /></ErrorBoundary>} />
+        <Route path="/privacidad" element={<ErrorBoundary><LegalPage doc="privacy" /></ErrorBoundary>} />
+        <Route path="/terminos" element={<ErrorBoundary><LegalPage doc="terms" /></ErrorBoundary>} />
+        <Route path="/libro-reclamaciones" element={<ErrorBoundary><LegalPage doc="claims" /></ErrorBoundary>} />
+        <Route path="/soporte" element={<ErrorBoundary><LegalPage doc="support" /></ErrorBoundary>} />
         <Route path="/onboarding" element={<Protected><ErrorBoundary><Onboarding /></ErrorBoundary></Protected>} />
         <Route element={<Protected><Shell /></Protected>}>
           <Route path="/" element={<HomePage />} />

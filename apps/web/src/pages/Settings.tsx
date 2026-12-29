@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Power, RefreshCw, Share, Smartphone, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Mail, Power, RefreshCw, Share, Smartphone, Trash2, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
 import { errorText } from '../errors';
@@ -14,10 +14,11 @@ import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../u
 import { APP_VERSION, REPO_URL, RELEASES_URL, isWebApp } from '../version';
 import ImportModal from '../components/ImportModal';
 import ConfirmDialog from '../components/ConfirmDialog';
+import { LegalLink, SupportEmailLink } from '../components/LegalLink';
+import { SUPPORT_EMAIL } from '../legal';
 import { usePwaInstall } from '../components/PwaInstall';
 
 const GUIDE_URL = `${REPO_URL}/blob/main/docs/GUIA.md`;
-const PRIVACY_URL = `${REPO_URL}/blob/main/PRIVACY.md`;
 
 export default function SettingsPage() {
   const { me, refreshMe, toast, openSupport, openFeedback } = useApp();
@@ -520,7 +521,7 @@ export default function SettingsPage() {
           </ol>
           <div className="panel-actions">
             <a className="btn btn-ghost" href="https://steamcommunity.com/my/edit/settings" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://steamcommunity.com/my/edit/settings', e)}>{t('settings.openSteamPrivacy')} <ExternalLink size={12} /></a>
-            <a className="btn btn-ghost" href={PRIVACY_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(PRIVACY_URL, e)}>{t('settings.privacyPolicy')} <ExternalLink size={12} /></a>
+            <LegalLink doc="privacy" className="btn btn-ghost">{t('settings.privacyPolicy')} <ExternalLink size={12} /></LegalLink>
           </div>
           <p className="fineprint">{t('settings.privacyFineprint')}</p>
         </section>
@@ -535,9 +536,16 @@ export default function SettingsPage() {
           <p className="set-text">{t('settings.helpText')}</p>
           <div className="panel-actions">
             <button className="btn btn-accent" onClick={openFeedback}><Bug size={13} /> {t('settings.reportProblem')}</button>
+            <SupportEmailLink className="btn btn-ghost"><Mail size={13} /> {SUPPORT_EMAIL}</SupportEmailLink>
             <a className="btn btn-ghost" href={GUIDE_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(GUIDE_URL, e)}><BookOpen size={13} /> {t('settings.guide')} <ExternalLink size={12} /></a>
           </div>
           <p className="fineprint">{t('settings.helpFineprint')}</p>
+          <div className="settings-legal-links">
+            <LegalLink doc="privacy">{t('legal.privacy')}</LegalLink>
+            <LegalLink doc="terms">{t('legal.terms')}</LegalLink>
+            <LegalLink doc="claims">{t('legal.claims')}</LegalLink>
+            <LegalLink doc="support">{t('legal.support')}</LegalLink>
+          </div>
         </section>
 
         <section className="panel set-panel set-panel-wide">
@@ -627,7 +635,7 @@ export default function SettingsPage() {
           <div>
             <p className="set-text">{t('settings.aboutText', { version: APP_VERSION })}</p>
             <p className="fineprint">
-              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. <a className="set-link" href={PRIVACY_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(PRIVACY_URL, e)}>{t('settings.privacyPolicy')}</a>. {t('settings.aboutMadeBy')}
+              {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. <LegalLink doc="privacy" className="set-link">{t('settings.privacyPolicy')}</LegalLink>. {t('settings.aboutMadeBy')}
             </p>
             <p className="fineprint">{t('settings.aboutLegal')}</p>
           </div>

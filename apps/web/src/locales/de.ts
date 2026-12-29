@@ -1948,5 +1948,22 @@ const de: Record<string, string> = {
   'releases.quoteOn': 'Review auf Güire',
   'releases.noQuotes': 'Noch keine Text-Reviews vorhanden.',
   'releases.noTopRated': 'Noch keine Spiele mit genügend Reviews.',
+
+  'legal.navAria': 'Rechtliche Links',
+  'legal.privacy': 'Datenschutz',
+  'legal.terms': 'Bedingungen',
+  'legal.claims': 'Beschwerdebuch',
+  'legal.support': 'Support',
+  'legal.privacyTitle': 'Datenschutzerklärung',
+  'legal.termsTitle': 'Allgemeine Geschäftsbedingungen',
+  'legal.claimsTitle': 'Beschwerdebuch',
+  'legal.supportTitle': 'Support',
+  'legal.updatedLabel': 'Zuletzt aktualisiert',
+  'legal.goToApp': 'Güire öffnen',
+  'legal.signIn': 'Anmelden',
+  'legal.spanishOnly': 'Die spanische Fassung dieses Dokuments ist die offizielle und rechtlich verbindliche Version. Bei Abweichungen ist der spanische Text maßgeblich.',
+  'login.privateBadge': 'Privater Zugang',
+  'login.privateNotice': 'Güire befindet sich im privaten Zugang, während wir die letzten Details fertigstellen. Derzeit kann sich nur das Konto des Erstellers anmelden.',
+  'login.privateError': 'Privater Zugang: Dieses Steam-Konto hat noch keinen Zugang. Derzeit kann nur das Konto des Erstellers anmelden.',
 };
 export default de;

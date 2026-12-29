@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ArrowRight } from 'lucide-react';
+import { ArrowRight, Lock } from 'lucide-react';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { Cover, Logo } from '../components/Bits';
+import { LegalLink, SupportEmailLink } from '../components/LegalLink';
 import WindowControls from '../components/WindowControls';
+import { SUPPORT_EMAIL } from '../legal';
 import { initials } from '../format';
+import { isWebApp } from '../version';
 
 const SHELF = [
   { appid: 1145360, name: 'Hades' },
@@ -21,7 +24,17 @@ export default function Login() {
   const [params] = useSearchParams();
   const [localAccounts, setLocalAccounts] = useState<any[]>([]);
   const [showAllAccounts, setShowAllAccounts] = useState(false);
+  const [privateBeta, setPrivateBeta] = useState(false);
   const error = params.get('error');
+  useEffect(() => {
+    if (!isWebApp()) return;
+    let alive = true;
+    fetch('/api/health', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((d) => { if (alive && d?.access?.mode !== 'public') setPrivateBeta(true); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   // Web sign-in (Steam OpenID through the web Worker) can redirect back with extra error codes.
   const WEB_ERRORS: Record<string, { es: string; en: string }> = {
     steam: { es: 'No se pudo completar el inicio de sesión con Steam. Inténtalo de nuevo.', en: 'We could not complete Steam sign-in. Please try again.' },
@@ -30,7 +43,9 @@ export default function Login() {
     private: { es: 'Güire Web está en acceso privado. Esta cuenta de Steam todavía no tiene acceso.', en: 'Güire Web is in private access. This Steam account does not have access yet.' },
     rate: { es: 'Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.', en: 'Too many attempts in a row. Please wait a few minutes and try again.' },
   };
-  const errorText = error && WEB_ERRORS[error] ? (error === 'steam' ? t('login.steamError') : (WEB_ERRORS[error][lang === 'es' ? 'es' : 'en'])) : null;
+  const errorText = error && WEB_ERRORS[error]
+    ? (error === 'steam' ? t('login.steamError') : error === 'private' ? t('login.privateError') : WEB_ERRORS[error][lang === 'es' ? 'es' : 'en'])
+    : null;
 
   useEffect(() => {
     fetch('/api/local/steam-accounts').then((r) => r.json()).then((d) => {
@@ -60,6 +75,12 @@ export default function Login() {
 
       <section className="login-right">
         <div className="login-panel">
+          {privateBeta && (
+            <div className="login-private" role="status">
+              <span className="login-private-badge"><Lock size={11} /> {t('login.privateBadge')}</span>
+              <p>{t('login.privateNotice')}</p>
+            </div>
+          )}
           <h1 className="login-title">{t('login.title')}</h1>
           <p className="login-sub">{t('login.sub')}</p>
 
@@ -105,6 +126,17 @@ export default function Login() {
         <div className="login-foot">
           <span>{t('login.noPassword')}</span>
           <button type="button" className="login-report" onClick={openFeedback}>{t('login.report')}</button>
+        </div>
+        <div className="login-legal-links">
+          <SupportEmailLink>{SUPPORT_EMAIL}</SupportEmailLink>
+          <span className="sep" aria-hidden="true">·</span>
+          <LegalLink doc="privacy">{t('legal.privacy')}</LegalLink>
+          <span className="sep" aria-hidden="true">·</span>
+          <LegalLink doc="terms">{t('legal.terms')}</LegalLink>
+          <span className="sep" aria-hidden="true">·</span>
+          <LegalLink doc="claims">{t('legal.claims')}</LegalLink>
+          <span className="sep" aria-hidden="true">·</span>
+          <LegalLink doc="support">{t('legal.support')}</LegalLink>
         </div>
       </section>
     </div>

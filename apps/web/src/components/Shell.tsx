@@ -12,6 +12,8 @@ import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
 import NotificationsBell from './NotificationsBell';
 import IgdbAttribution from './IgdbAttribution';
+import { LegalLink, SupportEmailLink } from './LegalLink';
+import { SUPPORT_EMAIL } from '../legal';
 import { useIsMobile } from './MobileUI';
 import { MobileTabBar, MobileMoreSheet, MobileSearchOverlay } from './MobileNav';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
@@ -375,6 +377,13 @@ export default function Shell() {
 
         <footer className="app-foot">
           <div className="app-foot-inner">
+            <nav className="app-foot-links" aria-label={t('legal.navAria')}>
+              <LegalLink doc="privacy">{t('legal.privacy')}</LegalLink>
+              <LegalLink doc="terms">{t('legal.terms')}</LegalLink>
+              <LegalLink doc="claims">{t('legal.claims')}</LegalLink>
+              <LegalLink doc="support">{t('legal.support')}</LegalLink>
+              <SupportEmailLink className="app-foot-mail">{SUPPORT_EMAIL}</SupportEmailLink>
+            </nav>
             <IgdbAttribution />
           </div>
         </footer>

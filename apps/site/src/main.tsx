@@ -21,6 +21,7 @@ import '@app/styles-friends.css';
 import './web.css';
 import '@app/styles-mobile.css';
 import '@app/styles-lanzamientos.css';
+import '@app/styles-legal.css';
 import App from '@app/App';
 import ErrorBoundary from '@app/components/ErrorBoundary';
 import { AppProvider } from '@app/store';

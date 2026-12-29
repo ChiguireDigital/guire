@@ -1948,5 +1948,22 @@ const pt: Record<string, string> = {
   'releases.quoteOn': 'resenha no Güire',
   'releases.noQuotes': 'Ainda não há resenhas com texto para mostrar.',
   'releases.noTopRated': 'Ainda não há jogos com resenhas suficientes.',
+
+  'legal.navAria': 'Links legais',
+  'legal.privacy': 'Privacidade',
+  'legal.terms': 'Termos',
+  'legal.claims': 'Livro de Reclamações',
+  'legal.support': 'Suporte',
+  'legal.privacyTitle': 'Política de Privacidade',
+  'legal.termsTitle': 'Termos e Condições',
+  'legal.claimsTitle': 'Livro de Reclamações',
+  'legal.supportTitle': 'Suporte',
+  'legal.updatedLabel': 'Última atualização',
+  'legal.goToApp': 'Abrir o Güire',
+  'legal.signIn': 'Iniciar sessão',
+  'legal.spanishOnly': 'A versão em espanhol deste documento é a versão oficial e juridicamente vinculativa. Em caso de divergência, prevalece o texto em espanhol.',
+  'login.privateBadge': 'Acesso privado',
+  'login.privateNotice': 'O Güire está em acesso privado enquanto finalizamos os últimos detalhes. Por enquanto, apenas a conta do criador pode iniciar sessão.',
+  'login.privateError': 'Acesso privado: esta conta Steam ainda não tem acesso. Por enquanto, apenas a conta do criador pode entrar.',
 };
 export default pt;
