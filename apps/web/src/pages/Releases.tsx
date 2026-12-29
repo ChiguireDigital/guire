@@ -17,8 +17,10 @@ type Tab = 'upcoming' | 'reviews';
 type MonthKey = number | 'tba' | 'agenda';
 
 type Plat = { key: string | null; name: string };
+type ReleasePrecision = 'day' | 'month' | 'quarter' | 'tba';
 type ReleaseGame = {
-  id: string; igdbId: number; name: string; date: string | null; tba: boolean; year: number;
+  id: string; igdbId: number; name: string; date: string | null; dateMonth: string | null;
+  precision: ReleasePrecision; quarter: number | null; tba: boolean; year: number;
   cover: string | null; art: string | null; summary: string; genres: string[]; platforms: Plat[];
   hypes?: number; url: string | null;
 };
@@ -46,9 +48,31 @@ function readAgenda(): string[] {
 function validDate(ds: string | null | undefined): ds is string {
   return !!ds && /^\d{4}-\d{2}-\d{2}$/.test(ds);
 }
+function validMonth(ds: string | null | undefined): ds is string {
+  return !!ds && /^\d{4}-\d{2}$/.test(ds);
+}
 function dateParts(ds: string): { y: number; m: number; d: number } {
   return { y: Number(ds.slice(0, 4)), m: Number(ds.slice(5, 7)), d: Number(ds.slice(8, 10)) };
 }
+function normalizeReleaseGame(raw: any): ReleaseGame {
+  const hasDay = validDate(raw?.date);
+  const precision: ReleasePrecision = ['day', 'month', 'quarter', 'tba'].includes(raw?.precision) ? raw.precision : (hasDay ? 'day' : 'tba');
+  const dateMonth = validMonth(raw?.dateMonth) ? raw.dateMonth : (hasDay ? raw.date.slice(0, 7) : null);
+  const quarter = precision === 'quarter' && Number(raw?.quarter) >= 1 && Number(raw?.quarter) <= 4 ? Number(raw.quarter) : null;
+  return {
+    ...raw,
+    date: hasDay ? raw.date : null,
+    dateMonth,
+    precision,
+    quarter,
+    tba: precision !== 'day',
+    platforms: Array.isArray(raw?.platforms) ? raw.platforms : [],
+    genres: Array.isArray(raw?.genres) ? raw.genres : [],
+  } as ReleaseGame;
+}
+function isDayGame(g: ReleaseGame): boolean { return g.precision === 'day' && validDate(g.date); }
+function isMonthGame(g: ReleaseGame): boolean { return g.precision === 'month' && validMonth(g.dateMonth); }
+function isQuarterGame(g: ReleaseGame): boolean { return g.precision === 'quarter' && Number(g.quarter) >= 1 && Number(g.quarter) <= 4; }
 function pad2(n: number): string { return String(n).padStart(2, '0'); }
 function cap(s: string): string { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
 function norm(s: string): string { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
@@ -168,12 +192,12 @@ function ErrorState({ title, detail, retryLabel, onRetry }: { title: string; det
 }
 
 /* ---------- Ficha lateral del estreno ---------- */
-function ReleaseDetail({ game, saved, onToggle, onClose }: { game: ReleaseGame; saved: boolean; onToggle: () => void; onClose: () => void }) {
-  const { t, locale } = useI18n();
+function ReleaseDetail({ game, dateText, saved, onToggle, onClose }: { game: ReleaseGame; dateText: string; saved: boolean; onToggle: () => void; onClose: () => void }) {
+  const { t } = useI18n();
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useDialogA11y<HTMLDivElement>({ onClose, initialFocusRef: closeRef, inertRoot: false });
   const titleId = `lz-d-title-${game.igdbId}`;
-  const dateTxt = game.date ? formatDateLong(game.date, locale) : t('releases.tbaDate', { year: game.year });
+  const dateTxt = dateText;
   const platsTxt = usePlatformText()(game) || t('releases.platformsTbc');
   const genresTxt = (game.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
   const igdbUrl = game.url || `https://www.igdb.com/games/${game.igdbId}`;
@@ -282,7 +306,7 @@ export default function ReleasesPage() {
     if (!upcoming || force) setUpLoading(true);
     try {
       const res = await api<UpcomingResponse>('/api/releases/upcoming', { fresh: force });
-      const games = Array.isArray(res?.games) ? res.games : [];
+      const games = (Array.isArray(res?.games) ? res.games : []).map(normalizeReleaseGame);
       const year = Number(res?.year) || (new Date()).getUTCFullYear();
       setUpcoming({ ok: true, year, games });
       setUpErr(null);
@@ -372,7 +396,11 @@ export default function ReleasesPage() {
   const agendaSet = useMemo(() => new Set(agenda), [agenda]);
   const savedGames = useMemo(() => games.filter((g) => agendaSet.has(g.id)), [games, agendaSet]);
   const firstMonth = useMemo(() => {
-    const present = new Set(games.filter((g) => !g.tba && validDate(g.date)).map((g) => dateParts(g.date).m - 1));
+    const present = new Set<number>();
+    for (const g of games) {
+      if (isDayGame(g)) present.add(dateParts(g.date as string).m - 1);
+      else if (isMonthGame(g)) present.add(Number((g.dateMonth as string).slice(5, 7)) - 1);
+    }
     for (let i = 0; i < 12; i++) if (present.has(i)) return i;
     return 0;
   }, [games]);
@@ -385,21 +413,55 @@ export default function ReleasesPage() {
   const monthLabelCap = useCallback((m: number) => cap(monthLabel(m)), [monthLabel]);
   const detailGame = useMemo(() => games.find((g) => g.id === detailId) || null, [games, detailId]);
 
+  const releaseDateLabel = useCallback((g: ReleaseGame): string => {
+    if (isDayGame(g)) return formatDateLong(g.date as string, locale);
+    if (isMonthGame(g)) return `${monthLabelCap(Number((g.dateMonth as string).slice(5, 7)) - 1)} ${year} · ${t('releases.dayTbc')}`;
+    if (isQuarterGame(g)) return `${t('releases.quarterShort', { n: Number(g.quarter) })} ${year}`;
+    return t('releases.tbaDate', { year });
+  }, [locale, monthLabelCap, t, year]);
+
   const sortedAgenda = useMemo(() => {
     const collator = new Intl.Collator(locale, { sensitivity: 'base' });
-    const dated = savedGames.filter((g) => !g.tba && validDate(g.date)).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (b.hypes || 0) - (a.hypes || 0) || collator.compare(a.name, b.name));
-    const tba = savedGames.filter((g) => g.tba || !validDate(g.date)).sort((a, b) => (b.hypes || 0) - (a.hypes || 0) || collator.compare(a.name, b.name));
-    return { dated, tba };
+    const rank = (g: ReleaseGame) => isDayGame(g) ? 0 : isMonthGame(g) ? 1 : isQuarterGame(g) ? 2 : 3;
+    const all = [...savedGames].sort((a, b) => {
+      const ra = rank(a), rb = rank(b);
+      if (ra !== rb) return ra - rb;
+      let ka = '', kb = '';
+      if (ra === 0) { ka = a.date || ''; kb = b.date || ''; }
+      else if (ra === 1) { ka = a.dateMonth || ''; kb = b.dateMonth || ''; }
+      else if (ra === 2) { ka = String(a.quarter || 9); kb = String(b.quarter || 9); }
+      if (ka !== kb) return ka.localeCompare(kb);
+      return (b.hypes || 0) - (a.hypes || 0) || collator.compare(a.name, b.name);
+    });
+    return { all, dated: all.filter(isDayGame), rest: all.filter((g) => !isDayGame(g)) };
   }, [savedGames, locale]);
 
   const hasPlat = useCallback((g: ReleaseGame, key: string) => key === 'all' || (g.platforms || []).some((p) => p.key === key), []);
-  const monthList = useMemo(() => {
-    if (month === 'agenda' || month === 'tba') return [];
-    return games
-      .filter((g) => !g.tba && validDate(g.date) && dateParts(g.date).m - 1 === month && hasPlat(g, plat))
+  const monthData = useMemo(() => {
+    if (month === 'agenda' || month === 'tba') return { exact: [] as ReleaseGame[], flex: [] as ReleaseGame[] };
+    const mIdx = month as number;
+    const exact = games
+      .filter((g) => isDayGame(g) && dateParts(g.date as string).m - 1 === mIdx && hasPlat(g, plat))
       .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (b.hypes || 0) - (a.hypes || 0) || a.name.localeCompare(b.name, locale));
+    const flex = games
+      .filter((g) => isMonthGame(g) && Number((g.dateMonth as string).slice(5, 7)) - 1 === mIdx && hasPlat(g, plat))
+      .sort((a, b) => (b.hypes || 0) - (a.hypes || 0) || a.name.localeCompare(b.name, locale));
+    return { exact, flex };
   }, [games, month, plat, hasPlat, locale]);
-  const tbaList = useMemo(() => games.filter((g) => (g.tba || !validDate(g.date)) && hasPlat(g, plat)), [games, plat, hasPlat]);
+  const tbaData = useMemo(() => {
+    const byHypes = (a: ReleaseGame, b: ReleaseGame) => (b.hypes || 0) - (a.hypes || 0) || a.name.localeCompare(b.name, locale);
+    const list = games.filter((g) => !isDayGame(g) && !isMonthGame(g) && hasPlat(g, plat));
+    const quarters = [1, 2, 3, 4]
+      .map((q) => ({ q, items: list.filter((g) => isQuarterGame(g) && Number(g.quarter) === q).sort(byHypes) }))
+      .filter((x) => x.items.length > 0);
+    const yearOnly = list.filter((g) => !isQuarterGame(g)).sort(byHypes);
+    return { list, quarters, yearOnly };
+  }, [games, plat, hasPlat, locale]);
+  const monthHasGames = useCallback((idx: number) => games.some((g) => {
+    if (isDayGame(g)) return dateParts(g.date as string).m - 1 === idx;
+    if (isMonthGame(g)) return Number((g.dateMonth as string).slice(5, 7)) - 1 === idx;
+    return false;
+  }), [games]);
 
   const platLabel = useCallback((key: string) => {
     if (key === 'all') return t('releases.platformAll');
@@ -411,7 +473,7 @@ export default function ReleasesPage() {
   const toggleAgenda = useCallback((game: ReleaseGame, source: 'calendar' | 'agenda' | 'detail' = 'calendar') => {
     const has = agendaSet.has(game.id);
     if (has && source === 'agenda' && month === 'agenda') {
-      const ids = [...sortedAgenda.dated, ...sortedAgenda.tba].map((g) => g.id);
+      const ids = sortedAgenda.all.map((g) => g.id);
       const pos = ids.indexOf(game.id);
       const neighbor = ids[pos + 1] || ids[pos - 1] || null;
       pendingFocusRef.current = neighbor ? { type: 'save', id: neighbor } : { type: 'railAgenda' };
@@ -457,8 +519,7 @@ export default function ReleasesPage() {
   /* ---------- Render: entrada de calendario ---------- */
   const renderEntry = (g: ReleaseGame) => {
     const saved = agendaSet.has(g.id);
-    const dateTxt = validDate(g.date) ? formatDateLong(g.date, locale) : t('releases.tbaDate', { year });
-    const genres = (g.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
+    const dateTxt = releaseDateLabel(g);
     return (
       <div className={`lz-entry${saved ? ' is-saved' : ''}`} key={g.id} data-game={g.id}>
         <button
@@ -472,7 +533,6 @@ export default function ReleasesPage() {
           <span className="lz-etxt">
             <span className="lz-ename">{g.name}</span>
             <span className="lz-eplats">{platformText(g) || t('releases.platformsTbc')}</span>
-            {genres ? <span className="lz-egenres">{genres}</span> : null}
           </span>
         </button>
         <button
@@ -490,13 +550,22 @@ export default function ReleasesPage() {
   };
 
   const renderAgendaRow = (g: ReleaseGame) => {
-    const p = validDate(g.date) ? dateParts(g.date) : null;
+    const p = isDayGame(g) ? dateParts(g.date as string) : null;
+    const monthOnly = isMonthGame(g);
+    const quarter = isQuarterGame(g) ? Number(g.quarter) : null;
     const genres = (g.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
     return (
       <div className={`lz-arow${p ? '' : ' is-tba'}`} key={g.id} data-game={g.id}>
-        <div className={`lz-adate${p ? '' : ' is-tba'}`}>
-          <b>{p ? pad2(p.d) : year}</b>
-          <span>{p && validDate(g.date) ? formatMonthShort(g.date, locale) : t('releases.unscheduledShort')}</span>
+        <div className={`lz-adate${p ? '' : (monthOnly ? ' is-month' : quarter ? ' is-quarter' : ' is-tba')}`}>
+          {p ? (
+            <><b>{pad2(p.d)}</b><span>{formatMonthShort(g.date as string, locale)}</span></>
+          ) : monthOnly ? (
+            <><b>{monthName(locale, year, Number((g.dateMonth as string).slice(5, 7)) - 1, 'short')}</b><span>{year}</span></>
+          ) : quarter ? (
+            <><b>{t('releases.quarterShort', { n: quarter })}</b><span>{year}</span></>
+          ) : (
+            <><b>{year}</b><span>{t('releases.unscheduledShort')}</span></>
+          )}
         </div>
         <button type="button" className="lz-amain" aria-label={`${g.name}. ${t('releases.viewDetail')}`} onClick={() => openDetail(g.id)}>
           {g.cover
@@ -532,10 +601,10 @@ export default function ReleasesPage() {
 
     const isAgenda = month === 'agenda';
     const isTba = month === 'tba';
-    const activeList = isAgenda ? [] : (isTba ? tbaList : monthList);
+    const activeCount = isAgenda ? 0 : (isTba ? tbaData.list.length : monthData.exact.length + monthData.flex.length);
     const hasFilter = plat !== 'all';
     const activePlatLabel = platLabel(plat);
-    const countTxt = isAgenda ? tp('releases.inAgendaCount', savedGames.length) : tp('releases.upcomingCount', activeList.length);
+    const countTxt = isAgenda ? tp('releases.inAgendaCount', savedGames.length) : tp('releases.upcomingCount', activeCount);
     const heading = isAgenda ? t('releases.agenda') : (isTba ? t('releases.unscheduled') : monthLabelCap(month as number));
     const sub = isAgenda
       ? (savedGames.length ? `${tp('releases.agendaSaved', savedGames.length)} · ${year}` : String(year))
@@ -543,8 +612,7 @@ export default function ReleasesPage() {
 
     let content: ReactNode;
     if (isAgenda) {
-      const totalSaved = sortedAgenda.dated.length + sortedAgenda.tba.length;
-      if (!totalSaved) {
+      if (!sortedAgenda.all.length) {
         content = (
           <div className="lz-empty">
             <span className="lz-empty-ic"><Bookmark size={20} aria-hidden="true" /></span>
@@ -562,16 +630,16 @@ export default function ReleasesPage() {
         content = (
           <div className="lz-alist">
             {sortedAgenda.dated.map(renderAgendaRow)}
-            {sortedAgenda.tba.length > 0 && (
+            {sortedAgenda.rest.length > 0 && (
               <>
-                <div className="lz-asub"><span>{t('releases.unscheduled')}</span><span>{year}</span></div>
-                {sortedAgenda.tba.map(renderAgendaRow)}
+                <div className="lz-asub"><span>{t('releases.dayTbc')}</span><span>{year}</span></div>
+                {sortedAgenda.rest.map(renderAgendaRow)}
               </>
             )}
           </div>
         );
       }
-    } else if (!activeList.length) {
+    } else if (!activeCount) {
       const title = hasFilter ? t('releases.emptyFilterTitle') : t('releases.emptyRegisteredTitle');
       let desc: string;
       if (hasFilter) {
@@ -595,22 +663,51 @@ export default function ReleasesPage() {
       );
     } else if (isTba) {
       content = (
-        <div className="lz-day">
-          <div className="lz-date is-tba"><span className="lz-dnum">{year}</span><span className="lz-dmon">{t('releases.unscheduledShort')}</span></div>
-          <div className="lz-daylist">{activeList.map(renderEntry)}</div>
-        </div>
+        <>
+          {tbaData.quarters.map(({ q, items }) => (
+            <div className="lz-day is-quarterday" key={`q${q}`}>
+              <div className="lz-date is-quarter">
+                <span className="lz-dnum lz-dnum-q">{t('releases.quarterShort', { n: q })}</span>
+                <span className="lz-dmon">{year}</span>
+              </div>
+              <div className="lz-daylist">{items.map(renderEntry)}</div>
+            </div>
+          ))}
+          {tbaData.yearOnly.length > 0 && (
+            <div className="lz-day">
+              <div className="lz-date is-tba">
+                <span className="lz-dnum lz-dnum-year">{year}</span>
+                <span className="lz-dmon">{t('releases.unscheduledShort')}</span>
+              </div>
+              <div className="lz-daylist">{tbaData.yearOnly.map(renderEntry)}</div>
+            </div>
+          )}
+        </>
       );
     } else {
-      const dates = [...new Set(activeList.map((g) => g.date as string))].sort();
-      content = dates.map((ds, idx) => (
-        <div className={`lz-day${idx === 0 ? ' is-focus' : ''}`} key={ds}>
-          <div className="lz-date">
-            <span className="lz-dnum">{pad2(dateParts(ds).d)}</span>
-            <span className="lz-dmon">{formatMonthShort(ds, locale)}</span>
-          </div>
-          <div className="lz-daylist">{activeList.filter((g) => g.date === ds).map(renderEntry)}</div>
-        </div>
-      ));
+      const dates = [...new Set(monthData.exact.map((g) => g.date as string))].sort();
+      content = (
+        <>
+          {dates.map((ds, idx) => (
+            <div className={`lz-day${idx === 0 ? ' is-focus' : ''}`} key={ds}>
+              <div className="lz-date">
+                <span className="lz-dnum">{pad2(dateParts(ds).d)}</span>
+                <span className="lz-dmon">{formatMonthShort(ds, locale)}</span>
+              </div>
+              <div className="lz-daylist">{monthData.exact.filter((g) => g.date === ds).map(renderEntry)}</div>
+            </div>
+          ))}
+          {monthData.flex.length > 0 && (
+            <div className={`lz-day is-flex${dates.length === 0 ? ' is-focus' : ''}`}>
+              <div className="lz-date is-flex">
+                <span className="lz-dnum lz-dnum-flex">—</span>
+                <span className="lz-dmon">{t('releases.dayTbc')}</span>
+              </div>
+              <div className="lz-daylist">{monthData.flex.map(renderEntry)}</div>
+            </div>
+          )}
+        </>
+      );
     }
 
     return (
@@ -662,7 +759,7 @@ export default function ReleasesPage() {
                     onClick={() => selectMonth(i)}
                   >
                     <span>{monthLabelCap(i)}</span>
-                    {games.some((g) => !g.tba && validDate(g.date) && dateParts(g.date).m - 1 === i) ? <span className="lz-rdot" aria-hidden="true" /> : null}
+                    {monthHasGames(i) ? <span className="lz-rdot" aria-hidden="true" /> : null}
                   </button>
                 );
               })}
@@ -833,6 +930,7 @@ export default function ReleasesPage() {
       {detailGame && (
         <ReleaseDetail
           game={detailGame}
+          dateText={releaseDateLabel(detailGame)}
           saved={agendaSet.has(detailGame.id)}
           onToggle={() => toggleAgenda(detailGame, 'detail')}
           onClose={() => setDetailId(null)}

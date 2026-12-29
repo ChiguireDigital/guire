@@ -5813,20 +5813,62 @@ const IGDB_PLATFORM_KEYS = {
   'iOS': 'mobile',
 };
 
+const IGDB_HUMAN_MONTHS = { Jan: 1, Feb: 2, Mar: 3, Apr: 4, May: 5, Jun: 6, Jul: 7, Aug: 8, Sep: 9, Oct: 10, Nov: 11, Dec: 12 };
+
 /**
- * Normalizes an IGDB game for the upcoming releases calendar. IGDB stores year-only dates as
- * December 31 of that year; those are shown as "unscheduled" instead of a fake day.
+ * IGDB stores uncertain dates with placeholder days/months (Jan 1, Mar 1, Jun 1, Dec 31…) in
+ * `first_release_date`, but `release_dates[].human` keeps the real precision: "Mar 18, 2027" is a
+ * day, "Mar 2027" a month, "Q1 2027" a quarter and "2027" only a year. Classify from there so the
+ * calendar never invents a day.
  */
-function normalizeUpcomingRelease(g, year) {
-  const base = normalizeIgdbGame(g);
-  let date = null;
-  if (g?.first_release_date) {
-    const dt = new Date(Number(g.first_release_date) * 1000);
-    if (!Number.isNaN(dt.getTime())) {
-      const ds = dt.toISOString().slice(0, 10);
-      if (!ds.endsWith('-12-31')) date = ds;
+function classifyIgdbRelease(g, year) {
+  const rds = Array.isArray(g?.release_dates) ? g.release_dates.filter((r) => r && Number(r.y) === year) : [];
+  let bestDay = null, bestMonth = null, bestQuarter = null;
+  const exactDays = new Set();
+  for (const r of rds) {
+    const human = String(r.human || '').trim();
+    let m;
+    if ((m = /^([A-Z][a-z]{2})\.? (\d{1,2}),? (\d{4})$/.exec(human))) {
+      let ds = null;
+      if (r.date) {
+        const dt = new Date(Number(r.date) * 1000);
+        if (!Number.isNaN(dt.getTime())) {
+          const iso = dt.toISOString().slice(0, 10);
+          if (iso.startsWith(`${year}-`)) ds = iso;
+        }
+      }
+      if (!ds) {
+        const mm = IGDB_HUMAN_MONTHS[m[1]];
+        const dd = Number(m[2]);
+        if (mm && dd >= 1 && dd <= 31) ds = `${year}-${String(mm).padStart(2, '0')}-${String(dd).padStart(2, '0')}`;
+      }
+      if (ds) { exactDays.add(ds); if (!bestDay || ds < bestDay) bestDay = ds; }
+    } else if ((m = /^([A-Z][a-z]{2})\.? (\d{4})$/.exec(human))) {
+      const mm = IGDB_HUMAN_MONTHS[m[1]];
+      if (mm) {
+        const ym = `${year}-${String(mm).padStart(2, '0')}`;
+        if (!bestMonth || ym < bestMonth) bestMonth = ym;
+      }
+    } else if ((m = /^(Q[1-4]) (\d{4})$/.exec(human))) {
+      const q = Number(m[1].slice(1));
+      if (q >= 1 && q <= 4 && (!bestQuarter || q < bestQuarter)) bestQuarter = q;
     }
   }
+  if (bestDay) {
+    // Prefer IGDB's canonical first_release_date when its day is one of the exact dates (some games
+    // carry duplicate/placeholder entries, e.g. Fable has both Feb 18 and Feb 23, 2027).
+    const firstIso = g?.first_release_date ? new Date(Number(g.first_release_date) * 1000).toISOString().slice(0, 10) : null;
+    const day = firstIso && exactDays.has(firstIso) ? firstIso : bestDay;
+    return { precision: 'day', date: day, dateMonth: day.slice(0, 7), quarter: null, tba: false };
+  }
+  if (bestMonth) return { precision: 'month', date: null, dateMonth: bestMonth, quarter: null, tba: true };
+  if (bestQuarter) return { precision: 'quarter', date: null, dateMonth: null, quarter: bestQuarter, tba: true };
+  return { precision: 'tba', date: null, dateMonth: null, quarter: null, tba: true };
+}
+
+function normalizeUpcomingRelease(g, year) {
+  const base = normalizeIgdbGame(g);
+  const cls = classifyIgdbRelease(g, year);
   const seen = new Set();
   const platforms = [];
   for (const raw of Array.isArray(g?.platforms) ? g.platforms : []) {
@@ -5842,8 +5884,11 @@ function normalizeUpcomingRelease(g, year) {
     id: `igdb:${g.id}`,
     igdbId: Number(g.id),
     name: base.name,
-    date,
-    tba: !date,
+    date: cls.date,
+    dateMonth: cls.dateMonth,
+    precision: cls.precision,
+    quarter: cls.quarter,
+    tba: cls.tba,
     year,
     cover: base.coverImage || null,
     art: base.headerImage || null,
@@ -5878,24 +5923,37 @@ async function handleIgdbSearch(request, env) {
     return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
   }
 
-  // Upcoming releases calendar: dated games of the year plus year-only entries (TBA), ranked by IGDB hypes.
+  // Upcoming releases calendar: every 2027 main/remake/remaster with at least one hype signal
+  // (≈1,000 IGDB entries instead of only the top 49), paged up to 1,500 and cached 6 h.
   if (upcoming) {
     const targetYear = cleanInt(body.year, 2025, 2100) || upcomingReleaseYear();
-    const cacheKey = `upcoming:v1:${targetYear}`;
+    const cacheKey = `upcoming:v2:${targetYear}`;
     const cachedUp = await igdbCacheGet(env, cacheKey);
-    if (Array.isArray(cachedUp)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, upcoming: true, year: targetYear, games: cachedUp });
+    if (Array.isArray(cachedUp)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, upcoming: true, year: targetYear, count: cachedUp.length, games: cachedUp });
     const start = Math.floor(Date.UTC(targetYear, 0, 1) / 1000);
     const end = Math.floor(Date.UTC(targetYear + 1, 0, 1) / 1000);
-    const query = `fields ${IGDB_GAME_FIELDS},hypes; where version_parent = null & game_type = (0,4,8,9,10,11) & (first_release_date >= ${start} & first_release_date < ${end} | (first_release_date = null & release_dates.y = ${targetYear})) & hypes >= 40; sort hypes desc; limit 100;`;
+    const fields = `${IGDB_GAME_FIELDS},hypes,release_dates.y,release_dates.m,release_dates.date,release_dates.human`;
+    const where = `version_parent = null & game_type = (0,4,8,9,10,11) & ((first_release_date >= ${start} & first_release_date < ${end}) | (first_release_date = null & release_dates.y = ${targetYear})) & hypes >= 1`;
     try {
-      const out = await igdbFetch(env, 'games', query);
-      if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
-      if (out.error) return json({ ok: false, configured: true, error: out.error, games: [] }, 502);
-      const releases = (out.data || [])
-        .filter((g) => g && g.id && g.name)
-        .map((g) => normalizeUpcomingRelease(g, targetYear));
+      const raw = [];
+      for (let offset = 0; offset < 1500; offset += 500) {
+        const out = await igdbFetch(env, 'games', `fields ${fields}; where ${where}; sort id asc; limit 500; offset ${offset};`);
+        if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
+        if (out.error) return json({ ok: false, configured: true, error: out.error, games: [] }, 502);
+        const page = Array.isArray(out.data) ? out.data : [];
+        raw.push(...page);
+        if (page.length < 500) break;
+      }
+      const seen = new Set();
+      const releases = [];
+      for (const g of raw) {
+        const id = Math.trunc(Number(g?.id || 0));
+        if (!g || !id || !g.name || seen.has(id)) continue;
+        seen.add(id);
+        releases.push(normalizeUpcomingRelease(g, targetYear));
+      }
       if (releases.length) await igdbCacheSet(env, cacheKey, releases, 6 * 3600);
-      return json({ ok: true, configured: true, source: 'IGDB', cached: false, upcoming: true, year: targetYear, games: releases });
+      return json({ ok: true, configured: true, source: 'IGDB', cached: false, upcoming: true, year: targetYear, count: releases.length, games: releases });
     } catch (e) {
       return json({ ok: false, configured: true, error: String(e?.message || 'IGDB error'), games: [] }, 502);
     }
@@ -6007,7 +6065,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.42' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.43' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);

@@ -1876,6 +1876,8 @@ const es: Record<string, string> = {
   'releases.wordGames.other': 'juegos',
   'releases.wordReviewers.one': 'reseñador',
   'releases.wordReviewers.other': 'reseñadores',
+  'releases.dayTbc': 'Día por confirmar',
+  'releases.quarterShort': 'T{n}',
   'releases.viewAllReviews': 'Ver todas las reseñas',
   'releases.bestTitle': 'Mejores valorados',
   'releases.bestSub': 'Con {n} o más reseñas',
