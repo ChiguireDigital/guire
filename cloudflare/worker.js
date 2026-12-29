@@ -3821,7 +3821,7 @@ async function handleSocialFavorites(request, env) {
 // ---- Playground (Worker 1.5.32): personal GOTY ballots, favorites, versus, OST / tier lists + suggestions ----
 const PLAYGROUND_GOTY_CATEGORIES = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack'];
 const PLAYGROUND_SUGGESTIONS_LIMIT = 50;
-const PLAYGROUND_VERSUS_FILTERS = ['random', 'hours', 'rating'];
+const PLAYGROUND_VERSUS_FILTERS = ['random', 'hours', 'rating', 'manual', 'saga'];
 const PLAYGROUND_TIERLIST_LIMIT = 40;
 const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
 const PLAYGROUND_TIERLIST_MAX_CUSTOM = 30;
@@ -3908,7 +3908,7 @@ function playgroundBallot(row) {
 function playgroundVersus(row) {
   const raw = playgroundParseJson(row?.data, {}) || {};
   const games = (Array.isArray(raw.games) ? raw.games : []).map(playgroundCleanGame).filter(Boolean).slice(0, 32);
-  const size = Number(row?.size) === 32 ? 32 : 16;
+  const size = [8, 16, 32].includes(Number(row?.size)) ? Number(row?.size) : 16;
   const keys = new Set(games.map((g) => g.key));
   const picks = {};
   if (raw.picks && typeof raw.picks === 'object') {
@@ -3918,8 +3918,10 @@ function playgroundVersus(row) {
   }
   const champion = row?.champion && keys.has(String(row.champion)) ? String(row.champion) : null;
   const filter = PLAYGROUND_VERSUS_FILTERS.includes(raw.filter) ? raw.filter : 'random';
+  const saga = filter === 'saga' && PLAYGROUND_OST_SAGAS[String(raw.saga || '')] ? String(raw.saga) : null;
   return {
     id: String(row?.uid || ''), size, games, picks, champion, completed: !!Number(row?.completed || 0) || !!champion, filter,
+    ...(saga ? { saga } : {}),
     createdAt: Number(row?.created_at || 0), updatedAt: Number(row?.updated_at || 0),
   };
 }
@@ -3969,7 +3971,7 @@ const PLAYGROUND_OST_FILTERS = ['manual', 'random', 'hours', 'rating', 'top', 's
 // Pre-established saga battles: the Worker resolves the saga's most popular IGDB games, caches the list
 // for 30 days and reuses the full-auto YouTube draw (random songs, skip games without songs, embed check).
 const PLAYGROUND_OST_SAGAS = {
-  mgs: { name: 'Metal Gear Solid', collections: [2128] },
+  mgs: { name: 'Metal Gear Solid', collections: [2128], ids: [374, 377] },
   mario: { name: 'Mario', collections: [240, 449, 593, 595] },
   yakuza: { name: 'Yakuza', collections: [380] },
   zelda: { name: 'The Legend of Zelda', collections: [106] },
@@ -4000,7 +4002,7 @@ const PLAYGROUND_OST_SAGAS = {
   tlou: { name: 'The Last of Us', collections: [864] },
   uncharted: { name: 'Uncharted', collections: [97] },
 };
-const OST_SAGA_GAME_LIMIT = 12;
+const OST_SAGA_GAME_LIMIT = 24;
 const OST_SAGA_CACHE_TTL = 365 * 86400;
 const OST_SAGA_GAME_TYPES = '(0,4,8,9,10)';
 const OST_SAGA_SKIP_RE = /lost coast|deathmatch|dedicated server|soundtrack|\bdemo\b|benchmark|playtest|\bbeta\b|technical test|test flight/i;
@@ -4411,7 +4413,7 @@ async function ostCachePurge(env, gameKey, badIds) {
 async function resolveOstSagaGames(env, sagaId) {
   const cfg = PLAYGROUND_OST_SAGAS[sagaId];
   if (!cfg) return [];
-  const cacheKey = `ostsaga:v1:${sagaId}`;
+  const cacheKey = `ostsaga:v3:${sagaId}`;
   const cached = await igdbCacheGet(env, cacheKey);
   if (Array.isArray(cached) && cached.length) {
     return cached.map((g) => playgroundCleanGame(g)).filter(Boolean).slice(0, OST_SAGA_GAME_LIMIT);
@@ -4894,7 +4896,7 @@ async function handleSocialPlaygroundVersus(request, env) {
   const body = parsed.data || {};
   const uid = String(body.id || '');
   if (!/^pgv_[a-z0-9]{8,40}$/.test(uid)) return err('Invalid tournament id', 400, 'invalid_input');
-  const size = Number(body.size) === 32 ? 32 : (Number(body.size) === 16 ? 16 : null);
+  const size = Number(body.size) === 32 ? 32 : (Number(body.size) === 16 ? 16 : (Number(body.size) === 8 ? 8 : null));
   if (!size) return err('Invalid tournament size', 400, 'invalid_input');
   const rawGames = Array.isArray(body.games) ? body.games : [];
   if (rawGames.length !== size) return err('Invalid games list', 400, 'invalid_input');
@@ -4919,6 +4921,8 @@ async function handleSocialPlaygroundVersus(request, env) {
   const champion = body.champion == null || body.champion === '' ? null : String(body.champion);
   if (champion && !keys.has(champion)) return err('Invalid champion', 400, 'invalid_input');
   const filter = PLAYGROUND_VERSUS_FILTERS.includes(body.filter) ? body.filter : 'random';
+  const saga = filter === 'saga' && PLAYGROUND_OST_SAGAS[String(body.saga || '')] ? String(body.saga) : null;
+  if (filter === 'saga' && !saga) return err('Invalid saga', 400, 'invalid_input');
   const now = Math.floor(Date.now() / 1000);
   const existing = await env.DB.prepare('SELECT created_at FROM playground_versus WHERE steamid = ? AND uid = ?').bind(me, uid).first().catch(() => null);
   const createdAt = Number(existing?.created_at || now);
@@ -4927,8 +4931,8 @@ async function handleSocialPlaygroundVersus(request, env) {
     `INSERT INTO playground_versus (steamid, uid, size, data, champion, completed, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(steamid, uid) DO UPDATE SET size = excluded.size, data = excluded.data, champion = excluded.champion,
        completed = excluded.completed, updated_at = excluded.updated_at`
-  ).bind(me, uid, size, JSON.stringify({ games, picks, filter }), champion, champion ? 1 : 0, createdAt, updatedAt).run();
-  return json({ ok: true, versus: { id: uid, size, games, picks, champion, completed: !!champion, filter, createdAt, updatedAt } });
+  ).bind(me, uid, size, JSON.stringify({ games, picks, filter, ...(saga ? { saga } : {}) }), champion, champion ? 1 : 0, createdAt, updatedAt).run();
+  return json({ ok: true, versus: { id: uid, size, games, picks, champion, completed: !!champion, filter, ...(saga ? { saga } : {}), createdAt, updatedAt } });
 }
 
 // Playground ratings: the account's personal 1–10 ratings (Steam library games + external catalog games),
@@ -5156,7 +5160,7 @@ async function handleSocialPlaygroundSagaGames(request, env, sagaId) {
   const cfg = PLAYGROUND_OST_SAGAS[sagaId];
   if (!cfg) return err('Unknown saga', 404, 'not_found');
   let games = [];
-  const cached = await igdbCacheGet(env, `ostsaga:v1:${sagaId}`);
+  const cached = await igdbCacheGet(env, `ostsaga:v3:${sagaId}`);
   if (Array.isArray(cached)) games = cached.map((g) => playgroundCleanGame(g)).filter(Boolean).slice(0, OST_SAGA_GAME_LIMIT);
   if (!games.length) games = await resolveOstSagaGames(env, sagaId);
   return json({ ok: true, saga: { id: sagaId, name: cfg.name }, games });
@@ -5169,14 +5173,16 @@ async function handleSocialPlaygroundOstSagas(request, env) {
   if (!me) return err('Unauthorized', 401);
   const ids = Object.keys(PLAYGROUND_OST_SAGAS);
   const now = Math.floor(Date.now() / 1000);
-  const rows = await env.DB.prepare("SELECT k, v FROM igdb_cache WHERE k LIKE 'ostsaga:v1:%' AND expires_at > ?").bind(now).all().catch(() => ({ results: [] }));
+  const rows = await env.DB.prepare("SELECT k, v FROM igdb_cache WHERE k LIKE 'ostsaga:v3:%' AND expires_at > ?").bind(now).all().catch(() => ({ results: [] }));
   const byId = new Map();
+  const countById = new Map();
   for (const row of rows.results || []) {
-    const id = String(row?.k || '').replace('ostsaga:v1:', '');
+    const id = String(row?.k || '').replace('ostsaga:v3:', '');
     if (!PLAYGROUND_OST_SAGAS[id]) continue;
     let games = null;
     try { games = JSON.parse(row.v); } catch { games = null; }
     if (!Array.isArray(games)) continue;
+    countById.set(id, games.length);
     const covers = [];
     for (const g of games) {
       const u = String(g?.coverImage || '');
@@ -5187,7 +5193,7 @@ async function handleSocialPlaygroundOstSagas(request, env) {
   }
   return json({
     ok: true,
-    sagas: ids.map((id) => ({ id, name: PLAYGROUND_OST_SAGAS[id].name, covers: byId.get(id) || [] })),
+    sagas: ids.map((id) => ({ id, name: PLAYGROUND_OST_SAGAS[id].name, covers: byId.get(id) || [], gameCount: countById.get(id) || 0 })),
   });
 }
 
@@ -6396,11 +6402,15 @@ async function handleIgdbSearch(request, env, ctx) {
   const upcoming = body.upcoming === true || body.upcoming === 1 || body.upcoming === '1';
   const upcomingMeta = upcoming && (body.meta === true || body.meta === 1 || body.meta === '1');
   const top = body.top === true || body.top === 1 || body.top === '1';
-  const limit = cleanInt(body.limit, 1, top ? 60 : 30) || (top ? 40 : 24);
   const id = cleanInt(body.id, 1, 900000000);
   const year = cleanInt(body.year, 1950, 2100);
   const yearWhere = year ? ` & first_release_date >= ${Math.floor(Date.UTC(year, 0, 1) / 1000)} & first_release_date < ${Math.floor(Date.UTC(year + 1, 0, 1) / 1000)}` : '';
   const q = String(body.q || '').trim().slice(0, 120).replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
+  const offset = cleanInt(body.offset, 0, 10000) || 0;
+  // Empty q without `top` browses the most-rated games (optionally for one year) page by page:
+  // each page requests limit + 1 rows so the client knows whether there are more IGDB games.
+  const limit = cleanInt(body.limit, 1, top ? 60 : (q ? 30 : 50)) || (top ? 40 : 24);
+  const browsePopular = !id && !q && !top && !upcoming;
   const cfg = await getIgdbConfig(env);
   if (!cfg.clientId || !cfg.clientSecret) {
     return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
@@ -6451,16 +6461,21 @@ async function handleIgdbSearch(request, env, ctx) {
     }
   }
 
-  const cacheKey = id ? `game:v2:${id}` : (q ? `search:v5:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v2:${limit}` : `popular:${year ? `y${year}:` : ''}${limit}`));
+  const cacheKey = id ? `game:v2:${id}` : (q ? `search:v5:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v2:${limit}` : `popular:v2:${year ? `y${year}:` : ''}${limit}${offset ? `:o${offset}` : ''}`));
   const cached = await igdbCacheGet(env, cacheKey);
-  if (Array.isArray(cached)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached });
+  if (Array.isArray(cached)) {
+    if (browsePopular) return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached.slice(0, limit), hasMore: cached.length > limit, offset });
+    return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached });
+  }
+  const fetchLimit = browsePopular ? limit + 1 : limit;
+  const offsetSql = browsePopular && offset > 0 ? ` offset ${offset};` : '';
   const query = id
     ? `fields ${IGDB_GAME_FIELDS}; where id = ${id}; limit 1;`
     : (q
       ? `search "${q}"; fields ${IGDB_GAME_FIELDS}; where version_parent = null${yearWhere}; limit ${limit};`
       : (top
         ? `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating != null & total_rating_count >= 200 & first_release_date != null & first_release_date < ${Math.floor(Date.now() / 1000)}; sort total_rating desc; limit ${limit};`
-        : `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating_count != null${yearWhere}; sort total_rating_count desc; limit ${limit};`));
+        : `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating_count != null${yearWhere}; sort total_rating_count desc; limit ${fetchLimit};${offsetSql}`));
   try {
     const out = await igdbFetch(env, 'games', query);
     if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
@@ -6480,6 +6495,9 @@ async function handleIgdbSearch(request, env, ctx) {
       } catch { /* exact lookup is best-effort */ }
     }
     if (games.length) await igdbCacheSet(env, cacheKey, games, id ? 7 * 86400 : (q ? 12 * 3600 : 6 * 3600));
+    if (browsePopular) {
+      return json({ ok: true, configured: true, source: 'IGDB', cached: false, games: games.slice(0, limit), hasMore: games.length > limit, offset });
+    }
     return json({ ok: true, configured: true, source: 'IGDB', cached: false, games });
   } catch (e) {
     return json({ ok: false, configured: true, error: String(e?.message || 'IGDB error'), games: [] }, 502);
@@ -6559,7 +6577,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.47' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.50' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);

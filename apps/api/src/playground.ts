@@ -29,16 +29,17 @@ export type YearFavorite = {
   updatedAt: number;
 };
 
-export type VersusFilter = 'random' | 'hours' | 'rating';
+export type VersusFilter = 'random' | 'hours' | 'rating' | 'manual' | 'saga';
 
 export type VersusTournament = {
   id: string;
-  size: 16 | 32;
+  size: 8 | 16 | 32;
   games: PlaygroundGame[];
   picks: Record<string, string>;
   champion: string | null;
   completed: boolean;
   filter: VersusFilter;
+  saga?: string | null;
   createdAt: number;
   updatedAt: number;
 };
@@ -115,7 +116,7 @@ export const PLAYGROUND_GOTY_CATEGORIES = ['goty', 'gameplay', 'narrative', 'art
 export const PLAYGROUND_MIN_YEAR = 1970;
 export const PLAYGROUND_MAX_YEAR = 2100;
 export const PLAYGROUND_VERSUS_LIMIT = 12;
-export const PLAYGROUND_VERSUS_FILTERS: readonly VersusFilter[] = ['random', 'hours', 'rating'];
+export const PLAYGROUND_VERSUS_FILTERS: readonly VersusFilter[] = ['random', 'hours', 'rating', 'manual', 'saga'];
 export const PLAYGROUND_TIERLIST_LIMIT = 40;
 export const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
 export const PLAYGROUND_TIERLIST_MAX_CUSTOM = 30;
@@ -176,7 +177,8 @@ function cleanVersusFilter(value: any): VersusFilter {
 
 function mapVersusRow(row: any): VersusTournament | null {
   const uid = String(row?.uid || '');
-  const size = Number(row?.size) === 32 ? 32 : (Number(row?.size) === 16 ? 16 : 0);
+  const sizeNum = Number(row?.size);
+  const size = sizeNum === 32 || sizeNum === 16 || sizeNum === 8 ? sizeNum : 0;
   if (!uid || !size) return null;
   const raw = parseJson<any>(row?.data, {});
   const games = (Array.isArray(raw?.games) ? raw.games : [])
@@ -191,14 +193,18 @@ function mapVersusRow(row: any): VersusTournament | null {
     }
   }
   const champion = row?.champion && keys.has(String(row.champion)) ? String(row.champion) : null;
+  const filter = cleanVersusFilter(raw?.filter);
+  const sagaRaw = String(raw?.saga || '');
+  const saga = filter === 'saga' && /^[a-z0-9_]{2,32}$/.test(sagaRaw) ? sagaRaw : null;
   return {
     id: uid,
-    size: size as 16 | 32,
+    size: size as 8 | 16 | 32,
     games,
     picks,
     champion,
     completed: !!Number(row?.completed || 0) || !!champion,
-    filter: cleanVersusFilter(raw?.filter),
+    filter,
+    ...(saga ? { saga } : {}),
     createdAt: Math.trunc(Number(row?.created_at || 0)),
     updatedAt: Math.trunc(Number(row?.updated_at || 0)),
   };
@@ -535,7 +541,7 @@ function writeLocalVersus(userId: number, v: VersusTournament): void {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(user_id, uid) DO UPDATE SET size = excluded.size, data = excluded.data, champion = excluded.champion,
        completed = excluded.completed, updated_at = excluded.updated_at`,
-    userId, v.id, v.size, JSON.stringify({ games: v.games, picks: v.picks, filter: v.filter }), v.champion, v.completed ? 1 : 0, v.createdAt, v.updatedAt
+    userId, v.id, v.size, JSON.stringify({ games: v.games, picks: v.picks, filter: v.filter, ...(v.saga ? { saga: v.saga } : {}) }), v.champion, v.completed ? 1 : 0, v.createdAt, v.updatedAt
   );
 }
 
@@ -559,10 +565,11 @@ function writeLocalOst(userId: number, t: OstTournament): void {
   clearTombstone(userId, 'ost', t.id);
 }
 
-function normalizeVersusInput(body: any): { id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>; champion: string | null; filter: VersusFilter } {
+function normalizeVersusInput(body: any): { id: string; size: 8 | 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>; champion: string | null; filter: VersusFilter; saga?: string | null } {
   const id = String(body?.id ?? '');
   if (!/^pgv_[a-z0-9]{8,40}$/.test(id)) throw new PlaygroundError('Invalid tournament id', 400, 'invalid_input');
-  const size = Number(body?.size) === 32 ? 32 : (Number(body?.size) === 16 ? 16 : null);
+  const sizeNum = Number(body?.size);
+  const size = sizeNum === 32 || sizeNum === 16 || sizeNum === 8 ? sizeNum : null;
   if (!size) throw new PlaygroundError('Invalid tournament size', 400, 'invalid_input');
   const rawGames = Array.isArray(body?.games) ? body.games : [];
   if (rawGames.length !== size) throw new PlaygroundError('Invalid games list', 400, 'invalid_input');
@@ -587,13 +594,16 @@ function normalizeVersusInput(body: any): { id: string; size: 16 | 32; games: Pl
   const champion = body?.champion == null || body?.champion === '' ? null : String(body.champion);
   if (champion && !keys.has(champion)) throw new PlaygroundError('Invalid champion', 400, 'invalid_input');
   const filter = cleanVersusFilter(body?.filter);
-  return { id, size: size as 16 | 32, games, picks, champion, filter };
+  const sagaRaw = String(body?.saga ?? '');
+  const saga = filter === 'saga' && /^[a-z0-9_]{2,32}$/.test(sagaRaw) ? sagaRaw : null;
+  if (filter === 'saga' && !saga) throw new PlaygroundError('Invalid saga', 400, 'invalid_input');
+  return { id, size: size as 8 | 16 | 32, games, picks, champion, filter, ...(saga ? { saga } : {}) };
 }
 
 function cloudVersus(raw: any): VersusTournament | null {
   if (!raw || typeof raw !== 'object') return null;
   return mapVersusRow({
-    uid: raw.id, size: raw.size, data: JSON.stringify({ games: raw.games, picks: raw.picks, filter: raw.filter }),
+    uid: raw.id, size: raw.size, data: JSON.stringify({ games: raw.games, picks: raw.picks, filter: raw.filter, ...(raw.saga ? { saga: raw.saga } : {}) }),
     champion: raw.champion, completed: raw.completed ? 1 : 0, created_at: raw.createdAt, updated_at: raw.updatedAt,
   });
 }
@@ -884,7 +894,7 @@ export async function loadPlayground(userId: number): Promise<PlaygroundState> {
   for (const v of localVersusByUpdated) {
     const cloudItem = cloudVersusMap.get(v.id);
     if (v.updatedAt <= Number(cloudItem?.updatedAt || 0)) continue;
-    const r = await saveCloudPlaygroundVersus(userId, { id: v.id, size: v.size, games: v.games, picks: v.picks, champion: v.champion, filter: v.filter }).catch(() => null);
+    const r = await saveCloudPlaygroundVersus(userId, { id: v.id, size: v.size, games: v.games, picks: v.picks, champion: v.champion, filter: v.filter, ...(v.saga ? { saga: v.saga } : {}) }).catch(() => null);
     const cv = r?.ok ? cloudVersus(r.data?.versus) : null;
     if (!cv) continue;
     writeLocalVersus(userId, cv);
@@ -1116,18 +1126,20 @@ function randomLocalTierListId(): string {
 }
 
 /** Cached cover URLs for the 30 pre-established OST sagas (cloud cache; empty when offline/unlinked). */
-export async function getOstSagaCovers(userId: number): Promise<{ sagas: { id: string; covers: string[] }[] }> {
+export async function getOstSagaCovers(userId: number): Promise<{ sagas: { id: string; name?: string; covers: string[]; gameCount?: number }[] }> {
   if (!hasCloudSync(userId)) return { sagas: [] };
   const r = await getCloudOstSagas(userId).catch(() => null);
   const list = r?.ok && Array.isArray(r.data?.sagas) ? r.data.sagas : [];
-  const sagas: { id: string; covers: string[] }[] = [];
+  const sagas: { id: string; name?: string; covers: string[]; gameCount?: number }[] = [];
   for (const raw of list) {
     const id = String(raw?.id || '');
     if (!/^[a-z0-9_]{2,32}$/.test(id)) continue;
     const covers = (Array.isArray(raw?.covers) ? raw.covers : [])
       .filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u))
       .slice(0, 6);
-    if (covers.length) sagas.push({ id, covers });
+    const name = String(raw?.name || '').slice(0, 80);
+    const gameCount = Number.isFinite(Number(raw?.gameCount)) ? Math.max(0, Math.trunc(Number(raw.gameCount))) : 0;
+    if (covers.length || gameCount) sagas.push({ id, ...(name ? { name } : {}), covers, gameCount });
   }
   return { sagas };
 }
@@ -1431,9 +1443,10 @@ function buildRepertoirePool(userId: number, ratings: PersonalRatings): Repertoi
 }
 
 export async function randomRepertoireGames(userId: number, rawSize: any, rawFilter: any): Promise<{
-  games: PlaygroundGame[]; total: number; eligible: number; size: 16 | 32; filter: VersusFilter;
+  games: PlaygroundGame[]; total: number; eligible: number; size: 8 | 16 | 32; filter: VersusFilter;
 }> {
-  const size: 16 | 32 = Number(rawSize) === 32 ? 32 : 16;
+  const sizeNum = Number(rawSize);
+  const size: 8 | 16 | 32 = sizeNum === 32 ? 32 : (sizeNum === 16 ? 16 : (sizeNum === 8 ? 8 : 16));
   const filter = cleanVersusFilter(rawFilter);
   const ratings = filter === 'rating' ? await loadPersonalRatings(userId) : { appids: {}, gameKeys: {} };
   const unique = buildRepertoirePool(userId, ratings);

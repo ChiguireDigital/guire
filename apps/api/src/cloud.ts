@@ -1205,9 +1205,11 @@ export function deleteCloudChallenge(userId: number, challengeId: number): Promi
 }
 
 // ---------- Global catalog (IGDB via Worker proxy; credentials stay in the Worker) ----------
-export function searchCloudIgdb(userId: number, q: string, limit = 24, year?: number | null): Promise<CloudResult> {
+export function searchCloudIgdb(userId: number, q: string, limit = 24, year?: number | null, offset?: number | null): Promise<CloudResult> {
   const body: any = { q, limit };
   if (year) body.year = Number(year);
+  const off = Number(offset);
+  if (Number.isInteger(off) && off > 0) body.offset = off;
   return socialRequest(userId, '/igdb/search', { method: 'POST', body, timeoutMs: 12000 });
 }
 

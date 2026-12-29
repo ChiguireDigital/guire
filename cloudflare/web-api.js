@@ -1755,7 +1755,8 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     });
   }
   if (path === '/api/playground/versus/random' && method === 'GET') {
-    const size = url.searchParams.get('size') === '32' ? 32 : 16;
+    const sizeParam = url.searchParams.get('size');
+    const size = sizeParam === '32' ? 32 : (sizeParam === '16' ? 16 : (sizeParam === '8' ? 8 : 16));
     const filterParam = url.searchParams.get('filter');
     const filter = filterParam === 'hours' ? 'hours' : (filterParam === 'rating' ? 'rating' : 'random');
     const lib = await loadLibOr502();
@@ -1789,7 +1790,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/playground/versus' && method === 'POST') {
     const body = await request.json().catch(() => ({}));
-    const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter } });
+    const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter, ...(body?.saga ? { saga: body.saga } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar el versus.');
     return json(r.data || { ok: true });
   }
@@ -2235,7 +2236,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
 
   // ---- catalog search ----
   if (path === '/api/catalog/search' && method === 'GET') {
-    const out = await catalogSearch(env, request, url.searchParams.get('q'), UI_LANGS.includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : prefs.language, url.searchParams.get('year'));
+    const out = await catalogSearch(env, request, url.searchParams.get('q'), UI_LANGS.includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : prefs.language, url.searchParams.get('year'), url.searchParams.get('offset'));
     return json(out);
   }
 

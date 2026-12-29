@@ -559,11 +559,14 @@ function entryForResult(result: any, lookup: EntryLookup): CollectionEntry | nul
   return null;
 }
 
-export async function searchCatalog(user: any, rawQuery: string, lang: string, country: string, rawYear?: any) {
+export async function searchCatalog(user: any, rawQuery: string, lang: string, country: string, rawYear?: any, rawOffset?: any) {
   const userId = Number(user.id);
   const q = safeText(rawQuery, 100);
   const yearNum = Number(rawYear);
   const year = Number.isInteger(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? yearNum : null;
+  const offsetNum = Number(rawOffset);
+  const offset = !q && Number.isInteger(offsetNum) && offsetNum > 0 && offsetNum <= 10000 ? offsetNum : 0;
+  const browsePage = q ? 24 : (year || offset > 0 ? 50 : 24);
   const entries = listCollection(userId);
   const ownedRows = all('SELECT appid FROM user_games WHERE user_id = ?', userId);
   const owned = new Set<number>(ownedRows.map((r: any) => Number(r.appid)));
@@ -572,7 +575,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
   };
 
   const [steamRes, igdbRes] = await Promise.allSettled([
-    q ? steamStoreSearch(q, country, lang) : steamStoreFeatured(country, lang),
+    q ? steamStoreSearch(q, country, lang) : (year || offset > 0 ? Promise.resolve([]) : steamStoreFeatured(country, lang)),
     (async () => {
       if (!hasCloudSync(userId)) {
         // Cache the IGDB status briefly so each search does not add a Worker round-trip for unlinked users.
@@ -582,10 +585,10 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
         }
         return { linked: false, configured: !!st.configured, ok: false, games: [] as any[], error: user.is_demo ? 'demo' : 'cloud_unlinked' };
       }
-      const res = await searchCloudIgdb(userId, q, 24, year);
+      const res = await searchCloudIgdb(userId, q, browsePage, year, offset);
       if (res.ok) {
         const games = Array.isArray(res.data?.games) ? res.data.games : [];
-        return { linked: true, configured: true, ok: true, games, cached: !!res.data?.cached };
+        return { linked: true, configured: true, ok: true, games, cached: !!res.data?.cached, hasMore: !!res.data?.hasMore };
       }
       if (res.status === 503) return { linked: true, configured: false, ok: false, games: [], error: res.error || 'IGDB is not configured' };
       if (res.unlinked || res.status === 401) return { linked: false, configured: true, ok: false, games: [], error: 'cloud_unlinked' };
@@ -670,6 +673,8 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
   return {
     query: q,
     games: results,
+    hasMore: !q && !!igdbData.hasMore,
+    offset: q ? 0 : offset,
     sources: {
       steam: steamSource,
       igdb: {

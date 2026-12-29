@@ -2371,7 +2371,7 @@ app.get('/api/catalog/search', async (c) => {
   const pricing = pricingOfUser(user);
   const country = String(pricing?.country || user.pricing_country || 'PE').toUpperCase();
   try {
-    const result = await searchCatalog(user, q, lang, country, c.req.query('year'));
+    const result = await searchCatalog(user, q, lang, country, c.req.query('year'), c.req.query('offset'));
     return c.json({ ok: true, ...result });
   } catch (e: any) {
     return c.json({ ok: false, error: String(e?.message || 'Catalog error'), games: [], sources: { steam: { ok: false, count: 0 }, igdb: { linked: false, configured: false, ok: false, count: 0 } } }, 502);

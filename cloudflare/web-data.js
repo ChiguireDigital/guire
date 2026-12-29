@@ -749,7 +749,8 @@ function sortByRating(list) {
 }
 
 export function playgroundRandomGames(lib, entries, sizeRaw, filterRaw, ratings) {
-  const size = Number(sizeRaw) === 32 ? 32 : 16;
+  const sizeNum = Number(sizeRaw);
+  const size = sizeNum === 32 ? 32 : (sizeNum === 16 ? 16 : (sizeNum === 8 ? 8 : 16));
   const filter = filterRaw === 'hours' || filterRaw === 'rating' ? filterRaw : 'random';
   const unique = playgroundPool(lib, entries, ratings);
   let eligible = unique;
@@ -911,20 +912,23 @@ async function steamStoreSearch(env, q, lang) {
   }
 }
 
-export async function catalogSearch(env, request, q, lang, rawYear) {
+export async function catalogSearch(env, request, q, lang, rawYear, rawOffset) {
   const query = String(q || '').trim().slice(0, 100);
   const yearNum = Number(rawYear);
   const year = Number.isInteger(yearNum) && yearNum >= 1950 && yearNum <= 2100 ? yearNum : null;
+  const offsetNum = Number(rawOffset);
+  const offset = Number.isInteger(offsetNum) && offsetNum > 0 && offsetNum <= 10000 ? offsetNum : 0;
+  const pageOffset = query ? 0 : offset;
   const sources = {
     steam: { ok: true, count: 0 },
     // No search yet: do not claim IGDB is unconfigured (that note is only meaningful after a real search).
     igdb: { linked: true, configured: null, ok: true, count: 0 },
   };
-  if (!query) return { ok: true, games: [], sources };
+  if (!query && !year) return { ok: true, games: [], sources, hasMore: false, offset: 0 };
 
   const [steamGamesAll, igdbRes] = await Promise.all([
-    steamStoreSearch(env, query, lang),
-    cloudJson(env, request, '/igdb/search', { method: 'POST', body: { q: query, limit: 24, ...(year ? { year } : {}) } }),
+    query ? steamStoreSearch(env, query, lang) : Promise.resolve([]),
+    cloudJson(env, request, '/igdb/search', { method: 'POST', body: { q: query, limit: query ? 24 : 50, ...(year ? { year } : {}), ...(pageOffset ? { offset: pageOffset } : {}) } }),
   ]);
   const steamGames = year != null ? steamGamesAll.filter((g) => Number(g?.releaseYear) === year) : steamGamesAll;
   sources.steam = { ok: true, count: steamGames.length };
@@ -960,5 +964,6 @@ export async function catalogSearch(env, request, q, lang, rawYear) {
     });
   }
   void steamIds;
-  return { ok: true, games: merged, sources };
+  const hasMore = !query && igdbRes.ok && !!igdbRes.data?.hasMore;
+  return { ok: true, games: merged, sources, hasMore, offset: pageOffset };
 }

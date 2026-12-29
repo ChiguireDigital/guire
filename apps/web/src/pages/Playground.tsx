@@ -26,13 +26,15 @@ import { downloadTierListImage } from '../tierlistImage';
 
 type RetoKey = 'goty' | 'gotys' | 'favoritos' | 'versus' | 'tierlists' | 'ost';
 type GotyCategory = 'goty' | 'gameplay' | 'narrative' | 'art' | 'soundtrack';
-type VersusFilter = 'random' | 'hours' | 'rating';
+type VersusFilter = 'random' | 'hours' | 'rating' | 'manual' | 'saga';
+type VersusAutoFilter = 'random' | 'hours' | 'rating';
+type VersusSize = 8 | 16 | 32;
 
 type GotyBallot = { year: number; categories: Partial<Record<GotyCategory, PlaygroundGame | null>>; updatedAt: number };
 type YearFavorite = { year: number; game: PlaygroundGame; updatedAt: number };
 type VersusTournament = {
-  id: string; size: 16 | 32; games: PlaygroundGame[]; picks: Record<string, string>;
-  champion: string | null; completed: boolean; filter?: VersusFilter; createdAt: number; updatedAt: number;
+  id: string; size: VersusSize; games: PlaygroundGame[]; picks: Record<string, string>;
+  champion: string | null; completed: boolean; filter?: VersusFilter; saga?: string | null; createdAt: number; updatedAt: number;
 };
 type TierListTier = { id: string; name: string; color: string };
 type TierList = {
@@ -66,8 +68,12 @@ type PlaygroundShot = { thumb: string; full: string };
 
 const GOTY_CATEGORIES: GotyCategory[] = ['goty', 'gameplay', 'narrative', 'art', 'soundtrack'];
 const GOTY_CAT_ICONS = { goty: Crown, gameplay: Gamepad2, narrative: BookOpen, art: Palette, soundtrack: Music2 } as const;
-const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating'];
-const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star } as const;
+const VERSUS_FILTERS: VersusFilter[] = ['random', 'hours', 'rating', 'manual', 'saga'];
+const VERSUS_FILTER_ICONS = { random: Shuffle, hours: Clock, rating: Star, manual: ListOrdered, saga: Disc3 } as const;
+const VERSUS_SIZES: VersusSize[] = [8, 16, 32];
+function isAutoVersusFilter(f: VersusFilter | undefined): f is VersusAutoFilter {
+  return !f || f === 'random' || f === 'hours' || f === 'rating';
+}
 const OST_FILTERS: OstFilter[] = ['manual', 'random', 'hours', 'rating', 'top'];
 const OST_FILTER_ICONS = { manual: ListOrdered, random: Shuffle, hours: Clock, rating: Star, top: Trophy, saga: Disc3 } as const;
 const OST_SAGAS: OstSaga[] = [
@@ -341,6 +347,41 @@ function gameSourceLabel(g: PlaygroundGame, t: (key: string) => string): string 
   return g.owned ? t('lists.libraryTag') : t('lists.externalTag');
 }
 
+function versusFilterLabel(v: Pick<VersusTournament, 'filter' | 'saga'>, t: (key: string) => string): string {
+  const f = v.filter || 'random';
+  if (f === 'saga') return ostSagaById(v.saga)?.name || t('playground.versus.filter.saga');
+  return t(`playground.versus.filter.${f}`);
+}
+
+type VersusSaga = { id: string; name: string; cover: string | null; count: number };
+
+/** Sagas from the OST catalogue that have at least 8 games on IGDB (eligible for a saga Versus). */
+function useVersusSagas(): { sagas: VersusSaga[]; loading: boolean } {
+  const [sagas, setSagas] = useState<VersusSaga[]>([]);
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let alive = true;
+    api<any>('/api/playground/ost/sagas').then((res) => {
+      if (!alive) return;
+      const byId = new Map<string, any>();
+      for (const raw of (Array.isArray(res?.sagas) ? res.sagas : [])) byId.set(String(raw?.id || ''), raw);
+      const out: VersusSaga[] = [];
+      for (const s of OST_SAGAS) {
+        const m = byId.get(s.id);
+        const count = Number(m?.gameCount || 0);
+        if (count < 8) continue;
+        const covers = Array.isArray(m?.covers)
+          ? m.covers.filter((u: any) => typeof u === 'string' && /^https:\/\/images\.igdb\.com\//i.test(u))
+          : [];
+        out.push({ id: s.id, name: s.name, cover: covers[0] || null, count });
+      }
+      setSagas(out);
+    }).catch(() => { /* empty state */ }).finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, []);
+  return { sagas, loading };
+}
+
 function randomTournamentId(): string {
   const bytes = new Uint8Array(16);
   try { crypto.getRandomValues(bytes); } catch { for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256); }
@@ -365,7 +406,7 @@ function seededShuffle<T>(list: T[], seed: number): T[] {
 }
 
 function versusRoundsCount(size: number): number {
-  return size === 32 ? 5 : 4;
+  return size === 32 ? 5 : (size === 16 ? 4 : 3);
 }
 
 function matchId(round: number, index: number): string {
@@ -919,12 +960,17 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
   onBack: () => void;
   toast: (msg: string, kind?: 'ok' | 'err', opts?: { id?: string }) => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const [repTotal, setRepTotal] = useState<number | null>(null);
-  const [size, setSize] = useState<16 | 32>(16);
+  const [size, setSize] = useState<VersusSize>(16);
   const [filter, setFilter] = useState<VersusFilter>('random');
-  const [drawing, setDrawing] = useState<16 | 32 | null>(null);
+  const [drawing, setDrawing] = useState<VersusSize | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [manualGames, setManualGames] = useState<PlaygroundGame[]>([]);
+  const [manualPicker, setManualPicker] = useState(false);
+  const [sagaId, setSagaId] = useState<string | null>(null);
+  const { sagas: versusSagas, loading: versusSagasLoading } = useVersusSagas();
+  const selectedSaga = sagaId ? versusSagas.find((s) => s.id === sagaId) || null : null;
   const [activeId, setActiveId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [pickingKey, setPickingKey] = useState<string | null>(null);
@@ -949,6 +995,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
   }, []);
 
   const active = activeId ? versus.find((v) => v.id === activeId) || null : null;
+  const activeAutoFilter = active && isAutoVersusFilter(active.filter) ? (active.filter || 'random') : null;
   const bracket = useMemo(() => (active ? computeBracket(active) : null), [active]);
   const autoMatch = bracket ? firstPlayableMatch(bracket) : null;
   const allDone = !!bracket && !autoMatch;
@@ -1040,9 +1087,9 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
     setActiveId(id);
   }
 
-  async function startVersus(pickSize: 16 | 32, filterOverride?: VersusFilter) {
+  async function startVersus(pickSize: VersusSize, filterOverride?: VersusAutoFilter) {
     if (drawing != null) return;
-    const activeFilter: VersusFilter = filterOverride || filter;
+    const activeFilter: VersusAutoFilter = filterOverride || (isAutoVersusFilter(filter) ? filter : 'random');
     setDrawing(pickSize);
     setNotice(null);
     try {
@@ -1072,6 +1119,94 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
     }
   }
 
+  async function startManualVersus() {
+    if (drawing != null) return;
+    if (manualGames.length !== size) {
+      setNotice(t('playground.versus.manualNeed', { n: String(size) }));
+      return;
+    }
+    setDrawing(size);
+    setNotice(null);
+    try {
+      const payload = {
+        id: randomTournamentId(), size, games: manualGames.slice(0, size), picks: {}, champion: null, filter: 'manual' as VersusFilter,
+      };
+      const res = await api<any>('/api/playground/versus', { method: 'POST', body: payload });
+      const now = Math.floor(Date.now() / 1000);
+      const saved: VersusTournament = res?.versus || { ...payload, completed: false, createdAt: now, updatedAt: now };
+      onVersusSaved(saved);
+      setManualGames([]);
+      openTournament(saved.id);
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.versus.errorSave'), 'err');
+    } finally {
+      setDrawing(null);
+    }
+  }
+
+  async function startSagaVersus() {
+    if (drawing != null || !selectedSaga) return;
+    if (size > selectedSaga.count) {
+      setNotice(t('playground.versus.notEnoughSaga', { n: String(size), saga: selectedSaga.name }));
+      return;
+    }
+    setDrawing(size);
+    setNotice(null);
+    try {
+      const res = await api<any>(`/api/playground/sagas/${encodeURIComponent(selectedSaga.id)}/games`, { fresh: true });
+      const all = (Array.isArray(res?.games) ? res.games : []).map((g: any) => toPlaygroundGame(g)).filter(Boolean) as PlaygroundGame[];
+      const games = all.slice(0, size);
+      if (games.length !== size) {
+        setNotice(t('playground.versus.notEnoughSaga', { n: String(size), saga: selectedSaga.name }));
+        return;
+      }
+      const payload = {
+        id: randomTournamentId(), size, games, picks: {}, champion: null, filter: 'saga' as VersusFilter, saga: selectedSaga.id,
+      };
+      const savedRes = await api<any>('/api/playground/versus', { method: 'POST', body: payload });
+      const now = Math.floor(Date.now() / 1000);
+      const saved: VersusTournament = savedRes?.versus || { ...payload, completed: false, createdAt: now, updatedAt: now };
+      onVersusSaved(saved);
+      openTournament(saved.id);
+    } catch (e: any) {
+      toast(errorText(e, t, 'playground.versus.errorSave'), 'err');
+    } finally {
+      setDrawing(null);
+    }
+  }
+
+  function startCurrentVersus() {
+    if (filter === 'manual') { void startManualVersus(); return; }
+    if (filter === 'saga') { void startSagaVersus(); return; }
+    void startVersus(size);
+  }
+
+  function selectFilter(next: VersusFilter) {
+    setFilter(next);
+    setNotice(null);
+  }
+
+  function selectSize(next: VersusSize) {
+    setSize(next);
+    setNotice(null);
+    setManualGames((prev) => (prev.length > next ? prev.slice(0, next) : prev));
+  }
+
+  function selectSaga(id: string) {
+    setSagaId(id);
+    setNotice(null);
+    const s = versusSagas.find((x) => x.id === id);
+    if (s && size > s.count) setSize(s.count >= 16 ? 16 : 8);
+  }
+
+  function toggleManualGame(g: PlaygroundGame) {
+    setManualGames((prev) => {
+      if (prev.some((x) => x.key === g.key)) return prev.filter((x) => x.key !== g.key);
+      if (prev.length >= size) return prev;
+      return [...prev, g];
+    });
+  }
+
   async function pickMatch(match: BracketMatch, gameKey: string) {
     if (!active || !bracket || saving) return;
     if (match.winner?.key === gameKey) return;
@@ -1087,7 +1222,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
     setSaving(true);
     try {
       const res = await api<any>('/api/playground/versus', {
-        method: 'POST', body: { id: active.id, size: active.size, games: active.games, picks, champion, filter: active.filter || 'random' },
+        method: 'POST', body: { id: active.id, size: active.size, games: active.games, picks, champion, filter: active.filter || 'random', ...(active.saga ? { saga: active.saga } : {}) },
       });
       const saved: VersusTournament = res?.versus || optimistic;
       if (res?.versus) onVersusSaved(res.versus);
@@ -1320,12 +1455,22 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
                   : t('playground.versus.championSub', { size: String(active.size) })}
               </p>
               <div className="pg-champion-actions">
-                <button
-                  type="button" className="btn btn-accent btn-sm" onClick={() => { void startVersus(active.size, active.filter || 'random'); }}
-                  disabled={drawing != null || ((active.filter || 'random') === 'random' && repTotal != null && repTotal < active.size)}
-                >
-                  <Shuffle size={13} aria-hidden="true" /> {t('playground.versus.new')}
-                </button>
+                {activeAutoFilter ? (
+                  <button
+                    type="button" className="btn btn-accent btn-sm" onClick={() => { void startVersus(active.size, activeAutoFilter); }}
+                    disabled={drawing != null || (activeAutoFilter === 'random' && repTotal != null && repTotal < active.size)}
+                  >
+                    <Shuffle size={13} aria-hidden="true" /> {t('playground.versus.new')}
+                  </button>
+                ) : (
+                  <button
+                    type="button" className="btn btn-accent btn-sm"
+                    onClick={() => { setActiveId(null); setNotice(null); setSelectedMatch(null); setViewMode('duel'); }}
+                    disabled={drawing != null}
+                  >
+                    <Swords size={13} aria-hidden="true" /> {t('playground.versus.new')}
+                  </button>
+                )}
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setMobileRound(bracket.rounds.length); setViewMode('bracket'); }}>
                   <LayoutGrid size={13} aria-hidden="true" /> {t('playground.versus.viewBracket')}
                 </button>
@@ -1447,7 +1592,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
                 <button
                   key={f} type="button" role="radio" aria-checked={on}
                   className={`pg-vs-filter ${on ? 'on' : ''}`}
-                  onClick={() => { setFilter(f); setNotice(null); }}
+                  onClick={() => selectFilter(f)}
                   disabled={drawing != null}
                 >
                   <span className="pg-vs-filter-ic" aria-hidden="true"><FilterIcon size={15} /></span>
@@ -1464,19 +1609,23 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
         <div className="pg-vs-field">
           <span className="pg-vs-field-label">{t('playground.versus.sizeTitle')}</span>
           <div className="pg-vs-sizes" role="radiogroup" aria-label={t('playground.versus.sizeTitle')}>
-            {([16, 32] as const).map((n) => {
-              const enough = repTotal == null || repTotal >= n;
+            {VERSUS_SIZES.map((n) => {
+              const isSpecial = filter === 'manual' || filter === 'saga';
+              const autoBlocked = !isSpecial && repTotal != null && repTotal < n;
+              const sagaBlocked = filter === 'saga' && !!selectedSaga && n > selectedSaga.count;
+              const blocked = autoBlocked || sagaBlocked;
               const on = size === n;
               return (
                 <button
                   key={n} type="button" role="radio" aria-checked={on}
-                  className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => { setSize(n); setNotice(null); }} disabled={!enough || drawing != null}
+                  className={`pg-vs-size ${on ? 'on' : ''}`} onClick={() => selectSize(n)} disabled={blocked || drawing != null}
                 >
                   <span className="pg-vs-size-num">{n}</span>
                   <span className="pg-vs-size-info">
-                    <b>{t(n === 16 ? 'playground.versus.option16' : 'playground.versus.option32')}</b>
-                    <small>{t(n === 16 ? 'playground.versus.option16Sub' : 'playground.versus.option32Sub')}</small>
-                    {!enough && <em>{t('playground.versus.notEnough', { n: String(n) })}</em>}
+                    <b>{t(`playground.versus.option${n}`)}</b>
+                    <small>{t(`playground.versus.option${n}Sub`)}</small>
+                    {autoBlocked && <em>{t('playground.versus.notEnough', { n: String(n) })}</em>}
+                    {sagaBlocked && <em>{t('playground.versus.notEnoughSaga', { n: String(n), saga: selectedSaga?.name || '' })}</em>}
                   </span>
                   <span className="pg-vs-size-radio" aria-hidden="true">{on && <Check size={12} />}</span>
                 </button>
@@ -1484,16 +1633,99 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
             })}
           </div>
         </div>
-        {(notice || (repTotal != null && repTotal < 16)) && (
-          <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.versus.notEnough', { n: '16' })}</span></div>
+
+        {filter === 'manual' && (
+          <div className="pg-vs-manual">
+            <div className="pg-vs-manual-head">
+              <div>
+                <b>{t('playground.versus.manualTitle')}</b>
+                <small>{t('playground.versus.manualLead', { n: String(size) })}</small>
+              </div>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => setManualPicker(true)} disabled={drawing != null}>
+                <Plus size={13} aria-hidden="true" /> {t('playground.versus.manualPick')}
+              </button>
+            </div>
+            {manualGames.length ? (
+              <div className="pg-vs-manual-list">
+                {manualGames.map((g) => (
+                  <div className="pg-vs-manual-item" key={g.key}>
+                    <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-vs-manual-cover" />
+                    <span className="pg-vs-manual-name" title={g.name}>{g.name}</span>
+                    <button
+                      type="button" className="icon-btn pg-vs-manual-remove"
+                      onClick={() => setManualGames((prev) => prev.filter((x) => x.key !== g.key))}
+                      aria-label={t('playground.versus.manualRemove', { name: g.name })}
+                    ><X size={12} /></button>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="pg-vs-manual-empty">{t('playground.versus.manualEmpty', { n: String(size) })}</p>
+            )}
+            <div className={`pg-vs-manual-count ${manualGames.length === size ? 'is-ready' : ''}`} role="status" aria-live="polite">
+              {manualGames.length === size
+                ? <><Check size={13} aria-hidden="true" /> {t('playground.versus.manualReady', { n: String(size) })}</>
+                : t('playground.versus.manualCount', { picked: String(manualGames.length), total: String(size) })}
+            </div>
+          </div>
+        )}
+
+        {filter === 'saga' && (
+          <div className="pg-vs-sagas">
+            <div className="pg-vs-saga-head">
+              <b>{t('playground.versus.sagaTitle')}</b>
+              <small>{versusSagasLoading ? t('common.loading') : t('playground.versus.sagaLead', { n: fmtInt(versusSagas.length) })}</small>
+            </div>
+            {!versusSagasLoading && versusSagas.length === 0 ? (
+              <p className="pg-vs-manual-empty">{t('playground.versus.sagaEmpty')}</p>
+            ) : !versusSagasLoading && (
+              <div className="pg-ost-sagas-grid pg-vs-saga-grid">
+                {versusSagas.map((s) => (
+                  <button
+                    key={s.id} type="button"
+                    className={`pg-ost-saga pg-vs-saga ${sagaId === s.id ? 'is-selected' : ''}`}
+                    onClick={() => selectSaga(s.id)} title={s.name}
+                    aria-pressed={sagaId === s.id}
+                    disabled={drawing != null}
+                  >
+                    <Cover appid={0} name={s.name} coverUrl={s.cover} className="pg-ost-saga-cover" />
+                    <span className="pg-vs-saga-count">{t('playground.versus.sagaGames', { n: String(s.count) })}</span>
+                    <span className="pg-ost-saga-name">{s.name}</span>
+                    <span className="pg-ost-saga-go" aria-hidden="true">{sagaId === s.id ? <Check size={10} /> : null} {t('playground.versus.sagaPick')} <ChevronRight size={10} /></span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {selectedSaga && (
+              <div className="pg-vs-saga-selected" role="status" aria-live="polite">
+                <Check size={13} aria-hidden="true" />
+                <span>{t('playground.versus.sagaSelected', { saga: selectedSaga.name, n: String(selectedSaga.count) })}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        {(notice || (!(filter === 'manual' || filter === 'saga') && repTotal != null && repTotal < size)) && (
+          <div className="alert err" role="alert"><AlertCircle size={14} /><span>{notice || t('playground.versus.notEnough', { n: String(size) })}</span></div>
         )}
         <div className="pg-vs-setup-actions">
+          {filter === 'manual' && manualGames.length !== size && (
+            <span className="pg-vs-setup-hint">{t('playground.versus.manualNeed', { n: String(size) })}</span>
+          )}
+          {filter === 'saga' && !selectedSaga && (
+            <span className="pg-vs-setup-hint">{t('playground.versus.sagaNeed')}</span>
+          )}
           <button
-            type="button" className="btn btn-accent pg-vs-draw" onClick={() => { void startVersus(size); }}
-            disabled={drawing != null || (filter === 'random' && repTotal != null && repTotal < size)}
+            type="button" className="btn btn-accent pg-vs-draw" onClick={startCurrentVersus}
+            disabled={
+              drawing != null
+              || (filter === 'manual' ? manualGames.length !== size : false)
+              || (filter === 'saga' ? (!selectedSaga || size > selectedSaga.count) : false)
+              || (!(filter === 'manual' || filter === 'saga') && repTotal != null && repTotal < size)
+            }
           >
-            {drawing != null ? <Loader2 size={14} className="spin" /> : <Shuffle size={14} />}
-            {drawing != null ? t('playground.versus.drawing') : t('playground.versus.draw')}
+            {drawing != null ? <Loader2 size={14} className="spin" /> : (filter === 'manual' || filter === 'saga' ? <Swords size={14} /> : <Shuffle size={14} />)}
+            {drawing != null ? t('playground.versus.drawing') : (filter === 'manual' || filter === 'saga' ? t('playground.versus.create') : t('playground.versus.draw'))}
           </button>
         </div>
       </section>
@@ -1525,7 +1757,7 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
                   <span className="pg-vs-history-info">
                     <b>{b.champion ? b.champion.name : t('playground.versus.inProgress')}</b>
                     <span>
-                      {t('playground.versus.gamesCount', { n: String(v.size) })} · {t(`playground.versus.filter.${v.filter || 'random'}`)} · {b.champion
+                      {t('playground.versus.gamesCount', { n: String(v.size) })} · {versusFilterLabel(v, t)} · {b.champion
                         ? t('playground.versus.completed')
                         : t('playground.versus.progress', { picked: String(b.pickedCount), total: String(b.totalMatches) })}
                     </span>
@@ -1541,6 +1773,20 @@ function VersusView({ versus, onVersusSaved, onBack, toast }: {
           </div>
         )}
       </section>
+
+      {manualPicker && (
+        <PlaygroundPicker
+          title={t('playground.versus.manualPickerTitle', { n: String(size) })}
+          lang={lang}
+          onClose={() => setManualPicker(false)}
+          multi={{
+            selectedKeys: manualGames.map((g) => g.key),
+            onToggle: toggleManualGame,
+            onDone: () => setManualPicker(false),
+            max: size,
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -264,13 +264,12 @@ function ChallengePickModal({ friend, onClose, onPicked }: { friend: any; onClos
 }
 
 export default function FriendsPage() {
-  const { t, tp } = useI18n();
+  const { t, tp, locale } = useI18n();
   const { toast } = useApp();
   const [d, setD] = useState<any>(() => peekCache('/api/friends'));
   const [err, setErr] = useState<string | null>(null);
   const [fq, setFq] = useState('');
   const [status, setStatus] = useState<'all' | FriendGroup>('all');
-  const [sort, setSort] = useState<'steam' | 'name' | 'last'>('steam');
   const [refreshing, setRefreshing] = useState(false);
   const [modal, setModal] = useState<CompareState | null>(null);
   const [cq, setCq] = useState('');
@@ -303,12 +302,15 @@ export default function FriendsPage() {
       .map((g) => {
         let list = allFriends.filter((f) => groupOf(f) === g.key);
         if (qn) list = list.filter((f) => norm(f.personaName).includes(qn) || (f.gameName && norm(f.gameName).includes(qn)));
-        if (sort === 'name') list = [...list].sort((a, b) => String(a.personaName || '').localeCompare(String(b.personaName || ''), 'es', { sensitivity: 'base' }));
-        else if (sort === 'last') list = [...list].sort((a, b) => Number(b.lastLogOff || 0) - Number(a.lastLogOff || 0));
+        // Fixed order: groups are always Jugando → En línea → Sin conexión (defs above) and names A–Z
+        // inside each group; there is no user-selectable sort.
+        list = [...list].sort((a, b) =>
+          String(a.personaName || '').localeCompare(String(b.personaName || ''), locale || 'es', { sensitivity: 'base' })
+          || String(a.steamid || '').localeCompare(String(b.steamid || '')));
         return { ...g, list };
       })
       .filter((g) => !qn || g.list.length > 0);
-  }, [allFriends, fq, status, sort, t, playingCount, onlineCount, offlineCount]);
+  }, [allFriends, fq, status, locale, t, playingCount, onlineCount, offlineCount]);
   const totalShown = groups.reduce((n, g) => n + g.list.length, 0);
 
   const load = useCallback(async (opts: { force?: boolean; warm?: boolean; silent?: boolean } = {}) => {
@@ -554,11 +556,6 @@ export default function FriendsPage() {
             <option value="playing">{t('friends.filterPlaying')}</option>
             <option value="online">{t('friends.filterOnline')}</option>
             <option value="offline">{t('friends.filterOffline')}</option>
-          </select>
-          <select className="frv-sel" value={sort} onChange={(e) => setSort(e.target.value as any)} aria-label={t('friends.sortAria')}>
-            <option value="steam">{t('friends.sortSteam')}</option>
-            <option value="name">{t('friends.sortName')}</option>
-            <option value="last">{t('friends.sortLast')}</option>
           </select>
           <button
             type="button"

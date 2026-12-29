@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertCircle, Check, Globe2, Library, Loader2, Search, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Globe2, Library, Loader2, Search, X } from 'lucide-react';
 import { api } from '../api';
 import { errorText } from '../errors';
 import { useI18n } from '../i18n';
@@ -72,6 +72,8 @@ export function toPlaygroundGame(raw: any): PlaygroundGame | null {
  * Game picker: searches the user's whole repertoire (library + external) or the global catalog.
  * Single-select by default (Playground ballots, favorites, year picks); pass `multi` to add several games
  * without closing the modal (Tier Lists step 1).
+ * The picker starts on the IGDB catalog tab when a release year is required (GOTYS by year), so games
+ * released that year from IGDB are listed right away; the library tab still shows the repertoire.
  */
 export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onClose, multi, releaseYear }: {
   title: string;
@@ -91,7 +93,7 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
   const isMulti = !!multi;
   const TABS = ['library', 'external'] as const;
   type Tab = typeof TABS[number];
-  const [tab, setTab] = useState<Tab>('library');
+  const [tab, setTab] = useState<Tab>(() => (releaseYear != null ? 'external' : 'library'));
 
   const [libQ, setLibQ] = useState('');
   const [libData, setLibData] = useState<any>(null);
@@ -105,6 +107,8 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
   const [extData, setExtData] = useState<any>(null);
   const [extLoading, setExtLoading] = useState(false);
   const [extErr, setExtErr] = useState<string | null>(null);
+  const [extMoreLoading, setExtMoreLoading] = useState(false);
+  const [extMoreErr, setExtMoreErr] = useState<string | null>(null);
   const extSeq = useRef(0);
   const extAbort = useRef<AbortController | null>(null);
   const [extTick, setExtTick] = useState(0);
@@ -150,7 +154,12 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
         const yearQ = releaseYear != null ? `&year=${releaseYear}` : '';
         const res = await api<any>(`/api/catalog/search?q=${encodeURIComponent(extQ.trim())}&lang=${encodeURIComponent(lang)}${yearQ}`, { signal: ctrl.signal });
         if (id !== extSeq.current || ctrl.signal.aborted) return;
-        setExtData(res);
+        setExtMoreLoading(false);
+        setExtMoreErr(null);
+        setExtData(res ? {
+          ...res,
+          nextOffset: Number(res.offset || 0) + (Array.isArray(res.games) ? res.games.length : 0),
+        } : res);
       } catch (e: any) {
         if (id !== extSeq.current || e?.aborted || ctrl.signal.aborted) return;
         setExtErr(errorText(e, t, 'catalog.error'));
@@ -169,6 +178,41 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
   const libTotal = releaseYear != null ? libGames.length : (libData?.total || 0);
   const extSources = extData?.sources || {};
   const yearPickerLead = releaseYear != null ? t('playground.picker.yearLead', { year: String(releaseYear) }) : '';
+
+  async function loadMoreExternal() {
+    if (extLoading || extMoreLoading || !extData?.hasMore || extQ.trim()) return;
+    const mySeq = extSeq.current;
+    const offset = Number(extData?.nextOffset || 0);
+    setExtMoreLoading(true);
+    setExtMoreErr(null);
+    try {
+      const yearQ = releaseYear != null ? `&year=${releaseYear}` : '';
+      const res = await api<any>(`/api/catalog/search?q=&lang=${encodeURIComponent(lang)}${yearQ}&offset=${offset}`);
+      if (mySeq !== extSeq.current) return;
+      const rawGames: any[] = Array.isArray(res?.games) ? res.games : [];
+      setExtData((prev: any) => {
+        if (!prev) return res;
+        const seen = new Set((Array.isArray(prev.games) ? prev.games : []).map((r: any) => `${r.source}-${r.sourceId}`));
+        const more = rawGames.filter((r: any) => {
+          const k = `${r.source}-${r.sourceId}`;
+          if (seen.has(k)) return false;
+          seen.add(k);
+          return true;
+        });
+        return {
+          ...prev,
+          sources: res?.sources || prev.sources,
+          games: [...(Array.isArray(prev.games) ? prev.games : []), ...more],
+          hasMore: !!res?.hasMore,
+          nextOffset: offset + rawGames.length,
+        };
+      });
+    } catch (e: any) {
+      if (mySeq === extSeq.current) setExtMoreErr(errorText(e, t, 'catalog.error'));
+    } finally {
+      if (mySeq === extSeq.current) setExtMoreLoading(false);
+    }
+  }
 
   function pick(g: PlaygroundGame | null) {
     if (!g) return;
@@ -337,6 +381,21 @@ export default function PlaygroundPicker({ title, selectedKey, lang, onPick, onC
                     </article>
                   );
                 })}
+              </div>
+            )}
+            {!extLoading && extData && !extQ.trim() && extData.hasMore && (
+              <div className="pg-picker-more">
+                {extMoreErr && (
+                  <div className="alert err" role="alert"><AlertCircle size={14} /><span>{extMoreErr}</span></div>
+                )}
+                <button
+                  type="button" className="btn btn-ghost btn-sm"
+                  onClick={() => { void loadMoreExternal(); }}
+                  disabled={extMoreLoading}
+                >
+                  {extMoreLoading ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <ChevronDown size={13} aria-hidden="true" />}
+                  {extMoreLoading ? t('common.loading') : t('playground.picker.loadMore')}
+                </button>
               </div>
             )}
           </>
