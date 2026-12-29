@@ -1018,6 +1018,26 @@ export function getCloudReviewLikes(userId: number, opts: {
   return socialRequest(userId, `/social/reviews/likes?${qs.toString()}`);
 }
 
+export function getCloudReviewComments(userId: number, opts: {
+  kind: string; appid?: number | null; gameKey?: string | null; steamid: string;
+  limit?: number; before?: number | null;
+}): Promise<CloudResult> {
+  const qs = new URLSearchParams({ kind: opts.kind, steamid: opts.steamid });
+  if (opts.kind === 'steam') qs.set('appid', String(Number(opts.appid)));
+  else qs.set('gameKey', String(opts.gameKey || ''));
+  if (opts.limit != null && opts.limit > 0) qs.set('limit', String(Math.min(50, Math.trunc(opts.limit))));
+  if (opts.before != null && opts.before > 0) qs.set('before', String(Math.trunc(opts.before)));
+  return socialRequest(userId, `/social/reviews/comments?${qs.toString()}`);
+}
+
+export function saveCloudReviewComment(userId: number, payload: Record<string, any>): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews/comments', { method: 'POST', body: payload });
+}
+
+export function deleteCloudReviewComment(userId: number, id: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews/comments/delete', { method: 'POST', body: { id: Math.trunc(Number(id)) } });
+}
+
 export function getCloudNotifications(userId: number, opts: { limit?: number; before?: string | null } = {}): Promise<CloudResult> {
   const qs = new URLSearchParams();
   if (opts.limit != null && opts.limit > 0) qs.set('limit', String(Math.min(50, Math.trunc(opts.limit))));

@@ -9,7 +9,7 @@ import { safeAssetUrl } from './assets.ts';
 export type FavoriteGame = {
   key: string;
   owned: boolean;
-  source: 'steam' | 'igdb';
+  source: 'steam' | 'igdb' | 'custom';
   sourceId: string;
   name: string;
   coverImage: string | null;

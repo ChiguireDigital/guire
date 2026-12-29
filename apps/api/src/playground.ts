@@ -118,6 +118,7 @@ export const PLAYGROUND_VERSUS_LIMIT = 12;
 export const PLAYGROUND_VERSUS_FILTERS: readonly VersusFilter[] = ['random', 'hours', 'rating'];
 export const PLAYGROUND_TIERLIST_LIMIT = 40;
 export const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
+export const PLAYGROUND_TIERLIST_MAX_CUSTOM = 30;
 export const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
 export const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 export const PLAYGROUND_OST_LIMIT = 12;
@@ -204,6 +205,30 @@ function mapVersusRow(row: any): VersusTournament | null {
 }
 
 const TIER_ID_RE = /^[a-z0-9_]{1,16}$/;
+const TIER_CUSTOM_ID_RE = /^[a-z0-9_]{4,24}$/;
+const TIER_CUSTOM_IMG_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const TIER_CUSTOM_MAX_IMG = 20000;
+
+/** Tier-list items are catalog games or user-created custom entries (name + optional compressed photo). */
+function normalizeTierItem(raw: any): PlaygroundGame | null {
+  if (raw && typeof raw === 'object' && raw.source === 'custom') {
+    const sid = String(raw.sourceId ?? raw.source_id ?? '').trim();
+    if (!TIER_CUSTOM_ID_RE.test(sid)) return null;
+    const name = String(raw.name ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return null;
+    let coverImage: string | null = null;
+    if (raw.coverImage != null && raw.coverImage !== '') {
+      const img = String(raw.coverImage);
+      if (img.length > TIER_CUSTOM_MAX_IMG || !TIER_CUSTOM_IMG_RE.test(img)) return null;
+      coverImage = img;
+    }
+    return {
+      key: `custom:${sid}`, owned: false, source: 'custom', sourceId: sid, name,
+      coverImage, headerImage: null, iconUrl: null, steamAppid: null, igdbId: null,
+    };
+  }
+  return normalizeFavoriteItem(raw);
+}
 
 /** Ordered game keys per tier (same game can be dragged to any position inside a tier). */
 function normalizeTierOrder(rawOrder: any, tiers: TierListTier[], games: PlaygroundGame[], placements: Record<string, string>): Record<string, string[]> {
@@ -252,9 +277,14 @@ function normalizeTierListInput(body: any): { id: string; name: string; tiers: T
   if (rawGames.length > PLAYGROUND_TIERLIST_MAX_GAMES) throw new PlaygroundError(`Too many games (max ${PLAYGROUND_TIERLIST_MAX_GAMES})`, 400, 'invalid_input');
   const games: PlaygroundGame[] = [];
   const keys = new Set<string>();
+  let customCount = 0;
   for (const raw of rawGames) {
-    const game = normalizeFavoriteItem(raw);
+    const game = normalizeTierItem(raw);
     if (!game) throw new PlaygroundError('Invalid game', 400, 'invalid_input');
+    if (game.source === 'custom') {
+      customCount += 1;
+      if (customCount > PLAYGROUND_TIERLIST_MAX_CUSTOM) throw new PlaygroundError(`Too many custom items (max ${PLAYGROUND_TIERLIST_MAX_CUSTOM})`, 400, 'invalid_input');
+    }
     if (keys.has(game.key)) continue;
     keys.add(game.key);
     games.push(game);
@@ -289,9 +319,14 @@ function mapTierListRow(row: any): PlaygroundTierList | null {
   if (tiers.length < PLAYGROUND_TIERLIST_MIN_TIERS) return null;
   const games: PlaygroundGame[] = [];
   const keys = new Set<string>();
+  let customCount = 0;
   for (const rawGame of (Array.isArray(raw?.games) ? raw.games : []).slice(0, PLAYGROUND_TIERLIST_MAX_GAMES)) {
-    const game = normalizeFavoriteItem(rawGame);
+    const game = normalizeTierItem(rawGame);
     if (!game || keys.has(game.key)) continue;
+    if (game.source === 'custom') {
+      if (customCount >= PLAYGROUND_TIERLIST_MAX_CUSTOM) continue;
+      customCount += 1;
+    }
     keys.add(game.key);
     games.push(game);
   }

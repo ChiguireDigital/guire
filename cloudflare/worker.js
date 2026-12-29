@@ -1786,6 +1786,7 @@ async function handleSyncDelete(request, env) {
     env.DB.prepare('DELETE FROM goals WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM user_lists WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM review_likes WHERE review_steamid = ? OR liker_steamid = ?').bind(steamid, steamid),
+    env.DB.prepare('DELETE FROM review_comments WHERE review_steamid = ? OR steamid = ?').bind(steamid, steamid),
     env.DB.prepare('DELETE FROM notifications WHERE user_steamid = ? OR actor_steamid = ?').bind(steamid, steamid),
     env.DB.prepare('DELETE FROM recent_sessions WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM library_snapshots WHERE steamid = ?').bind(steamid),
@@ -2649,6 +2650,121 @@ async function handleSocialReviewLikes(request, env, url) {
   return err('Method not allowed', 405);
 }
 
+// ---- Review comments (Worker 1.5.45): flat comments on Steam/catalog reviews ----
+function serializeReviewComment(row, profile, me) {
+  const steamid = String(row.steamid || '');
+  return {
+    id: Number(row.id), steamid,
+    author: {
+      steamid,
+      name: profile?.personaName || 'Steam user',
+      avatarUrl: profile?.avatarUrl || null,
+      isMe: steamid === me,
+    },
+    text: String(row.text || ''),
+    createdAt: Number(row.created_at || 0),
+    updatedAt: Number(row.updated_at || 0),
+    mine: steamid === me,
+  };
+}
+async function handleSocialReviewComments(request, env, url) {
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  if (request.method === 'GET') {
+    const limited = await rateLimitedDurable(env, request, 'social-read', 180, 60 * 1000, me);
+    if (limited) return errRateLimited('Too many requests', limited);
+    const target = cleanReviewTarget({
+      kind: url.searchParams.get('kind'),
+      appid: url.searchParams.get('appid'),
+      gameKey: url.searchParams.get('gameKey'),
+    });
+    const reviewSteamid = String(url.searchParams.get('steamid') || '').trim();
+    if (!target || !validSteamId(reviewSteamid)) return err('Invalid review target', 400);
+    if (!(await reviewExists(env, target, reviewSteamid))) return err('Review not found', 404, 'not_found');
+    const limit = cleanInt(url.searchParams.get('limit') || 50, 1, 50) || 50;
+    const before = cleanInt(url.searchParams.get('before') || 0, 0, 9999999999) || 0;
+    try {
+      const [countRow, rowsRes] = await Promise.all([
+        env.DB.prepare('SELECT COUNT(*) AS c FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ?').bind(target.type, target.id, reviewSteamid).first(),
+        before > 0
+          ? env.DB.prepare('SELECT id, steamid, text, created_at, updated_at FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ? AND id < ? ORDER BY id DESC LIMIT ?').bind(target.type, target.id, reviewSteamid, before, limit + 1).all()
+          : env.DB.prepare('SELECT id, steamid, text, created_at, updated_at FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ? ORDER BY id DESC LIMIT ?').bind(target.type, target.id, reviewSteamid, limit + 1).all(),
+      ]);
+      const fetched = rowsRes.results || [];
+      const hasMore = fetched.length > limit;
+      const pageRows = fetched.slice(0, limit).reverse();
+      const authorIds = [...new Set(pageRows.map((r) => String(r.steamid)).filter(validSteamId))];
+      const profiles = authorIds.length ? await getSteamProfiles(env, authorIds) : new Map();
+      const comments = pageRows.map((r) => serializeReviewComment(r, profiles.get(String(r.steamid)), me));
+      return json({
+        ok: true, comments, count: Number(countRow?.c || 0), hasMore,
+        nextBefore: hasMore && pageRows.length ? Number(pageRows[0].id) : null,
+      });
+    } catch (e) {
+      console.error('[review comments]', e);
+      return err('Could not load comments', 500);
+    }
+  }
+  if (request.method === 'POST') {
+    const limited = await rateLimitedDurable(env, request, 'review-comment', 30, 60 * 1000, me);
+    if (limited) return errRateLimited('Too many comments. Please wait a moment.', limited);
+    const ipLimited = await rateLimitedDurable(env, request, 'review-comment-ip', 120, 60 * 1000);
+    if (ipLimited) return errRateLimited('Too many requests', ipLimited);
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data || {};
+    const target = cleanReviewTarget(body);
+    const reviewSteamid = String(body.steamid || '').trim();
+    if (!target || !validSteamId(reviewSteamid)) return err('Invalid review target', 400);
+    const text = String(body.text ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 500);
+    if (!text) return err('Comment cannot be empty', 400, 'invalid_input');
+    if (!(await reviewExists(env, target, reviewSteamid))) return err('Review not found', 404, 'not_found');
+    const now = Math.floor(Date.now() / 1000);
+    try {
+      const res = await env.DB.prepare(
+        'INSERT INTO review_comments (target_type, target_id, review_steamid, steamid, text, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      ).bind(target.type, target.id, reviewSteamid, me, text, now, now).run();
+      let id = Number(res?.meta?.last_row_id || res?.meta?.lastRowId || 0);
+      let row = id
+        ? await env.DB.prepare('SELECT id, steamid, text, created_at, updated_at FROM review_comments WHERE id = ?').bind(id).first()
+        : null;
+      if (!row) {
+        row = await env.DB.prepare(
+          'SELECT id, steamid, text, created_at, updated_at FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ? AND steamid = ? ORDER BY id DESC LIMIT 1'
+        ).bind(target.type, target.id, reviewSteamid, me).first();
+      }
+      const countRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS c FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ?'
+      ).bind(target.type, target.id, reviewSteamid).first();
+      const profile = (await getSteamProfiles(env, [me])).get(me);
+      return json({ ok: true, comment: row ? serializeReviewComment(row, profile, me) : null, count: Number(countRow?.c || 0) });
+    } catch (e) {
+      console.error('[review comments save]', e);
+      return err('Could not save comment', 500);
+    }
+  }
+  return err('Method not allowed', 405);
+}
+async function handleSocialReviewCommentDelete(request, env) {
+  if (request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const limited = await rateLimitedDurable(env, request, 'review-comment', 30, 60 * 1000, me);
+  if (limited) return errRateLimited('Too many comments. Please wait a moment.', limited);
+  const parsed = await readJsonLimited(request, 2048);
+  if (parsed.error) return parsed.error;
+  const id = cleanInt(parsed.data?.id, 1, 9999999999);
+  if (!id) return err('Invalid comment id', 400);
+  const row = await env.DB.prepare('SELECT target_type, target_id, review_steamid, steamid FROM review_comments WHERE id = ?').bind(id).first();
+  if (!row) return err('Comment not found', 404, 'not_found');
+  if (String(row.steamid || '') !== me) return err('Not allowed', 403, 'forbidden');
+  await env.DB.prepare('DELETE FROM review_comments WHERE id = ? AND steamid = ?').bind(id, me).run();
+  const countRow = await env.DB.prepare(
+    'SELECT COUNT(*) AS c FROM review_comments WHERE target_type = ? AND target_id = ? AND review_steamid = ?'
+  ).bind(row.target_type, row.target_id, row.review_steamid).first();
+  return json({ ok: true, deleted: true, count: Number(countRow?.c || 0) });
+}
+
 async function createNotification(env, opts) {
   const user = String(opts?.user || '');
   const actor = String(opts?.actor || '');
@@ -2990,6 +3106,7 @@ async function handleSocialReviews(request, env, url) {
       await env.DB.batch([
         env.DB.prepare('DELETE FROM game_reviews WHERE steamid = ? AND game_key = ?').bind(me, gameKeyParam),
         env.DB.prepare("DELETE FROM review_likes WHERE target_type = 'gameKey' AND target_id = ? AND review_steamid = ?").bind(gameKeyParam, me),
+        env.DB.prepare("DELETE FROM review_comments WHERE target_type = 'gameKey' AND target_id = ? AND review_steamid = ?").bind(gameKeyParam, me),
         env.DB.prepare("DELETE FROM notifications WHERE type = 'review_like' AND review_target_type = 'gameKey' AND review_target_id = ? AND review_steamid = ?").bind(gameKeyParam, me),
       ]);
       return json({ ok: true });
@@ -2999,6 +3116,7 @@ async function handleSocialReviews(request, env, url) {
     await env.DB.batch([
       env.DB.prepare('DELETE FROM reviews WHERE steamid = ? AND appid = ?').bind(me, appid),
       env.DB.prepare("DELETE FROM review_likes WHERE target_type = 'steam' AND target_id = ? AND review_steamid = ?").bind(String(appid), me),
+      env.DB.prepare("DELETE FROM review_comments WHERE target_type = 'steam' AND target_id = ? AND review_steamid = ?").bind(String(appid), me),
       env.DB.prepare("DELETE FROM notifications WHERE type = 'review_like' AND review_target_type = 'steam' AND review_target_id = ? AND review_steamid = ?").bind(String(appid), me),
     ]);
     return json({ ok: true });
@@ -3129,17 +3247,12 @@ async function handleSocialReviewsFeed(request, env, url) {
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999) || 9999999999;
   const friends = await getSteamFriendIds(env, me);
   const allowed = scope === 'mine' ? [me] : (scope === 'friends' ? friends : [me, ...friends]);
-  const [mineCount, friendsCount] = await Promise.all([
-    countSocialReviews(env, [me]),
-    countSocialReviews(env, friends),
-  ]);
-  const counts = { all: mineCount + friendsCount, mine: mineCount, friends: friendsCount };
-  if (!allowed.length) return json({ ok: true, scope, reviews: [], hasMore: false, nextBefore: null, counts });
+  if (!allowed.length) return json({ ok: true, scope, reviews: [], hasMore: false, nextBefore: null });
   const all = await loadReviewsForSteamIds(env, allowed, limit, before);
   const page = pageSocialReviews(all, limit);
   await attachReviewAuthorProfiles(env, page.reviews);
   await attachReviewLikes(env, me, page.reviews);
-  return json({ ok: true, scope, ...page, counts });
+  return json({ ok: true, scope, ...page });
 }
 
 // ---- Global reviews summary for Lanzamientos (Worker 1.5.42) ----
@@ -3541,6 +3654,10 @@ const PLAYGROUND_SUGGESTIONS_LIMIT = 50;
 const PLAYGROUND_VERSUS_FILTERS = ['random', 'hours', 'rating'];
 const PLAYGROUND_TIERLIST_LIMIT = 40;
 const PLAYGROUND_TIERLIST_MAX_GAMES = 500;
+const PLAYGROUND_TIERLIST_MAX_CUSTOM = 30;
+const PLAYGROUND_TIERLIST_CUSTOM_ID_RE = /^[a-z0-9_]{4,24}$/;
+const PLAYGROUND_TIERLIST_CUSTOM_IMG_RE = /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+const PLAYGROUND_TIERLIST_CUSTOM_MAX_IMG = 20000;
 const PLAYGROUND_TIERLIST_MIN_TIERS = 2;
 const PLAYGROUND_TIERLIST_MAX_TIERS = 10;
 
@@ -3553,6 +3670,26 @@ function playgroundYear(value) {
 }
 function playgroundCleanGame(raw) {
   return sanitizeFavoriteItem(raw);
+}
+/** Tier-list items are catalog games or user-created custom entries (name + optional compressed photo). */
+function playgroundTierItem(raw) {
+  if (raw && typeof raw === 'object' && raw.source === 'custom') {
+    const sid = String(raw.sourceId ?? raw.source_id ?? '').trim();
+    if (!PLAYGROUND_TIERLIST_CUSTOM_ID_RE.test(sid)) return null;
+    const name = String(raw.name ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return null;
+    let coverImage = null;
+    if (raw.coverImage != null && raw.coverImage !== '') {
+      const img = String(raw.coverImage);
+      if (img.length > PLAYGROUND_TIERLIST_CUSTOM_MAX_IMG || !PLAYGROUND_TIERLIST_CUSTOM_IMG_RE.test(img)) return null;
+      coverImage = img;
+    }
+    return {
+      key: `custom:${sid}`, owned: false, source: 'custom', sourceId: sid, name,
+      coverImage, headerImage: null, iconUrl: null, steamAppid: null, igdbId: null,
+    };
+  }
+  return playgroundCleanGame(raw);
 }
 function playgroundTierOrder(rawOrder, tiers, games, placements) {
   const out = {};
@@ -3632,9 +3769,14 @@ function playgroundTierList(row) {
   }
   const games = [];
   const keys = new Set();
+  let customCount = 0;
   for (const rawGame of (Array.isArray(raw.games) ? raw.games : []).slice(0, PLAYGROUND_TIERLIST_MAX_GAMES)) {
-    const g = playgroundCleanGame(rawGame);
+    const g = playgroundTierItem(rawGame);
     if (!g || keys.has(g.key)) continue;
+    if (g.source === 'custom') {
+      if (customCount >= PLAYGROUND_TIERLIST_MAX_CUSTOM) continue;
+      customCount += 1;
+    }
     keys.add(g.key);
     games.push(g);
   }
@@ -4692,9 +4834,14 @@ async function handleSocialPlaygroundTierList(request, env) {
   if (rawGames.length > PLAYGROUND_TIERLIST_MAX_GAMES) return err(`Too many games (max ${PLAYGROUND_TIERLIST_MAX_GAMES})`, 400, 'invalid_input');
   const games = [];
   const keys = new Set();
+  let customCount = 0;
   for (const raw of rawGames) {
-    const g = playgroundCleanGame(raw);
+    const g = playgroundTierItem(raw);
     if (!g) return err('Invalid game', 400, 'invalid_input');
+    if (g.source === 'custom') {
+      customCount += 1;
+      if (customCount > PLAYGROUND_TIERLIST_MAX_CUSTOM) return err(`Too many custom items (max ${PLAYGROUND_TIERLIST_MAX_CUSTOM})`, 400, 'invalid_input');
+    }
     if (keys.has(g.key)) continue;
     keys.add(g.key);
     games.push(g);
@@ -6241,7 +6388,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.44' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.45' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -6273,6 +6420,8 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/notifications/seen') return handleSocialNotificationsSeen(request, env);
       if (path === '/social/reviews') return handleSocialReviews(request, env, url);
       if (path === '/social/reviews/likes') return handleSocialReviewLikes(request, env, url);
+      if (path === '/social/reviews/comments') return handleSocialReviewComments(request, env, url);
+      if (path === '/social/reviews/comments/delete') return handleSocialReviewCommentDelete(request, env);
       if (path === '/social/reviews/keys') return handleSocialReviewKeys(request, env);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
       if (path === '/social/reviews/global') return handleSocialReviewsGlobal(request, env);

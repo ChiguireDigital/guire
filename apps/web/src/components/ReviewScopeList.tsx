@@ -7,6 +7,7 @@ import { fmtInt, fmtRating, timeAgo } from '../format';
 import { Avatar } from './Bits';
 import ReviewText from './ReviewText';
 import ReviewLikes from './ReviewLikes';
+import ReviewComments from './ReviewComments';
 
 type Scope = 'friends' | 'general';
 
@@ -32,6 +33,7 @@ function ReviewCard({ r }: { r: any }) {
       {r.text && <ReviewText text={r.text} className="review-body" lines={5} />}
       <div className="review-card-foot">
         <ReviewLikes review={r} />
+        <ReviewComments review={r} />
       </div>
     </article>
   );

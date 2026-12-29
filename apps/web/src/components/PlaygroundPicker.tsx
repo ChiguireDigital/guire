@@ -12,7 +12,7 @@ import { tabKeyNav } from './Tabs';
 export type PlaygroundGame = {
   key: string;
   owned: boolean;
-  source: 'steam' | 'igdb';
+  source: 'steam' | 'igdb' | 'custom';
   sourceId: string;
   name: string;
   coverImage: string | null;
@@ -28,6 +28,18 @@ export type PlaygroundGame = {
  */
 export function toPlaygroundGame(raw: any): PlaygroundGame | null {
   if (!raw || typeof raw !== 'object') return null;
+  if (raw.source === 'custom') {
+    const sid = String(raw.sourceId ?? raw.source_id ?? '').trim();
+    if (!/^[a-z0-9_]{4,24}$/.test(sid)) return null;
+    const name = String(raw.name ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) return null;
+    const img = typeof raw.coverImage === 'string' && raw.coverImage.length <= 20000
+      && /^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(raw.coverImage) ? raw.coverImage : null;
+    return {
+      key: `custom:${sid}`, owned: false, source: 'custom', sourceId: sid, name,
+      coverImage: img, headerImage: null, iconUrl: null, steamAppid: null, igdbId: null,
+    };
+  }
   const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
   if (!source) return null;
   const sourceId = String(raw.sourceId ?? raw.source_id ?? '').trim();

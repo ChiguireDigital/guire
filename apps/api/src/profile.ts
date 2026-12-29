@@ -21,7 +21,6 @@ export class ProfileError extends Error {
 const SOCIAL_CACHE_TTL_MS = 15000;
 const SOCIAL_CACHE_MAX_AGE_SEC = 7 * 86400;
 const socialEpoch = new Map<number, number>();
-const feedInflight = new Map<string, Promise<void>>();
 const profileInflight = new Map<string, Promise<void>>();
 const reviewKeysInflight = new Map<string, Promise<void>>();
 
@@ -54,7 +53,7 @@ export function invalidateSocialCaches(userId: number, what: { feed?: boolean; p
       if (exact) run('DELETE FROM app_cache WHERE key = ?', prefix);
       else run('DELETE FROM app_cache WHERE key LIKE ?', `${prefix}%`);
     } catch { /* noop */ }
-    for (const map of [feedInflight, profileInflight, reviewKeysInflight]) {
+    for (const map of [profileInflight, reviewKeysInflight]) {
       for (const k of [...map.keys()]) {
         if (exact ? k === prefix : k.startsWith(prefix)) map.delete(k);
       }
@@ -468,33 +467,17 @@ export async function getReviewsFeedData(user: any, opts: { scope?: string; limi
   if (!cloudOrUnlinked(userId)) {
     return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
   }
-  const key = `feedcache:v2:${userId}:${scope}:${limit}:${before}`;
-  const fetchFresh = async (): Promise<any> => {
-    const res = await getCloudReviewsFeed(userId, { scope, limit, before });
-    if (res.unlinked) return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
-    if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
-    const data = res.data || {};
-    const reviews = await enrichReviews(data.reviews, userId, String(user.steamid64 || ''));
-    return {
-      ok: true, linked: true, scope: data.scope || scope,
-      reviews, hasMore: !!data.hasMore, nextBefore: data.nextBefore ?? null,
-      counts: data.counts || null,
-    };
+  // The feed is always fetched fresh: the old persistent stale-while-revalidate cache could paint
+  // hours-old pages on launch and made new reviews appear to "spawn" when returning to the tab.
+  const res = await getCloudReviewsFeed(userId, { scope, limit, before });
+  if (res.unlinked) return { ok: true, linked: false, scope, reviews: [], hasMore: false, nextBefore: null };
+  if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+  const data = res.data || {};
+  const reviews = await enrichReviews(data.reviews, userId, String(user.steamid64 || ''));
+  return {
+    ok: true, linked: true, scope: data.scope || scope,
+    reviews, hasMore: !!data.hasMore, nextBefore: data.nextBefore ?? null,
   };
-  const cached = readCached<any>(key);
-  if (!opts.refresh && cached) {
-    if (Date.now() - cached.at > SOCIAL_CACHE_TTL_MS) {
-      refreshInBackground(key, feedInflight, userId, async () => {
-        const out = await fetchFresh();
-        if (out.linked === false) throw new Error('unlinked');
-        return out;
-      });
-    }
-    return cached.data;
-  }
-  const out = await fetchFresh();
-  if (out.linked !== false) writeCached(key, out);
-  return out;
 }
 
 /** Own review targets (appid:* / gameKey:*) for Mis juegos / Notes Rush in one compact, cached call. */

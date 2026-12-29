@@ -10,6 +10,7 @@ import { Avatar, Empty, Loader } from '../components/Bits';
 import ReviewArt from '../components/ReviewArt';
 import ReviewText from '../components/ReviewText';
 import ReviewLikes from '../components/ReviewLikes';
+import ReviewComments from '../components/ReviewComments';
 import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
 import type { ReviewSortMode } from '../components/ProfileReviewSort';
 import { tabKeyNav } from '../components/Tabs';
@@ -24,7 +25,7 @@ function normText(s: string): string {
 }
 
 export default function ReviewsFeed() {
-  const { t, tp } = useI18n();
+  const { t } = useI18n();
   const { toast } = useApp();
   const [params, setParams] = useSearchParams();
   const scopeParam = params.get('scope');
@@ -33,7 +34,6 @@ export default function ReviewsFeed() {
   const [reviews, setReviews] = useState<any[]>([]);
   const [hasMore, setHasMore] = useState(false);
   const [nextBefore, setNextBefore] = useState<number | null>(null);
-  const [counts, setCounts] = useState<{ all: number; mine: number; friends: number } | null>(null);
   const [linked, setLinked] = useState(true);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -98,7 +98,6 @@ export default function ReviewsFeed() {
       setReviews(items);
       setHasMore(more);
       setNextBefore(before);
-      setCounts(res.counts || null);
       setLinked(res.linked !== false);
     } catch (e: any) {
       if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
@@ -166,7 +165,6 @@ export default function ReviewsFeed() {
       setReviews(cached.reviews || []);
       setHasMore(!!cached.hasMore);
       setNextBefore(cached.nextBefore ?? null);
-      setCounts(cached.counts || null);
       setLinked(cached.linked !== false);
     } else {
       setReviews([]);
@@ -212,7 +210,6 @@ export default function ReviewsFeed() {
       setHasMore(!!res.hasMore);
       setNextBefore(res.nextBefore ?? null);
       if (!res.hasMore) allLoadedRef.current = true;
-      if (res.counts) setCounts(res.counts);
     } catch (e: any) {
       if (id !== reqId.current || e?.aborted || ctrl.signal.aborted) return;
       setErr(friendlyError(e, t, 'feed.error'));
@@ -231,17 +228,12 @@ export default function ReviewsFeed() {
     return list;
   }, [reviews, q, sortMode]);
 
-  const total = counts?.all ?? reviews.length;
-
   return (
     <>
       <header className="masthead">
         <div>
           <h1 className="mast-title">{t('feed.title')}</h1>
           <p className="mast-sub">{t('feed.sub')}</p>
-        </div>
-        <div className="mast-side">
-          <span className="tag gold">{tp('feed.tag', total)}</span>
         </div>
       </header>
 
@@ -255,7 +247,6 @@ export default function ReviewsFeed() {
               onClick={() => setScope(s)}
             >
               {t(s === 'all' ? 'feed.tabAll' : s === 'mine' ? 'feed.tabMine' : 'feed.tabFriends')}
-              <span className="n">{counts ? counts[s] : '—'}</span>
             </button>
           ))}
         </div>
@@ -327,6 +318,7 @@ export default function ReviewsFeed() {
                       ) : null}
                     </div>
                     <ReviewLikes review={r} className="feed-likes" />
+                    <ReviewComments review={r} className="feed-comments" />
                   </div>
                 </article>
               ))}

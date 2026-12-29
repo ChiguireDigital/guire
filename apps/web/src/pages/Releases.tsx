@@ -3,7 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
 import {
-  AlertCircle, ArrowRight, Bookmark, CalendarDays, ChevronLeft, ChevronRight, ExternalLink, X,
+  AlertCircle, ArrowRight, Bookmark, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, ExternalLink, Gamepad2, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
 import { errorText } from '../errors';
@@ -11,6 +11,7 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { localizeGenre } from '../format';
 import { useDialogA11y } from '../components/Modal';
+import { Sheet } from '../components/MobileUI';
 import { openExternal } from '../external';
 
 type Tab = 'upcoming' | 'reviews';
@@ -284,6 +285,10 @@ function ReleaseDetail({ game, dateText, saved, onToggle, onClose }: { game: Rel
               <span>{saved ? t('releases.inMyAgenda') : t('releases.addToAgenda')}</span>
             </button>
             <Link className="lz-d-btn" to={`/juegos/ext/igdb/${game.igdbId}`} onClick={onClose}>
+              <Gamepad2 size={15} aria-hidden="true" />
+              <span>{t('releases.openGameDetail')}</span>
+            </Link>
+            <Link className="lz-d-btn" to={`/juegos/ext/igdb/${game.igdbId}`} onClick={onClose}>
               <CalendarDays size={15} aria-hidden="true" />
               <span>{t('releases.viewReviews')}</span>
             </Link>
@@ -332,6 +337,7 @@ export default function ReleasesPage() {
   const initialAgendaRef = useRef<AgendaCache | null>(null);
   if (initialAgendaRef.current === null) initialAgendaRef.current = readAgendaCache();
   const [agenda, setAgenda] = useState<string[]>(() => initialAgendaRef.current?.ids || []);
+  const [monthSheetOpen, setMonthSheetOpen] = useState(false);
   const agendaRef = useRef(agenda);
   const agendaVersionRef = useRef(Number(initialAgendaRef.current?.version) || 0);
   const agendaLegacyRef = useRef(!!initialAgendaRef.current?.legacy && (initialAgendaRef.current?.ids.length || 0) > 0);
@@ -843,6 +849,11 @@ export default function ReleasesPage() {
     const sub = isAgenda
       ? (savedGames.length ? `${tp('releases.agendaSaved', savedGames.length)} · ${year}` : String(year))
       : String(year);
+    const mobLabel = isTba
+      ? t('releases.unscheduled')
+      : isAgenda
+        ? `${t('releases.agenda')} (${savedGames.length})`
+        : `${monthLabelCap(month as number)} ${year}`;
 
     let content: ReactNode;
     if (isAgenda) {
@@ -961,14 +972,13 @@ export default function ReleasesPage() {
             <button type="button" className="lz-arrow" onClick={() => stepMonth(-1)} aria-label={t('releases.prevMonth')}>
               <ChevronLeft size={18} aria-hidden="true" />
             </button>
-            <select
-              className="lz-mobsel" aria-label={t('releases.monthAria')} value={String(month)}
-              onChange={(e) => { const v = e.target.value; selectMonth(v === 'tba' || v === 'agenda' ? v : Number(v)); }}
+            <button
+              type="button" className="lz-mobpick-btn" aria-haspopup="dialog" aria-expanded={monthSheetOpen}
+              onClick={() => setMonthSheetOpen(true)}
             >
-              {Array.from({ length: 12 }, (_, i) => <option key={i} value={String(i)}>{monthLabelCap(i)} {year}</option>)}
-              <option value="tba">{t('releases.unscheduled')}</option>
-              <option value="agenda">{`${t('releases.agenda')} (${savedGames.length})`}</option>
-            </select>
+              <span>{mobLabel}</span>
+              <ChevronDown size={15} aria-hidden="true" />
+            </button>
             <button type="button" className="lz-arrow" onClick={() => stepMonth(1)} aria-label={t('releases.nextMonth')}>
               <ChevronRight size={18} aria-hidden="true" />
             </button>
@@ -1024,6 +1034,37 @@ export default function ReleasesPage() {
             <div className="lz-agenda" aria-live="polite">{content}</div>
           </div>
         </div>
+
+        <Sheet open={monthSheetOpen} onClose={() => setMonthSheetOpen(false)} title={t('releases.pickMonth')} className="lz-mobsheet">
+          <div className="lz-mobopts" role="listbox" aria-label={t('releases.pickMonth')}>
+            {Array.from({ length: 12 }, (_, i) => (
+              <button
+                key={i} type="button" role="option" aria-selected={month === i} data-month={String(i)}
+                className={`lz-mobopt${month === i ? ' is-active' : ''}`}
+                onClick={() => { setMonthSheetOpen(false); selectMonth(i); }}
+              >
+                <span>{monthLabelCap(i)} <em>{year}</em></span>
+                {month === i ? <Check size={15} aria-hidden="true" /> : (monthHasGames(i) ? <span className="lz-mobopt-dot" aria-hidden="true" /> : null)}
+              </button>
+            ))}
+            <button
+              type="button" role="option" aria-selected={isTba} data-month="tba"
+              className={`lz-mobopt is-sep${isTba ? ' is-active' : ''}`}
+              onClick={() => { setMonthSheetOpen(false); selectMonth('tba'); }}
+            >
+              <span>{t('releases.unscheduled')}</span>
+              {isTba ? <Check size={15} aria-hidden="true" /> : null}
+            </button>
+            <button
+              type="button" role="option" aria-selected={isAgenda} data-month="agenda"
+              className={`lz-mobopt is-sep${isAgenda ? ' is-active' : ''}`}
+              onClick={() => { setMonthSheetOpen(false); selectMonth('agenda'); }}
+            >
+              <span>{t('releases.agenda')}</span>
+              <span className="lz-mobopt-count" aria-hidden="true">{savedGames.length}</span>
+            </button>
+          </div>
+        </Sheet>
       </>
     );
   }

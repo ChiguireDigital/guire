@@ -37,7 +37,7 @@
 .lz-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 3px; background: var(--gold); border-radius: 2px 2px 0 0; }
 
 .lz-tab:focus-visible, .lz-rmonth:focus-visible, .lz-eopen:focus-visible, .lz-esave:focus-visible, .lz-amain:focus-visible,
-.lz-revall:focus-visible, .lz-arrow:focus-visible, .lz-sel:focus-visible, .lz-mobsel:focus-visible, .lz-emptybtn:focus-visible,
+.lz-revall:focus-visible, .lz-arrow:focus-visible, .lz-sel:focus-visible, .lz-mobpick-btn:focus-visible, .lz-mobopt:focus-visible, .lz-emptybtn:focus-visible,
 .lz-d-btn:focus-visible, .lz-d-x:focus-visible {
   outline: 2px solid var(--gold-2); outline-offset: 2px;
 }
@@ -55,20 +55,42 @@
   font-family: var(--font-mono); font-size: 12.5px; font-weight: 600; color: var(--gold); letter-spacing: .04em;
 }
 .lz-selwrap { display: inline-flex; }
-.lz-sel, .lz-mobsel {
+.lz-sel {
   appearance: none; -webkit-appearance: none; height: 34px; min-width: 208px; padding: 0 30px 0 11px;
   border-radius: 7px; border: 1px solid var(--line-2);
   background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%239B8589' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 11px center;
   color: var(--text); font-family: var(--font-body); font-size: 13.5px; font-weight: 550; cursor: pointer;
   transition: border-color .15s ease;
 }
-.lz-sel:hover, .lz-mobsel:hover { border-color: var(--line-3); }
-.lz-sel option, .lz-mobsel option { background: #170C10; color: var(--text); }
+.lz-sel:hover { border-color: var(--line-3); }
+.lz-sel option { background: #170C10; color: var(--text); }
 .lz-count { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin-left: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .lz-mobnav { display: none; align-items: center; gap: 8px; }
 .lz-arrow { appearance: none; width: 44px; height: 44px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text-2); cursor: pointer; }
 .lz-arrow:hover { color: var(--text); border-color: var(--line-3); }
-.lz-mobsel { flex: 1 1 auto; min-width: 0; height: 44px; font-size: 14px; font-weight: 600; }
+.lz-mobpick-btn {
+  appearance: none; flex: 1 1 auto; min-width: 0; height: 44px; padding: 0 9px 0 12px;
+  display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+  border-radius: 8px; border: 1px solid var(--line-2); background: var(--surface); color: var(--text);
+  font-family: var(--font-body); font-size: 14px; font-weight: 600; cursor: pointer; text-align: left;
+}
+.lz-mobpick-btn > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lz-mobpick-btn svg { color: var(--gold-2); flex-shrink: 0; }
+.lz-mobpick-btn:hover { border-color: var(--line-3); }
+.lz-mobsheet .sheet-body { padding: 0 10px calc(12px + env(safe-area-inset-bottom, 0px)); }
+.lz-mobopts { display: flex; flex-direction: column; gap: 2px; }
+.lz-mobopt {
+  appearance: none; width: 100%; min-height: 44px; padding: 0 12px; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text); text-align: left;
+  font-family: var(--font-body); font-size: 14.5px; font-weight: 600; cursor: pointer;
+}
+.lz-mobopt em { font-style: normal; font-family: var(--font-mono); font-size: 10.5px; font-weight: 500; color: var(--muted); letter-spacing: .04em; margin-left: 4px; }
+.lz-mobopt:hover { background: rgba(243, 234, 226, .05); }
+.lz-mobopt.is-active { background: linear-gradient(90deg, rgba(74, 13, 27, .92), rgba(74, 13, 27, .35)); color: var(--gold-2); box-shadow: inset 2px 0 0 var(--gold); }
+.lz-mobopt.is-sep { border-top: 1px solid var(--line); border-radius: 0 0 8px 8px; margin-top: 4px; padding-top: 6px; min-height: 48px; }
+.lz-mobopt svg { color: var(--gold-2); flex-shrink: 0; }
+.lz-mobopt-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--gold-2); flex-shrink: 0; margin-right: 3px; }
+.lz-mobopt-count { font-family: var(--font-mono); font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--line-gold); color: var(--gold-2); }
 
 /* ---------- Próximos lanzamientos: rail + agenda ---------- */
 .lz-cal { display: grid; grid-template-columns: 172px minmax(0, 1fr); gap: 20px; align-items: start; padding: 8px var(--lz-pad) 72px; }

@@ -35,27 +35,27 @@ function dayMonthLabel(key: string, locale: string): string {
   if (!key) return '';
   try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(key + 'T12:00:00Z')); } catch { return key; }
 }
-function monthYearLabel(key: string, locale: string): string {
+function dayMonthYearLabel(key: string, locale: string): string {
   if (!key) return '';
-  try {
-    const [y, m] = key.split('-').map(Number);
-    return new Intl.DateTimeFormat(locale, { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, Math.max(0, m - 1), 15, 12)));
-  } catch { return key; }
+  try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(key + 'T12:00:00Z')); } catch { return key; }
 }
 function rangeCurrentLabel(range: RangeKey, cur: any, locale: string, t: TFunc): string {
   if (!cur) return '';
   if (range === 'day') return `${t('home.today')} · ${dayMonthLabel(String(cur.periodStart || ''), locale)}`;
-  if (range === 'week') return t('home.currentWeek');
-  if (range === 'month') return monthYearLabel(String(cur.periodStart || '').slice(0, 7), locale);
-  return String(cur.label || '');
+  if (range === 'week') return t('home.last7Days');
+  if (range === 'month') return t('home.last30Days');
+  return t('home.last365Days');
 }
 function rangeBestLabel(range: RangeKey, best: any, locale: string, t: TFunc): string {
   if (!best) return '';
   const key = String(best.key || '');
   if (range === 'day') return dayMonthLabel(key, locale);
-  if (range === 'week') return t('home.weekOf', { start: dayMonthLabel(key, locale), end: dayMonthLabel(addDaysStr(key, 6), locale) });
-  if (range === 'month') return monthYearLabel(key, locale);
-  return key;
+  const span = range === 'week' ? 6 : range === 'month' ? 29 : 364;
+  const end = addDaysStr(key, span);
+  if (range === 'year') {
+    return t('home.rangeBetween', { start: dayMonthYearLabel(key, locale), end: dayMonthYearLabel(end, locale) });
+  }
+  return t('home.rangeBetween', { start: dayMonthLabel(key, locale), end: dayMonthLabel(end, locale) });
 }
 
 /** Background layer for the «Almost 100%» carousel: a single lightweight image per active game, with fade-in on load. */

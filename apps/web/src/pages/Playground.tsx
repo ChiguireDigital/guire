@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent } from 'react';
+import type { ChangeEvent, CSSProperties, FormEvent } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   AlertCircle, ArrowLeft, BookOpen, CalendarHeart, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Clock, Copy, Crown, Disc3, Download, ExternalLink, Gamepad2,
-  GripVertical, Image as ImageIcon, KeyRound, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
+  GripVertical, Image as ImageIcon, ImagePlus, KeyRound, LayoutGrid, Lightbulb, ListOrdered, Loader2, Maximize2, MessageCirclePlus, Music2, Palette, Pencil, Play,
   Plus, RotateCcw, Send, Share2, Shuffle, Star, Swords, Trash2, Trophy, X,
 } from 'lucide-react';
 import { api, peekCache } from '../api';
@@ -39,7 +39,7 @@ type TierList = {
   id: string; name: string; tiers: TierListTier[]; games: PlaygroundGame[];
   placements: Record<string, string>; order?: Record<string, string[]>; createdAt: number; updatedAt: number;
 };
-type TierDraft = TierList & { isNew?: boolean; presetSaga?: string | null };
+type TierDraft = TierList & { isNew?: boolean; presetSaga?: string | null; custom?: boolean };
 type TierPhase = 'pick' | 'tiers' | 'board';
 type OstFilter = 'manual' | 'random' | 'hours' | 'rating' | 'top' | 'saga';
 type OstSaga = { id: string; name: string };
@@ -182,6 +182,7 @@ const OST_MAX_SAVED = 12;
 const TIER_MAX = 10;
 const TIER_MIN = 2;
 const TIER_MAX_GAMES = 500;
+const TIER_MAX_CUSTOM = 30;
 const TIERLIST_MAX_SAVED = 40;
 const TIER_PALETTE = ['#C42B4C', '#D9822B', '#D9B36C', '#3F927E', '#5F6FA8', '#8D5FA8', '#B25B7C', '#6C7A89'];
 
@@ -215,6 +216,54 @@ function tierGamesInOrder(list: TierList, tierId: string): PlaygroundGame[] {
   }
   for (const g of placed) if (byKey.has(g.key)) out.push(g);
   return out;
+}
+function isCustomTierItem(g: PlaygroundGame | null | undefined): boolean {
+  return !!g && g.source === 'custom';
+}
+function newCustomTierId(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return 'c_' + [...bytes].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+/** Center-crops a user photo to 3:4 and compresses it to a small JPEG data URL (<= 18 KB) for cheap cloud sync. */
+function compressTierPhoto(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    if (!file || !/^image\//i.test(file.type || '')) { reject(new Error('not_image')); return; }
+    if (file.size > 25 * 1024 * 1024) { reject(new Error('too_big')); return; }
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      try {
+        const sw = img.naturalWidth || img.width, sh = img.naturalHeight || img.height;
+        if (!sw || !sh) { reject(new Error('decode')); return; }
+        const ratio = 3 / 4;
+        let sx = 0, sy = 0, cw = sw, ch = sh;
+        if (sw / sh > ratio) { cw = Math.round(sh * ratio); sx = Math.round((sw - cw) / 2); }
+        else { ch = Math.round(sw / ratio); sy = Math.round((sh - ch) / 2); }
+        const sizes: [number, number][] = [[144, 192], [128, 171], [112, 149], [96, 128]];
+        const qualities = [0.74, 0.66, 0.58, 0.5, 0.42];
+        for (const [w, h] of sizes) {
+          const canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          ctx.fillStyle = '#150B0E';
+          ctx.fillRect(0, 0, w, h);
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(img, sx, sy, cw, ch, 0, 0, w, h);
+          for (const q of qualities) {
+            const out = canvas.toDataURL('image/jpeg', q);
+            if (out.length <= 18000) { resolve(out); return; }
+          }
+        }
+        reject(new Error('too_big'));
+      } catch { reject(new Error('decode')); }
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('decode')); };
+    img.src = url;
+  });
 }
 
 function defaultTiers(): TierListTier[] {
@@ -1551,7 +1600,10 @@ function TierSavedListCard({ list, onOpen, onShare, onDelete, t, tp }: TierSaved
         <div className="pg-tier-card-body">
           <h3 className="pg-tier-card-title">{list.name}</h3>
           <span className="pg-tier-card-meta">
-            {tp('playground.tierlists.gamesCount', list.games.length, { n: fmtInt(list.games.length) })} · {tp('playground.tierlists.tiersCount', list.tiers.length, { n: fmtInt(list.tiers.length) })}
+            {list.games.some(isCustomTierItem)
+              ? tp('playground.tierlists.itemsCount', list.games.length, { n: fmtInt(list.games.length) })
+              : tp('playground.tierlists.gamesCount', list.games.length, { n: fmtInt(list.games.length) })}
+            {' · '}{tp('playground.tierlists.tiersCount', list.tiers.length, { n: fmtInt(list.tiers.length) })}
           </span>
           <small className="pg-tier-card-when">{t('playground.tierlists.updated', { ago: timeAgo(list.updatedAt, t) })}</small>
         </div>
@@ -1606,6 +1658,12 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   const [redeemBusy, setRedeemBusy] = useState(false);
   const [sagaLoadingId, setSagaLoadingId] = useState<string | null>(null);
   const [sagaNotice, setSagaNotice] = useState<string | null>(null);
+  const [itemModalOpen, setItemModalOpen] = useState(false);
+  const [editingItemKey, setEditingItemKey] = useState<string | null>(null);
+  const [itemName, setItemName] = useState('');
+  const [itemPhoto, setItemPhoto] = useState<string | null>(null);
+  const [itemPhotoBusy, setItemPhotoBusy] = useState(false);
+  const [itemErr, setItemErr] = useState<string | null>(null);
   const sagaCoverPick = useSagaCoverPicks();
   const draftRef = useRef<TierDraft | null>(null);
   const savedNameRef = useRef('');
@@ -1676,7 +1734,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
   function startNew() {
     const fresh: TierDraft = {
       id: randomTierListId(), name: t('playground.tierlists.defaultName'), tiers: defaultTiers(), games: [],
-      placements: {}, order: {}, createdAt: 0, updatedAt: 0, isNew: true,
+      placements: {}, order: {}, createdAt: 0, updatedAt: 0, isNew: true, custom: false,
     };
     pendingRef.current = null;
     savedNameRef.current = '';
@@ -1687,6 +1745,24 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setAddPickerOpen(false);
     setSavedState(null);
     setSagaNotice(null);
+    setItemModalOpen(false);
+  }
+
+  function startCustomNew() {
+    const fresh: TierDraft = {
+      id: randomTierListId(), name: t('playground.tierlists.customDefaultName'), tiers: defaultTiers(), games: [],
+      placements: {}, order: {}, createdAt: 0, updatedAt: 0, isNew: true, custom: true,
+    };
+    pendingRef.current = null;
+    savedNameRef.current = '';
+    setDraftBoth(fresh);
+    setPhase('pick');
+    setSelectedKey(null);
+    setPickerOpen(false);
+    setAddPickerOpen(false);
+    setSavedState(null);
+    setSagaNotice(null);
+    setItemModalOpen(false);
   }
 
   /** Preset Tier List from a saga: loads the saga's cached IGDB games and jumps to the categories step. */
@@ -1736,13 +1812,14 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     const placements = { ...list.placements };
     pendingRef.current = null;
     savedNameRef.current = list.name;
-    setDraftBoth({ ...list, tiers, games, placements, order: normalizeTierOrder(tiers, games, placements, list.order), isNew: false });
+    setDraftBoth({ ...list, tiers, games, placements, order: normalizeTierOrder(tiers, games, placements, list.order), isNew: false, custom: games.some(isCustomTierItem) });
     setPhase('board');
     setSelectedKey(null);
     setPickerOpen(false);
     setAddPickerOpen(false);
     setSavedState(null);
     setSagaNotice(null);
+    setItemModalOpen(false);
   }
 
   function closeDraft() {
@@ -1751,6 +1828,11 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     setSelectedKey(null);
     setPickerOpen(false);
     setAddPickerOpen(false);
+    setItemModalOpen(false);
+    setEditingItemKey(null);
+    setItemName('');
+    setItemPhoto(null);
+    setItemErr(null);
     setDragKey(null); dragKeyRef.current = null;
     setDragOver(null);
     setDropTarget(null); dropTargetRef.current = null;
@@ -1787,6 +1869,86 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     delete placements[key];
     const games = cur.games.filter((x) => x.key !== key);
     applyDraftChange({ ...cur, games, placements, order: normalizeTierOrder(cur.tiers, games, placements, cur.order) });
+  }
+
+  /* ---------- Custom tier list items (own name + optional compressed photo) ---------- */
+
+  function openAddItem() {
+    setEditingItemKey(null);
+    setItemName('');
+    setItemPhoto(null);
+    setItemErr(null);
+    setItemModalOpen(true);
+  }
+
+  function openEditItem(g: PlaygroundGame) {
+    if (!isCustomTierItem(g)) return;
+    setEditingItemKey(g.key);
+    setItemName(g.name);
+    setItemPhoto(g.coverImage || null);
+    setItemErr(null);
+    setItemModalOpen(true);
+  }
+
+  function closeItemModal() {
+    if (itemPhotoBusy) return;
+    setItemModalOpen(false);
+    setEditingItemKey(null);
+    setItemName('');
+    setItemPhoto(null);
+    setItemErr(null);
+  }
+
+  async function onPickItemPhoto(e: ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    try { e.target.value = ''; } catch { /* noop */ }
+    if (!file) return;
+    setItemPhotoBusy(true);
+    setItemErr(null);
+    try {
+      const data = await compressTierPhoto(file);
+      if (aliveRef.current) setItemPhoto(data);
+    } catch (err: any) {
+      if (aliveRef.current) {
+        setItemErr(String(err?.message || '') === 'too_big'
+          ? t('playground.tierlists.customPhotoTooBig')
+          : t('playground.tierlists.customPhotoError'));
+      }
+    } finally {
+      if (aliveRef.current) setItemPhotoBusy(false);
+    }
+  }
+
+  function saveCustomItem(e?: FormEvent) {
+    e?.preventDefault();
+    const cur = draftRef.current;
+    if (!cur) return;
+    const name = itemName.replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (!name) { setItemErr(t('playground.tierlists.customNameRequired')); return; }
+    if (editingItemKey) {
+      const games = cur.games.map((g) => (g.key === editingItemKey ? { ...g, name, coverImage: itemPhoto } : g));
+      applyDraftChange({ ...cur, custom: true, games });
+    } else {
+      if (cur.games.filter(isCustomTierItem).length >= TIER_MAX_CUSTOM) {
+        setItemErr(t('playground.tierlists.customMaxItems', { max: String(TIER_MAX_CUSTOM) }));
+        return;
+      }
+      if (cur.games.length >= TIER_MAX_GAMES) {
+        setItemErr(t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) }));
+        return;
+      }
+      const sid = newCustomTierId();
+      const item: PlaygroundGame = {
+        key: `custom:${sid}`, owned: false, source: 'custom', sourceId: sid, name,
+        coverImage: itemPhoto, headerImage: null, iconUrl: null, steamAppid: null, igdbId: null,
+      };
+      applyDraftChange({ ...cur, custom: true, games: [...cur.games, item] });
+    }
+    setItemModalOpen(false);
+    setEditingItemKey(null);
+    setItemName('');
+    setItemPhoto(null);
+    setItemErr(null);
   }
 
   function updateTier(id: string, patch: Partial<TierListTier>) {
@@ -2115,6 +2277,53 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
     </>
   );
 
+  const itemModal = itemModalOpen ? (
+    <Modal className="pg-share-modal pg-tier-item-modal" labelledBy="pg-tier-item-title" onClose={closeItemModal}>
+      <button type="button" className="icon-btn modal-close" onClick={closeItemModal} aria-label={t('common.close')}><X size={17} /></button>
+      <div className="kicker gold"><ImagePlus size={11} aria-hidden="true" /> {t('playground.tierlists.customKicker')}</div>
+      <h2 id="pg-tier-item-title" className="modal-title">{editingItemKey ? t('playground.tierlists.customEditItemTitle') : t('playground.tierlists.customAddItemTitle')}</h2>
+      <form className="pg-tier-item-form" onSubmit={saveCustomItem}>
+        <div className="pg-tier-item-fields">
+          <div className="pg-tier-item-photo">
+            {itemPhoto
+              ? <img src={itemPhoto} alt="" />
+              : <span className="pg-tier-item-ph" aria-hidden="true">{itemName.trim() ? itemName.trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase() : '?'}</span>}
+          </div>
+          <div className="pg-tier-item-inputs">
+            <label className="pg-tier-item-label" htmlFor="pg-tier-item-name">{t('playground.tierlists.customNameLabel')}</label>
+            <input
+              id="pg-tier-item-name" className="entry-input pg-tier-item-name" value={itemName} maxLength={60}
+              onChange={(e) => { setItemName(e.target.value); if (itemErr) setItemErr(null); }}
+              placeholder={t('playground.tierlists.customNamePlaceholder')} aria-label={t('playground.tierlists.customNameAria')}
+              autoComplete="off" spellCheck={false} disabled={itemPhotoBusy} data-autofocus
+            />
+            <span className="pg-tier-item-label">{t('playground.tierlists.customPhotoLabel')}</span>
+            <div className="pg-tier-item-photo-actions">
+              <label className={`btn btn-ghost btn-sm pg-tier-item-pick${itemPhotoBusy ? ' is-busy' : ''}`}>
+                {itemPhotoBusy ? <Loader2 size={13} className="spin" aria-hidden="true" /> : <ImagePlus size={13} aria-hidden="true" />}
+                {itemPhoto ? t('playground.tierlists.customPhotoChange') : t('playground.tierlists.customPhotoChoose')}
+                <input type="file" accept="image/*" onChange={(e) => { void onPickItemPhoto(e); }} disabled={itemPhotoBusy} />
+              </label>
+              {itemPhoto && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setItemPhoto(null)} disabled={itemPhotoBusy}>
+                  <Trash2 size={13} aria-hidden="true" /> {t('playground.tierlists.customPhotoRemove')}
+                </button>
+              )}
+            </div>
+            <span className="pg-tier-item-hint">{t('playground.tierlists.customPhotoHint')}</span>
+          </div>
+        </div>
+        {itemErr && <div className="alert err" role="alert"><span>{itemErr}</span></div>}
+        <div className="pg-share-foot">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={closeItemModal} disabled={itemPhotoBusy}>{t('playground.tierlists.cancel')}</button>
+          <button type="submit" className="btn btn-accent btn-sm" disabled={itemPhotoBusy || !itemName.trim()}>
+            {editingItemKey ? t('playground.tierlists.customSave') : t('playground.tierlists.customAdd')}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  ) : null;
+
   /* ---------- List mode (no draft open) ---------- */
 
   if (!draft) {
@@ -2137,6 +2346,9 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           <div className="pg-tier-hero-actions">
             <button type="button" className="btn btn-ghost pg-tier-redeem" onClick={openRedeem}>
               <KeyRound size={14} aria-hidden="true" /> {t('playground.tierlists.redeemOpen')}
+            </button>
+            <button type="button" className="btn btn-ghost pg-tier-custom-new" onClick={startCustomNew}>
+              <ImagePlus size={14} aria-hidden="true" /> {t('playground.tierlists.customNew')}
             </button>
             <button type="button" className="btn btn-accent pg-tier-new" onClick={startNew}>
               <Plus size={14} aria-hidden="true" /> {t('playground.tierlists.new')}
@@ -2194,8 +2406,10 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
 
   /* ---------- Draft mode: step 1 pick, step 2 tiers, step 3 board ---------- */
 
+  const customMode = !!draft.custom || draft.games.some(isCustomTierItem);
+  const customCount = draft.games.filter(isCustomTierItem).length;
   const steps: { key: TierPhase; label: string }[] = [
-    { key: 'pick', label: t('playground.tierlists.step.pick') },
+    { key: 'pick', label: t(customMode ? 'playground.tierlists.customStepPick' : 'playground.tierlists.step.pick') },
     { key: 'tiers', label: t('playground.tierlists.step.tiers') },
     { key: 'board', label: t('playground.tierlists.step.board') },
   ];
@@ -2324,7 +2538,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           </div>
         ) : (
           <div className="pg-sub-heading">
-            <h2 className="pg-sub-title">{draft.presetSaga && draft.isNew ? draft.name : phase === 'pick' ? t('playground.tierlists.stepPickTitle') : t('playground.tierlists.stepTiersTitle')}</h2>
+            <h2 className="pg-sub-title">{draft.presetSaga && draft.isNew ? draft.name : phase === 'pick' ? t(customMode ? 'playground.tierlists.customPickTitle' : 'playground.tierlists.stepPickTitle') : t('playground.tierlists.stepTiersTitle')}</h2>
           </div>
         )}
         {phase === 'board' && (
@@ -2344,9 +2558,9 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             </button>
             <button
               type="button" className="btn btn-ghost btn-sm pg-tier-add-toggle"
-              onClick={() => { commitName(); setSelectedKey(null); setAddPickerOpen(true); }}
+              onClick={() => { commitName(); setSelectedKey(null); if (customMode) openAddItem(); else setAddPickerOpen(true); }}
             >
-              <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+              <Plus size={13} aria-hidden="true" /> {t(customMode ? 'playground.tierlists.customAdd' : 'playground.tierlists.addGames')}
             </button>
             <button
               type="button" className="btn btn-ghost btn-sm pg-tier-edit-toggle"
@@ -2388,25 +2602,33 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           </div>
           <div className="pg-tier-pick-head">
             <div>
-              <h3 className="panel-title">{t('playground.tierlists.pickTitle')}</h3>
-              <p className="panel-sub">{t('playground.tierlists.pickLead')}</p>
+              <h3 className="panel-title">{t(customMode ? 'playground.tierlists.customPickHead' : 'playground.tierlists.pickTitle')}</h3>
+              <p className="panel-sub">{t(customMode ? 'playground.tierlists.customPickLead' : 'playground.tierlists.pickLead')}</p>
             </div>
             <div className="pg-tier-pick-actions">
-              <span className="tag gold">{tp('playground.tierlists.gamesSelected', draft.games.length, { n: fmtInt(draft.games.length) })}</span>
-              <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}>
-                <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+              <span className="tag gold">{customMode
+                ? tp('playground.tierlists.itemsSelected', draft.games.length, { n: fmtInt(draft.games.length) })
+                : tp('playground.tierlists.gamesSelected', draft.games.length, { n: fmtInt(draft.games.length) })}</span>
+              <button
+                type="button" className="btn btn-accent btn-sm"
+                onClick={() => { if (customMode) openAddItem(); else setPickerOpen(true); }}
+              >
+                <Plus size={13} aria-hidden="true" /> {t(customMode ? 'playground.tierlists.customAdd' : 'playground.tierlists.addGames')}
               </button>
             </div>
           </div>
           {draft.games.length === 0 ? (
             <div className="pg-tier-pick-empty">
               <Empty
-                icon={<ListOrdered size={20} />}
-                title={t('playground.tierlists.pickEmptyTitle')}
-                text={t('playground.tierlists.pickEmptyText')}
+                icon={customMode ? <ImagePlus size={20} /> : <ListOrdered size={20} />}
+                title={t(customMode ? 'playground.tierlists.customEmptyTitle' : 'playground.tierlists.pickEmptyTitle')}
+                text={t(customMode ? 'playground.tierlists.customEmptyText' : 'playground.tierlists.pickEmptyText')}
                 action={(
-                  <button type="button" className="btn btn-accent btn-sm" onClick={() => setPickerOpen(true)}>
-                    <Plus size={13} aria-hidden="true" /> {t('playground.tierlists.addGames')}
+                  <button
+                    type="button" className="btn btn-accent btn-sm"
+                    onClick={() => { if (customMode) openAddItem(); else setPickerOpen(true); }}
+                  >
+                    <Plus size={13} aria-hidden="true" /> {t(customMode ? 'playground.tierlists.customAdd' : 'playground.tierlists.addGames')}
                   </button>
                 )}
               />
@@ -2417,6 +2639,12 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                 <article className="pg-tier-picked" key={g.key}>
                   <div className="pg-tier-picked-art">
                     <Cover appid={g.steamAppid || 0} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="pg-tier-picked-cover" />
+                    {isCustomTierItem(g) && (
+                      <button
+                        type="button" className="pg-tier-picked-edit" onClick={() => openEditItem(g)}
+                        aria-label={t('playground.tierlists.customEditAria', { name: g.name })} title={t('playground.tierlists.customEdit')}
+                      ><Pencil size={11} /></button>
+                    )}
                     <button
                       type="button" className="pg-tier-picked-remove" onClick={() => removePickGame(g.key)}
                       aria-label={t('playground.tierlists.removeGameAria', { name: g.name })} title={t('playground.goty.remove')}
@@ -2429,15 +2657,26 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           )}
           <div className="pg-tier-foot">
             <span className="pg-tier-foot-note">
-              {draft.games.length === 0
-                ? t('playground.tierlists.pickHintEmpty')
-                : draft.games.length < 2
-                  ? t('playground.tierlists.pickHintMin')
-                  : draft.games.length > TIER_MAX_GAMES
-                    ? t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) })
-                    : t('playground.tierlists.pickHintReady', { n: fmtInt(draft.games.length) })}
+              {customMode
+                ? (draft.games.length === 0
+                  ? t('playground.tierlists.customPickHintEmpty')
+                  : draft.games.length < 2
+                    ? t('playground.tierlists.customPickHintMin')
+                    : customCount >= TIER_MAX_CUSTOM
+                      ? t('playground.tierlists.customMaxItems', { max: String(TIER_MAX_CUSTOM) })
+                      : t('playground.tierlists.customPickHintReady', { n: fmtInt(draft.games.length) }))
+                : (draft.games.length === 0
+                  ? t('playground.tierlists.pickHintEmpty')
+                  : draft.games.length < 2
+                    ? t('playground.tierlists.pickHintMin')
+                    : draft.games.length > TIER_MAX_GAMES
+                      ? t('playground.tierlists.maxGames', { max: String(TIER_MAX_GAMES) })
+                      : t('playground.tierlists.pickHintReady', { n: fmtInt(draft.games.length) }))}
             </span>
-            <button type="button" className="btn btn-accent" onClick={() => setPhase('tiers')} disabled={draft.games.length < 2 || draft.games.length > TIER_MAX_GAMES}>
+            <button
+              type="button" className="btn btn-accent" onClick={() => setPhase('tiers')}
+              disabled={draft.games.length < 2 || draft.games.length > TIER_MAX_GAMES || (customMode && customCount > TIER_MAX_CUSTOM)}
+            >
               {t('playground.tierlists.ready')} <ChevronRight size={14} aria-hidden="true" />
             </button>
           </div>
@@ -2528,6 +2767,11 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                 </span>
 
                 <div className="pg-tier-selbar-actions">
+                  {isCustomTierItem(selectedGame) && (
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => openEditItem(selectedGame)}>
+                      <Pencil size={12} aria-hidden="true" /> {t('playground.tierlists.customEdit')}
+                    </button>
+                  )}
                   <button
                     type="button" className="btn btn-ghost btn-sm" onClick={() => moveGameToTier(selectedGame.key, null)}
                     disabled={!draft.placements[selectedGame.key]}
@@ -2538,7 +2782,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                 </div>
               </>
             ) : (
-              <span className="pg-tier-selbar-hint"><GripVertical size={13} aria-hidden="true" /> {t('playground.tierlists.boardHint')}</span>
+              <span className="pg-tier-selbar-hint"><GripVertical size={13} aria-hidden="true" /> {t(customMode ? 'playground.tierlists.customBoardHint' : 'playground.tierlists.boardHint')}</span>
             )}
           </div>
 
@@ -2584,7 +2828,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
                   </div>
                   <div className="pg-tier-drop">
                     {games.length === 0 ? (
-                      <span className="pg-tier-drop-hint">{selectedGame ? t('playground.tierlists.placeHere') : t('playground.tierlists.dropHere')}</span>
+                      <span className="pg-tier-drop-hint">{selectedGame ? t('playground.tierlists.placeHere') : t(customMode ? 'playground.tierlists.customDropHere' : 'playground.tierlists.dropHere')}</span>
                     ) : games.map((g, i) => renderTierGame(g, tier.id, i, games.length))}
                   </div>
                 </div>
@@ -2619,7 +2863,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             <div className="pg-tier-pool-head">
               <div>
                 <span className="kicker gold">{t('playground.tierlists.poolKicker')}</span>
-                <h3 className="panel-title">{t('playground.tierlists.poolTitle')}</h3>
+                <h3 className="panel-title">{t(customMode ? 'playground.tierlists.customPoolTitle' : 'playground.tierlists.poolTitle')}</h3>
               </div>
               <div className="pg-tier-pool-side">
                 <span className="tag">{t('playground.tierlists.poolCount', { n: String(unplaced.length), total: String(draft.games.length) })}</span>
@@ -2635,9 +2879,9 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
             {unplaced.length === 0 ? (
               <div className="pg-tier-pool-empty">
                 {selectedGame ? (
-                  <span>{t('playground.tierlists.poolSelectedHint')}</span>
+                  <span>{t(customMode ? 'playground.tierlists.customPoolSelectedHint' : 'playground.tierlists.poolSelectedHint')}</span>
                 ) : (
-                  <><span className="pg-tier-pool-done" aria-hidden="true"><Check size={15} /></span><span>{t('playground.tierlists.poolAllPlaced')}</span></>
+                  <><span className="pg-tier-pool-done" aria-hidden="true"><Check size={15} /></span><span>{t(customMode ? 'playground.tierlists.customPoolAll' : 'playground.tierlists.poolAllPlaced')}</span></>
                 )}
               </div>
             ) : (
@@ -2661,7 +2905,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
         </>
       )}
 
-      {pickerOpen && phase === 'pick' && (
+      {pickerOpen && phase === 'pick' && !customMode && (
         <PlaygroundPicker
           title={t('playground.tierlists.pickerTitle')}
           lang={lang}
@@ -2675,7 +2919,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           onClose={() => setPickerOpen(false)}
         />
       )}
-      {addPickerOpen && phase === 'board' && (
+      {addPickerOpen && phase === 'board' && !customMode && (
         <PlaygroundPicker
           title={t('playground.tierlists.pickerTitle')}
           lang={lang}
@@ -2689,6 +2933,7 @@ function TierListsView({ tierlists, onTierListSaved, onTierListDeleted, onBack, 
           onClose={() => { setAddPickerOpen(false); commitName(); }}
         />
       )}
+      {itemModal}
       {shareModals}
     </div>
   );

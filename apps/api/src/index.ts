@@ -20,7 +20,7 @@ import {
   cloudEnabled, deleteCloudAccount, revokeCloudToken, getCloudSteamId, getCloudSync, hasCloudSync,
   linkCloudFromOpenId, saveCloudLink,
   getCloudReviews, saveCloudReview, deleteCloudReview, getCloudLive,
-  setCloudReviewLike, getCloudReviewLikes, getCloudNotifications, getCloudNotificationsSummary, markCloudNotificationsSeen,
+  setCloudReviewLike, getCloudReviewLikes, getCloudReviewComments, saveCloudReviewComment, deleteCloudReviewComment, getCloudNotifications, getCloudNotificationsSummary, markCloudNotificationsSeen,
   getCloudChallenges, createCloudChallenge, replyCloudChallenge, markCloudChallengesSeen,
   verifyCloudChallenge, deleteCloudChallenge, fetchCloudChallengeScreenshot,
   getCloudCatalogReviews, saveCloudCatalogReview, deleteCloudCatalogReview,
@@ -362,6 +362,12 @@ function getHourRanges(userId: number, createdTs: number) {
   const ev = new Map<string, number>();
   for (const r of evRows) ev.set(String(r.date), Number(r.m || 0));
   const minutesOn = (dateStr: string) => ev.get(dateStr) || 0;
+  const sumRange = (start: string, end: string) => {
+    let mins = 0;
+    const n = daysBetweenInclusive(start, end);
+    for (let k = 0; k < n; k++) mins += minutesOn(addDaysStr(start, k));
+    return mins;
+  };
   const tp = dateParts(today);
 
   // Day: last 14 days
@@ -385,77 +391,93 @@ function getHourRanges(userId: number, createdTs: number) {
     },
   };
 
-  // Week: last 12 weeks (Monday to Sunday)
-  const curWeekStart = weekStartStr(today);
+  // Week: rolling last 7 days (plus the 11 previous rolling 7-day windows for best/average).
   const weekPoints: any[] = [];
   let weekSum = 0;
   for (let i = 11; i >= 0; i--) {
-    const ws = addDaysStr(curWeekStart, -7 * i);
-    let mins = 0;
-    for (let k = 0; k < 7; k++) {
-      const ds = addDaysStr(ws, k);
-      if (ds > today) break;
-      mins += minutesOn(ds);
-    }
+    const we = addDaysStr(today, -7 * i);
+    const ws = addDaysStr(we, -6);
+    const mins = sumRange(ws, we);
     weekSum += mins;
-    const we = addDaysStr(ws, 6);
-    const weClamped = we > today ? today : we;
-    const a = dateParts(ws); const b = dateParts(weClamped);
+    const a = dateParts(ws); const b = dateParts(we);
     weekPoints.push({
       key: ws, label: shortDay(ws),
-      fullLabel: `Week of ${FULL_MONTHS[a.m - 1]} ${a.d} to ${FULL_MONTHS[b.m - 1]} ${b.d}`,
+      fullLabel: `7 days: ${FULL_MONTHS[a.m - 1]} ${a.d} – ${FULL_MONTHS[b.m - 1]} ${b.d}`,
       hours: round1(mins / 60),
     });
   }
-  const wkRegStart = createdDate > curWeekStart ? createdDate : curWeekStart;
+  const weekStart = addDaysStr(today, -6);
+  const thisWeekMins = sumRange(weekStart, today);
+  const wkRegStart = createdDate > weekStart ? createdDate : weekStart;
   const wkDaysReg = createdDate > today ? 0 : Math.min(7, Math.max(0, daysBetweenInclusive(wkRegStart, today)));
-  let thisWeekMins = 0;
-  for (let k = 0; k < 7; k++) { const ds = addDaysStr(curWeekStart, k); if (ds > today) break; thisWeekMins += minutesOn(ds); }
-  const weekEligible = weekPoints.filter((p: any) => addDaysStr(p.key, 6) >= createdDate);
+  const weekEligible = weekPoints.filter((p: any, idx: number) => createdDate <= today && (idx === weekPoints.length - 1 || p.key >= createdDate));
   const week = {
     points: weekPoints, hasData: weekSum > 0, stats: rangeStats(weekEligible),
     current: {
-      label: 'Current week', hours: round1(thisWeekMins / 60), daysRegistered: wkDaysReg, daysTotal: 7,
-      periodStart: curWeekStart, periodEnd: addDaysStr(curWeekStart, 6), partialFromStart: createdDate > curWeekStart,
-      topGames: topGamesInPeriod(userId, curWeekStart, today),
+      label: 'Last 7 days', hours: round1(thisWeekMins / 60), daysRegistered: wkDaysReg, daysTotal: 7,
+      periodStart: weekStart, periodEnd: today, partialFromStart: createdDate > weekStart,
+      topGames: topGamesInPeriod(userId, weekStart, today),
     },
   };
 
-  // Month: last 12 months (from snapshots)
-  const monthly = getMonthlySeries(userId, 12);
-  const monthPoints = monthly.map((m: any) => ({ key: m.month, label: m.label, fullLabel: m.fullLabel, hours: m.hours }));
-  const curYear = currentYear();
-  const monthStart = `${curYear}-${today.slice(5, 7)}-01`;
-  const daysInCurMonth = new Date(curYear, tp.m, 0).getDate();
+  // Month: rolling last 30 days (plus the 11 previous rolling 30-day windows for best/average).
+  const monthPoints: any[] = [];
+  let monthSum = 0;
+  for (let i = 11; i >= 0; i--) {
+    const me = addDaysStr(today, -30 * i);
+    const ms = addDaysStr(me, -29);
+    const mins = sumRange(ms, me);
+    monthSum += mins;
+    const a = dateParts(ms); const b = dateParts(me);
+    monthPoints.push({
+      key: ms, label: shortDay(ms),
+      fullLabel: `30 days: ${FULL_MONTHS[a.m - 1]} ${a.d} – ${FULL_MONTHS[b.m - 1]} ${b.d}`,
+      hours: round1(mins / 60),
+    });
+  }
+  const monthStart = addDaysStr(today, -29);
+  const thisMonthMins = sumRange(monthStart, today);
   const mRegStart = createdDate > monthStart ? createdDate : monthStart;
-  const mDaysReg = createdDate > today ? 0 : Math.min(daysInCurMonth, Math.max(0, daysBetweenInclusive(mRegStart, today)));
-  const curMonthPoint = monthPoints.find((p: any) => p.key === today.slice(0, 7));
+  const mDaysReg = createdDate > today ? 0 : Math.min(30, Math.max(0, daysBetweenInclusive(mRegStart, today)));
+  const monthEligible = monthPoints.filter((p: any, idx: number) => createdDate <= today && (idx === monthPoints.length - 1 || p.key >= createdDate));
   const month = {
-    points: monthPoints, hasData: monthPoints.length > 0, stats: rangeStats(monthPoints),
+    points: monthPoints, hasData: monthSum > 0, stats: rangeStats(monthEligible),
     current: {
-      label: `${FULL_MONTHS[tp.m - 1]} ${curYear}`, hours: curMonthPoint ? curMonthPoint.hours : 0, daysRegistered: mDaysReg, daysTotal: daysInCurMonth,
-      periodStart: monthStart, periodEnd: `${curYear}-${today.slice(5, 7)}-${String(daysInCurMonth).padStart(2, '0')}`, partialFromStart: createdDate > monthStart,
+      label: 'Last 30 days', hours: round1(thisMonthMins / 60), daysRegistered: mDaysReg, daysTotal: 30,
+      periodStart: monthStart, periodEnd: today, partialFromStart: createdDate > monthStart,
       topGames: topGamesInPeriod(userId, monthStart, today),
     },
   };
 
-  // Year: all years with data
-  const allMonthly = getMonthlySeries(userId, 0);
-  const byYear = new Map<number, number>();
-  for (const m of allMonthly) {
-    const y = Number(String(m.month).slice(0, 4));
-    byYear.set(y, (byYear.get(y) || 0) + Number(m.hours || 0));
+  // Year: rolling last 365 days (plus older rolling 365-day windows for best/average).
+  const firstEventDate = [...ev.entries()].filter(([, m]) => Number(m) > 0).map(([d]) => d).sort()[0] || createdDate;
+  const firstDate = firstEventDate < createdDate ? firstEventDate : createdDate;
+  const spanDays = Math.max(1, daysBetweenInclusive(firstDate, today));
+  const yearWindows = Math.max(1, Math.ceil(spanDays / 365));
+  const yearPoints: any[] = [];
+  let yearSum = 0;
+  for (let i = yearWindows - 1; i >= 0; i--) {
+    const ye = addDaysStr(today, -365 * i);
+    const ys = addDaysStr(ye, -364);
+    const mins = sumRange(ys, ye);
+    yearSum += mins;
+    const a = dateParts(ys); const b = dateParts(ye);
+    yearPoints.push({
+      key: ys, label: String(a.y),
+      fullLabel: `365 days: ${FULL_MONTHS[a.m - 1]} ${a.d}, ${a.y} – ${FULL_MONTHS[b.m - 1]} ${b.d}, ${b.y}`,
+      hours: round1(mins / 60),
+    });
   }
-  const yearPoints = [...byYear.entries()].sort((a, b) => a[0] - b[0]).map(([y, h]) => ({ key: String(y), label: String(y), fullLabel: String(y), hours: round1(h) }));
-  const yearStart = `${curYear}-01-01`;
-  const daysInYear = (curYear % 4 === 0 && curYear % 100 !== 0) || curYear % 400 === 0 ? 366 : 365;
+  const yearStart = addDaysStr(today, -364);
+  const thisYearMins = sumRange(yearStart, today);
   const yRegStart = createdDate > yearStart ? createdDate : yearStart;
-  const yDaysReg = createdDate > today ? 0 : Math.min(daysInYear, Math.max(0, daysBetweenInclusive(yRegStart, today)));
+  const yDaysReg = createdDate > today ? 0 : Math.min(365, Math.max(0, daysBetweenInclusive(yRegStart, today)));
+  const yearEligible = yearPoints.filter((p: any, idx: number) => createdDate <= today && (idx === yearPoints.length - 1 || p.key >= createdDate));
   const year = {
-    points: yearPoints, hasData: yearPoints.some((p: any) => p.hours > 0), stats: rangeStats(yearPoints),
+    points: yearPoints, hasData: yearSum > 0, stats: rangeStats(yearEligible),
     current: {
-      label: String(curYear), hours: yearPoints.find((p: any) => p.key === String(curYear))?.hours || 0, daysRegistered: yDaysReg, daysTotal: daysInYear,
-      periodStart: yearStart, periodEnd: `${curYear}-12-31`, partialFromStart: createdDate > yearStart,
+      label: 'Last 365 days', hours: round1(thisYearMins / 60), daysRegistered: yDaysReg, daysTotal: 365,
+      periodStart: yearStart, periodEnd: today, partialFromStart: createdDate > yearStart,
       topGames: topGamesInPeriod(userId, yearStart, today),
     },
   };
@@ -2635,6 +2657,93 @@ app.get('/api/reviews/likes', async (c) => {
     });
   } catch (e: any) {
     return profileErrorResponse(c, e, 'Could not load likes');
+  }
+});
+
+// ---------- Review comments (flat comments on any visible review) ----------
+app.get('/api/reviews/comments', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const target = cleanReviewLikeTarget({ kind: c.req.query('kind'), appid: c.req.query('appid'), gameKey: c.req.query('gameKey') });
+  const reviewSteamid = String(c.req.query('steamid') || '').trim();
+  if (!target || !/^\d{17}$/.test(reviewSteamid)) return c.json({ error: 'Invalid review target', code: 'invalid_input' }, 400);
+  const limitRaw = Math.trunc(Number(c.req.query('limit') || 50));
+  const limit = Number.isFinite(limitRaw) ? Math.min(50, Math.max(1, limitRaw || 50)) : 50;
+  const beforeRaw = Math.trunc(Number(c.req.query('before') || 0));
+  const before = Number.isFinite(beforeRaw) && beforeRaw > 0 ? beforeRaw : null;
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ ok: true, comments: [], count: 0, hasMore: false, nextBefore: null });
+  try {
+    const res = await getCloudReviewComments(uid, { kind: target.kind, appid: target.appid, gameKey: target.gameKey, steamid: reviewSteamid, limit, before });
+    if (!res.ok) {
+      return c.json({ error: res.error || 'Could not load comments', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
+    }
+    const data = res.data || {};
+    const comments = (Array.isArray(data.comments) ? data.comments : []).map((cm: any) => ({
+      id: Number(cm.id || 0), steamid: String(cm.steamid || ''),
+      author: {
+        steamid: String(cm.author?.steamid || cm.steamid || ''), name: String(cm.author?.name || 'Steam user'),
+        avatarUrl: /^https:\/\/[^\s"'<>]+$/i.test(String(cm.author?.avatarUrl || '')) ? String(cm.author.avatarUrl) : null,
+        isMe: cm.author?.isMe === true,
+      },
+      text: String(cm.text || ''), createdAt: Number(cm.createdAt || 0), updatedAt: Number(cm.updatedAt || 0), mine: cm.mine === true,
+    }));
+    return c.json({ ok: true, comments, count: Math.max(0, Math.trunc(Number(data.count || 0))), hasMore: data.hasMore === true, nextBefore: data.nextBefore ?? null });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'Could not load comments');
+  }
+});
+
+app.post('/api/reviews/comments', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
+  const body: any = await c.req.json().catch(() => ({}));
+  const target = cleanReviewLikeTarget(body);
+  const reviewSteamid = String(body?.steamid || '').trim();
+  const text = String(body?.text ?? '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 500);
+  if (!target || !/^\d{17}$/.test(reviewSteamid) || !text) return c.json({ error: 'Invalid comment', code: 'invalid_input' }, 400);
+  try {
+    const res = await saveCloudReviewComment(uid, {
+      kind: target.kind,
+      ...(target.kind === 'steam' ? { appid: target.appid } : { gameKey: target.gameKey }),
+      steamid: reviewSteamid, text,
+    });
+    if (!res.ok) {
+      return c.json({ error: res.error || 'Could not save comment', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
+    }
+    const data = res.data || {};
+    const cm = data.comment || null;
+    return c.json({
+      ok: true,
+      comment: cm ? {
+        id: Number(cm.id || 0), steamid: String(cm.steamid || ''), author: cm.author || null,
+        text: String(cm.text || ''), createdAt: Number(cm.createdAt || 0), updatedAt: Number(cm.updatedAt || 0), mine: cm.mine === true,
+      } : null,
+      count: Math.max(0, Math.trunc(Number(data.count || 0))),
+    });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'Could not save comment');
+  }
+});
+
+app.post('/api/reviews/comments/delete', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
+  const body: any = await c.req.json().catch(() => ({}));
+  const id = Math.trunc(Number(body?.id || 0));
+  if (!Number.isFinite(id) || id <= 0) return c.json({ error: 'Invalid comment id', code: 'invalid_input' }, 400);
+  try {
+    const res = await deleteCloudReviewComment(uid, id);
+    if (!res.ok) {
+      return c.json({ error: res.error || 'Could not delete comment', code: res.code || 'cloud_error' }, (res.status >= 400 && res.status < 600 ? res.status : 502) as any);
+    }
+    return c.json({ ok: true, deleted: true, count: Math.max(0, Math.trunc(Number(res.data?.count || 0))) });
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'Could not delete comment');
   }
 });
 
