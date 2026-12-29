@@ -6,7 +6,7 @@ import { DB_PATH, TZ } from './env.ts';
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 14;
+const SCHEMA_VERSION = 15;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -720,6 +720,15 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
     deleted_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, kind, ref)
   );
+  CREATE TABLE IF NOT EXISTS releases_agenda (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    game_id TEXT NOT NULL,
+    added_at INTEGER NOT NULL DEFAULT 0,
+    removed_at INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, game_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_releases_agenda_user ON releases_agenda(user_id, updated_at);
   CREATE INDEX IF NOT EXISTS idx_desktop_sessions_user ON desktop_sessions(user_id, started_at DESC);
   CREATE INDEX IF NOT EXISTS idx_user_ach_user_app ON user_achievements(user_id, appid);
   `);

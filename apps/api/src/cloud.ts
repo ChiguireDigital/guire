@@ -1201,15 +1201,26 @@ export function searchCloudIgdbTop(userId: number, limit = 40): Promise<CloudRes
 }
 
 /** Upcoming releases calendar for Lanzamientos (IGDB via cloud Worker cache). */
-export function searchCloudIgdbUpcoming(userId: number, year?: number | null): Promise<CloudResult> {
+export function searchCloudIgdbUpcoming(userId: number, year?: number | null, opts: { meta?: boolean } = {}): Promise<CloudResult> {
   const body: any = { upcoming: true };
   if (year) body.year = Number(year);
+  if (opts.meta) body.meta = true;
   return socialRequest(userId, '/igdb/search', { method: 'POST', body, timeoutMs: 15000 });
 }
 
 /** Global reviews aggregate for Lanzamientos (counts, top rated, real quotes). */
 export function getCloudGlobalReviews(userId: number): Promise<CloudResult> {
   return socialRequest(userId, '/social/reviews/global', { timeoutMs: 15000 });
+}
+
+/** Mi agenda (Lanzamientos) shared across devices: all rows incl. removal tombstones. */
+export function getCloudReleasesAgenda(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/releases/agenda', { timeoutMs: 8000 });
+}
+
+/** Adds or removes one game from Mi agenda (LWW with optional client timestamp for offline edits). */
+export function toggleCloudReleasesAgenda(userId: number, payload: { id: string; added: boolean; at?: number }): Promise<CloudResult> {
+  return socialRequest(userId, '/social/releases/agenda', { method: 'POST', body: payload, timeoutMs: 8000 });
 }
 
 export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {

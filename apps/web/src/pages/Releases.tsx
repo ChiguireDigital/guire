@@ -24,7 +24,16 @@ type ReleaseGame = {
   cover: string | null; art: string | null; summary: string; genres: string[]; platforms: Plat[];
   hypes?: number; url: string | null;
 };
-type UpcomingResponse = { ok: boolean; year: number | null; games: ReleaseGame[] };
+type UpcomingResponse = {
+  ok: boolean; year: number | null; games: ReleaseGame[];
+  count?: number; fetchedAt?: number; refreshing?: boolean;
+};
+type UpcomingMeta = { ok: boolean; year?: number | null; count?: number; fetchedAt?: number; refreshing?: boolean };
+type AgendaEntry = { id: string; addedAt: number; removedAt: number; updatedAt: number };
+type AgendaResponse = {
+  ok: boolean; ids: string[]; version: number; entries?: AgendaEntry[];
+  linked?: boolean; cloudOk?: boolean; synced?: boolean; kept?: boolean; entry?: AgendaEntry;
+};
 type TopRatedItem = { appid: number; name: string; header: string | null; avg: number; count: number };
 type QuoteItem = { id: string; appid: number; game: string; header: string | null; author: string; rating: number; text: string; updatedAt: number };
 type ReviewsResponse = {
@@ -38,11 +47,32 @@ const FILTER_KEYS = ['all', 'pc', 'ps5', 'xbox', 'switch2'] as const;
 const MONTH_STEPS: MonthKey[] = [...Array.from({ length: 12 }, (_, i) => i), 'tba', 'agenda'];
 const KNOWN_PLATS = new Set(['pc', 'ps5', 'ps4', 'xbox', 'switch2', 'switch', 'xone', 'mobile']);
 
-function readAgenda(): string[] {
+/* Mi agenda is shared live across devices through /api/releases/agenda (Güire Cloud). localStorage
+   keeps a paint cache; a legacy plain array (v1/v2) is migrated to the cloud on first sync. */
+type AgendaCache = { legacy: boolean; ids: string[]; version: number };
+function readAgendaCache(): AgendaCache {
   try {
-    const raw = JSON.parse(window.localStorage.getItem(AGENDA_KEY) || '[]');
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
-  } catch { return []; }
+    const raw = JSON.parse(window.localStorage.getItem(AGENDA_KEY) || 'null');
+    if (Array.isArray(raw)) {
+      return { legacy: true, ids: raw.filter((x): x is string => typeof x === 'string' && /^igdb:\d+$/.test(x)), version: 0 };
+    }
+    if (raw && typeof raw === 'object' && Array.isArray(raw.ids)) {
+      return {
+        legacy: false,
+        ids: raw.ids.filter((x): x is string => typeof x === 'string' && /^igdb:\d+$/.test(x)),
+        version: Math.max(0, Math.trunc(Number(raw.version) || 0)),
+      };
+    }
+  } catch { /* noop */ }
+  return { legacy: false, ids: [], version: 0 };
+}
+function writeAgendaCache(ids: string[], version: number): void {
+  try { window.localStorage.setItem(AGENDA_KEY, JSON.stringify({ v: 2, ids, version })); } catch { /* noop */ }
+}
+function sameAgenda(a: string[], b: string[]): boolean {
+  if (a.length !== b.length) return false;
+  const set = new Set(a);
+  return b.every((id) => set.has(id));
 }
 
 function validDate(ds: string | null | undefined): ds is string {
@@ -287,35 +317,117 @@ export default function ReleasesPage() {
   const tabWrapRef = useRef<HTMLDivElement>(null);
   const tabListRef = useRef<HTMLDivElement>(null);
 
-  const [upcoming, setUpcoming] = useState<UpcomingResponse | null>(() => peekCache<UpcomingResponse>('/api/releases/upcoming'));
+  const cachedUpcoming = peekCache<UpcomingResponse>('/api/releases/upcoming');
+  const [upcoming, setUpcoming] = useState<UpcomingResponse | null>(cachedUpcoming);
   const [reviews, setReviews] = useState<ReviewsResponse | null>(() => peekCache<ReviewsResponse>('/api/releases/reviews'));
-  const [upLoading, setUpLoading] = useState(() => !peekCache<UpcomingResponse>('/api/releases/upcoming'));
+  const [upLoading, setUpLoading] = useState(() => !cachedUpcoming);
   const [revLoading, setRevLoading] = useState(() => !peekCache<ReviewsResponse>('/api/releases/reviews'));
   const [upErr, setUpErr] = useState<string | null>(null);
   const [revErr, setRevErr] = useState<string | null>(null);
+  const upFetchedAtRef = useRef(Number(cachedUpcoming?.fetchedAt || 0));
+  const upRefreshTimerRef = useRef<number | null>(null);
+  const upRefreshTriesRef = useRef(0);
+  const fetchUpcomingRef = useRef<(force?: boolean) => Promise<void>>(async () => {});
 
-  const [agenda, setAgenda] = useState<string[]>(readAgenda);
+  const initialAgendaRef = useRef<AgendaCache | null>(null);
+  if (initialAgendaRef.current === null) initialAgendaRef.current = readAgendaCache();
+  const [agenda, setAgenda] = useState<string[]>(() => initialAgendaRef.current?.ids || []);
+  const agendaRef = useRef(agenda);
+  const agendaVersionRef = useRef(Number(initialAgendaRef.current?.version) || 0);
+  const agendaLegacyRef = useRef(!!initialAgendaRef.current?.legacy && (initialAgendaRef.current?.ids.length || 0) > 0);
+  const agendaBusyRef = useRef(0);
+  const agendaSyncSeqRef = useRef(0);
   const [month, setMonth] = useState<MonthKey>(0);
   const [plat, setPlat] = useState<string>('all');
   const [detailId, setDetailId] = useState<string | null>(null);
   const monthTouchedRef = useRef(false);
   const pendingFocusRef = useRef<{ type: 'save' | 'railAgenda' | 'firstOpen'; id?: string } | null>(null);
 
+  const applyAgenda = useCallback((ids: string[], version: number) => {
+    const v = Math.max(0, Math.trunc(Number(version) || 0));
+    if (v > agendaVersionRef.current) agendaVersionRef.current = v;
+    writeAgendaCache(ids, agendaVersionRef.current);
+    if (!sameAgenda(agendaRef.current, ids)) {
+      agendaRef.current = ids;
+      setAgenda(ids);
+    }
+  }, []);
+
+  /* Mi agenda: the server is the source of truth; localStorage paints instantly and is retried on
+     failure. The first sync migrates a legacy plain-array agenda when the cloud has no rows yet. */
+  const syncAgenda = useCallback(async () => {
+    if (agendaBusyRef.current > 0) return;
+    // Only the newest GET may update state: two concurrent polls/focus syncs can resolve out of
+    // order, and an older snapshot must never overwrite the newer agenda.
+    const seq = ++agendaSyncSeqRef.current;
+    let res: AgendaResponse;
+    try {
+      res = await api<AgendaResponse>('/api/releases/agenda', { fresh: true, timeoutMs: 12000 });
+    } catch { return; }
+    if (seq !== agendaSyncSeqRef.current || agendaBusyRef.current > 0) return;
+    if (!res || res.ok === false || !Array.isArray(res.ids)) return;
+    let ids = res.ids.filter((x): x is string => typeof x === 'string');
+    let version = Number(res.version) || 0;
+    if (agendaLegacyRef.current) {
+      const legacy = agendaRef.current.filter((id) => /^igdb:\d+$/.test(id));
+      if (version === 0 && legacy.length) {
+        for (const id of legacy) {
+          if (seq !== agendaSyncSeqRef.current || agendaBusyRef.current > 0) return;
+          try {
+            const r = await api<AgendaResponse>('/api/releases/agenda', { method: 'POST', body: { id, added: true }, timeoutMs: 12000 });
+            if (seq !== agendaSyncSeqRef.current || agendaBusyRef.current > 0) return;
+            if (r && Array.isArray(r.ids)) {
+              ids = r.ids;
+              version = Math.max(version, Number(r.version) || 0);
+            }
+          } catch { return; }
+        }
+      }
+      if (seq !== agendaSyncSeqRef.current || agendaBusyRef.current > 0) return;
+      agendaLegacyRef.current = false;
+    }
+    applyAgenda(ids, version);
+  }, [applyAgenda]);
+
+  const clearUpcomingRefreshTimer = useCallback(() => {
+    if (upRefreshTimerRef.current != null) {
+      window.clearTimeout(upRefreshTimerRef.current);
+      upRefreshTimerRef.current = null;
+    }
+  }, []);
+
   const fetchUpcoming = useCallback(async (force = false) => {
     setUpErr(null);
     if (!upcoming || force) setUpLoading(true);
     try {
-      const res = await api<UpcomingResponse>('/api/releases/upcoming', { fresh: force });
+      const res = await api<UpcomingResponse>('/api/releases/upcoming', { fresh: force, timeoutMs: 30000 });
       const games = (Array.isArray(res?.games) ? res.games : []).map(normalizeReleaseGame);
       const year = Number(res?.year) || (new Date()).getUTCFullYear();
-      setUpcoming({ ok: true, year, games });
+      const fetchedAt = Number(res?.fetchedAt || 0);
+      const refreshing = !!res?.refreshing;
+      setUpcoming({ ok: true, year, games, fetchedAt, refreshing, count: Number(res?.count || games.length) });
       setUpErr(null);
+      upFetchedAtRef.current = fetchedAt;
+      if (refreshing) {
+        // IGDB is being re-queried in the background: check again shortly for newly added releases.
+        if (upRefreshTriesRef.current < 4 && upRefreshTimerRef.current == null) {
+          upRefreshTriesRef.current += 1;
+          upRefreshTimerRef.current = window.setTimeout(() => {
+            upRefreshTimerRef.current = null;
+            void fetchUpcomingRef.current(true);
+          }, 9000);
+        }
+      } else {
+        upRefreshTriesRef.current = 0;
+        clearUpcomingRefreshTimer();
+      }
     } catch (e) {
       if (!upcoming) setUpErr(errorText(e, t, 'releases.errorUpcoming'));
     } finally {
       setUpLoading(false);
     }
-  }, [t, upcoming]);
+  }, [t, upcoming, clearUpcomingRefreshTimer]);
+  fetchUpcomingRef.current = fetchUpcoming;
 
   const fetchReviews = useCallback(async (force = false) => {
     setRevErr(null);
@@ -346,6 +458,86 @@ export default function ReleasesPage() {
     void fetchReviews(false);
     // Mount only: fetch both datasets in parallel once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------- Datos en vivo: catálogo IGDB (metadatos + refresco SWR) y Mi agenda ---------- */
+  useEffect(() => {
+    if (tab !== 'upcoming') return;
+    let stopped = false;
+    let inFlight = false;
+    let lastCheck = 0;
+    let first: number | null = null;
+    const checkCatalog = async (force = false) => {
+      if (stopped || inFlight || document.visibilityState !== 'visible') return;
+      if (!upFetchedAtRef.current) {
+        // Wait until the initial calendar request filled fetchedAt, then check metadata once.
+        if (first == null) {
+          first = window.setTimeout(() => { first = null; void checkCatalog(true); }, 1500);
+        }
+        return;
+      }
+      const now = Date.now();
+      if (!force && now - lastCheck < 12000) return;
+      lastCheck = now;
+      inFlight = true;
+      try {
+        const meta = await api<UpcomingMeta>('/api/releases/upcoming/meta', { fresh: true, timeoutMs: 20000 });
+        if (stopped || !meta || meta.ok === false) return;
+        const remote = Number(meta.fetchedAt || 0);
+        if (remote && remote !== upFetchedAtRef.current) {
+          await fetchUpcomingRef.current(true);
+        } else if (meta.refreshing && upRefreshTriesRef.current < 4 && upRefreshTimerRef.current == null) {
+          upRefreshTriesRef.current += 1;
+          upRefreshTimerRef.current = window.setTimeout(() => {
+            upRefreshTimerRef.current = null;
+            void fetchUpcomingRef.current(true);
+          }, 9000);
+        }
+      } catch { /* silent; next tick retries */ }
+      finally { inFlight = false; }
+    };
+    const onFocus = () => { void checkCatalog(false); };
+    first = window.setTimeout(() => { first = null; void checkCatalog(true); }, 1000);
+    const id = window.setInterval(() => { void checkCatalog(true); }, 45000);
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    return () => {
+      stopped = true;
+      if (first != null) window.clearTimeout(first);
+      window.clearInterval(id);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+    };
+  }, [tab]);
+
+  useEffect(() => {
+    if (tab !== 'upcoming') return;
+    const onSync = () => { if (document.visibilityState === 'visible') void syncAgenda(); };
+    void syncAgenda();
+    const id = window.setInterval(onSync, 15000);
+    window.addEventListener('focus', onSync);
+    document.addEventListener('visibilitychange', onSync);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== AGENDA_KEY && e.key !== null) return;
+      const cached = readAgendaCache();
+      if (cached.legacy || agendaBusyRef.current > 0) return;
+      agendaVersionRef.current = Math.max(agendaVersionRef.current, cached.version);
+      if (!sameAgenda(agendaRef.current, cached.ids)) {
+        agendaRef.current = cached.ids;
+        setAgenda(cached.ids);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => {
+      window.clearInterval(id);
+      window.removeEventListener('focus', onSync);
+      document.removeEventListener('visibilitychange', onSync);
+      window.removeEventListener('storage', onStorage);
+    };
+  }, [tab, syncAgenda]);
+
+  useEffect(() => () => {
+    if (upRefreshTimerRef.current != null) window.clearTimeout(upRefreshTimerRef.current);
   }, []);
 
   /* ---------- Pestañas: estado guardado, flechas, Home/End y fade móvil ---------- */
@@ -469,7 +661,10 @@ export default function ReleasesPage() {
     return key;
   }, [t]);
 
-  /* ---------- Mi agenda: alternar, persistir y conservar foco ---------- */
+  /* ---------- Mi agenda: alternar (optimista + cola hacia el servidor), persistir y conservar foco ---------- */
+  const agendaQueueRef = useRef<Promise<void>>(Promise.resolve());
+  const agendaServerRef = useRef<{ ids: string[]; version: number } | null>(null);
+  const agendaBatchErrRef = useRef(false);
   const toggleAgenda = useCallback((game: ReleaseGame, source: 'calendar' | 'agenda' | 'detail' = 'calendar') => {
     const has = agendaSet.has(game.id);
     if (has && source === 'agenda' && month === 'agenda') {
@@ -478,11 +673,50 @@ export default function ReleasesPage() {
       const neighbor = ids[pos + 1] || ids[pos - 1] || null;
       pendingFocusRef.current = neighbor ? { type: 'save', id: neighbor } : { type: 'railAgenda' };
     }
-    const next = has ? agenda.filter((id) => id !== game.id) : [...agenda, game.id];
+    if (agendaBusyRef.current === 0) {
+      agendaBatchErrRef.current = false;
+      agendaServerRef.current = null;
+    }
+    agendaBusyRef.current += 1;
+    agendaSyncSeqRef.current += 1;
+    const next = has ? agendaRef.current.filter((id) => id !== game.id) : [...agendaRef.current, game.id];
+    agendaRef.current = next;
     setAgenda(next);
-    try { window.localStorage.setItem(AGENDA_KEY, JSON.stringify(next)); } catch { /* noop */ }
+    writeAgendaCache(next, agendaVersionRef.current);
     toast(has ? t('releases.toastRemoved', { name: game.name }) : t('releases.toastAdded', { name: game.name }), 'ok');
-  }, [agenda, agendaSet, month, sortedAgenda, t, toast]);
+    // Serialize saves so rapid clicks reach the server in order and responses cannot clobber a
+    // newer optimistic toggle. The final response in a clean batch is adopted as canonical.
+    agendaQueueRef.current = agendaQueueRef.current.then(async () => {
+      try {
+        const res = await api<AgendaResponse>('/api/releases/agenda', {
+          method: 'POST', body: { id: game.id, added: !has }, timeoutMs: 12000,
+        });
+        if (!res || res.ok === false || !Array.isArray(res.ids)) throw new Error('agenda_save_failed');
+        agendaLegacyRef.current = false;
+        const version = Number(res.version) || 0;
+        agendaVersionRef.current = Math.max(agendaVersionRef.current, version);
+        agendaServerRef.current = { ids: res.ids, version };
+      } catch {
+        agendaBatchErrRef.current = true;
+        // Roll back only this game's optimistic change; other queued toggles stay intact.
+        const cur = agendaRef.current;
+        let rolled: string[];
+        if (!has) rolled = cur.filter((id) => id !== game.id);
+        else rolled = cur.includes(game.id) ? cur : [...cur, game.id];
+        agendaRef.current = rolled;
+        setAgenda(rolled);
+        writeAgendaCache(rolled, agendaVersionRef.current);
+        toast(t('releases.agendaSyncError'), 'err');
+      } finally {
+        agendaBusyRef.current = Math.max(0, agendaBusyRef.current - 1);
+        if (agendaBusyRef.current === 0) {
+          const server = agendaServerRef.current;
+          if (!agendaBatchErrRef.current && server) applyAgenda(server.ids, server.version);
+          else void syncAgenda();
+        }
+      }
+    });
+  }, [agendaSet, month, sortedAgenda, t, toast, applyAgenda, syncAgenda]);
 
   useEffect(() => {
     const pending = pendingFocusRef.current;

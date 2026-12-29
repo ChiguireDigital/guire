@@ -1850,6 +1850,7 @@ const es: Record<string, string> = {
   'releases.saveAriaRemove': 'Quitar {name} de Mi agenda',
   'releases.toastAdded': 'Añadido a Mi agenda: {name}',
   'releases.toastRemoved': 'Quitado de Mi agenda: {name}',
+  'releases.agendaSyncError': 'No se pudo guardar Mi agenda. Inténtalo de nuevo.',
   'releases.emptyAgendaTitle': 'Tu agenda está vacía',
   'releases.emptyAgendaText': 'Anota estrenos desde Próximos lanzamientos y aparecerán aquí, ordenados por fecha.',
   'releases.emptyAgendaCta': 'Ver estrenos de {month}',

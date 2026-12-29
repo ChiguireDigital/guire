@@ -42,6 +42,7 @@ import {
   getDemoTradingCards, getDemoCatalogReviews, saveDemoCatalogReview, deleteDemoCatalogReview,
 } from './social.ts';
 import { getLocalSteamAccounts, getRunningGame, isLauncherHelperApp, isSuspiciousLastPlayed } from './localsteam.ts';
+import { ReleasesAgendaError, loadReleasesAgenda, toggleReleasesAgenda } from './releasesAgenda.ts';
 import { getNowPlayingInfo } from './widgetinfo.ts';
 import { startSessionTracker, setActiveTrackerUser, tickSessionsNow, forgetSessionUser } from './sessions.ts';
 import {
@@ -2247,7 +2248,32 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   return c.json({ ok: true, reviews });
 });
 
-// ---------- Lanzamientos (1.2.13-next.28): upcoming releases + global reviews aggregate ----------
+// ---------- Lanzamientos: upcoming releases + global reviews aggregate + Mi agenda ----------
+app.get('/api/releases/upcoming/meta', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
+  const yearRaw = Math.trunc(Number(c.req.query('year') || 0));
+  const year = yearRaw >= 2025 && yearRaw <= 2100 ? yearRaw : null;
+  try {
+    const res = await searchCloudIgdbUpcoming(uid, year, { meta: true });
+    if (!res.ok) {
+      const status = res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502);
+      return c.json({ error: res.error || 'No se pudieron cargar los próximos lanzamientos.', code: res.code || (res.status === 401 ? 'cloud_unlinked' : undefined) }, status as any);
+    }
+    return c.json({
+      ok: true,
+      year: res.data?.year || year || null,
+      count: Number(res.data?.count || 0),
+      fetchedAt: Number(res.data?.fetchedAt || 0),
+      refreshing: !!res.data?.refreshing,
+    });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message || 'No se pudieron cargar los próximos lanzamientos.') }, 502);
+  }
+});
+
 app.get('/api/releases/upcoming', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
@@ -2261,9 +2287,39 @@ app.get('/api/releases/upcoming', async (c) => {
       const status = res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502);
       return c.json({ error: res.error || 'No se pudieron cargar los próximos lanzamientos.', code: res.code || (res.status === 401 ? 'cloud_unlinked' : undefined) }, status as any);
     }
-    return c.json({ ok: true, year: res.data?.year || year || null, games: Array.isArray(res.data?.games) ? res.data.games : [] });
+    return c.json({
+      ok: true,
+      year: res.data?.year || year || null,
+      games: Array.isArray(res.data?.games) ? res.data.games : [],
+      count: Number(res.data?.count || 0),
+      fetchedAt: Number(res.data?.fetchedAt || 0),
+      refreshing: !!res.data?.refreshing,
+    });
   } catch (e: any) {
     return c.json({ error: String(e?.message || 'No se pudieron cargar los próximos lanzamientos.') }, 502);
+  }
+});
+
+// Mi agenda: shared live across devices through Güire Cloud (local SQLite fallback offline).
+app.get('/api/releases/agenda', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  try {
+    return c.json({ ok: true, ...(await loadReleasesAgenda(Number(user.id))) });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message || 'No se pudo cargar Mi agenda.') }, 502);
+  }
+});
+
+app.post('/api/releases/agenda', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated', code: 'auth_required' }, 401);
+  const body = await c.req.json().catch(() => ({}));
+  try {
+    return c.json({ ok: true, ...(await toggleReleasesAgenda(Number(user.id), body)) });
+  } catch (e: any) {
+    if (e instanceof ReleasesAgendaError) return c.json({ error: e.message, code: e.code }, e.status as any);
+    return c.json({ error: String(e?.message || 'No se pudo guardar Mi agenda.') }, 502);
   }
 });
 

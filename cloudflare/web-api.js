@@ -2119,6 +2119,19 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
 
   // ---- Lanzamientos: upcoming releases calendar (IGDB, via cloud) ----
+  if (path === '/api/releases/upcoming/meta' && method === 'GET') {
+    const yearRaw = Math.trunc(Number(url.searchParams.get('year') || 0));
+    const body = { upcoming: true, meta: true, ...(yearRaw >= 2025 && yearRaw <= 2100 ? { year: yearRaw } : {}) };
+    const r = await cloudJson(env, request, '/igdb/search', { method: 'POST', timeoutMs: 15000, body });
+    if (!r.ok || !r.data) return cloudFail(r, 'No se pudieron cargar los próximos lanzamientos.');
+    return json({
+      ok: true,
+      year: r.data.year || null,
+      count: Number(r.data.count || 0),
+      fetchedAt: Number(r.data.fetchedAt || 0),
+      refreshing: !!r.data.refreshing,
+    });
+  }
   if (path === '/api/releases/upcoming' && method === 'GET') {
     const yearRaw = Math.trunc(Number(url.searchParams.get('year') || 0));
     const body = { upcoming: true, ...(yearRaw >= 2025 && yearRaw <= 2100 ? { year: yearRaw } : {}) };
@@ -2128,7 +2141,26 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       ok: true,
       year: r.data.year || null,
       games: Array.isArray(r.data.games) ? r.data.games : [],
+      count: Number(r.data.count || 0),
+      fetchedAt: Number(r.data.fetchedAt || 0),
+      refreshing: !!r.data.refreshing,
     });
+  }
+
+  // ---- Lanzamientos: Mi agenda shared live across devices (guire-cloud D1) ----
+  if (path === '/api/releases/agenda' && method === 'GET') {
+    const r = await cloudJson(env, request, '/social/releases/agenda', { timeoutMs: 8000 });
+    if (!r.ok || !r.data) return cloudFail(r, 'No se pudo cargar Mi agenda.');
+    return json(r.data);
+  }
+  if (path === '/api/releases/agenda' && method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const r = await cloudJson(env, request, '/social/releases/agenda', {
+      method: 'POST', timeoutMs: 8000,
+      body: { id: body?.id, added: body?.added, ...(body?.at != null ? { at: body.at } : {}) },
+    });
+    if (!r.ok || !r.data) return cloudFail(r, 'No se pudo guardar Mi agenda.');
+    return json(r.data);
   }
 
   // ---- Lanzamientos: global reviews summary (aggregate, top rated, real quotes) ----

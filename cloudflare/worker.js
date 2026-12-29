@@ -3294,6 +3294,100 @@ async function handleSocialReviewsGlobal(request, env) {
   return json({ ok: true, stats, minReviews: GLOBAL_REVIEWS_MIN, topRated, quotes });
 }
 
+// ---------- Lanzamientos: Mi agenda shared across devices (Worker 1.5.44) ----------
+// One row per (steamid, game): live entries carry added_at > 0 / removed_at = 0; removals keep a
+// tombstone (added_at = 0 / removed_at > 0) so an offline device with an older copy cannot
+// resurrect a deleted game. Last write wins per game by updated_at.
+const RELEASES_AGENDA_MAX = 4000;
+
+function normalizeReleaseAgendaId(raw) {
+  const m = /^igdb:([1-9]\d{0,8})$/.exec(String(raw || '').trim());
+  if (!m) return null;
+  const id = Number(m[1]);
+  return id > 0 && id <= 900000000 ? `igdb:${id}` : null;
+}
+function releaseAgendaRow(row) {
+  return {
+    id: String(row?.game_id || row?.id || ''),
+    addedAt: Math.max(0, Math.trunc(Number(row?.added_at ?? row?.addedAt ?? 0))),
+    removedAt: Math.max(0, Math.trunc(Number(row?.removed_at ?? row?.removedAt ?? 0))),
+    updatedAt: Math.max(0, Math.trunc(Number(row?.updated_at ?? row?.updatedAt ?? 0))),
+  };
+}
+function buildReleasesAgendaState(entries) {
+  const ids = entries
+    .filter((e) => e.id && e.removedAt === 0 && e.addedAt > 0)
+    .sort((a, b) => (a.addedAt - b.addedAt) || a.id.localeCompare(b.id))
+    .map((e) => e.id);
+  const version = entries.reduce((max, e) => Math.max(max, e.updatedAt), 0);
+  return { entries, ids, version };
+}
+async function listReleasesAgenda(env, steamid) {
+  const res = await env.DB.prepare(
+    'SELECT game_id, added_at, removed_at, updated_at FROM releases_agenda WHERE steamid = ? ORDER BY updated_at DESC LIMIT ?'
+  ).bind(steamid, RELEASES_AGENDA_MAX).all();
+  const entries = (res.results || []).map(releaseAgendaRow).filter((e) => e.id && e.updatedAt > 0);
+  return buildReleasesAgendaState(entries);
+}
+
+async function handleSocialReleasesAgenda(request, env) {
+  if (request.method !== 'GET' && request.method !== 'POST') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const now = Math.floor(Date.now() / 1000);
+  if (request.method === 'GET') {
+    const limited = await rateLimitedDurable(env, request, 'releases-agenda-read', 240, 60 * 1000, me);
+    if (limited) return errRateLimited('Too many requests', limited);
+    try {
+      return json({ ok: true, ...(await listReleasesAgenda(env, me)) });
+    } catch (e) {
+      console.error('[releases agenda]', e);
+      return err('Could not load releases agenda', 500);
+    }
+  }
+  const limited = await rateLimitedDurable(env, request, 'releases-agenda-write', 120, 60 * 1000, me);
+  if (limited) return errRateLimited('Too many requests', limited);
+  const parsed = await readJsonLimited(request, 4096);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data || {};
+  const id = normalizeReleaseAgendaId(body.id);
+  if (!id) return err('Invalid release id', 400, 'invalid_input');
+  if (typeof body.added !== 'boolean') return err('Invalid agenda action', 400, 'invalid_input');
+  const rawAt = cleanInt(body.at, 1, 9999999999);
+  const clientAt = rawAt == null ? null : (rawAt > now + MAX_FUTURE_SKEW_SEC ? now : rawAt);
+  try {
+    const prevRow = await env.DB.prepare(
+      'SELECT game_id, added_at, removed_at, updated_at FROM releases_agenda WHERE steamid = ? AND game_id = ?'
+    ).bind(me, id).first();
+    const prev = prevRow ? releaseAgendaRow(prevRow) : null;
+    // An operation older than (or equal to) the stored one is a retry or a stale offline edit:
+    // keep the stored row so last-write-wins stays consistent across devices.
+    if (prev && clientAt != null && clientAt <= prev.updatedAt) {
+      const state = await listReleasesAgenda(env, me);
+      return json({ ok: true, entry: prev, kept: true, ...state });
+    }
+    const wasLive = !!(prev && prev.removedAt === 0 && prev.addedAt > 0);
+    if (body.added && !wasLive) {
+      const countRow = await env.DB.prepare(
+        'SELECT COUNT(*) AS n FROM releases_agenda WHERE steamid = ? AND removed_at = 0 AND added_at > 0'
+      ).bind(me).first().catch(() => null);
+      if (Number(countRow?.n || 0) >= RELEASES_AGENDA_MAX) return err('Releases agenda is full', 400, 'agenda_limit');
+    }
+    const prevAt = prev ? prev.updatedAt : 0;
+    const ts = clientAt != null ? Math.max(clientAt, prevAt + 1) : Math.max(now, prevAt + 1);
+    const entry = { id, addedAt: body.added ? ts : 0, removedAt: body.added ? 0 : ts, updatedAt: ts };
+    await env.DB.prepare(
+      `INSERT INTO releases_agenda (steamid, game_id, added_at, removed_at, updated_at) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(steamid, game_id) DO UPDATE SET added_at = excluded.added_at, removed_at = excluded.removed_at, updated_at = excluded.updated_at`
+    ).bind(me, id, entry.addedAt, entry.removedAt, entry.updatedAt).run();
+    const state = await listReleasesAgenda(env, me);
+    return json({ ok: true, entry, kept: false, ...state });
+  } catch (e) {
+    console.error('[releases agenda save]', e);
+    return err('Could not save releases agenda', 500);
+  }
+}
+
 async function handleSocialProfile(request, env, url, steamid) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
   const me = await authUser(request, env);
@@ -5787,11 +5881,82 @@ async function igdbCacheSet(env, key, value, ttlSec) {
       .bind(key, JSON.stringify(value), Math.floor(Date.now() / 1000) + ttlSec).run();
   } catch { /* cache is optional */ }
 }
+/** Reads a cache row even when its expires_at has passed (used for stale-while-revalidate payloads). */
+async function igdbCacheRow(env, key) {
+  try {
+    await ensureIgdbCache(env);
+    const row = await env.DB.prepare('SELECT v, expires_at FROM igdb_cache WHERE k = ?').bind(key).first();
+    if (!row) return null;
+    let value = null;
+    try { value = JSON.parse(row.v); } catch { value = null; }
+    return { value, expiresAt: Number(row.expires_at || 0) };
+  } catch { return null; }
+}
 
 async function handleIgdbStatus(request, env) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
   const cfg = await getIgdbConfig(env);
   return json({ ok: true, configured: !!(cfg.clientId && cfg.clientSecret), provider: 'IGDB', source: cfg.source });
+}
+
+// Upcoming releases cache: served immediately from D1 (stale-while-revalidate) and refreshed in
+// the background after 15 min so games IGDB adds during the day show up without a 6-hour wait.
+const UPCOMING_FRESH_SEC = 15 * 60;
+const UPCOMING_CACHE_TTL_SEC = 7 * 86400;
+const UPCOMING_REFRESH_LOCK_SEC = 180;
+function upcomingCacheKey(year) { return `upcoming:v3:${year}`; }
+function upcomingLockKey(year) { return `upcoming:lock:v3:${year}`; }
+
+async function acquireUpcomingRefreshLock(env, year, now) {
+  const key = upcomingLockKey(year);
+  try {
+    await ensureIgdbCache(env);
+    const cur = await env.DB.prepare('SELECT expires_at FROM igdb_cache WHERE k = ?').bind(key).first();
+    if (cur && Number(cur.expires_at || 0) > now) return false;
+    await env.DB.prepare(
+      'INSERT INTO igdb_cache (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at'
+    ).bind(key, '1', now + UPCOMING_REFRESH_LOCK_SEC).run();
+    return true;
+  } catch { return false; }
+}
+
+async function releaseUpcomingRefreshLock(env, year) {
+  try {
+    await env.DB.prepare('DELETE FROM igdb_cache WHERE k = ?').bind(upcomingLockKey(year)).run();
+  } catch { /* lock expires on its own */ }
+}
+
+async function fetchUpcomingReleasesFromIgdb(env, targetYear) {
+  const start = Math.floor(Date.UTC(targetYear, 0, 1) / 1000);
+  const end = Math.floor(Date.UTC(targetYear + 1, 0, 1) / 1000);
+  const fields = `${IGDB_GAME_FIELDS},hypes,release_dates.y,release_dates.m,release_dates.date,release_dates.human`;
+  const where = `version_parent = null & game_type = (0,4,8,9,10,11) & ((first_release_date >= ${start} & first_release_date < ${end}) | (first_release_date = null & release_dates.y = ${targetYear})) & hypes >= 1`;
+  const raw = [];
+  for (let offset = 0; offset < 1500; offset += 500) {
+    const out = await igdbFetch(env, 'games', `fields ${fields}; where ${where}; sort id asc; limit 500; offset ${offset};`);
+    if (!out.configured) { const e = new Error('IGDB is not configured'); e.code = 'not_configured'; throw e; }
+    if (out.error) throw new Error(out.error);
+    const page = Array.isArray(out.data) ? out.data : [];
+    raw.push(...page);
+    if (page.length < 500) break;
+  }
+  const seen = new Set();
+  const releases = [];
+  for (const g of raw) {
+    const id = Math.trunc(Number(g?.id || 0));
+    if (!g || !id || !g.name || seen.has(id)) continue;
+    seen.add(id);
+    releases.push(normalizeUpcomingRelease(g, targetYear));
+  }
+  return releases;
+}
+
+async function refreshUpcomingReleasesCache(env, targetYear, now = Math.floor(Date.now() / 1000)) {
+  const releases = await fetchUpcomingReleasesFromIgdb(env, targetYear);
+  if (!releases.length) return null;
+  const payload = { v: 3, fetchedAt: now, count: releases.length, games: releases };
+  await igdbCacheSet(env, upcomingCacheKey(targetYear), payload, UPCOMING_CACHE_TTL_SEC);
+  return payload;
 }
 
 /** Year shown by the release calendar: next year from October on, otherwise the current year. */
@@ -5900,7 +6065,7 @@ function normalizeUpcomingRelease(g, year) {
   };
 }
 
-async function handleIgdbSearch(request, env) {
+async function handleIgdbSearch(request, env, ctx) {
   if (request.method !== 'POST') return err('Method not allowed', 405);
   const me = await authUser(request, env);
   if (!me) return err('Unauthorized', 401);
@@ -5912,6 +6077,7 @@ async function handleIgdbSearch(request, env) {
   if (parsed.error) return parsed.error;
   const body = parsed.data || {};
   const upcoming = body.upcoming === true || body.upcoming === 1 || body.upcoming === '1';
+  const upcomingMeta = upcoming && (body.meta === true || body.meta === 1 || body.meta === '1');
   const top = body.top === true || body.top === 1 || body.top === '1';
   const limit = cleanInt(body.limit, 1, top ? 60 : 30) || (top ? 40 : 24);
   const id = cleanInt(body.id, 1, 900000000);
@@ -5924,37 +6090,46 @@ async function handleIgdbSearch(request, env) {
   }
 
   // Upcoming releases calendar: every 2027 main/remake/remaster with at least one hype signal
-  // (≈1,000 IGDB entries instead of only the top 49), paged up to 1,500 and cached 6 h.
+  // (≈1,000 IGDB entries instead of only the top 49), paged up to 1,500. The cached payload is
+  // served immediately and revalidated in the background after UPCOMING_FRESH_SEC (stale-while-
+  // revalidate) so new IGDB announcements appear without waiting for the old 6-hour TTL.
   if (upcoming) {
     const targetYear = cleanInt(body.year, 2025, 2100) || upcomingReleaseYear();
-    const cacheKey = `upcoming:v2:${targetYear}`;
-    const cachedUp = await igdbCacheGet(env, cacheKey);
-    if (Array.isArray(cachedUp)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, upcoming: true, year: targetYear, count: cachedUp.length, games: cachedUp });
-    const start = Math.floor(Date.UTC(targetYear, 0, 1) / 1000);
-    const end = Math.floor(Date.UTC(targetYear + 1, 0, 1) / 1000);
-    const fields = `${IGDB_GAME_FIELDS},hypes,release_dates.y,release_dates.m,release_dates.date,release_dates.human`;
-    const where = `version_parent = null & game_type = (0,4,8,9,10,11) & ((first_release_date >= ${start} & first_release_date < ${end}) | (first_release_date = null & release_dates.y = ${targetYear})) & hypes >= 1`;
+    const cacheKey = upcomingCacheKey(targetYear);
+    const now = Math.floor(Date.now() / 1000);
+    const row = await igdbCacheRow(env, cacheKey);
+    const cached = row && row.value && row.value.v === 3 && Array.isArray(row.value.games) ? row.value : null;
+    if (cached) {
+      const fetchedAt = Math.max(0, Math.trunc(Number(cached.fetchedAt || 0)));
+      const stale = !fetchedAt || now - fetchedAt >= UPCOMING_FRESH_SEC;
+      let refreshing = false;
+      if (stale && await acquireUpcomingRefreshLock(env, targetYear, now)) {
+        // Release the lock only when the refresh succeeds; on failure the lock expires on its own
+        // so repeated requests cannot hammer IGDB.
+        const task = refreshUpcomingReleasesCache(env, targetYear, now)
+          .then(async (payload) => { if (payload) await releaseUpcomingRefreshLock(env, targetYear); return payload; })
+          .catch((e) => { console.error('[upcoming refresh]', e); });
+        if (ctx && typeof ctx.waitUntil === 'function') {
+          ctx.waitUntil(task);
+          refreshing = true;
+        } else {
+          await task;
+        }
+      } else if (stale) {
+        refreshing = true;
+      }
+      const base = { ok: true, configured: true, source: 'IGDB', cached: true, upcoming: true, year: targetYear, count: cached.games.length, fetchedAt, refreshing };
+      if (upcomingMeta) return json({ ...base, meta: true });
+      return json({ ...base, games: cached.games });
+    }
     try {
-      const raw = [];
-      for (let offset = 0; offset < 1500; offset += 500) {
-        const out = await igdbFetch(env, 'games', `fields ${fields}; where ${where}; sort id asc; limit 500; offset ${offset};`);
-        if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
-        if (out.error) return json({ ok: false, configured: true, error: out.error, games: [] }, 502);
-        const page = Array.isArray(out.data) ? out.data : [];
-        raw.push(...page);
-        if (page.length < 500) break;
-      }
-      const seen = new Set();
-      const releases = [];
-      for (const g of raw) {
-        const id = Math.trunc(Number(g?.id || 0));
-        if (!g || !id || !g.name || seen.has(id)) continue;
-        seen.add(id);
-        releases.push(normalizeUpcomingRelease(g, targetYear));
-      }
-      if (releases.length) await igdbCacheSet(env, cacheKey, releases, 6 * 3600);
-      return json({ ok: true, configured: true, source: 'IGDB', cached: false, upcoming: true, year: targetYear, count: releases.length, games: releases });
+      const payload = await refreshUpcomingReleasesCache(env, targetYear, now);
+      const games = payload ? payload.games : [];
+      const base = { ok: true, configured: true, source: 'IGDB', cached: false, upcoming: true, year: targetYear, count: games.length, fetchedAt: payload ? payload.fetchedAt : now, refreshing: false };
+      if (upcomingMeta) return json({ ...base, meta: true });
+      return json({ ...base, games });
     } catch (e) {
+      if (e?.code === 'not_configured') return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
       return json({ ok: false, configured: true, error: String(e?.message || 'IGDB error'), games: [] }, 502);
     }
   }
@@ -6050,6 +6225,7 @@ async function runRetentionPurge(env, nowSec = Math.floor(Date.now() / 1000)) {
   await runDelete('goal_tombstones', 'DELETE FROM goals WHERE deleted = 1 AND updated_at < ?', daysAgo(TOMBSTONE_RETENTION_DAYS));
   await runDelete('list_tombstones', 'DELETE FROM user_lists WHERE deleted = 1 AND updated_at < ?', daysAgo(TOMBSTONE_RETENTION_DAYS));
   await runDelete('playground_tombstones', 'DELETE FROM playground_deletes WHERE deleted_at < ?', daysAgo(TOMBSTONE_RETENTION_DAYS));
+  await runDelete('releases_agenda_tombstones', 'DELETE FROM releases_agenda WHERE removed_at > 0 AND removed_at < ?', daysAgo(TOMBSTONE_RETENTION_DAYS));
   await runDelete('social_sessions', 'DELETE FROM social_sessions WHERE ended_at < ?', daysAgo(SOCIAL_SESSION_RETENTION_DAYS));
   await runDelete('presence', 'DELETE FROM presence WHERE updated_at < ?', daysAgo(PRESENCE_RETENTION_DAYS));
   await runDelete('recent_sessions', 'DELETE FROM recent_sessions WHERE updated_at < ?', daysAgo(RECENT_SESSION_RETENTION_DAYS));
@@ -6065,7 +6241,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.43' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.44' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -6100,6 +6276,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/reviews/keys') return handleSocialReviewKeys(request, env);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
       if (path === '/social/reviews/global') return handleSocialReviewsGlobal(request, env);
+      if (path === '/social/releases/agenda') return handleSocialReleasesAgenda(request, env);
       if (path === '/social/profile/cover') return handleSocialProfileCover(request, env, url);
       if (path === '/social/favorites') return handleSocialFavorites(request, env);
       if (path === '/social/playground') return handleSocialPlayground(request, env);
@@ -6131,7 +6308,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/friends-sessions') return handleSocialFriendsSessions(request, env);
       if (path === '/social/live') return handleSocialLive(request, env);
       if (path === '/igdb/status') return handleIgdbStatus(request, env);
-      if (path === '/igdb/search') return handleIgdbSearch(request, env);
+      if (path === '/igdb/search') return handleIgdbSearch(request, env, ctx);
       if (path === '/social/challenges') return handleSocialChallenges(request, env, url);
       if (path === '/social/challenges/seen') return handleSocialChallengeSeen(request, env);
       const mSocialVerify = path.match(/^\/social\/challenges\/(\d+)\/verify$/);

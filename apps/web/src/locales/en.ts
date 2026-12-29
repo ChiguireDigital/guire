@@ -1850,6 +1850,7 @@ const en: Record<string, string> = {
   'releases.saveAriaRemove': 'Remove {name} from My agenda',
   'releases.toastAdded': 'Added to My agenda: {name}',
   'releases.toastRemoved': 'Removed from My agenda: {name}',
+  'releases.agendaSyncError': 'Couldn\'t save My agenda. Please try again.',
   'releases.emptyAgendaTitle': 'Your agenda is empty',
   'releases.emptyAgendaText': 'Save releases from Upcoming releases and they\'ll appear here, sorted by date.',
   'releases.emptyAgendaCta': 'View {month} releases',
