@@ -1200,6 +1200,18 @@ export function searchCloudIgdbTop(userId: number, limit = 40): Promise<CloudRes
   return socialRequest(userId, '/igdb/search', { method: 'POST', body: { top: true, limit }, timeoutMs: 15000 });
 }
 
+/** Upcoming releases calendar for Lanzamientos (IGDB via cloud Worker cache). */
+export function searchCloudIgdbUpcoming(userId: number, year?: number | null): Promise<CloudResult> {
+  const body: any = { upcoming: true };
+  if (year) body.year = Number(year);
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body, timeoutMs: 15000 });
+}
+
+/** Global reviews aggregate for Lanzamientos (counts, top rated, real quotes). */
+export function getCloudGlobalReviews(userId: number): Promise<CloudResult> {
+  return socialRequest(userId, '/social/reviews/global', { timeoutMs: 15000 });
+}
+
 export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {
   if (!CLOUD_URL) return { ok: false, configured: false };
   try {

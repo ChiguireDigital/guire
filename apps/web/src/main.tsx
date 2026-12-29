@@ -19,6 +19,7 @@ import './styles-map.css';
 import './styles-next.css';
 import './styles-friends.css';
 import './styles-mobile.css';
+import './styles-lanzamientos.css';
 import App from './App';
 import GameWidget from './pages/Widget';
 import ErrorBoundary from './components/ErrorBoundary';

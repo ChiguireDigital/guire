@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home, Library, Users, Star, MoreHorizontal, Trophy, Swords, Target, ListChecks, Gamepad2, User,
+  Home, Library, Users, Star, MoreHorizontal, Trophy, Swords, Target, ListChecks, Gamepad2, Compass, User,
   Settings as SettingsIcon, UserPlus, Heart, Download, Smartphone, ExternalLink, Search, X,
   ArrowRight, MessageSquare, Share,
 } from 'lucide-react';
@@ -29,9 +29,10 @@ export function MobileTabBar({ unreadChallenges, moreOpen, onMore }: {
     { to: '/juegos', key: 'mobile.tabGames', icon: Library, active: pathname === '/juegos' || pathname.startsWith('/juegos/') },
     { to: '/amigos', key: 'mobile.tabFriends', icon: Users, active: pathname === '/amigos' || pathname.startsWith('/amigos/') },
     { to: '/resenas', key: 'mobile.tabReviews', icon: Star, active: pathname === '/resenas' },
+    { to: '/lanzamientos', key: 'mobile.tabReleases', icon: Compass, active: pathname === '/lanzamientos' },
   ];
   return (
-    <nav className="m-tabbar" aria-label={t('mobile.tabbarAria')}>
+    <nav className={`m-tabbar${tabs.length >= 5 ? ' is-six' : ''}`} aria-label={t('mobile.tabbarAria')}>
       {tabs.map((tab) => (
         <Link key={tab.to} to={tab.to} className={`m-tab ${tab.active ? 'on' : ''}`} aria-current={tab.active ? 'page' : undefined}>
           <span className="m-tab-ic"><tab.icon size={20} strokeWidth={tab.active ? 2.15 : 1.7} /></span>
@@ -172,7 +173,7 @@ function SearchOverlay({ onClose }: { onClose: () => void }) {
   }
 
   const links: [string, string][] = [
-    ['/', 'mobile.tabHome'], ['/logros', 'nav.achievements'], ['/amigos', 'nav.friends'], ['/resenas', 'nav.reviews'],
+    ['/', 'mobile.tabHome'], ['/logros', 'nav.achievements'], ['/amigos', 'nav.friends'], ['/resenas', 'nav.reviews'], ['/lanzamientos', 'nav.releases'],
     ['/retos', 'nav.challenges'], ['/metas', 'nav.goals'], ['/listas', 'nav.lists'], ['/playground', 'nav.playground'], ['/perfil', 'nav.myProfile'],
   ];
 

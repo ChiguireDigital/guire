@@ -3142,6 +3142,158 @@ async function handleSocialReviewsFeed(request, env, url) {
   return json({ ok: true, scope, ...page, counts });
 }
 
+// ---- Global reviews summary for Lanzamientos (Worker 1.5.42) ----
+const GLOBAL_REVIEWS_MIN = 4;
+const GLOBAL_QUOTES_LIMIT = 6;
+// Strong profanity in the languages Güire speaks: quotes are selected automatically, so keep the showcase clean.
+const GLOBAL_QUOTE_BLOCKLIST = /\b(fuck\w*|shit\w*|bitch\w*|cunt\w*|asshole\w*|pussy|dick|pija\w*|pijud\w*|polla\w*|verga\w*|mierda\w*|puta\w*|puto\w*|coño|cojone?s?|cabr[oó]n\w*|maric[oó]n\w*|pendej\w*|chinga\w*|culiao\w*|pelotudo\w*|boludo\w*|imb[eé]cil\w*)\b/i;
+
+function chooseGlobalQuotes(rows) {
+  const clean = [];
+  const seenPair = new Set();
+  for (const row of rows || []) {
+    const text = String(row?.text || '').replace(/\s+/g, ' ').trim();
+    if (text.length < 12 || text.length > 420) continue;
+    if (GLOBAL_QUOTE_BLOCKLIST.test(text) || /https?:\/\//i.test(text)) continue;
+    const pair = `${row.appid}:${row.steamid}`;
+    if (seenPair.has(pair)) continue;
+    seenPair.add(pair);
+    clean.push({ ...row, text });
+  }
+  const passes = [
+    (q) => q.rating >= 8 && q.text.length >= 30 && q.text.length <= 220,
+    (q) => q.rating >= 7 && q.text.length >= 20 && q.text.length <= 260,
+    (q) => q.text.length >= 12 && q.text.length <= 300,
+    () => true,
+  ];
+  const chosen = [];
+  const usedText = new Set();
+  const usedPair = new Set();
+  const take = (q) => {
+    const key = q.text.toLowerCase();
+    const pair = `${q.appid}:${q.steamid}`;
+    if (chosen.length >= GLOBAL_QUOTES_LIMIT || usedText.has(key) || usedPair.has(pair)) return;
+    usedText.add(key);
+    usedPair.add(pair);
+    chosen.push(q);
+  };
+  for (const pass of passes) {
+    if (chosen.length >= GLOBAL_QUOTES_LIMIT) break;
+    // Prefer one quote per game first; only repeat a game if there are not enough distinct ones.
+    for (const q of clean) {
+      if (chosen.length >= GLOBAL_QUOTES_LIMIT) break;
+      if (chosen.some((c) => c.appid === q.appid)) continue;
+      if (pass(q)) take(q);
+    }
+    for (const q of clean) {
+      if (chosen.length >= GLOBAL_QUOTES_LIMIT) break;
+      if (pass(q)) take(q);
+    }
+  }
+  return chosen;
+}
+
+/** Steam names + headers for review aggregates: web_art cache → D1 name cache → Steam appdetails → CDN fallback. */
+async function resolveSteamGameMeta(env, appids) {
+  const ids = [...new Set((appids || []).map((id) => Math.trunc(Number(id))).filter((id) => id > 0 && id < 900000000))];
+  const out = new Map();
+  if (!ids.length) return out;
+  const marks = ids.map(() => '?').join(',');
+  try {
+    const rows = await env.DB.prepare(`SELECT appid, name, header FROM web_art WHERE appid IN (${marks})`).bind(...ids).all();
+    for (const row of rows.results || []) {
+      const name = String(row.name || '').trim();
+      if (name) out.set(Number(row.appid), { name, header: String(row.header || '').trim() || null });
+    }
+  } catch { /* web_art is optional */ }
+  let missing = ids.filter((id) => !out.has(id));
+  if (missing.length) {
+    try {
+      await ensureIgdbCache(env);
+      const keys = missing.map((id) => `steam_name:v1:${id}`);
+      const rows = await env.DB.prepare(`SELECT k, v FROM igdb_cache WHERE k IN (${missing.map(() => '?').join(',')}) AND expires_at > ?`).bind(...keys, Math.floor(Date.now() / 1000)).all();
+      for (const row of rows.results || []) {
+        const id = Number(String(row.k || '').replace('steam_name:v1:', ''));
+        let parsed = null;
+        try { parsed = JSON.parse(row.v); } catch { parsed = null; }
+        const name = String(parsed?.name || '').trim();
+        if (id && name) out.set(id, { name, header: null });
+      }
+    } catch { /* cache is optional */ }
+    missing = ids.filter((id) => !out.has(id));
+  }
+  if (missing.length) {
+    const fetched = await Promise.allSettled(missing.slice(0, 12).map(async (id) => {
+      const res = await fetch(`https://store.steampowered.com/api/appdetails?appids=${id}&cc=us&l=en`, { signal: AbortSignal.timeout(8000), headers: { Accept: 'application/json' } });
+      if (!res.ok) return null;
+      const data = await res.json().catch(() => null);
+      const name = String(data?.[String(id)]?.data?.name || '').trim();
+      if (!name) return null;
+      await igdbCacheSet(env, `steam_name:v1:${id}`, { name }, 30 * 86400).catch(() => {});
+      return { id, name };
+    }));
+    for (const item of fetched) if (item.status === 'fulfilled' && item.value) out.set(item.value.id, { name: item.value.name, header: null });
+  }
+  for (const id of ids) {
+    const meta = out.get(id);
+    out.set(id, {
+      name: meta?.name || `Steam app ${id}`,
+      header: meta?.header || `https://cdn.cloudflare.steamstatic.com/steam/apps/${id}/header.jpg`,
+    });
+  }
+  return out;
+}
+
+async function handleSocialReviewsGlobal(request, env) {
+  if (request.method !== 'GET') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const limited = await rateLimitedDurable(env, request, 'social-read', 120, 60 * 1000, me);
+  if (limited) return errRateLimited('Too many requests', limited);
+  let statsRow = null, topRows = { results: [] }, quoteRows = { results: [] };
+  try {
+    [statsRow, topRows, quoteRows] = await Promise.all([
+      env.DB.prepare('SELECT COUNT(*) AS reviews, COUNT(DISTINCT appid) AS games, COUNT(DISTINCT steamid) AS reviewers, AVG(rating) AS avg FROM reviews').first(),
+      env.DB.prepare('SELECT appid, AVG(rating) AS avg, COUNT(*) AS cnt FROM reviews GROUP BY appid HAVING COUNT(*) >= ? ORDER BY avg DESC, cnt DESC, appid ASC LIMIT 16').bind(GLOBAL_REVIEWS_MIN).all(),
+      env.DB.prepare("SELECT appid, steamid, author_name, rating, text, updated_at FROM reviews WHERE TRIM(text) != '' ORDER BY updated_at DESC LIMIT 200").all(),
+    ]);
+  } catch (e) {
+    console.error('[global reviews]', e);
+    return err('Could not load reviews', 500);
+  }
+  const candidates = (topRows.results || []).map((row) => ({
+    appid: Math.trunc(Number(row.appid)), avg: Math.round(Number(row.avg || 0) * 100) / 100, count: Math.max(0, Math.trunc(Number(row.cnt || 0))),
+  })).filter((row) => row.appid > 0);
+  const quotesRaw = chooseGlobalQuotes((quoteRows.results || []).map((row) => ({
+    appid: Math.trunc(Number(row.appid)),
+    steamid: String(row.steamid || ''),
+    author: String(row.author_name || '').trim() || 'Steam user',
+    rating: Math.round(Number(row.rating || 0) * 10) / 10,
+    text: String(row.text || ''),
+    updatedAt: Number(row.updated_at || 0),
+  })));
+  const meta = await resolveSteamGameMeta(env, [...candidates.map((c) => c.appid), ...quotesRaw.map((q) => q.appid)]);
+  const topRated = candidates.map((c) => {
+    const m = meta.get(c.appid);
+    return { appid: c.appid, name: m?.name || `Steam app ${c.appid}`, header: m?.header || null, avg: c.avg, count: c.count };
+  }).sort((a, b) => (b.avg - a.avg) || (b.count - a.count) || a.name.localeCompare(b.name, 'en', { sensitivity: 'base' })).slice(0, 10);
+  const quotes = quotesRaw.map((q, index) => {
+    const m = meta.get(q.appid);
+    return {
+      id: `${q.appid}:${q.steamid}:${index}`, appid: q.appid,
+      game: m?.name || `Steam app ${q.appid}`, header: m?.header || null,
+      author: q.author, rating: q.rating, text: q.text, updatedAt: q.updatedAt,
+    };
+  });
+  const stats = {
+    reviews: Math.max(0, Math.trunc(Number(statsRow?.reviews || 0))),
+    games: Math.max(0, Math.trunc(Number(statsRow?.games || 0))),
+    reviewers: Math.max(0, Math.trunc(Number(statsRow?.reviewers || 0))),
+    avg: statsRow && statsRow.avg != null ? Math.round(Number(statsRow.avg) * 100) / 100 : 0,
+  };
+  return json({ ok: true, stats, minReviews: GLOBAL_REVIEWS_MIN, topRated, quotes });
+}
+
 async function handleSocialProfile(request, env, url, steamid) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
   const me = await authUser(request, env);
@@ -5642,6 +5794,67 @@ async function handleIgdbStatus(request, env) {
   return json({ ok: true, configured: !!(cfg.clientId && cfg.clientSecret), provider: 'IGDB', source: cfg.source });
 }
 
+/** Year shown by the release calendar: next year from October on, otherwise the current year. */
+function upcomingReleaseYear(now = new Date()) {
+  const year = now.getUTCFullYear();
+  return now.getUTCMonth() >= 9 ? year + 1 : year;
+}
+
+// IGDB platform names → stable keys used by the calendar's platform filter and localized labels.
+const IGDB_PLATFORM_KEYS = {
+  'PC (Microsoft Windows)': 'pc',
+  'PlayStation 5': 'ps5',
+  'PlayStation 4': 'ps4',
+  'Xbox Series X|S': 'xbox',
+  'Xbox One': 'xone',
+  'Nintendo Switch 2': 'switch2',
+  'Nintendo Switch': 'switch',
+  'Android': 'mobile',
+  'iOS': 'mobile',
+};
+
+/**
+ * Normalizes an IGDB game for the upcoming releases calendar. IGDB stores year-only dates as
+ * December 31 of that year; those are shown as "unscheduled" instead of a fake day.
+ */
+function normalizeUpcomingRelease(g, year) {
+  const base = normalizeIgdbGame(g);
+  let date = null;
+  if (g?.first_release_date) {
+    const dt = new Date(Number(g.first_release_date) * 1000);
+    if (!Number.isNaN(dt.getTime())) {
+      const ds = dt.toISOString().slice(0, 10);
+      if (!ds.endsWith('-12-31')) date = ds;
+    }
+  }
+  const seen = new Set();
+  const platforms = [];
+  for (const raw of Array.isArray(g?.platforms) ? g.platforms : []) {
+    const name = String(raw?.name || '').trim();
+    if (!name) continue;
+    const key = IGDB_PLATFORM_KEYS[name] || null;
+    const dedupe = key || name.toLowerCase();
+    if (seen.has(dedupe)) continue;
+    seen.add(dedupe);
+    platforms.push({ key, name });
+  }
+  return {
+    id: `igdb:${g.id}`,
+    igdbId: Number(g.id),
+    name: base.name,
+    date,
+    tba: !date,
+    year,
+    cover: base.coverImage || null,
+    art: base.headerImage || null,
+    summary: base.summary || '',
+    genres: base.genres || [],
+    platforms,
+    hypes: Number(g?.hypes || 0),
+    url: base.sourceUrl || (g?.id ? `https://www.igdb.com/games/${g.id}` : null),
+  };
+}
+
 async function handleIgdbSearch(request, env) {
   if (request.method !== 'POST') return err('Method not allowed', 405);
   const me = await authUser(request, env);
@@ -5653,6 +5866,7 @@ async function handleIgdbSearch(request, env) {
   const parsed = await readJsonLimited(request, 8192);
   if (parsed.error) return parsed.error;
   const body = parsed.data || {};
+  const upcoming = body.upcoming === true || body.upcoming === 1 || body.upcoming === '1';
   const top = body.top === true || body.top === 1 || body.top === '1';
   const limit = cleanInt(body.limit, 1, top ? 60 : 30) || (top ? 40 : 24);
   const id = cleanInt(body.id, 1, 900000000);
@@ -5663,6 +5877,30 @@ async function handleIgdbSearch(request, env) {
   if (!cfg.clientId || !cfg.clientSecret) {
     return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
   }
+
+  // Upcoming releases calendar: dated games of the year plus year-only entries (TBA), ranked by IGDB hypes.
+  if (upcoming) {
+    const targetYear = cleanInt(body.year, 2025, 2100) || upcomingReleaseYear();
+    const cacheKey = `upcoming:v1:${targetYear}`;
+    const cachedUp = await igdbCacheGet(env, cacheKey);
+    if (Array.isArray(cachedUp)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, upcoming: true, year: targetYear, games: cachedUp });
+    const start = Math.floor(Date.UTC(targetYear, 0, 1) / 1000);
+    const end = Math.floor(Date.UTC(targetYear + 1, 0, 1) / 1000);
+    const query = `fields ${IGDB_GAME_FIELDS},hypes; where version_parent = null & game_type = (0,4,8,9,10,11) & (first_release_date >= ${start} & first_release_date < ${end} | (first_release_date = null & release_dates.y = ${targetYear})) & hypes >= 40; sort hypes desc; limit 100;`;
+    try {
+      const out = await igdbFetch(env, 'games', query);
+      if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
+      if (out.error) return json({ ok: false, configured: true, error: out.error, games: [] }, 502);
+      const releases = (out.data || [])
+        .filter((g) => g && g.id && g.name)
+        .map((g) => normalizeUpcomingRelease(g, targetYear));
+      if (releases.length) await igdbCacheSet(env, cacheKey, releases, 6 * 3600);
+      return json({ ok: true, configured: true, source: 'IGDB', cached: false, upcoming: true, year: targetYear, games: releases });
+    } catch (e) {
+      return json({ ok: false, configured: true, error: String(e?.message || 'IGDB error'), games: [] }, 502);
+    }
+  }
+
   const cacheKey = id ? `game:v2:${id}` : (q ? `search:v5:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v2:${limit}` : `popular:${year ? `y${year}:` : ''}${limit}`));
   const cached = await igdbCacheGet(env, cacheKey);
   if (Array.isArray(cached)) return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached });
@@ -5769,7 +6007,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.41' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.42' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -5803,6 +6041,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/reviews/likes') return handleSocialReviewLikes(request, env, url);
       if (path === '/social/reviews/keys') return handleSocialReviewKeys(request, env);
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
+      if (path === '/social/reviews/global') return handleSocialReviewsGlobal(request, env);
       if (path === '/social/profile/cover') return handleSocialProfileCover(request, env, url);
       if (path === '/social/favorites') return handleSocialFavorites(request, env);
       if (path === '/social/playground') return handleSocialPlayground(request, env);

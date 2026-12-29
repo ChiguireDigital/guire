@@ -33,6 +33,7 @@ const ExternalDetail = lazyWithRetry(() => import('./pages/ExternalDetail'));
 const FriendsPage = lazyWithRetry(() => import('./pages/Friends'));
 const FriendProfile = lazyWithRetry(() => import('./pages/FriendProfile'));
 const ReviewsFeed = lazyWithRetry(() => import('./pages/ReviewsFeed'));
+const ReleasesPage = lazyWithRetry(() => import('./pages/Releases'));
 const MyProfile = lazyWithRetry(() => import('./pages/MyProfile'));
 const ChallengesPage = lazyWithRetry(() => import('./pages/Challenges'));
 const GoalsPage = lazyWithRetry(() => import('./pages/Goals'));
@@ -75,6 +76,7 @@ export default function App() {
           <Route path="/amigos" element={<FriendsPage />} />
           <Route path="/amigos/:steamid" element={<FriendProfile />} />
           <Route path="/resenas" element={<ReviewsFeed />} />
+          <Route path="/lanzamientos" element={<ReleasesPage />} />
           <Route path="/perfil" element={<MyProfile />} />
           <Route path="/retos" element={<ChallengesPage />} />
           <Route path="/metas" element={<GoalsPage />} />

@@ -1,0 +1,843 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Link } from 'react-router-dom';
+import {
+  AlertCircle, ArrowRight, Bookmark, CalendarDays, ChevronLeft, ChevronRight, ExternalLink, X,
+} from 'lucide-react';
+import { api, peekCache } from '../api';
+import { errorText } from '../errors';
+import { useApp } from '../store';
+import { useI18n } from '../i18n';
+import { localizeGenre } from '../format';
+import { useDialogA11y } from '../components/Modal';
+import { openExternal } from '../external';
+
+type Tab = 'upcoming' | 'reviews';
+type MonthKey = number | 'tba' | 'agenda';
+
+type Plat = { key: string | null; name: string };
+type ReleaseGame = {
+  id: string; igdbId: number; name: string; date: string | null; tba: boolean; year: number;
+  cover: string | null; art: string | null; summary: string; genres: string[]; platforms: Plat[];
+  hypes?: number; url: string | null;
+};
+type UpcomingResponse = { ok: boolean; year: number | null; games: ReleaseGame[] };
+type TopRatedItem = { appid: number; name: string; header: string | null; avg: number; count: number };
+type QuoteItem = { id: string; appid: number; game: string; header: string | null; author: string; rating: number; text: string; updatedAt: number };
+type ReviewsResponse = {
+  ok: boolean; stats: { reviews: number; games: number; reviewers: number; avg: number };
+  minReviews: number; topRated: TopRatedItem[]; quotes: QuoteItem[];
+};
+
+const AGENDA_KEY = 'guire_lanzamientos_agenda';
+const TAB_KEY = 'guire_lanzamientos_tab';
+const FILTER_KEYS = ['all', 'pc', 'ps5', 'xbox', 'switch2'] as const;
+const MONTH_STEPS: MonthKey[] = [...Array.from({ length: 12 }, (_, i) => i), 'tba', 'agenda'];
+const KNOWN_PLATS = new Set(['pc', 'ps5', 'ps4', 'xbox', 'switch2', 'switch', 'xone', 'mobile']);
+
+function readAgenda(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(AGENDA_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : [];
+  } catch { return []; }
+}
+
+function validDate(ds: string | null | undefined): ds is string {
+  return !!ds && /^\d{4}-\d{2}-\d{2}$/.test(ds);
+}
+function dateParts(ds: string): { y: number; m: number; d: number } {
+  return { y: Number(ds.slice(0, 4)), m: Number(ds.slice(5, 7)), d: Number(ds.slice(8, 10)) };
+}
+function pad2(n: number): string { return String(n).padStart(2, '0'); }
+function cap(s: string): string { return s ? s.charAt(0).toUpperCase() + s.slice(1) : s; }
+function norm(s: string): string { return String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); }
+function initialsOf(name: string): string {
+  const parts = String(name || '?').trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return (parts[0][0] + parts[1][0]).toUpperCase();
+}
+function monthName(locale: string, year: number, monthIdx: number, style: 'long' | 'short' = 'long'): string {
+  try { return new Intl.DateTimeFormat(locale, { month: style, timeZone: 'UTC' }).format(new Date(Date.UTC(year, monthIdx, 15))); }
+  catch { return String(monthIdx + 1); }
+}
+function formatDateLong(ds: string, locale: string): string {
+  try { return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${ds}T12:00:00Z`)); }
+  catch { return ds; }
+}
+function formatMonthShort(ds: string, locale: string): string {
+  try { return new Intl.DateTimeFormat(locale, { month: 'short', timeZone: 'UTC' }).format(new Date(`${ds}T12:00:00Z`)); }
+  catch { return ds.slice(5, 7); }
+}
+function fmtOne(locale: string, n: number): string {
+  try { return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(Number(n) || 0); }
+  catch { return (Number(n) || 0).toFixed(1); }
+}
+function fmtAvg(locale: string, n: number): string {
+  try { return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(Number(n) || 0); }
+  catch { return String(n); }
+}
+function fmtRating(locale: string, n: number): string {
+  try { return new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(Number(n) || 0); }
+  catch { return String(n); }
+}
+
+function usePlatformText() {
+  const { t } = useI18n();
+  return useCallback((g: ReleaseGame): string => {
+    const labels: string[] = [];
+    for (const p of g.platforms || []) {
+      const key = p.key && KNOWN_PLATS.has(p.key) ? `releases.plat.${p.key}` : '';
+      const label = key ? t(key) : p.name;
+      if (label && !labels.includes(label)) labels.push(label);
+    }
+    return labels.join(' · ');
+  }, [t]);
+}
+
+/* ---------- Carga, error y estados vacíos ---------- */
+function UpcomingSkeleton({ label }: { label: string }) {
+  return (
+    <div className="lz-loading" role="status" aria-live="polite">
+      <span className="lz-sr">{label}</span>
+      <div className="lz-skel-cal" aria-hidden="true">
+        <div className="lz-skel-rail">
+          {Array.from({ length: 11 }, (_, i) => <span key={i} className="lz-skel-line" style={{ width: `${58 + (i % 3) * 12}%` }} />)}
+        </div>
+        <div>
+          <div className="lz-skel-line w25" style={{ height: 18 }} />
+          <div className="lz-skel-grid">
+            {Array.from({ length: 4 }, (_, i) => (
+              <div className="lz-skel-card" key={i}>
+                <span className="lz-skel-cover" />
+                <div className="lz-skel-lines">
+                  <span className="lz-skel-line w80" style={{ height: 15 }} />
+                  <span className="lz-skel-line w60" />
+                  <span className="lz-skel-line w40" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ReviewsSkeleton({ label }: { label: string }) {
+  return (
+    <div className="lz-loading" role="status" aria-live="polite">
+      <span className="lz-sr">{label}</span>
+      <div aria-hidden="true">
+        <div className="lz-skel-band" />
+        <div className="lz-skel-cols">
+          <div>
+            {Array.from({ length: 8 }, (_, i) => (
+              <div className="lz-skel-row" key={i}><span className="lz-skel-thumb" /><span className="lz-skel-line" style={{ width: `${55 + (i % 4) * 9}%` }} /></div>
+            ))}
+          </div>
+          <div>
+            {Array.from({ length: 4 }, (_, i) => (
+              <div className="lz-skel-row" key={i} style={{ display: 'block', border: 0, paddingTop: 14 }}>
+                <span className="lz-skel-line w25" style={{ marginBottom: 9 }} />
+                <span className="lz-skel-line w80" style={{ marginBottom: 8 }} />
+                <span className="lz-skel-line w60" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ErrorState({ title, detail, retryLabel, onRetry }: { title: string; detail?: string; retryLabel: string; onRetry: () => void }) {
+  return (
+    <div className="lz-error" role="alert">
+      <div className="lz-error-row">
+        <span className="lz-error-ic"><AlertCircle size={20} aria-hidden="true" /></span>
+        <div>
+          <b>{title}</b>
+          {detail && detail !== title ? <p>{detail}</p> : null}
+        </div>
+      </div>
+      <button type="button" className="lz-emptybtn" onClick={onRetry}>{retryLabel}</button>
+    </div>
+  );
+}
+
+/* ---------- Ficha lateral del estreno ---------- */
+function ReleaseDetail({ game, saved, onToggle, onClose }: { game: ReleaseGame; saved: boolean; onToggle: () => void; onClose: () => void }) {
+  const { t, locale } = useI18n();
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useDialogA11y<HTMLDivElement>({ onClose, initialFocusRef: closeRef, inertRoot: false });
+  const titleId = `lz-d-title-${game.igdbId}`;
+  const dateTxt = game.date ? formatDateLong(game.date, locale) : t('releases.tbaDate', { year: game.year });
+  const platsTxt = usePlatformText()(game) || t('releases.platformsTbc');
+  const genresTxt = (game.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
+  const igdbUrl = game.url || `https://www.igdb.com/games/${game.igdbId}`;
+
+  useEffect(() => {
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => { document.body.style.overflow = prev; };
+  }, []);
+
+  return createPortal(
+    <>
+      <div className="lz-d-scrim" onClick={onClose} aria-hidden="true" />
+      <div className="lz-d-panel" ref={panelRef} role="dialog" aria-modal="true" aria-labelledby={titleId} tabIndex={-1}>
+        <div className="lz-d-hero">
+          {game.art || game.cover ? (
+            <img
+              src={game.art || game.cover || ''} alt="" referrerPolicy="no-referrer"
+              onError={(e) => { e.currentTarget.style.display = 'none'; }}
+            />
+          ) : null}
+          <div className="lz-d-fade" aria-hidden="true" />
+          <button ref={closeRef} type="button" className="lz-d-x" onClick={onClose} aria-label={t('releases.closeDetail')}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        </div>
+        <div className="lz-d-body">
+          <div className="lz-d-top">
+            <div className="lz-d-cover">
+              {game.cover
+                ? <img src={game.cover} alt="" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+                : <span className="lz-d-cover-ph" aria-hidden="true">{initialsOf(game.name)}</span>}
+            </div>
+            <div className="lz-d-head">
+              <div className="lz-d-kind">{t('releases.detailSoon')}</div>
+              <h2 className="lz-d-title" id={titleId}>{game.name}</h2>
+              <div className="lz-d-sub">{dateTxt}</div>
+            </div>
+          </div>
+          {game.summary ? <p className="lz-d-sum">{game.summary}</p> : null}
+          <dl className="lz-d-facts">
+            <div><dt>{t('releases.releaseLabel')}</dt><dd>{dateTxt}</dd></div>
+            <div><dt>{t('releases.platformsLabel')}</dt><dd>{platsTxt}</dd></div>
+            {genresTxt ? <div><dt>{t('releases.genresLabel')}</dt><dd>{genresTxt}</dd></div> : null}
+          </dl>
+          <div className="lz-d-actions">
+            <button
+              type="button"
+              className={`lz-d-btn ${saved ? 'is-tracked' : 'is-primary'}`}
+              aria-pressed={saved}
+              onClick={onToggle}
+            >
+              <Bookmark size={15} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
+              <span>{saved ? t('releases.inMyAgenda') : t('releases.addToAgenda')}</span>
+            </button>
+            <Link className="lz-d-btn" to={`/juegos/ext/igdb/${game.igdbId}`} onClick={onClose}>
+              <CalendarDays size={15} aria-hidden="true" />
+              <span>{t('releases.viewReviews')}</span>
+            </Link>
+            <a
+              className="lz-d-btn" href={igdbUrl} target="_blank" rel="noopener noreferrer"
+              onClick={(e) => openExternal(igdbUrl, e)}
+            >
+              <ExternalLink size={15} aria-hidden="true" />
+              <span>{t('releases.viewOnIgdb')}</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </>,
+    document.body,
+  );
+}
+
+/* =====================================================================
+   Página Lanzamientos
+   ===================================================================== */
+export default function ReleasesPage() {
+  const { t, tp, locale } = useI18n();
+  const { toast } = useApp();
+  const platformText = usePlatformText();
+
+  const [tab, setTab] = useState<Tab>(() => {
+    try { return window.localStorage.getItem(TAB_KEY) === 'reviews' ? 'reviews' : 'upcoming'; } catch { return 'upcoming'; }
+  });
+  const [tabEnd, setTabEnd] = useState(false);
+  const tabWrapRef = useRef<HTMLDivElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
+
+  const [upcoming, setUpcoming] = useState<UpcomingResponse | null>(() => peekCache<UpcomingResponse>('/api/releases/upcoming'));
+  const [reviews, setReviews] = useState<ReviewsResponse | null>(() => peekCache<ReviewsResponse>('/api/releases/reviews'));
+  const [upLoading, setUpLoading] = useState(() => !peekCache<UpcomingResponse>('/api/releases/upcoming'));
+  const [revLoading, setRevLoading] = useState(() => !peekCache<ReviewsResponse>('/api/releases/reviews'));
+  const [upErr, setUpErr] = useState<string | null>(null);
+  const [revErr, setRevErr] = useState<string | null>(null);
+
+  const [agenda, setAgenda] = useState<string[]>(readAgenda);
+  const [month, setMonth] = useState<MonthKey>(0);
+  const [plat, setPlat] = useState<string>('all');
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const monthTouchedRef = useRef(false);
+  const pendingFocusRef = useRef<{ type: 'save' | 'railAgenda' | 'firstOpen'; id?: string } | null>(null);
+
+  const fetchUpcoming = useCallback(async (force = false) => {
+    setUpErr(null);
+    if (!upcoming || force) setUpLoading(true);
+    try {
+      const res = await api<UpcomingResponse>('/api/releases/upcoming', { fresh: force });
+      const games = Array.isArray(res?.games) ? res.games : [];
+      const year = Number(res?.year) || (new Date()).getUTCFullYear();
+      setUpcoming({ ok: true, year, games });
+      setUpErr(null);
+    } catch (e) {
+      if (!upcoming) setUpErr(errorText(e, t, 'releases.errorUpcoming'));
+    } finally {
+      setUpLoading(false);
+    }
+  }, [t, upcoming]);
+
+  const fetchReviews = useCallback(async (force = false) => {
+    setRevErr(null);
+    if (!reviews || force) setRevLoading(true);
+    try {
+      const res = await api<ReviewsResponse>('/api/releases/reviews', { fresh: force });
+      const stats = {
+        reviews: Number(res?.stats?.reviews) || 0,
+        games: Number(res?.stats?.games) || 0,
+        reviewers: Number(res?.stats?.reviewers) || 0,
+        avg: Number(res?.stats?.avg) || 0,
+      };
+      setReviews({
+        ok: true, stats, minReviews: Number(res?.minReviews) || 4,
+        topRated: Array.isArray(res?.topRated) ? res.topRated : [],
+        quotes: Array.isArray(res?.quotes) ? res.quotes : [],
+      });
+      setRevErr(null);
+    } catch (e) {
+      if (!reviews) setRevErr(errorText(e, t, 'releases.errorReviews'));
+    } finally {
+      setRevLoading(false);
+    }
+  }, [t, reviews]);
+
+  useEffect(() => {
+    void fetchUpcoming(false);
+    void fetchReviews(false);
+    // Mount only: fetch both datasets in parallel once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  /* ---------- Pestañas: estado guardado, flechas, Home/End y fade móvil ---------- */
+  const updateTabFade = useCallback(() => {
+    const wrap = tabListRef.current;
+    const band = tabWrapRef.current;
+    if (!wrap || !band) return;
+    setTabEnd(wrap.scrollLeft + wrap.clientWidth >= wrap.scrollWidth - 3);
+  }, []);
+
+  useEffect(() => {
+    const onResize = () => updateTabFade();
+    window.addEventListener('resize', onResize);
+    updateTabFade();
+    return () => window.removeEventListener('resize', onResize);
+  }, [updateTabFade]);
+
+  const changeTab = useCallback((next: Tab, focus = false) => {
+    setTab(next);
+    try { window.localStorage.setItem(TAB_KEY, next); } catch { /* noop */ }
+    const list = tabListRef.current;
+    if (list) {
+      const btn = list.querySelector<HTMLElement>(`[data-tab="${next}"]`);
+      if (btn) {
+        btn.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        if (focus) btn.focus({ preventScroll: true });
+      }
+      window.requestAnimationFrame(() => updateTabFade());
+    }
+    window.scrollTo({ top: 0 });
+  }, [updateTabFade]);
+
+  const onTabKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    let next: Tab | null = null;
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+      if (e.key === 'Home') next = 'upcoming';
+      else if (e.key === 'End') next = 'reviews';
+      else next = tab === 'upcoming' ? 'reviews' : 'upcoming';
+    }
+    if (!next) return;
+    e.preventDefault();
+    changeTab(next, true);
+  };
+
+  /* ---------- Datos derivados de Próximos lanzamientos ---------- */
+  const year = Number(upcoming?.year) || (new Date()).getUTCFullYear();
+  const games = useMemo(() => upcoming?.games || [], [upcoming]);
+  const agendaSet = useMemo(() => new Set(agenda), [agenda]);
+  const savedGames = useMemo(() => games.filter((g) => agendaSet.has(g.id)), [games, agendaSet]);
+  const firstMonth = useMemo(() => {
+    const present = new Set(games.filter((g) => !g.tba && validDate(g.date)).map((g) => dateParts(g.date).m - 1));
+    for (let i = 0; i < 12; i++) if (present.has(i)) return i;
+    return 0;
+  }, [games]);
+
+  useEffect(() => {
+    if (upcoming && !monthTouchedRef.current) setMonth(firstMonth);
+  }, [upcoming, firstMonth]);
+
+  const monthLabel = useCallback((m: number) => monthName(locale, year, m, 'long'), [locale, year]);
+  const monthLabelCap = useCallback((m: number) => cap(monthLabel(m)), [monthLabel]);
+  const detailGame = useMemo(() => games.find((g) => g.id === detailId) || null, [games, detailId]);
+
+  const sortedAgenda = useMemo(() => {
+    const collator = new Intl.Collator(locale, { sensitivity: 'base' });
+    const dated = savedGames.filter((g) => !g.tba && validDate(g.date)).sort((a, b) => (a.date || '').localeCompare(b.date || '') || (b.hypes || 0) - (a.hypes || 0) || collator.compare(a.name, b.name));
+    const tba = savedGames.filter((g) => g.tba || !validDate(g.date)).sort((a, b) => (b.hypes || 0) - (a.hypes || 0) || collator.compare(a.name, b.name));
+    return { dated, tba };
+  }, [savedGames, locale]);
+
+  const hasPlat = useCallback((g: ReleaseGame, key: string) => key === 'all' || (g.platforms || []).some((p) => p.key === key), []);
+  const monthList = useMemo(() => {
+    if (month === 'agenda' || month === 'tba') return [];
+    return games
+      .filter((g) => !g.tba && validDate(g.date) && dateParts(g.date).m - 1 === month && hasPlat(g, plat))
+      .sort((a, b) => (a.date || '').localeCompare(b.date || '') || (b.hypes || 0) - (a.hypes || 0) || a.name.localeCompare(b.name, locale));
+  }, [games, month, plat, hasPlat, locale]);
+  const tbaList = useMemo(() => games.filter((g) => (g.tba || !validDate(g.date)) && hasPlat(g, plat)), [games, plat, hasPlat]);
+
+  const platLabel = useCallback((key: string) => {
+    if (key === 'all') return t('releases.platformAll');
+    if (key === 'pc' || key === 'ps5' || key === 'xbox' || key === 'switch2') return t(`releases.plat.${key}`);
+    return key;
+  }, [t]);
+
+  /* ---------- Mi agenda: alternar, persistir y conservar foco ---------- */
+  const toggleAgenda = useCallback((game: ReleaseGame, source: 'calendar' | 'agenda' | 'detail' = 'calendar') => {
+    const has = agendaSet.has(game.id);
+    if (has && source === 'agenda' && month === 'agenda') {
+      const ids = [...sortedAgenda.dated, ...sortedAgenda.tba].map((g) => g.id);
+      const pos = ids.indexOf(game.id);
+      const neighbor = ids[pos + 1] || ids[pos - 1] || null;
+      pendingFocusRef.current = neighbor ? { type: 'save', id: neighbor } : { type: 'railAgenda' };
+    }
+    const next = has ? agenda.filter((id) => id !== game.id) : [...agenda, game.id];
+    setAgenda(next);
+    try { window.localStorage.setItem(AGENDA_KEY, JSON.stringify(next)); } catch { /* noop */ }
+    toast(has ? t('releases.toastRemoved', { name: game.name }) : t('releases.toastAdded', { name: game.name }), 'ok');
+  }, [agenda, agendaSet, month, sortedAgenda, t, toast]);
+
+  useEffect(() => {
+    const pending = pendingFocusRef.current;
+    if (!pending) return;
+    pendingFocusRef.current = null;
+    const timer = window.setTimeout(() => {
+      let el: HTMLElement | null = null;
+      if (pending.type === 'save' && pending.id) el = document.querySelector<HTMLElement>(`[data-lz-save="${pending.id}"]`);
+      else if (pending.type === 'railAgenda') {
+        const rail = document.querySelector<HTMLElement>('.lz-rmonth[data-month="agenda"]');
+        el = rail && rail.offsetParent !== null ? rail : document.querySelector<HTMLElement>('.lz-emptybtn');
+      } else if (pending.type === 'firstOpen') el = document.querySelector<HTMLElement>('.lz-eopen');
+      if (el && el.offsetParent !== null) {
+        try { el.focus({ preventScroll: true }); } catch { /* noop */ }
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [agenda, month]);
+
+  /* ---------- Navegación de meses ---------- */
+  const selectMonth = useCallback((value: MonthKey, opts: { scroll?: boolean } = {}) => {
+    monthTouchedRef.current = true;
+    setMonth(value);
+    if (opts.scroll !== false) window.scrollTo({ top: 0 });
+  }, []);
+  const stepMonth = (dir: number) => {
+    const idx = MONTH_STEPS.indexOf(month);
+    const next = MONTH_STEPS[(idx + dir + MONTH_STEPS.length) % MONTH_STEPS.length];
+    selectMonth(next);
+  };
+
+  const openDetail = (id: string) => setDetailId(id);
+
+  /* ---------- Render: entrada de calendario ---------- */
+  const renderEntry = (g: ReleaseGame) => {
+    const saved = agendaSet.has(g.id);
+    const dateTxt = validDate(g.date) ? formatDateLong(g.date, locale) : t('releases.tbaDate', { year });
+    const genres = (g.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
+    return (
+      <div className={`lz-entry${saved ? ' is-saved' : ''}`} key={g.id} data-game={g.id}>
+        <button
+          type="button" className="lz-eopen"
+          aria-label={`${g.name}, ${dateTxt}. ${t('releases.viewDetail')}`}
+          onClick={() => openDetail(g.id)}
+        >
+          {g.cover
+            ? <img className="lz-ecover" src={g.cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
+            : <span className="lz-ecover-ph" aria-hidden="true">{initialsOf(g.name)}</span>}
+          <span className="lz-etxt">
+            <span className="lz-ename">{g.name}</span>
+            <span className="lz-eplats">{platformText(g) || t('releases.platformsTbc')}</span>
+            {genres ? <span className="lz-egenres">{genres}</span> : null}
+          </span>
+        </button>
+        <button
+          type="button" className={`lz-esave${saved ? ' is-on' : ''}`} data-lz-save={g.id}
+          aria-pressed={saved}
+          aria-label={saved ? t('releases.saveAriaRemove', { name: g.name }) : t('releases.saveAriaAdd', { name: g.name })}
+          title={saved ? t('releases.inAgenda') : t('releases.addToAgenda')}
+          onClick={() => toggleAgenda(g, 'calendar')}
+        >
+          <Bookmark size={15} fill={saved ? 'currentColor' : 'none'} aria-hidden="true" />
+          <span>{saved ? t('releases.inAgenda') : t('releases.add')}</span>
+        </button>
+      </div>
+    );
+  };
+
+  const renderAgendaRow = (g: ReleaseGame) => {
+    const p = validDate(g.date) ? dateParts(g.date) : null;
+    const genres = (g.genres || []).map(localizeGenre).filter(Boolean).join(' · ');
+    return (
+      <div className={`lz-arow${p ? '' : ' is-tba'}`} key={g.id} data-game={g.id}>
+        <div className={`lz-adate${p ? '' : ' is-tba'}`}>
+          <b>{p ? pad2(p.d) : year}</b>
+          <span>{p && validDate(g.date) ? formatMonthShort(g.date, locale) : t('releases.unscheduledShort')}</span>
+        </div>
+        <button type="button" className="lz-amain" aria-label={`${g.name}. ${t('releases.viewDetail')}`} onClick={() => openDetail(g.id)}>
+          {g.cover
+            ? <img className="lz-acover" src={g.cover} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }} />
+            : <span className="lz-acover-ph" aria-hidden="true">{initialsOf(g.name)}</span>}
+          <span className="lz-atxt">
+            <span className="lz-aname">{g.name}</span>
+            <span className="lz-aplats">{platformText(g) || t('releases.platformsTbc')}</span>
+            {genres ? <span className="lz-agenres">{genres}</span> : null}
+          </span>
+        </button>
+        <button
+          type="button" className="lz-esave lz-esave-row is-on" data-lz-save={g.id}
+          aria-pressed="true"
+          aria-label={t('releases.saveAriaRemove', { name: g.name })}
+          title={t('releases.inAgenda')}
+          onClick={() => toggleAgenda(g, 'agenda')}
+        >
+          <Bookmark size={15} fill="currentColor" aria-hidden="true" />
+          <span>{t('releases.inAgenda')}</span>
+        </button>
+      </div>
+    );
+  };
+
+  /* ---------- Render: panel Próximos lanzamientos ---------- */
+  function renderUpcomingPanel() {
+    if (upLoading && !upcoming) return <UpcomingSkeleton label={t('releases.loadingUpcoming')} />;
+    if (upErr && !upcoming) {
+      return <ErrorState title={t('releases.errorUpcoming')} detail={upErr} retryLabel={t('releases.retry')} onRetry={() => { void fetchUpcoming(true); }} />;
+    }
+    if (!upcoming) return null;
+
+    const isAgenda = month === 'agenda';
+    const isTba = month === 'tba';
+    const activeList = isAgenda ? [] : (isTba ? tbaList : monthList);
+    const hasFilter = plat !== 'all';
+    const activePlatLabel = platLabel(plat);
+    const countTxt = isAgenda ? tp('releases.inAgendaCount', savedGames.length) : tp('releases.upcomingCount', activeList.length);
+    const heading = isAgenda ? t('releases.agenda') : (isTba ? t('releases.unscheduled') : monthLabelCap(month as number));
+    const sub = isAgenda
+      ? (savedGames.length ? `${tp('releases.agendaSaved', savedGames.length)} · ${year}` : String(year))
+      : String(year);
+
+    let content: ReactNode;
+    if (isAgenda) {
+      const totalSaved = sortedAgenda.dated.length + sortedAgenda.tba.length;
+      if (!totalSaved) {
+        content = (
+          <div className="lz-empty">
+            <span className="lz-empty-ic"><Bookmark size={20} aria-hidden="true" /></span>
+            <b>{t('releases.emptyAgendaTitle')}</b>
+            <p>{t('releases.emptyAgendaText')}</p>
+            <button
+              type="button" className="lz-emptybtn"
+              onClick={() => { pendingFocusRef.current = { type: 'firstOpen' }; selectMonth(firstMonth); }}
+            >
+              {t('releases.emptyAgendaCta', { month: monthLabel(firstMonth) })}
+            </button>
+          </div>
+        );
+      } else {
+        content = (
+          <div className="lz-alist">
+            {sortedAgenda.dated.map(renderAgendaRow)}
+            {sortedAgenda.tba.length > 0 && (
+              <>
+                <div className="lz-asub"><span>{t('releases.unscheduled')}</span><span>{year}</span></div>
+                {sortedAgenda.tba.map(renderAgendaRow)}
+              </>
+            )}
+          </div>
+        );
+      }
+    } else if (!activeList.length) {
+      const title = hasFilter ? t('releases.emptyFilterTitle') : t('releases.emptyRegisteredTitle');
+      let desc: string;
+      if (hasFilter) {
+        desc = isTba
+          ? t('releases.noPlatformUnscheduled', { platform: activePlatLabel })
+          : t('releases.noPlatformInMonth', { platform: activePlatLabel, month: monthLabel(month as number), year });
+      } else {
+        desc = isTba
+          ? t('releases.noUnscheduled', { year })
+          : t('releases.noMonthReleases', { month: monthLabel(month as number), year });
+      }
+      content = (
+        <div className="lz-empty">
+          <span className="lz-empty-ic"><CalendarDays size={20} aria-hidden="true" /></span>
+          <b>{title}</b>
+          <p>{desc}</p>
+          {hasFilter && (
+            <button type="button" className="lz-emptybtn" onClick={() => setPlat('all')}>{t('releases.clearFilters')}</button>
+          )}
+        </div>
+      );
+    } else if (isTba) {
+      content = (
+        <div className="lz-day">
+          <div className="lz-date is-tba"><span className="lz-dnum">{year}</span><span className="lz-dmon">{t('releases.unscheduledShort')}</span></div>
+          <div className="lz-daylist">{activeList.map(renderEntry)}</div>
+        </div>
+      );
+    } else {
+      const dates = [...new Set(activeList.map((g) => g.date as string))].sort();
+      content = dates.map((ds, idx) => (
+        <div className={`lz-day${idx === 0 ? ' is-focus' : ''}`} key={ds}>
+          <div className="lz-date">
+            <span className="lz-dnum">{pad2(dateParts(ds).d)}</span>
+            <span className="lz-dmon">{formatMonthShort(ds, locale)}</span>
+          </div>
+          <div className="lz-daylist">{activeList.filter((g) => g.date === ds).map(renderEntry)}</div>
+        </div>
+      ));
+    }
+
+    return (
+      <>
+        <div className="lz-controls">
+          <span className="lz-year">{year}</span>
+          {!isAgenda && (
+            <label className="lz-selwrap">
+              <span className="lz-sr">{t('releases.platformAria')}</span>
+              <select className="lz-sel" value={plat} onChange={(e) => setPlat(e.target.value)} aria-label={t('releases.platformAria')}>
+                {FILTER_KEYS.map((k) => <option key={k} value={k}>{platLabel(k)}</option>)}
+              </select>
+            </label>
+          )}
+          <span className="lz-count" aria-live="polite">{countTxt}</span>
+          <div className="lz-mobnav">
+            <button type="button" className="lz-arrow" onClick={() => stepMonth(-1)} aria-label={t('releases.prevMonth')}>
+              <ChevronLeft size={18} aria-hidden="true" />
+            </button>
+            <select
+              className="lz-mobsel" aria-label={t('releases.monthAria')} value={String(month)}
+              onChange={(e) => { const v = e.target.value; selectMonth(v === 'tba' || v === 'agenda' ? v : Number(v)); }}
+            >
+              {Array.from({ length: 12 }, (_, i) => <option key={i} value={String(i)}>{monthLabelCap(i)} {year}</option>)}
+              <option value="tba">{t('releases.unscheduled')}</option>
+              <option value="agenda">{`${t('releases.agenda')} (${savedGames.length})`}</option>
+            </select>
+            <button type="button" className="lz-arrow" onClick={() => stepMonth(1)} aria-label={t('releases.nextMonth')}>
+              <ChevronRight size={18} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="lz-cal">
+          <nav className="lz-rail" aria-label={t('releases.railAria', { year })}>
+            <div className="lz-railhead">
+              {isAgenda
+                ? <b aria-hidden="true"><Bookmark size={25} fill="currentColor" /></b>
+                : <b>{isTba ? '—' : pad2((month as number) + 1)}</b>}
+              <span>{isAgenda ? t('releases.railList') : year}</span>
+            </div>
+            <div className="lz-railmonths" role="tablist" aria-label={t('releases.monthAria')}>
+              {Array.from({ length: 12 }, (_, i) => {
+                const on = month === i;
+                return (
+                  <button
+                    key={i} type="button" role="tab" aria-selected={on} data-month={String(i)}
+                    className={`lz-rmonth${on ? ' is-active' : ''}`}
+                    onClick={() => selectMonth(i)}
+                  >
+                    <span>{monthLabelCap(i)}</span>
+                    {games.some((g) => !g.tba && validDate(g.date) && dateParts(g.date).m - 1 === i) ? <span className="lz-rdot" aria-hidden="true" /> : null}
+                  </button>
+                );
+              })}
+              <button
+                type="button" role="tab" aria-selected={isTba} data-month="tba"
+                className={`lz-rmonth is-tba${isTba ? ' is-active' : ''}`}
+                onClick={() => selectMonth('tba')}
+              >
+                <span>{t('releases.unscheduled')}</span>
+              </button>
+              <button
+                type="button" role="tab" aria-selected={isAgenda} data-month="agenda"
+                className={`lz-rmonth is-agenda${isAgenda ? ' is-active' : ''}`}
+                aria-label={t('releases.agendaAria', { n: savedGames.length })}
+                onClick={() => selectMonth('agenda')}
+              >
+                <span>{t('releases.agenda')}</span>
+                <span className="lz-ragcount" aria-hidden="true">{savedGames.length}</span>
+              </button>
+            </div>
+          </nav>
+
+          <div className="lz-agenda-col">
+            <div className="lz-ahead">
+              <h2>{heading}</h2>
+              <span>{sub}</span>
+            </div>
+            <div className="lz-agenda" aria-live="polite">{content}</div>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  /* ---------- Render: panel Reseñas globales ---------- */
+  function renderReviewsPanel() {
+    if (revLoading && !reviews) return <ReviewsSkeleton label={t('releases.loadingReviews')} />;
+    if (revErr && !reviews) {
+      return <ErrorState title={t('releases.errorReviews')} detail={revErr} retryLabel={t('releases.retry')} onRetry={() => { void fetchReviews(true); }} />;
+    }
+    if (!reviews) return null;
+    const { stats, topRated, quotes, minReviews } = reviews;
+    return (
+      <>
+        <div className="lz-revband">
+          <div className="lz-revscore" aria-label={`${fmtOne(locale, stats.avg)} / 10`}>
+            <b>{fmtOne(locale, stats.avg)}</b><span>/10</span>
+          </div>
+          <div className="lz-revstats">
+            <span><b>{stats.reviews}</b> {tp('releases.wordReviews', stats.reviews)}</span>
+            <span><b>{stats.games}</b> {tp('releases.wordGames', stats.games)}</span>
+            <span><b>{stats.reviewers}</b> {tp('releases.wordReviewers', stats.reviewers)}</span>
+          </div>
+          <Link className="lz-revall" to="/resenas">
+            <span>{t('releases.viewAllReviews')}</span>
+            <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </div>
+
+        <div className="lz-revcols">
+          <section className="lz-best" aria-labelledby="lz-best-title">
+            <div className="lz-sechead">
+              <h2 id="lz-best-title">{t('releases.bestTitle')}</h2>
+              <span>{t('releases.bestSub', { n: minReviews })}</span>
+            </div>
+            {topRated.length === 0 ? (
+              <p className="lz-best-empty">{t('releases.noTopRated')}</p>
+            ) : (
+              <table className="lz-besttable">
+                <colgroup><col /><col className="c-avg" /><col className="c-cnt" /></colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">{t('releases.colGame')}</th>
+                    <th scope="col">{t('releases.colAvg')}</th>
+                    <th scope="col">{t('releases.colReviews')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topRated.map((item) => (
+                    <tr className="lz-trow" key={item.appid}>
+                      <td>
+                        <span className="lz-tgame">
+                          <img
+                            src={item.header || `https://cdn.cloudflare.steamstatic.com/steam/apps/${item.appid}/header.jpg`}
+                            alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer"
+                            onError={(e) => { e.currentTarget.style.visibility = 'hidden'; }}
+                          />
+                          <span className="lz-tname" title={item.name}>{item.name}</span>
+                        </span>
+                      </td>
+                      <td><span className="lz-tavg">{fmtAvg(locale, item.avg)}</span></td>
+                      <td><span className="lz-tcnt">{tp('releases.countReviewsShort', item.count)}</span></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </section>
+
+          <section className="lz-cites" aria-labelledby="lz-cites-title">
+            <div className="lz-sechead">
+              <h2 id="lz-cites-title">{t('releases.quotesTitle')}</h2>
+              <span>{t('releases.quotesSub')}</span>
+            </div>
+            {quotes.length === 0 ? (
+              <p className="lz-quotes-empty">{t('releases.noQuotes')}</p>
+            ) : (
+              <div className="lz-quotes">
+                {quotes.map((q, i) => (
+                  <blockquote className={`lz-quote${i < 2 ? ' is-lead' : ''}`} key={q.id}>
+                    <div className="lz-qtop">
+                      <span className="lz-qgame">{q.game}</span>
+                      <span className="lz-qrating">{fmtRating(locale, q.rating)}/10</span>
+                    </div>
+                    <p>“{q.text}”</p>
+                    <footer><b>{q.author}</b> · {t('releases.quoteOn')}</footer>
+                  </blockquote>
+                ))}
+              </div>
+            )}
+          </section>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div className="lz-page">
+      <header className="lz-masthead">
+        <h1>{t('releases.title')}</h1>
+        <p>{t('releases.subtitle')}</p>
+      </header>
+
+      <div className={`lz-tabswrap${tabEnd ? ' is-end' : ''}`} ref={tabWrapRef}>
+        <div className="lz-tabs" role="tablist" aria-label={t('releases.tabsAria')} onKeyDown={onTabKeyDown} ref={tabListRef} onScroll={updateTabFade}>
+          <button
+            type="button" role="tab" id="lz-tab-upcoming" data-tab="upcoming"
+            aria-selected={tab === 'upcoming'} aria-controls="lz-panel-upcoming" tabIndex={tab === 'upcoming' ? 0 : -1}
+            className="lz-tab" onClick={() => changeTab('upcoming')}
+          >
+            {t('releases.tabUpcoming')}
+          </button>
+          <button
+            type="button" role="tab" id="lz-tab-reviews" data-tab="reviews"
+            aria-selected={tab === 'reviews'} aria-controls="lz-panel-reviews" tabIndex={tab === 'reviews' ? 0 : -1}
+            className="lz-tab" onClick={() => changeTab('reviews')}
+          >
+            {t('releases.tabReviews')}
+          </button>
+        </div>
+      </div>
+
+      {tab === 'upcoming' ? (
+        <section
+          className={`lz-panel lz-panel-upcoming${month === 'agenda' ? ' is-agenda' : ''}`}
+          id="lz-panel-upcoming" role="tabpanel" aria-labelledby="lz-tab-upcoming" data-panel="upcoming"
+        >
+          {renderUpcomingPanel()}
+        </section>
+      ) : (
+        <section
+          className="lz-panel" id="lz-panel-reviews" role="tabpanel" aria-labelledby="lz-tab-reviews" data-panel="reviews"
+        >
+          {renderReviewsPanel()}
+        </section>
+      )}
+
+      {detailGame && (
+        <ReleaseDetail
+          game={detailGame}
+          saved={agendaSet.has(detailGame.id)}
+          onToggle={() => toggleAgenda(detailGame, 'detail')}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+    </div>
+  );
+}

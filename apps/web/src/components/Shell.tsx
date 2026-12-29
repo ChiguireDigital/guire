@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
-  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Star, ListChecks, Gamepad2,
+  Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Star, ListChecks, Gamepad2, Compass,
   Search, Heart, Menu, X, ArrowUpRight, RefreshCw, Check, Download, ExternalLink, AlertCircle, UserPlus,
 } from 'lucide-react';
 import { useApp } from '../store';
@@ -29,6 +29,7 @@ const NAV_MAIN = [
   { to: '/metas', key: 'nav.goals', icon: Target },
   { to: '/listas', key: 'nav.lists', icon: ListChecks },
   { to: '/playground', key: 'nav.playground', icon: Gamepad2 },
+  { to: '/lanzamientos', key: 'nav.releases', icon: Compass },
 ];
 const NAV_COLLECTION = [
   { to: '/juegos', key: 'nav.games', icon: Library },
@@ -41,6 +42,7 @@ function crumbKey(pathname: string): string {
   if (pathname.startsWith('/juegos/')) return 'nav.gamesDetail';
   if (pathname === '/amigos' || pathname.startsWith('/amigos/')) return 'nav.friends';
   if (pathname === '/resenas') return 'nav.reviews';
+  if (pathname === '/lanzamientos') return 'nav.releases';
   if (pathname === '/perfil') return 'nav.myProfile';
   if (pathname === '/retos') return 'nav.challenges';
   if (pathname === '/metas') return 'nav.goals';

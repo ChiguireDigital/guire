@@ -186,12 +186,26 @@ const GENRES: Record<string, Record<string, string>> = {
   puzzle: { en: 'Puzzle', es: 'Puzles', pt: 'Quebra-cabeça', fr: 'Puzzle', de: 'Puzzle' },
   platformer: { en: 'Platformer', es: 'Plataformas', pt: 'Plataforma', fr: 'Plateforme', de: 'Jump ’n’ Run' },
   shooter: { en: 'Shooter', es: 'Disparos', pt: 'Tiro', fr: 'Tir', de: 'Shooter' },
+  fighting: { en: 'Fighting', es: 'Lucha', pt: 'Luta', fr: 'Combat', de: 'Kampfspiel' },
+  hackandslashbeatemup: { en: 'Hack and slash', es: 'Hack and slash', pt: 'Hack and slash', fr: 'Hack and slash', de: 'Hack and slash' },
+  realtimestrategyrts: { en: 'Real-time strategy', es: 'Estrategia en tiempo real', pt: 'Estratégia em tempo real', fr: 'Stratégie en temps réel', de: 'Echtzeitstrategie' },
+  turnbasedstrategytbs: { en: 'Turn-based strategy', es: 'Estrategia por turnos', pt: 'Estratégia por turnos', fr: 'Stratégie au tour par tour', de: 'Rundenstrategie' },
+  tactical: { en: 'Tactical', es: 'Táctico', pt: 'Tático', fr: 'Tactique', de: 'Taktik' },
+  pointandclick: { en: 'Point & click', es: 'Point and click', pt: 'Point and click', fr: 'Point and click', de: 'Point & Click' },
+  visualnovel: { en: 'Visual novel', es: 'Novela visual', pt: 'Visual novel', fr: 'Visual novel', de: 'Visual Novel' },
+  quiztrivia: { en: 'Quiz/Trivia', es: 'Trivia', pt: 'Quiz', fr: 'Quiz', de: 'Quiz' },
+  music: { en: 'Music', es: 'Música', pt: 'Música', fr: 'Musique', de: 'Musik' },
+  arcade: { en: 'Arcade', es: 'Arcade', pt: 'Arcade', fr: 'Arcade', de: 'Arcade' },
+  moba: { en: 'MOBA', es: 'MOBA', pt: 'MOBA', fr: 'MOBA', de: 'MOBA' },
+  pinball: { en: 'Pinball', es: 'Pinball', pt: 'Pinball', fr: 'Flipper', de: 'Flipper' },
 };
 const GENRE_ALIASES: Record<string, string> = {
   accion: 'action', aventura: 'adventure', rol: 'rpg', estrategia: 'strategy', simulacion: 'simulation', simuladores: 'simulation',
   deportes: 'sports', carreras: 'racing', accesoanticipado: 'earlyaccess', multijugadormasivo: 'massivelymultiplayer',
   multijugador: 'multiplayer', disparos: 'shooter', puzles: 'puzzle', puzzle: 'puzzle', terror: 'horror', sangriento: 'gore',
   violento: 'violent', desnudos: 'nudity', contenidosexual: 'sexualcontent', gratuitos: 'freetoplay', gratuito: 'freetoplay',
+  // IGDB genre names (English) → existing canonical entries.
+  roleplayingrpg: 'rpg', platform: 'platformer', simulator: 'simulation', sport: 'sports',
 };
 
 export function localizeGenre(name: string): string {

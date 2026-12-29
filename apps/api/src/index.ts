@@ -27,6 +27,7 @@ import {
   ensureCloudCollectionFresh, kickCloudCollectionSync, ensureCloudGoalsFresh, kickCloudGoalsSync, ensureCloudSessionsFresh,
   ensureCloudListsFresh, kickCloudListsSync, syncCloudLists,
   syncCloudCollection, syncCloudGoals, syncCloudSessions, hasSyncMarker, forgetCloudUser,
+  searchCloudIgdbUpcoming, getCloudGlobalReviews,
 } from './cloud.ts';
 import {
   getOwnedGames, getPlayerAchievements, getPlayerSummaries, getFriendList, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
@@ -2244,6 +2245,43 @@ app.delete('/api/collection/detail/:source/:sourceId/reviews', async (c) => {
   const reviews = await loadCatalogReviews(user, gameKey, true);
   invalidateSocialCaches(Number(user.id));
   return c.json({ ok: true, reviews });
+});
+
+// ---------- Lanzamientos (1.2.13-next.28): upcoming releases + global reviews aggregate ----------
+app.get('/api/releases/upcoming', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
+  const yearRaw = Math.trunc(Number(c.req.query('year') || 0));
+  const year = yearRaw >= 2025 && yearRaw <= 2100 ? yearRaw : null;
+  try {
+    const res = await searchCloudIgdbUpcoming(uid, year);
+    if (!res.ok) {
+      const status = res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502);
+      return c.json({ error: res.error || 'No se pudieron cargar los próximos lanzamientos.', code: res.code || (res.status === 401 ? 'cloud_unlinked' : undefined) }, status as any);
+    }
+    return c.json({ ok: true, year: res.data?.year || year || null, games: Array.isArray(res.data?.games) ? res.data.games : [] });
+  } catch (e: any) {
+    return c.json({ error: String(e?.message || 'No se pudieron cargar los próximos lanzamientos.') }, 502);
+  }
+});
+
+app.get('/api/releases/reviews', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  const uid = Number(user.id);
+  if (user.is_demo || !hasCloudSync(uid)) return c.json({ error: 'Cloud account not linked. Sign in with Steam again.', code: 'cloud_unlinked' }, 409);
+  try {
+    const res = await getCloudGlobalReviews(uid);
+    if (!res.ok || !res.data) {
+      const status = res.status === 401 ? 409 : (res.status >= 400 && res.status < 600 ? res.status : 502);
+      return c.json({ error: res.error || 'No se pudieron cargar las reseñas globales.', code: res.code || (res.status === 401 ? 'cloud_unlinked' : undefined) }, status as any);
+    }
+    return c.json(res.data);
+  } catch (e: any) {
+    return c.json({ error: String(e?.message || 'No se pudieron cargar las reseñas globales.') }, 502);
+  }
 });
 
 app.get('/api/catalog/search', async (c) => {

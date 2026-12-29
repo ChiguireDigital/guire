@@ -2118,6 +2118,26 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     }
   }
 
+  // ---- Lanzamientos: upcoming releases calendar (IGDB, via cloud) ----
+  if (path === '/api/releases/upcoming' && method === 'GET') {
+    const yearRaw = Math.trunc(Number(url.searchParams.get('year') || 0));
+    const body = { upcoming: true, ...(yearRaw >= 2025 && yearRaw <= 2100 ? { year: yearRaw } : {}) };
+    const r = await cloudJson(env, request, '/igdb/search', { method: 'POST', timeoutMs: 15000, body });
+    if (!r.ok || !r.data) return cloudFail(r, 'No se pudieron cargar los próximos lanzamientos.');
+    return json({
+      ok: true,
+      year: r.data.year || null,
+      games: Array.isArray(r.data.games) ? r.data.games : [],
+    });
+  }
+
+  // ---- Lanzamientos: global reviews summary (aggregate, top rated, real quotes) ----
+  if (path === '/api/releases/reviews' && method === 'GET') {
+    const r = await cloudJson(env, request, '/social/reviews/global', { timeoutMs: 15000 });
+    if (!r.ok || !r.data) return cloudFail(r, 'No se pudieron cargar las reseñas globales.');
+    return json(r.data);
+  }
+
   // ---- catalog search ----
   if (path === '/api/catalog/search' && method === 'GET') {
     const out = await catalogSearch(env, request, url.searchParams.get('q'), UI_LANGS.includes(url.searchParams.get('lang')) ? url.searchParams.get('lang') : prefs.language, url.searchParams.get('year'));
