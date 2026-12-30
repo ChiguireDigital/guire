@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.41** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.41+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.42** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.42+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.42 — Sobre mí antes que Top 5 + barra lateral compacta sin scroll
+
+- **Perfil:** `MyProfile` y `FriendProfile` renderizan `ProfileAbout` («Sobre mí» / «Presentación») antes de `TopFiveShowcase`; en móvil Resumen muestra Sobre mí primero y Top 5 debajo (ambos ocultos en Reseñas). Sin cambios de datos ni de estilos de editor; verificado en propio/amigo, escritorio/móvil, con 5 favoritos reales/simulados.
+- **Barra lateral:** eliminada la cabecera `.su-head` con «ACTUALIZACIONES» y la versión suelta de `SidebarUpdate`; el botón de actualización conserva «Al día · Tienes la última versión (v1.2.13-next.42).». Eliminada la clave `sidebar.updates` ×5 idiomas (paridad **2.041 claves × 5**, 0 duplicadas). Compactación de paddings, logo (36→32 px), wordmark (27→25), etiquetas (14/5→10/4), ítems de nav (32→29 px, iconos 14), botones de acción (padding 6/8, badges 26 px, títulos 12 px, subtítulos 10.5 px, radios 9) y chip de usuario (avatar 28 px): cabe **sin scroll** en la ventana real de escritorio (1200×740 interior) y en navegador hasta 1280×680; el drawer móvil mantiene 42/50 px.
+- **0.4.42 live state:** `guire-cloud` sigue **1.5.56** (version `3409c039-d07e-47f4-8c04-95a0f05c08de` / deployment `228347e1-ea31-45b8-88e2-bcfb0389283d`, cron `17 3 * * *`), `guire-web` **0.4.42** (version `76f455a3-5071-43ec-9319-0a6ecd291a8d` / deployment `2236f054-2175-4f2c-bd3c-83162766837c`, commit `de990f8`, build `63a679a6de`, SW `0.4.42-4f5a6559`). QA local **188/188** (next.42 30, parte 1 60, parte 2 48, parte 3 50), navegador en vivo **20/20**, escritorio next.42 CDP **16/16**. Instalador `Güire_1.2.13-next.42_x64-setup.exe` 28.750.475 bytes SHA-256 `B0BD333542FE2B04B6F968388769AEF6BDE70DC06A420D70A2E2A7CC2C1A9CE2`; limpio `guire.exe` PID **35260** / sidecar **33540** (puerto **56247**), CDP cerrado; D1 `web_sessions` 6, `profile_about` 0, `legal_claims` 0.
 
 ## 0.4.41 — créditos del juego con web de la desarrolladora + presentación y redes en el perfil
 
