@@ -54,12 +54,13 @@ const fr: Record<string, string> = {
 
   'sidebar.updates': 'Mises à jour',
   'sidebar.downloadApp': "Télécharger l'appli",
-  'sidebar.desktopOnly': "Disponible dans l'application Windows.",
+  'sidebar.desktopOnly': 'Appli de bureau pour Windows.',
   'sidebar.thanksSupport': 'MERCI POUR VOTRE SOUTIEN',
   'sidebar.supportProject': 'SOUTENIR LE PROJET',
   'sidebar.supportAgain': 'Soutenir à nouveau',
   'sidebar.supportProjectBtn': 'Soutenir Güire',
   'sidebar.supportHint': 'Offre-moi un café',
+  'sidebar.inviteHint': 'Partagez Güire',
   'sidebar.optional': 'Facultatif',
 
   'window.minimize': 'Réduire',

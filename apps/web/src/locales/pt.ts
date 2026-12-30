@@ -54,12 +54,13 @@ const pt: Record<string, string> = {
 
   'sidebar.updates': 'Atualizações',
   'sidebar.downloadApp': 'Baixar app',
-  'sidebar.desktopOnly': 'Disponível no app para Windows.',
+  'sidebar.desktopOnly': 'App para desktop (Windows).',
   'sidebar.thanksSupport': 'OBRIGADO PELO APOIO',
   'sidebar.supportProject': 'APOIE O PROJETO',
   'sidebar.supportAgain': 'Apoiar novamente',
   'sidebar.supportProjectBtn': 'Apoiar o Güire',
   'sidebar.supportHint': 'Me pague um café',
+  'sidebar.inviteHint': 'Compartilhe Güire',
   'sidebar.optional': 'Opcional',
 
   'window.minimize': 'Minimizar',

@@ -597,8 +597,11 @@
 .side-update.phase-available .su-detail,
 .side-update.phase-downloading .su-detail,
 .side-update.phase-restarting .su-detail { color: var(--text-2); }
-.su-bar, .update-bar { height: 3px; margin-top: 7px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
-.su-bar i, .update-bar i { display: block; height: 100%; background: var(--ember); border-radius: inherit; transition: width .25s var(--ease); }
+.su-bar, .update-bar { height: 6px; margin-top: 7px; background: var(--surface-2); border-radius: 999px; overflow: hidden; }
+.su-bar i, .update-bar i { display: block; height: 100%; background: linear-gradient(90deg, #C49A4E 0%, #F4DCA4 55%, #E396A3 100%); border-radius: inherit; transition: width .25s var(--ease); }
+.us-progress { display: flex; align-items: center; gap: 9px; margin-top: 8px; }
+.us-progress .update-bar { flex: 1; margin-top: 0; }
+.update-pct { font-family: var(--font-mono); font-size: 11px; font-weight: 700; color: var(--gold-2); min-width: 34px; text-align: right; }
 
 .update-state { margin-top: 12px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); }
 .update-state .us-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; }

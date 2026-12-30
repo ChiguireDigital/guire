@@ -4045,9 +4045,91 @@ const OST_CACHE_EMPTY_TTL = 6 * 3600;
 const OST_YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 const OST_EMBED_REFERER = 'https://guire-web.chiguiredigital.workers.dev/';
 const OST_EMBED_ORIGIN = 'https://guire-web.chiguiredigital.workers.dev';
-const OST_NEG_RE = /\b(full (ost|album|soundtrack|game soundtrack|original soundtrack)|complete (ost|soundtrack|album|original soundtrack)|all (tracks|songs|themes|boss|vocal)|compilation|playlist|extended|extension|1 ?hour|hour version|\d+\s*hours?|loop|looped|mega ?mix|medley|relax(ing)?|study|sleep|cover|piano|remix|lofi|lo-fi|reverb|slowed|nightcore|bass boosted|chiptune|n163|8 ?bit|16 ?bit|reaction|reviews?|analysis|ranking|ranked|tier list|trailer|teaser|gameplay|walkthrough|cutscene|cinematic|opening movie|opening cinematic|but it s|but all|in the style of|version|reupload|re-upload|epic version|orchestra|orchestral|live|concert|acoustic|metal|sound edit|got me like|be like|meme|parody|musical|nunca termina|lyrics?|letra|legendado|vocal songs|vocal collection|best of|best tracks|game awards|performance at|performed live|reimagined)\b/i;
-const OST_CHANNEL_NEG_RE = /\b(violin|piano|cover|orchestra|orchestral|metal|jazz|lofi|lo-fi|remix|reverb|nightcore|8d|karaoke|instrumental|tutorial|reaction|reacts?|musical|parody|meme)\b/i;
+const OST_NEG_RE = /\b(full (ost|album|soundtrack|game soundtrack|original soundtrack)|complete (ost|soundtrack|album|original soundtrack)|all (tracks|songs|themes|boss|vocal)|compilation|playlist|extended|extension|1 ?hour|hour version|\d+\s*hours?|loop|looped|mega ?mix|medley|relax(ing)?|study|sleep|cover|piano|remix|lofi|lo-fi|reverb|slowed|nightcore|bass boosted|chiptune|n163|8 ?bit|16 ?bit|reaction|reviews?|analysis|ranking|ranked|tier list|trailer|teaser|gameplay|walkthrough|cutscene|cinematic|opening movie|opening cinematic|but it s|but all|in the style of|version|reupload|re-upload|epic version|orchestra|orchestral|live|concert|acoustic|metal|sound edit|got me like|be like|meme|parody|musical|nunca termina|lyrics?|letra|legendado|vocal songs|vocal collection|best of|best tracks|game awards|performance at|performed live|reimagined|feels like|overlaid|unofficial|mashup|minilogue|on korg|my spin on|fan made|fan cover)\b/i;
+const OST_DESC_NEG_RE = /(?:(?<!album )(?<!album-)(?<!cd )\bcovers?\b(?!\s*(?:art|photo|image|design|artwork|art by))|\b(?:cover version|piano cover|guitar cover|synth cover|fan[- ]?made|fan[- ]?cover|fan remix|remix(?:ed)?|my spin on|tribute|reimagined|patreon|minilogue|on korg|mashup|medley|overlaid|feels like)\b)/i;
+const OST_CHANNEL_NEG_RE = /\b(violin|piano|cover|orchestra|orchestral|metal|jazz|lofi|lo-fi|remix|reverb|nightcore|8d|karaoke|instrumental|tutorial|reaction|reacts?|musical|parody|meme|remakes?|reuploads?|unofficial|mashups?|medleys?)\b/i;
 const OST_STOP = new Set(['the', 'and', 'of', 'with', 'from', 'edition', 'complete', 'deluxe', 'remastered', 'remake', 'original', 'soundtrack', 'game', 'vol', 'part']);
+// Curated licensed songs (the in-game / promotional artists that are not part of the composer's score).
+// They are merged into each game's pool at read time (never written to ost_song_cache) so YouTube search
+// noise never hides them and cache refreshes keep them. Keys are IGDB game keys.
+const OST_LICENSED_DS1 = [
+  { v: "D56XxiS_pJ0", title: "Don't Be so Serious", channel: "LOWROARMUSIC", duration: 374 },
+  { v: "SBwoMJNxiFo", title: "Low Roar - \"Bones\" (feat. Jófríõur Ákadóttir) [Official Audio]", channel: "LOWROARMUSIC", duration: 172 },
+  { v: "M_lyQ-OCIYs", title: "Low Roar - \"Easy Way Out\"", channel: "LOWROARMUSIC", duration: 289 },
+  { v: "BapphtTVqts", title: "Poznań", channel: "LOWROARMUSIC", duration: 124 },
+  { v: "c8MLKuc4Rxc", title: "SILENT POETS / Asylums For The Feeling feat. Leila Adu", channel: "SILENT POETS", duration: 303 },
+  { v: "ZD1VCZ8OVe0", title: "Once in a Long, Long While", channel: "LOWROARMUSIC", duration: 318 },
+  { v: "_gbJAB0k_LU", title: "St. Eriksplan", channel: "LOWROARMUSIC", duration: 222 },
+  { v: "mFGq92BYmt4", title: "CHVRCHES - Death Stranding (Audio)", channel: "CHVRCHES", duration: 318 },
+  { v: "h232B2wjE2s", title: "Low Roar - \"Please Don't Stop (Chapter 1)\"", channel: "LOWROARMUSIC", duration: 281 },
+  { v: "Lwkh1TEbmyM", title: "Because We Have To", channel: "LOWROARMUSIC", duration: 236 },
+  { v: "cO6FjSqivHU", title: "Tonight, Tonight, Tonight", channel: "LOWROARMUSIC", duration: 477 },
+  { v: "0xZNQoq2cEk", title: "Nobody Else", channel: "LOWROARMUSIC", duration: 298 },
+  { v: "Zlq5vunnPy4", title: "The Machine", channel: "LOWROARMUSIC", duration: 338 },
+  { v: "OzXAIB7LWDM", title: "Low Roar - \"Anything You Need\"", channel: "LOWROARMUSIC", duration: 194 },
+  { v: "iPGvMTqkUok", title: "Low Roar - Give Up", channel: "LOWROARMUSIC", duration: 191 },
+  { v: "p94iVjZyYnM", title: "PATIENCE - Low Roar", channel: "LOWROARMUSIC", duration: 288 },
+  { v: "m9xqO9kKqyk", title: "Apocalyptica - 'Path' (Official Video)", channel: "Apocalyptica", duration: 172 },
+  { v: "oH409hGFex0", title: "Not Around", channel: "LOWROARMUSIC", duration: 316 },
+  { v: "u5rpOXS9O8Q", title: "Low Roar - \"I'm Leaving\"", channel: "LOWROARMUSIC", duration: 335 },
+  { v: "KnrGMHhnqrw", title: "Low Roar - \"I'll Keep Coming\"", channel: "LOWROARMUSIC", duration: 369 },
+  { v: "kzHT-Hjwm9o", title: "SILENT POETS - Almost nothing feat. Okay Kaya [DEATH STRANDING Ending Song]", channel: "musicmineinc", duration: 306 },
+];
+const OST_LICENSED_TRACKS = {
+  'ext:igdb:19564': OST_LICENSED_DS1,
+  'ext:igdb:152063': OST_LICENSED_DS1,
+  'ext:igdb:228530': [
+  { v: "XX9x677MgL0", title: "Magnolian - Indigo (Official Video)", channel: "Magnolian", duration: 308 },
+  { v: "CLdqhX18rEw", title: "Low Roar - \"Hummingbird\" [Official Video]", channel: "LOWROARMUSIC", duration: 390 },
+  { v: "O1y5yTvnSDo", title: "Sayonara", channel: "星野源 Gen Hoshino", duration: 205 },
+  { v: "HG0M_eZduxY", title: "Gen Hoshino - Pop Virus (Official Video)", channel: "星野源 Gen Hoshino", duration: 349 },
+  { v: "NinVDQlmTp0", title: "Magnolian - Woods (Official Music Video)", channel: "Magnolian", duration: 214 },
+  { v: "ds_nPzz5BrQ", title: "Grimm Grimm - Cliffhanger (Official Video)", channel: "Grimm Grimm", duration: 320 },
+  { v: "rRfET9yEpBk", title: "Grimm Grimm - Deathly (Official Video)", channel: "Grimm Grimm", duration: 286 },
+  { v: "QYDza3BLr1w", title: "Daichi Miura / Polytope -Conceptual Film-", channel: "Daichi Miura", duration: 341 },
+  { v: "DJq0jJhPSjg", title: "Daichi Miura / Horizon Dreamer Dance Performance with Dollman", channel: "Daichi Miura", duration: 233 },
+  { v: "UMnXh03oZ_U", title: "CHVRCHES - Nightmares", channel: "CHVRCHES", duration: 274 },
+  { v: "sySlY1XKlhM", title: "Raindrops Keep Falling on my Head", channel: "TheBJThomas", duration: 177 },
+  { v: "QblesJCcw8s", title: "Magnolian - The Bride & the Bachelor (feat. Tselmuun) (Official Video)", channel: "Magnolian", duration: 271 },
+  { v: "spjQAd68GAw", title: "Grimm Grimm - Mothers (Official Video)", channel: "Grimm Grimm", duration: 198 },
+  { v: "5YbYW2_2tRE", title: "Grimm Grimm - Let's Not Say Another Word (Official Video)", channel: "Grimm Grimm", duration: 188 },
+  { v: "p94iVjZyYnM", title: "PATIENCE - Low Roar", channel: "LOWROARMUSIC", duration: 288 },
+  { v: "52EvZ5rclrk", title: "SILENT POETS - Hope feat. Denise Sherwood (Official Visualizer: Animated by Gaia Alari)", channel: "SILENT POETS", duration: 281 },
+  { v: "c8MLKuc4Rxc", title: "SILENT POETS / Asylums For The Feeling feat. Leila Adu", channel: "SILENT POETS", duration: 303 },
+  { v: "Oq5CNoAiAFc", title: "SILENT POETS - Chariot I Plead feat. Tim Smith (Official Audio)", channel: "SILENT POETS", duration: 370 },
+  { v: "pilme9tCBJw", title: "Caroline Polachek - On The Beach (from DEATH STRANDING 2: ON THE BEACH)", channel: "Caroline Polachek", duration: 273 },
+  { v: "6BIUQHG59n0", title: "Low Roar - Field of Dreams (Official Music Video)", channel: "LOWROARMUSIC", duration: 262 },
+  { v: "mFGq92BYmt4", title: "CHVRCHES - Death Stranding (Audio)", channel: "CHVRCHES", duration: 318 },
+  { v: "zaPl-J_RvAo", title: "To the Wilder feat. Elle Fanning", channel: "WOODKID", duration: 280 },
+  { v: "VEy6tTiUIPw", title: "Woodkid - Any Love of Any Kind", channel: "WOODKID", duration: 229 },
+  { v: "uHcJepz3QW0", title: "Minus Sixty One", channel: "WOODKID", duration: 317 },
+  { v: "JlteiYdI578", title: "Woodkid - Amekara Nijie (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 75 },
+  { v: "pEhr6AzLurU", title: "Woodkid - Are You There (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 212 },
+  { v: "55A-x4gQxLQ", title: "Woodkid - Asphalt Maelstrom (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 235 },
+  { v: "kBP3CddiVTk", title: "Woodkid - Black Drift (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 283 },
+  { v: "fa0hqffp0EE", title: "Woodkid - Story of Rainy (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 242 },
+  { v: "1B4k9A7Zl9U", title: "Woodkid - Fragile Things (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 120 },
+  { v: "POJRVVZg3E0", title: "Woodkid - Quiet Strike (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 126 },
+  { v: "pAML03NpxVk", title: "Woodkid - Tmrrw (from \"DEATH STRANDING 2 : ON THE BEACH\" Soundtrack) (Official Audio)", channel: "WOODKID", duration: 227 },
+  { v: "JSD2jz0Koho", title: "Magnolian - Famous Men (Official Video)", channel: "Magnolian", duration: 238 },
+  { v: "tON1L1YIF_E", title: "Magnolian - Geese (Official Video)", channel: "Magnolian", duration: 247 },
+  { v: "RlGE8myH5z4", title: "Magnolian - Rome (Official Video)", channel: "Magnolian", duration: 176 },
+  { v: "i3IGczzRI5A", title: "Rolling Over- Low Roar", channel: "LOWROARMUSIC", duration: 282 },
+  { v: "c1RdFrT5AtY", title: "Without You", channel: "LOWROARMUSIC", duration: 235 },
+  { v: "ilnLczvLGAY", title: "Gen Hoshino – FUSHIGI (Official Video)", channel: "星野源 Gen Hoshino", duration: 354 },
+  { v: "6g-IU9C0xIk", title: "Low Roar - Just How It Goes (Official Lyric Video)", channel: "LOWROARMUSIC", duration: 314 },
+  { v: "tP97_AQCldk", title: "Hania Rani ? Dancing with Ghosts ft. Patrick Watson (Official Video)", channel: "Gondwana Records", duration: 300 },
+  { v: "CTB-iC3UhLQ", title: "Are You Leaving - Hania Rani | Death Stranding 2", channel: "Press X to Start", duration: 231 },
+  { v: "S4qd6B8dEyo", title: "Little Nest - Hania Rani | Death Stranding 2", channel: "Press X to Start", duration: 239 },
+  { v: "yoRXCXG_B1E", title: "Grimm Grimm - Afraid", channel: "Lio", duration: 352 },
+  { v: "pF1jWKtMWP4", title: "Grimm Grimm - Tell The Truth (High Quality) | Death Stranding 2 Soundtrack", channel: "ChiralChords", duration: 274 },
+  { v: "fdOzGOkaK8M", title: "??????????!", channel: "Usada Pekora - Topic", duration: 251 },
+  { v: "BnaKrlxtCQM", title: "KUNIO MIYAUCHI - MIIRA NO SAKEBI (Death Stranding 2 OST)", channel: "Phil", duration: 62 },
+  { v: "-oBCmJAiJbU", title: "KUNIO MIYAUCHI - KAIJU MUHOU CHITAI (Death Stranding 2 OST)", channel: "Phil", duration: 65 },
+  { v: "XPqbNxYBmys", title: "KUNIO MIYAUCHI - ULTRA SAKUSEN DAI ICHIGOU (Death Stranding 2 OST)", channel: "Phil", duration: 40 },
+  { v: "NFVTQmWVFQg", title: "KUNIO MIYAUCHI - YUUSEIKARA KITA KYOUDAI (Death Stranding 2 OST)", channel: "Phil", duration: 92 },
+  ],
+};
 
 function ostEscapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function ostNorm(s) {
@@ -4243,7 +4325,8 @@ function ostBuildPool(videos, gameName) {
     // for "Dark Souls OST"). The result snippet carries the auto-generated album line; reject explicit mismatches.
     if (ostMetaMismatch(clean, v.title, v.channel, v.desc)) continue;
     const tneg = (' ' + nt + ' ').replace(' ' + ng + ' ', ' ');
-    if (OST_NEG_RE.test(tneg) || /#[A-Za-z0-9_]+/.test(v.title) || /\b(tiktok|instagram|fan edit|edit audio)\b/.test(nt)) continue;
+    const descLower = String(v.desc || '').toLowerCase();
+    if (OST_NEG_RE.test(tneg) || OST_DESC_NEG_RE.test(descLower) || /#[A-Za-z0-9_]+/.test(v.title) || /\b(tiktok|instagram|fan edit|edit audio)\b/.test(nt)) continue;
     const isTopic = / - topic$/i.test(v.channel.trim());
     const channelCore = v.channel.replace(/ - topic$/i, '');
     if (!isTopic) {
@@ -4276,6 +4359,18 @@ function ostBuildPool(videos, gameName) {
   out.sort((a, b) => b.score - a.score || b.views - a.views || a.title.localeCompare(b.title));
   return out.slice(0, OST_POOL_MAX).map(({ v, title, channel, duration, desc }) => ({ v, title, channel, duration, ...(desc ? { desc } : {}) }));
 }
+function ostBadPoolCandidate(raw) {
+  const title = String(raw?.title || '');
+  const channel = String(raw?.channel || '');
+  const desc = String(raw?.desc || '');
+  const nt = ostNorm(title);
+  const nc = ostNorm(channel);
+  if (OST_DESC_NEG_RE.test(desc.toLowerCase())) return true;
+  if (/\b(feels like|overlaid|unofficial|mashup|minilogue|on korg|my spin on)\b/i.test(title)) return true;
+  if (/#[A-Za-z0-9_]+/.test(title) || /\b(tiktok|instagram|fan edit|edit audio)\b/.test(nt)) return true;
+  if (OST_CHANNEL_NEG_RE.test(nc)) return true;
+  return false;
+}
 function ostCleanPool(value) {
   if (!Array.isArray(value)) return [];
   const out = [];
@@ -4283,6 +4378,7 @@ function ostCleanPool(value) {
   for (const raw of value) {
     const v = String(raw?.v || '');
     if (!/^[A-Za-z0-9_-]{11}$/.test(v) || seen.has(v)) continue;
+    if (ostBadPoolCandidate(raw)) continue;
     seen.add(v);
     out.push({
       v,
@@ -4331,13 +4427,32 @@ async function ostCacheWrite(env, gameKey, pool) {
     ).bind(ostCacheKey(gameKey), JSON.stringify(pool), now).run();
   } catch { /* cache write is best effort */ }
 }
+function ostCuratedForGame(game) {
+  const key = typeof game === 'string' ? game : String(game?.key || '');
+  const list = OST_LICENSED_TRACKS[key];
+  return Array.isArray(list) ? list : [];
+}
+function ostMergeCuratedPool(game, pool) {
+  const curated = ostCuratedForGame(game);
+  const base = Array.isArray(pool) ? pool : [];
+  if (!curated.length) return base;
+  const seen = new Set(base.map((x) => String(x?.v || '')).filter(Boolean));
+  const out = base.slice();
+  for (const t of curated) {
+    const v = String(t?.v || '');
+    if (!/^[A-Za-z0-9_-]{11}$/.test(v) || seen.has(v)) continue;
+    seen.add(v);
+    out.push({ v, title: t.title, channel: t.channel, duration: t.duration });
+  }
+  return out;
+}
 async function getOstPool(env, game) {
   const now = Math.floor(Date.now() / 1000);
   let row = null;
   try { row = await env.DB.prepare('SELECT data, fetched_at FROM ost_song_cache WHERE game_key = ?').bind(ostCacheKey(game.key)).first(); } catch { /* table missing */ }
   const cached = row ? ostCleanPool(playgroundParseJson(row.data, [])) : null;
   const ttl = cached && cached.length ? OST_CACHE_TTL : OST_CACHE_EMPTY_TTL;
-  if (cached && now - Number(row.fetched_at || 0) < ttl) return { pool: cached, fetches: 0, error: false };
+  if (cached && now - Number(row.fetched_at || 0) < ttl) return { pool: ostMergeCuratedPool(game, cached), fetches: 0, error: false };
   let fetches = 0;
   const r = await ostQueryPool(game.name, 0); fetches++;
   let ok = r.ok;
@@ -4348,9 +4463,9 @@ async function getOstPool(env, game) {
   }
   if (ok) {
     if (pool.length || !cached) await ostCacheWrite(env, game.key, pool.length ? pool : (cached || []));
-    return { pool: pool.length ? pool : (cached || []), fetches, error: false };
+    return { pool: ostMergeCuratedPool(game, pool.length ? pool : (cached || [])), fetches, error: false };
   }
-  return { pool: cached || [], fetches, error: true };
+  return { pool: ostMergeCuratedPool(game, cached || []), fetches, error: true };
 }
 async function enrichOstPool(env, game, existing) {
   let pool = [...existing];
@@ -4647,7 +4762,7 @@ async function drawOstSongs(env, games, size, filter = 'manual', exclude = []) {
   for (let round = 0; round < 16 && missingCount() > 0; round++) {
     let progressed = false;
     // 1) Enrich active games (second "soundtrack" query) when their pool is not full yet.
-    const targets = active.filter((a) => !enrichedKeys.has(a.game.key) && a.pool.length < OST_POOL_MAX);
+    const targets = active.filter((a) => !enrichedKeys.has(a.game.key) && a.pool.length < OST_POOL_MAX && !ostCuratedForGame(a.game).length);
     if (targets.length) {
       progressed = true;
       await ostMapLimit(targets, 4, async (a) => {
@@ -6609,7 +6724,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.52' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.53' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);

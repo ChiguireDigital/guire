@@ -473,9 +473,12 @@ export default function SettingsPage() {
                   <span className="us-version">{t('settings.installedVersion', { version: APP_VERSION })}</span>
                 </div>
                 <p className="us-detail">{updateStatusText(updateState, t)}</p>
-                {updatePhase === 'downloading' && (
-                  <div className="update-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updateState.progress || 0}>
-                    <i style={{ width: `${updateState.progress || 0}%` }} />
+                {(updatePhase === 'downloading' || updatePhase === 'restarting') && (
+                  <div className="us-progress">
+                    <div className="update-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={updatePhase === 'restarting' ? 100 : (updateState.progress || 0)}>
+                      <i style={{ width: `${updatePhase === 'restarting' ? 100 : (updateState.progress || 0)}%` }} />
+                    </div>
+                    <span className="update-pct">{updatePhase === 'restarting' ? 100 : Math.round(updateState.progress || 0)}%</span>
                   </div>
                 )}
                 {updateState.notes && (updatePhase === 'update-available' || updatePhase === 'available') && (

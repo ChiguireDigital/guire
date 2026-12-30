@@ -85,6 +85,17 @@
 .m-more-row-main small { font-size: 11.5px; color: var(--muted); line-height: 1.35; white-space: normal; }
 .m-more-row-side { margin-left: auto; display: inline-flex; color: var(--gold-2); font-family: var(--font-mono); font-size: 16px; }
 .m-more-row-ext { margin-left: auto; color: var(--faint) !important; }
+.m-more-row.is-invite {
+  margin: 8px 0 2px; min-height: 58px; padding: 10px 12px; gap: 10px;
+  border: 1px solid rgba(217, 179, 108, .42); border-radius: 12px;
+  background: linear-gradient(135deg, #3A1722 0%, #261017 58%, #1B0C11 100%); color: #F5E9DF;
+  box-shadow: 0 10px 22px rgba(0, 0, 0, .24), inset 0 1px 0 rgba(255, 255, 255, .06);
+}
+.m-more-row.is-invite:active { background: linear-gradient(135deg, #3A1722 0%, #261017 58%, #1B0C11 100%); transform: scale(.985); }
+.m-more-row.is-invite .m-more-support-ic { background: rgba(217, 179, 108, .16); color: #F0D49A; box-shadow: inset 0 0 0 1px rgba(240, 212, 154, .16); }
+.m-more-row.is-invite .m-more-row-main b { font-size: 14px; font-weight: 700; color: #FBF2E8; }
+.m-more-row.is-invite .m-more-row-main small { font-size: 11.5px; color: #C9B4AB; }
+.m-more-row.is-invite .m-more-row-side { color: rgba(240, 212, 154, .85); }
 .m-more-row.is-support {
   margin: 8px 0 4px; min-height: 58px; padding: 10px 12px; gap: 10px;
   border: 1px solid rgba(240, 212, 154, .85); border-radius: 12px;
@@ -197,13 +208,17 @@
   body .sidebar { width: min(320px, 88vw); padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)); }
   body .sidebar .side-close { top: calc(12px + env(safe-area-inset-top, 0px)); right: 10px; width: 38px; height: 38px; }
   body .sidebar .nav-item { height: 42px; font-size: 14px; padding: 0 12px; border-bottom: 1px solid var(--rule-soft); }
-  body .sidebar .side-update { padding-top: 10px; padding-bottom: 4px; }
+  body .sidebar .side-update { padding: 0; }
   body .sidebar .side-support { padding: 0; }
-  body .sidebar .side-update-btn { font-size: 12.5px; min-height: 32px; }
-  body .sidebar .side-support-btn { min-height: 48px; font-size: 13px; }
+  body .sidebar .side-update-btn,
+  body .sidebar .side-invite-btn { min-height: 50px; font-size: 13px; }
+  body .sidebar .side-update-btn .su-copy b,
+  body .sidebar .side-invite-btn .si-copy b { font-size: 13px; }
+  body .sidebar .side-update-btn .su-copy small,
+  body .sidebar .side-invite-btn .si-copy small { font-size: 11px; }
+  body .sidebar .side-support-btn { min-height: 50px; font-size: 13px; }
   body .sidebar .side-support-btn .ss-copy b { font-size: 13px; }
   body .sidebar .side-support-btn .ss-copy small { font-size: 11px; }
-  body .sidebar .side-invite-btn { height: 42px; font-size: 14px; }
   body .sidebar .user-chip { padding: 10px; margin-top: 6px; }
 
   /* ---------- typography, buttons, touch targets ---------- */

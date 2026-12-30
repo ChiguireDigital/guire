@@ -107,8 +107,13 @@ export function MobileMoreSheet({ open, onClose, unreadChallenges, onInvite }: {
       </div>
 
       <div className="m-more-list">
-        <button type="button" className="m-more-row" onClick={() => { onClose(); onInvite(); }}>
-          <UserPlus size={17} aria-hidden="true" /> <span>{t('nav.invite')}</span>
+        <button type="button" className="m-more-row is-invite" onClick={() => { onClose(); onInvite(); }}>
+          <span className="m-more-support-ic" aria-hidden="true"><UserPlus size={16} /></span>
+          <span className="m-more-row-main">
+            <b>{t('nav.invite')}</b>
+            <small>{t('sidebar.inviteHint')}</small>
+          </span>
+          <ArrowRight size={15} aria-hidden="true" className="m-more-row-side" />
         </button>
         <button type="button" className="m-more-row is-support" onClick={() => { onClose(); openSupport(); }}>
           <span className="m-more-support-ic" aria-hidden="true"><Heart size={16} fill="currentColor" /></span>

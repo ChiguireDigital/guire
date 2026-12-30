@@ -100,11 +100,6 @@ body.widget-body #root { min-height: 0; }
 .pref-switch.on .pref-switch-knob::after { transform: translateX(16px); background: #F0D49A; }
 
 /* ============================ UPDATER BACKGROUND CHECK (0.11.8) ============================ */
-.side-update.phase-update-available .side-update-btn,
-.side-update.phase-update-available .side-update-btn svg { color: #F0D49A; }
-.side-update.phase-update-available .side-update-btn:hover:not(:disabled),
-.side-update.phase-update-available .side-update-btn:hover:not(:disabled) svg { color: #FFF5EB; }
-.side-update.phase-update-available .su-detail { display: block; color: #F0D49A; }
 .update-state.phase-update-available { border-color: rgba(217, 179, 108, .38); background: rgba(217, 179, 108, .05); }
 .update-state.phase-update-available .us-detail { color: #F0D49A; }
 
@@ -157,9 +152,6 @@ body.widget-body #root { min-height: 0; }
 .year-ach-date { font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
 
 /* Sidebar invite + invite modal */
-.side-invite-wrap { border-top: 1px solid var(--line); padding: 7px 0 4px; margin: 0; flex-shrink: 0; }
-.side-invite-btn { width: 100%; height: 36px; margin: 0; background: transparent; border: 0; cursor: pointer; font-family: inherit; text-align: left; }
-.side-invite-btn:hover { color: var(--text); background: rgba(243, 234, 226, .03); }
 .invite-modal { max-width: 540px; }
 .invite-box { margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); background: var(--surface-2, #130A0D); }
 .invite-box-label { font-family: var(--font-mono); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); display: flex; align-items: center; gap: 5px; }

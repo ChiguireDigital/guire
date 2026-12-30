@@ -293,9 +293,13 @@ export default function Shell() {
         <div className="side-spacer" />
 
         <div className="side-invite-wrap">
-          <button type="button" className="nav-item side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
-            <UserPlus size={16} />
-            <span>{t('nav.invite')}</span>
+          <button type="button" className="side-invite-btn" onClick={() => { setMenuOpen(false); setInviteOpen(true); }}>
+            <span className="si-ic" aria-hidden="true"><UserPlus size={15} /></span>
+            <span className="si-copy">
+              <b>{t('nav.invite')}</b>
+              <small>{t('sidebar.inviteHint')}</small>
+            </span>
+            <ArrowUpRight size={14} aria-hidden="true" className="si-arrow" />
           </button>
         </div>
 
@@ -407,15 +411,30 @@ function SidebarUpdate() {
   const { t } = useI18n();
   const { supported, state, busy, checkAndUpdate } = useUpdate();
   const phase = state.phase;
+  const installing = phase === 'downloading' || phase === 'restarting';
+  const pct = phase === 'restarting' ? 100 : Math.max(0, Math.min(100, Math.round(state.progress || 0)));
+  const ready = phase === 'update-available' || phase === 'available';
   const icon = phase === 'checking' || phase === 'downloading'
-    ? <RefreshCw size={12} className="spin" />
+    ? <RefreshCw size={15} className="spin" />
     : phase === 'up-to-date'
-      ? <Check size={12} />
+      ? <Check size={15} />
       : phase === 'error'
-        ? <AlertCircle size={12} />
+        ? <AlertCircle size={15} />
         : phase === 'available' || phase === 'restarting'
-          ? <RefreshCw size={12} className={phase === 'restarting' ? 'spin' : ''} />
-          : <Download size={12} />;
+          ? <RefreshCw size={15} className={phase === 'restarting' ? 'spin' : ''} />
+          : <Download size={15} />;
+  const hint = (() => {
+    switch (phase) {
+      case 'checking': return t('update.statusChecking');
+      case 'up-to-date': return t('update.statusUpToDate', { version: state.version || APP_VERSION });
+      case 'available':
+      case 'update-available': return t('update.available', { version: state.version || '' });
+      case 'downloading': return t('update.statusDownloading', { version: state.version || '' });
+      case 'restarting': return t('update.statusRestarting');
+      case 'error': return t('update.errDefault');
+      default: return t('update.statusIdle');
+    }
+  })();
 
   return (
     <div className={`side-update phase-${phase}`} aria-live="polite">
@@ -424,24 +443,43 @@ function SidebarUpdate() {
         <span className="su-ver">v{APP_VERSION}</span>
       </div>
       {supported ? (
-        <button type="button" className="side-update-btn" onClick={checkAndUpdate} disabled={busy}>
-          {icon}
-          <span>{updateButtonLabel(state, t)}</span>
-        </button>
+        <>
+          <button
+            type="button"
+            className={`side-update-btn${ready ? ' is-ready' : ''}${installing ? ' is-installing' : ''}`}
+            onClick={checkAndUpdate}
+            disabled={busy}
+            title={phase === 'error' ? (state.error || hint) : undefined}
+          >
+            <span className="su-ic" aria-hidden="true">{icon}</span>
+            <span className="su-copy">
+              <b>{updateButtonLabel(state, t)}</b>
+              <small>{hint}</small>
+            </span>
+            {installing
+              ? <span className="su-pct" aria-hidden="true">{pct}%</span>
+              : phase === 'checking' || phase === 'up-to-date'
+                ? null
+                : <ArrowUpRight size={14} aria-hidden="true" className="su-arrow" />}
+          </button>
+          {installing && (
+            <div className={`su-progress${pct > 0 ? '' : ' is-indeterminate'}`}>
+              <div className="su-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={updateButtonLabel(state, t)}>
+                <i style={{ width: `${pct}%` }} />
+              </div>
+            </div>
+          )}
+          {phase === 'error' && <p className="su-detail">{updateStatusText(state, t)}</p>}
+        </>
       ) : (
-        <a className="side-update-btn" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}>
-          <Download size={12} />
-          <span>{t('sidebar.downloadApp')}</span>
-          <ExternalLink size={10} />
+        <a className="side-update-btn is-download" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}>
+          <span className="su-ic" aria-hidden="true"><Download size={15} /></span>
+          <span className="su-copy">
+            <b>{t('sidebar.downloadApp')}</b>
+            <small>{t('sidebar.desktopOnly')}</small>
+          </span>
+          <ExternalLink size={13} aria-hidden="true" className="su-arrow" />
         </a>
-      )}
-      <p className="su-detail">
-        {supported ? updateStatusText(state, t) : t('sidebar.desktopOnly')}
-      </p>
-      {supported && phase === 'downloading' && (
-        <div className="su-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={state.progress || 0}>
-          <i style={{ width: `${state.progress || 0}%` }} />
-        </div>
       )}
     </div>
   );
