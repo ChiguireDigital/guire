@@ -115,7 +115,7 @@
 .lz-rmonth.is-agenda { height: 34px; margin-top: 3px; padding-top: 3px; border-top: 1px solid var(--line); border-radius: 0 0 4px 4px; align-items: center; }
 .lz-ragcount {
   display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 5px; border-radius: 9px;
-  font-family: var(--font-mono); font-size: 10px; font-weight: 600; color: var(--text-2); background: rgba(243, 234, 226, .07); border: 1px solid var(--line);
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: var(--text-2); background: rgba(243, 234, 226, .07); border: 1px solid var(--line);
   font-variant-numeric: tabular-nums;
 }
 .lz-rmonth.is-agenda.is-active .lz-ragcount { color: #1B0D10; background: var(--gold-2); border-color: rgba(240, 212, 154, .7); }
@@ -139,7 +139,7 @@
 .lz-date { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; padding-top: 4px; }
 .lz-dnum { font-family: var(--font-mono); font-size: 24px; font-weight: 600; letter-spacing: -.04em; line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
 .lz-day.is-focus .lz-dnum { font-size: 29px; color: var(--gold-2); }
-.lz-dmon { font-family: var(--font-mono); font-size: 8.5px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); white-space: nowrap; }
+.lz-dmon { font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .12em; text-transform: uppercase; color: var(--text-2); white-space: nowrap; }
 .lz-date.is-tba .lz-dnum, .lz-dnum-year { font-size: 15px; padding-top: 4px; letter-spacing: 0; }
 .lz-date.is-tba .lz-dmon { letter-spacing: .05em; white-space: normal; line-height: 1.3; }
 .lz-date.is-quarter .lz-dnum, .lz-dnum-q { font-size: 21px; letter-spacing: -.02em; }
@@ -175,7 +175,7 @@
 .lz-esave {
   appearance: none; flex: 0 0 auto; align-self: flex-start; display: inline-flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
   min-width: 42px; max-width: 46px; height: 42px; padding: 3px 2px; border-radius: 7px; border: 1px solid transparent; background: transparent;
-  color: var(--muted); font-family: var(--font-body); font-size: 8.8px; font-weight: 600; line-height: 1.05; cursor: pointer; text-align: center;
+  color: var(--muted); font-family: var(--font-body); font-size: 11px; font-weight: 600; line-height: 1.05; cursor: pointer; text-align: center;
   transition: color .14s ease, background .14s ease, border-color .14s ease;
 }
 .lz-esave svg { width: 14px; height: 14px; }
@@ -190,7 +190,7 @@
 .lz-arow:hover { background: rgba(243, 234, 226, .035); }
 .lz-adate { width: 52px; flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
 .lz-adate b { font-family: var(--font-mono); font-size: 24px; font-weight: 600; letter-spacing: -.04em; line-height: 1; color: var(--gold); font-variant-numeric: tabular-nums; }
-.lz-adate span { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.lz-adate span { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 .lz-adate.is-tba b { font-size: 15px; letter-spacing: 0; padding-top: 3px; }
 .lz-adate.is-tba span { letter-spacing: .04em; }
 .lz-adate.is-month b, .lz-adate.is-quarter b { font-size: 19px; letter-spacing: -.01em; padding-top: 2px; }
@@ -212,7 +212,7 @@
 .lz-aplats { font-size: 12.5px; line-height: 1.34; color: var(--text-2); }
 .lz-agenres { font-size: 12px; line-height: 1.35; color: var(--muted); }
 .lz-esave-row { align-self: center; }
-.lz-asub { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 4px 6px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.lz-asub { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 14px 4px 6px; border-bottom: 1px solid var(--line); font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
 
 /* ---------- Estados vacíos, carga y error ---------- */
 .lz-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; padding: 36px 6px 30px; }
@@ -271,12 +271,12 @@
 .lz-best, .lz-cites { min-width: 0; }
 .lz-sechead { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 42px; border-bottom: 1px solid var(--line-2); padding-bottom: 6px; }
 .lz-sechead h2 { margin: 0; font-family: var(--font-display); font-size: 22px; font-weight: 700; letter-spacing: -.4px; line-height: 1.15; color: var(--text); }
-.lz-sechead span { font-family: var(--font-mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
+.lz-sechead span { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); white-space: nowrap; }
 
 .lz-besttable { width: 100%; border-collapse: collapse; table-layout: fixed; }
 .lz-besttable col.c-avg { width: 66px; }
 .lz-besttable col.c-cnt { width: 86px; }
-.lz-besttable th { padding: 9px 4px 7px; font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); text-align: left; }
+.lz-besttable th { padding: 9px 4px 7px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--faint); text-align: left; }
 .lz-besttable th:nth-child(2), .lz-besttable td:nth-child(2) { text-align: right; }
 .lz-besttable th:last-child, .lz-besttable td:last-child { text-align: right; padding-right: 6px; }
 .lz-besttable td { padding: 6px 4px; border-top: 1px solid var(--line); vertical-align: middle; }
@@ -397,11 +397,11 @@
   .lz-date { padding-top: 3px; }
   .lz-dnum { font-size: 22px; }
   .lz-day.is-focus .lz-dnum { font-size: 26px; }
-  .lz-dmon { font-size: 8px; letter-spacing: .08em; }
+  .lz-dmon { font-size: 11px; letter-spacing: .08em; }
   .lz-date.is-tba .lz-dnum, .lz-dnum-year { font-size: 13px; }
   .lz-date.is-quarter .lz-dnum, .lz-dnum-q { font-size: 18px; }
   .lz-date.is-flex .lz-dnum, .lz-dnum-flex { font-size: 20px; }
-  .lz-date.is-flex .lz-dmon { max-width: 40px; font-size: 7.5px; }
+  .lz-date.is-flex .lz-dmon { max-width: 40px; font-size: 11px; }
   .lz-daylist { grid-template-columns: minmax(0, 1fr); gap: 4px; }
   .lz-entry { padding: 5px 4px 5px 3px; gap: 4px; min-height: 0; }
   .lz-day.is-focus .lz-entry { padding-left: 3px; }
@@ -409,7 +409,7 @@
   .lz-ecover, .lz-ecover-ph { width: 56px; height: 75px; }
   .lz-ename, .lz-day.is-focus .lz-ename { font-size: 14.5px; -webkit-line-clamp: 2; }
   .lz-eplats { font-size: 11.5px; }
-  .lz-esave { min-width: 42px; max-width: 46px; height: 42px; padding: 3px 2px; font-size: 8.8px; }
+  .lz-esave { min-width: 42px; max-width: 46px; height: 42px; padding: 3px 2px; font-size: 12px; }
 
   /* Mi agenda en móvil */
   .lz-arow { gap: 8px; padding: 7px 0; }
@@ -422,7 +422,7 @@
   .lz-aname { font-size: 15px; }
   .lz-aplats { font-size: 12px; }
   .lz-agenres { display: none; }
-  .lz-esave-row { align-self: center; min-width: 42px; max-width: 46px; height: 42px; padding: 3px 2px; font-size: 8.8px; }
+  .lz-esave-row { align-self: center; min-width: 42px; max-width: 46px; height: 42px; padding: 3px 2px; font-size: 12px; }
   .lz-asub { padding: 12px 0 6px; }
 
   /* Reseñas en móvil */

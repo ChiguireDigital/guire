@@ -116,10 +116,12 @@ const MIME = {
 
 const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://mapgenie.io https://*.mapgenie.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
-function assetHeaders(contentType, isHtml) {
+function assetHeaders(contentType, isHtml, relPath = '') {
+  const longLived = /^\/(icons\/|screenshots\/|login-covers\/|favicon\.(png|svg)$|logo-mark\.(svg|png)$|og-image\.png$)/.test(relPath);
+  const noCache = isHtml || relPath === '/sw.js' || relPath === '/sw-assets.json' || relPath === '/manifest.webmanifest';
   return {
     'content-type': contentType,
-    'cache-control': isHtml ? 'no-cache' : 'public, max-age=3600',
+    'cache-control': noCache ? 'no-cache' : (longLived ? 'public, max-age=2592000' : 'public, max-age=3600'),
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
     'x-frame-options': 'DENY',
@@ -135,12 +137,24 @@ function readBody(req) {
   });
 }
 
-async function serveStatic(pathname, res) {
+async function serveStatic(pathname, res, cookie = '') {
   let rel = decodeURIComponent(pathname);
-  if (rel === '/') rel = '/index.html';
+  const trimmed = rel.replace(/\/+$/, '') || '/';
+  const alias = { '/privacidad': '/privacidad/index.html', '/terminos': '/terminos/index.html', '/libro-reclamaciones': '/libro-reclamaciones/index.html', '/soporte': '/soporte/index.html', '/login': '/login/index.html', '/login.html': '/login/index.html' }[trimmed];
+  if (alias && fs.existsSync(path.join(DIST, alias))) rel = alias;
+  else if (trimmed === '/') {
+    const hasSession = /(?:^|;\s*)guire_web_session=/.test(cookie || '');
+    rel = (!hasSession && fs.existsSync(path.join(DIST, '/login/index.html'))) ? '/login/index.html' : '/index.html';
+  }
   const candidate = path.normalize(path.join(DIST, rel));
   const safe = candidate.startsWith(DIST) && fs.existsSync(candidate) && fs.statSync(candidate).isFile();
   let file = safe ? candidate : path.join(DIST, 'index.html');
+  // Match the Worker: signed-out visitors get the static login for app routes (no app bundle, no 401s).
+  const hasSession = /(?:^|;\s*)guire_web_session=/.test(cookie || '');
+  if (!safe && !/\.[a-z0-9]{1,8}$/i.test(rel) && !hasSession && fs.existsSync(path.join(DIST, 'login/index.html'))) {
+    file = path.join(DIST, 'login/index.html');
+    rel = '/login/index.html';
+  }
   if (!safe && /\.[a-z0-9]{1,8}$/i.test(rel)) {
     res.writeHead(404, { 'content-type': 'text/plain; charset=utf-8' });
     res.end('Not found');
@@ -153,7 +167,7 @@ async function serveStatic(pathname, res) {
   }
   const ext = path.extname(file).toLowerCase();
   const contentType = MIME[ext] || 'application/octet-stream';
-  res.writeHead(200, assetHeaders(contentType, ext === '.html'));
+  res.writeHead(200, assetHeaders(contentType, ext === '.html', rel));
   fs.createReadStream(file).pipe(res);
 }
 
@@ -177,7 +191,7 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
-    if (url.pathname.startsWith('/api/')) {
+    if (url.pathname.startsWith('/api/') || url.pathname === '/manifest.webmanifest' || url.pathname === '/img/steam-bg') {
       const body = req.method === 'GET' || req.method === 'HEAD' ? undefined : await readBody(req);
       const headers = new Headers();
       for (const [k, v] of Object.entries(req.headers)) {
@@ -203,7 +217,7 @@ const server = http.createServer(async (req, res) => {
       res.end();
       return;
     }
-    await serveStatic(url.pathname, res);
+    await serveStatic(url.pathname, res, req.headers.cookie || '');
   } catch (e) {
     console.error('[web-dev]', e);
     if (!res.headersSent) res.writeHead(500, { 'content-type': 'text/plain; charset=utf-8' });

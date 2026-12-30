@@ -23,7 +23,7 @@ export function MobileTabBar({ unreadChallenges, moreOpen, onMore }: {
   const { t } = useI18n();
   const { pathname } = useLocation();
   const moreRoutes = ['/logros', '/retos', '/metas', '/listas', '/playground', '/perfil', '/ajustes'];
-  const moreActive = moreOpen || moreRoutes.some((r) => pathname === r || pathname.startsWith(r + '/'));
+  const moreActive = moreOpen;
   const tabs = [
     { to: '/', key: 'mobile.tabHome', icon: Home, active: pathname === '/' },
     { to: '/juegos', key: 'mobile.tabGames', icon: Library, active: pathname === '/juegos' || pathname.startsWith('/juegos/') },

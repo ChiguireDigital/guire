@@ -11,7 +11,7 @@ import type { Lang } from '../i18n';
 import { fmtDate, fmtMoney, timeAgo } from '../format';
 import { Avatar, CountryFlag, Logo } from '../components/Bits';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
-import { APP_VERSION, REPO_URL, RELEASES_URL, isWebApp } from '../version';
+import { APP_VERSION, WEB_VERSION, displayVersion, REPO_URL, RELEASES_URL, isWebApp } from '../version';
 import ImportModal from '../components/ImportModal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { LegalLink, SupportEmailLink } from '../components/LegalLink';
@@ -245,7 +245,7 @@ export default function SettingsPage() {
           <p className="mast-sub">{t('settings.sub')}</p>
         </div>
         <div className="mast-side">
-          <span className="tag">{t('settings.tagVersion', { version: APP_VERSION })}</span>
+          <span className="tag">{isWebApp() ? `WEB · v${WEB_VERSION}` : t('settings.tagVersion', { version: APP_VERSION })}</span>
         </div>
       </header>
 
@@ -462,7 +462,7 @@ export default function SettingsPage() {
               <div className="kicker">{t('settings.updateKicker')}</div>
               <h2 className="panel-title">{t('settings.updateTitle')}</h2>
             </div>
-            <span className="tag">v{APP_VERSION}</span>
+            <span className="tag">{isWebApp() ? `WEB · v${WEB_VERSION}` : `v${APP_VERSION}`}</span>
           </div>
           {updateSupported ? (
             <>
@@ -470,7 +470,7 @@ export default function SettingsPage() {
               <div className={`update-state phase-${updatePhase}`} aria-live="polite">
                 <div className="us-head">
                   <span className="mono-label">{t('settings.stableChannel')}</span>
-                  <span className="us-version">{t('settings.installedVersion', { version: APP_VERSION })}</span>
+                  <span className="us-version">{t('settings.installedVersion', { version: displayVersion() })}</span>
                 </div>
                 <p className="us-detail">{updateStatusText(updateState, t)}</p>
                 {(updatePhase === 'downloading' || updatePhase === 'restarting') && (
@@ -497,7 +497,7 @@ export default function SettingsPage() {
             </>
           ) : (
             <>
-              <p className="set-text">{t('settings.desktopUpdateText')}</p>
+              <p className="set-text">{t(isWebApp() ? 'settings.webUpdateText' : 'settings.desktopUpdateText')}</p>
               <div className="panel-actions">
                 <a className="btn btn-accent" href={RELEASES_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(RELEASES_URL, e)}><Download size={13} /> {t('settings.downloadWindows')}</a>
                 <a className="btn btn-ghost" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>{t('settings.viewRepo')} <ExternalLink size={12} /></a>
@@ -560,7 +560,7 @@ export default function SettingsPage() {
               <h2 className="panel-title">{t('settings.sessionTitle')}</h2>
             </div>
           </div>
-          <p className="set-text">{t('settings.sessionText')}</p>
+          <p className="set-text">{t(isWebApp() ? 'settings.sessionTextWeb' : 'settings.sessionText')}</p>
           <div className="panel-actions">
             <button className="btn btn-ghost" onClick={logout} disabled={busy === 'logout'}><LogOut size={13} /> {busy === 'logout' ? t('settings.loggingOut') : t('settings.logout')}</button>
             {!user.isDemo && tauri && (
@@ -569,7 +569,7 @@ export default function SettingsPage() {
               </button>
             )}
           </div>
-          <p className="fineprint">{t('settings.sessionFineprint')}</p>
+          <p className="fineprint">{t(isWebApp() ? 'settings.sessionFineprintWeb' : 'settings.sessionFineprint')}</p>
         </section>
 
         <section className="panel set-panel set-panel-wide data-panel">
@@ -638,7 +638,7 @@ export default function SettingsPage() {
         <footer className="settings-about">
           <Logo size={34} withText />
           <div>
-            <p className="set-text">{t('settings.aboutText', { version: APP_VERSION })}</p>
+            <p className="set-text">{t(isWebApp() ? 'settings.aboutTextWeb' : 'settings.aboutText', { version: displayVersion() })}</p>
             <p className="fineprint">
               {t('settings.aboutLicensePrefix')} <a className="set-link" href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noreferrer" onClick={(e) => openExternal('https://www.gnu.org/licenses/gpl-3.0.html', e)}>GNU GPL v3</a>. {t('settings.aboutSourcePrefix')} <a className="set-link" href={REPO_URL} target="_blank" rel="noreferrer" onClick={(e) => openExternal(REPO_URL, e)}>github.com/ChiguireDigital/guire</a>. <LegalLink doc="privacy" className="set-link">{t('settings.privacyPolicy')}</LegalLink>. {t('settings.aboutMadeBy')}
             </p>

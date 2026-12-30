@@ -1,4 +1,15 @@
 import { Suspense, useEffect, useRef, useState } from 'react';
+import '../styles-040.css';
+import '../styles-050.css';
+import '../styles-060.css';
+import '../styles-070.css';
+import '../styles-070-pages.css';
+import '../styles-090.css';
+import '../styles-095.css';
+import '../styles-100.css';
+import '../styles-social.css';
+import '../styles-next.css';
+import '../styles-mobile.css';
 import { NavLink, Outlet, useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Home, Trophy, Users, Library, Settings as SettingsIcon, Swords, Target, Star, ListChecks, Gamepad2, Compass,
@@ -12,13 +23,15 @@ import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
 import NotificationsBell from './NotificationsBell';
 import IgdbAttribution from './IgdbAttribution';
+import WebLive from './WebLive';
+import OfflineBanner from './OfflineBanner';
 import { LegalLink, SupportEmailLink } from './LegalLink';
 import { SUPPORT_EMAIL } from '../legal';
 import { useIsMobile } from './MobileUI';
 import { MobileTabBar, MobileMoreSheet, MobileSearchOverlay } from './MobileNav';
 import { isTauriApp, useUpdate, updateButtonLabel, updateStatusText } from '../update';
 import { api } from '../api';
-import { APP_VERSION, RELEASES_URL, isWebApp } from '../version';
+import { APP_VERSION, RELEASES_URL, displayVersion, isWebApp } from '../version';
 import { openExternal } from '../external';
 import { hasOpenModal } from './Modal';
 
@@ -151,18 +164,19 @@ export default function Shell() {
     }
     // Home's live snapshot already carries the unread counts; reuse it for instant badges/toast.
     const onLiveData = (e: Event) => applyUnread((e as CustomEvent).detail, true, false);
-    poll(true);
-    // Backed by the shared live cache on the server; 60 s on web/phone (30 s desktop) is plenty.
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, isWebApp() ? 60000 : 30000);
-    const onRefresh = () => { void poll(false); };
-    const onWake = () => { if (document.visibilityState === 'visible') void poll(true); };
+    // Web: the single aggregated WebLive poller feeds this effect (no second timer here).
+    // Desktop: backed by the shared live cache on the server; 30 s is plenty.
+    if (!isWebApp()) poll(true);
+    const id = isWebApp() ? 0 : window.setInterval(() => { if (document.visibilityState === 'visible') poll(true); }, 30000);
+    const onRefresh = () => { if (!isWebApp()) void poll(false); };
+    const onWake = () => { if (!isWebApp() && document.visibilityState === 'visible') void poll(true); };
     window.addEventListener('guire:challenges-data', onLiveData);
     window.addEventListener('guire:challenges-refresh', onRefresh);
     document.addEventListener('visibilitychange', onWake);
     window.addEventListener('focus', onWake);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      if (id) window.clearInterval(id);
       try { abort?.abort(); } catch { /* noop */ }
       window.removeEventListener('guire:challenges-data', onLiveData);
       window.removeEventListener('guire:challenges-refresh', onRefresh);
@@ -258,6 +272,7 @@ export default function Shell() {
 
   return (
     <div className="app-shell">
+      <WebLive />
       {menuOpen && <div className="side-overlay" onClick={() => setMenuOpen(false)} aria-hidden="true" />}
       <aside
         ref={sidebarRef}
@@ -322,7 +337,7 @@ export default function Shell() {
             <>
               <div className="tb-left">
                 <Link to="/" className="m-top-logo" aria-label="Güire">
-                  <img src="/logo-mark.png" alt="" width={26} height={26} draggable={false} />
+                  <img src="/logo-mark.svg" alt="" width={28} height={28} draggable={false} />
                 </Link>
                 <span className="m-top-title">{crumb}</span>
               </div>
@@ -370,6 +385,8 @@ export default function Shell() {
             </>
           )}
         </header>
+
+        <OfflineBanner />
 
         <div className="page" key={location.pathname} data-route={location.pathname}>
           <ErrorBoundary resetKey={location.pathname} compact>
@@ -426,7 +443,7 @@ function SidebarUpdate() {
   const hint = (() => {
     switch (phase) {
       case 'checking': return t('update.statusChecking');
-      case 'up-to-date': return t('update.statusUpToDate', { version: state.version || APP_VERSION });
+      case 'up-to-date': return t('update.statusUpToDate', { version: state.version || displayVersion() });
       case 'available':
       case 'update-available': return t('update.available', { version: state.version || '' });
       case 'downloading': return t('update.statusDownloading', { version: state.version || '' });
@@ -440,7 +457,7 @@ function SidebarUpdate() {
     <div className={`side-update phase-${phase}`} aria-live="polite">
       <div className="su-head">
         <span className="mono-label">{t('sidebar.updates')}</span>
-        <span className="su-ver">v{APP_VERSION}</span>
+        <span className="su-ver" title={isWebApp() ? `Güire Web ${displayVersion()}` : `Güire ${displayVersion()}`}>v{displayVersion()}</span>
       </div>
       {supported ? (
         <>

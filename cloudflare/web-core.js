@@ -7,7 +7,12 @@
  * - Library, achievements summary, friends and cloud (social) proxy helpers.
  */
 
-export const WEB_VERSION = '0.4.38';
+// Versions/build metadata are injected at build time (apps/site/package.json + scripts/build-web-worker.mjs).
+// No web version literal is duplicated in source.
+export const APP_VERSION = typeof __APP_VERSION__ === 'string' && __APP_VERSION__ ? __APP_VERSION__ : 'dev';
+export const WEB_VERSION = typeof __WEB_VERSION__ === 'string' && __WEB_VERSION__ ? __WEB_VERSION__ : 'dev';
+export const BUILD_COMMIT = typeof __BUILD_COMMIT__ === 'string' && __BUILD_COMMIT__ ? __BUILD_COMMIT__ : 'local';
+export const BUILD_ID = typeof __BUILD_ID__ === 'string' && __BUILD_ID__ ? __BUILD_ID__ : 'dev';
 export const SESSION_COOKIE = 'guire_web_session';
 export const STATE_COOKIE = 'guire_web_state';
 export const SESSION_TTL = 30 * 86400;
@@ -26,7 +31,6 @@ export const APPDETAILS_TTL = 7 * 86400;
 export const ACH_SUM_TTL = 10 * 60;
 export const ACH_SUM_MAX_GAMES = 24;
 export const ACH_LANG = 'spanish';
-export const APP_VERSION = '1.2.12';
 export const UI_LANGS = ['es', 'en', 'pt', 'fr', 'de'];
 
 export const SECURITY_HEADERS = {

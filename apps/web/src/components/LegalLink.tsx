@@ -7,7 +7,7 @@ import type { LegalDoc } from '../legal';
 
 /**
  * Legal/support links work in both targets:
- * - web (guire.app): client-side route to the public legal page;
+ * - web (guire.app): plain anchor to the static prerendered public page (no app bundle);
  * - desktop (Tauri): opens the published page on guire.app in the system browser.
  */
 export function LegalLink({ doc, className, children, onNavigate }: {
@@ -26,9 +26,9 @@ export function LegalLink({ doc, className, children, onNavigate }: {
     );
   }
   return (
-    <Link className={className} to={path} onClick={onNavigate}>
+    <a className={className} href={path} onClick={onNavigate}>
       {children}
-    </Link>
+    </a>
   );
 }
 

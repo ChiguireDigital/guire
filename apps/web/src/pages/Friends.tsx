@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import '../styles-friends.css';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ArrowRight, Download, Loader2, MoreVertical, Plus, RefreshCw, Scale, Search, Share2, Shield, Swords, Trophy, UserRound, Users, X } from 'lucide-react';
 import { api, peekCache } from '../api';
@@ -7,10 +8,11 @@ import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtInt, fmtPlaytime, initials, pctLabel, steamCoverUrl, steamHeroUrl, timeAgo } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, Loader, steamAvatarUrl } from '../components/Bits';
 import Modal from '../components/Modal';
 import ChallengeModal from '../components/ChallengeModal';
 import { openExternal } from '../external';
+import { isWebApp } from '../version';
 
 const STEAM_FRIENDS_URL = 'https://steamcommunity.com/my/friends/';
 const STEAM_ADD_URL = 'https://steamcommunity.com/my/friends/add';
@@ -76,20 +78,61 @@ function useReducedMotion(): boolean {
   return reduced;
 }
 
-/** Tarjeta de amigo: avatar nítido, fondo de Steam (vídeo en hover/foco) y fondo vino si no tiene arte. */
-function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: boolean; reducedMotion: boolean; onOpen: (f: any, el: HTMLElement) => void }) {
+function useSaveData(): boolean {
+  const [save, setSave] = useState<boolean>(() => {
+    try {
+      const c = (navigator as any).connection;
+      return !!(c && (c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || ''))));
+    } catch { return false; }
+  });
+  useEffect(() => {
+    try {
+      const c = (navigator as any).connection;
+      if (!c || typeof c.addEventListener !== 'function') return;
+      const onChange = () => setSave(!!(c.saveData || /^(slow-2g|2g)$/.test(String(c.effectiveType || ''))));
+      c.addEventListener('change', onChange);
+      return () => c.removeEventListener('change', onChange);
+    } catch { return; }
+  }, []);
+  return save;
+}
+
+/** Same-origin resized WebP proxy on the web; desktop keeps direct Steam URLs. */
+function friendBgSrc(url: string | null | undefined, width = 420): string {
+  if (!url) return '';
+  return isWebApp() ? `/img/steam-bg?u=${encodeURIComponent(url)}&w=${width}` : url;
+}
+
+/** Tarjeta de amigo: avatar nítido, fondo de Steam (vía proxy + IntersectionObserver; vídeo en hover/foco). */
+function FriendCard({ f, selected, reducedMotion, saveData, onOpen }: { f: any; selected: boolean; reducedMotion: boolean; saveData: boolean; onOpen: (f: any, el: HTMLElement) => void }) {
   const { t } = useI18n();
   const p = describePresence(f, t);
   const videoRef = useRef<HTMLVideoElement | null>(null);
+  const bgRef = useRef<HTMLDivElement | null>(null);
   const [videoOn, setVideoOn] = useState(false);
+  const [bgVisible, setBgVisible] = useState(false);
+  const [bgErr, setBgErr] = useState(false);
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const bg = f.background || null;
   const videoUrl = bg?.video || null;
+  const allowVideo = !!videoUrl && !saveData && !reducedMotion;
 
   useEffect(() => { if (videoRef.current) videoRef.current.muted = true; }, [videoUrl]);
+  useEffect(() => {
+    setBgErr(false);
+    if (!bg?.url || saveData) { setBgVisible(false); return; }
+    const el = bgRef.current;
+    if (!el) return;
+    if (typeof IntersectionObserver === 'undefined') { setBgVisible(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setBgVisible(true); io.disconnect(); }
+    }, { rootMargin: '240px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [bg?.url, saveData]);
 
-  // Al abrir el mini-perfil la tarjeta deja de reproducir su vídeo (solo suena/avanza la activa).
+  // Al abrir el mini-perfil la tarjeta deja de reproducir su vídeo (solo avanza la activa).
   useEffect(() => {
     if (!selected) return;
     const v = videoRef.current;
@@ -98,7 +141,7 @@ function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: 
   }, [selected]);
 
   function play() {
-    if (selectedRef.current || reducedMotion) return;
+    if (selectedRef.current || reducedMotion || saveData || !allowVideo) return;
     const v = videoRef.current;
     if (!v) return;
     try { const pr = v.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch { /* noop */ }
@@ -110,8 +153,10 @@ function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: 
     setVideoOn(false);
   }
 
-  const avatar = f.avatarUrl
-    ? <img className="frv-av" src={f.avatarUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+  const cardAvatar = steamAvatarUrl(f.avatarUrl, 64);
+  const showBg = !!bg?.url && bgVisible && !bgErr;
+  const avatar = cardAvatar
+    ? <img className="frv-av" src={cardAvatar} alt="" width={44} height={44} loading="lazy" decoding="async" referrerPolicy="no-referrer" />
     : <span className="frv-av frv-av-ph" aria-hidden="true">{initials(f.personaName)}</span>;
 
   return (
@@ -123,13 +168,15 @@ function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: 
       onFocus={(e) => { const el = e.target as HTMLElement; if (el.matches && el.matches(':focus-visible')) play(); }}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) stop(); }}
     >
-      <div className={`frv-bg${bg?.url ? '' : ' is-fallback'}`} aria-hidden="true">
-        {bg?.url
-          ? <img className="frv-bg-img" src={bg.url} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-          : f.avatarUrl
-            ? <img className="frv-bg-fallback" src={f.avatarUrl} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
-            : <span className="frv-bg-initial">{initials(f.personaName)}</span>}
-        {videoUrl && (
+      <div ref={bgRef} className={`frv-bg${showBg ? '' : ' is-fallback'}`} aria-hidden="true">
+        {showBg ? (
+          <img className="frv-bg-img" src={friendBgSrc(bg.url, 420)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBgErr(true)} />
+        ) : cardAvatar ? (
+          <img className="frv-bg-fallback" src={cardAvatar} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
+        ) : (
+          <span className="frv-bg-initial">{initials(f.personaName)}</span>
+        )}
+        {allowVideo && showBg && (
           <video
             ref={videoRef}
             className="frv-video"
@@ -137,7 +184,7 @@ function FriendCard({ f, selected, reducedMotion, onOpen }: { f: any; selected: 
             loop
             playsInline
             preload="none"
-            src={videoUrl}
+            src={videoUrl || undefined}
             onPlaying={() => setVideoOn(true)}
             onPause={() => setVideoOn(false)}
           />
@@ -283,6 +330,7 @@ export default function FriendsPage() {
   const bgAttemptsRef = useRef(0);
   const compareOpenedRef = useRef<string | null>(null);
   const reducedMotion = useReducedMotion();
+  const saveData = useSaveData();
 
   const allFriends: any[] = useMemo(() => (Array.isArray(d?.friends) ? d.friends : []), [d]);
   const playingCount = Number(d?.playing ?? allFriends.filter((f) => groupOf(f) === 'playing').length);
@@ -609,7 +657,7 @@ export default function FriendsPage() {
                 </div>
                 <div className="frv-grid">
                   {g.list.map((f: any) => (
-                    <FriendCard key={f.steamid} f={f} selected={sel?.id === f.steamid} reducedMotion={reducedMotion} onOpen={openPop} />
+                    <FriendCard key={f.steamid} f={f} selected={sel?.id === f.steamid} reducedMotion={reducedMotion} saveData={saveData} onOpen={openPop} />
                   ))}
                 </div>
               </section>
@@ -627,11 +675,11 @@ export default function FriendsPage() {
           style={{ left: popPos?.left ?? 0, top: popPos?.top ?? 0, visibility: popPos ? 'visible' : 'hidden' }}
         >
           <div className="frv-pop-hero">
-            <div className={`frv-bg${popBg?.url ? '' : ' is-fallback'}`} aria-hidden="true">
-              {popBg?.url
-                ? <img className="frv-bg-img" src={popBg.url} alt="" referrerPolicy="no-referrer" />
+            <div className={`frv-bg${popBg?.url && !saveData ? '' : ' is-fallback'}`} aria-hidden="true">
+              {popBg?.url && !saveData
+                ? <img className="frv-bg-img" src={friendBgSrc(popBg.url, 640)} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                 : selFriend.avatarUrl
-                  ? <img className="frv-bg-fallback" src={selFriend.avatarUrl} alt="" referrerPolicy="no-referrer" />
+                  ? <img className="frv-bg-fallback" src={steamAvatarUrl(selFriend.avatarUrl, 64) || ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                   : <span className="frv-bg-initial">{initials(selFriend.personaName)}</span>}
             </div>
             <button type="button" className="frv-pop-x" onClick={() => closePop(true)} aria-label={t('common.close')}><X size={14} /></button>
@@ -639,7 +687,7 @@ export default function FriendsPage() {
           <div className="frv-pop-body">
             <div className="frv-pop-id">
               {selFriend.avatarUrl
-                ? <img className="frv-pop-av" src={selFriend.avatarUrl} alt="" referrerPolicy="no-referrer" />
+                ? <img className="frv-pop-av" src={steamAvatarUrl(selFriend.avatarUrl, 64) || ''} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" />
                 : <span className="frv-pop-av frv-pop-av-ph" aria-hidden="true">{initials(selFriend.personaName)}</span>}
               <div className="frv-pop-idtxt">
                 <b>{selFriend.personaName}</b>

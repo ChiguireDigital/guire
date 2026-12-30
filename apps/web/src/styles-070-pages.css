@@ -218,7 +218,11 @@
 .cmp-fine { padding: 11px 22px 15px; margin: 0; flex-shrink: 0; font-size: 11px; }
 
 /* ---------- SETTINGS ---------- */
-.settings-layout { display: grid; grid-template-columns: minmax(0, 1.14fr) minmax(0, .86fr); gap: 20px; align-items: start; }
+/* Two independent flowing columns: panels keep their own height and leave no ~300 px holes. */
+.settings-layout { display: block; column-count: 2; column-gap: 20px; }
+.settings-layout > * { break-inside: avoid; -webkit-column-break-inside: avoid; margin-bottom: 20px; }
+.settings-layout > .set-panel-wide { grid-column: auto; }
+.settings-layout > .settings-about { margin-bottom: 0; }
 .set-panel { padding: 20px 22px; }
 .account-id { display: flex; align-items: center; gap: 13px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
 .account-name { font-family: var(--font-display); font-size: 19px; font-weight: 650; letter-spacing: -.3px; color: var(--text); overflow-wrap: anywhere; }
@@ -397,7 +401,8 @@
   .topbar { padding: 0 18px; }
   .page { padding: 18px 18px 42px; gap: 18px; }
   .hero-big-num { font-size: 74px; }
-  .settings-layout { grid-template-columns: 1fr; }
+  .settings-layout { column-count: 1; column-gap: 0; }
+  .settings-layout > * { margin-bottom: 14px; }
   .auth { grid-template-columns: 1fr; }
   .auth-left { border-right: 0; border-bottom: 1px solid var(--line); padding: 26px 24px 22px; gap: 20px; }
   .auth-shelf { display: none; }
@@ -510,7 +515,8 @@
   .cmp-item .cmp-tro::before { white-space: normal; }
   .cmp-item .cmp-tro > * { flex-shrink: 0; }
   .cmp-fine { padding: 10px 14px 14px; }
-  .settings-layout { gap: 14px; }
+  .settings-layout { column-gap: 14px; }
+  .settings-layout > * { margin-bottom: 14px; }
   .set-panel { padding: 16px 14px; }
   .settings-about { flex-direction: column; gap: 10px; }
   .panel-actions .btn { flex: 1 1 auto; }

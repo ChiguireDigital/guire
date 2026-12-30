@@ -279,7 +279,7 @@ export default function MyProfile() {
       sub: (
         <>
           {t('profile.kpiLibrarySteamSub')}
-          {repGames > 0 && (
+          {repGames > 0 && repGames > Number(lib.games || 0) && (
             <span className="hero-repertoire prof-kpi-rep" title={t('profile.repertoireGamesInfo')}>
               <span>{t('home.repertoireLabel')}</span>
               <b>{fmtInt(repGames)} {t('profile.gamesUnit')}</b>
@@ -297,7 +297,7 @@ export default function MyProfile() {
       sub: (
         <>
           {t('profile.kpiHoursOwnSub', { n: fmtInt(lib.minutes) })}
-          {repHours > 0 && (
+          {repHours > 0 && (repExtra > 0 || Math.abs(repHours - Number(lib.hours || 0)) > 0.05) && (
             <span className="hero-repertoire prof-kpi-rep" title={t('home.repertoireInfo')}>
               <span>{t('home.repertoireLabel')}</span>
               <b>{fmtPlaytime(repHours)}</b>

@@ -35,6 +35,7 @@ export default function NotificationsBell() {
   openRef.current = open;
 
   // Poll the lightweight unread summary; full list is loaded only when the box is opened.
+  // Web uses the single aggregated WebLive poller (guire:notifications-data); desktop keeps its timer.
   useEffect(() => {
     let alive = true;
     let inFlight = false;
@@ -49,17 +50,23 @@ export default function NotificationsBell() {
       } catch { /* offline or signed out */ }
       finally { inFlight = false; }
     }
-    void poll();
-    const id = window.setInterval(() => { if (document.visibilityState === 'visible') void poll(); }, isWebApp() ? 60000 : 30000);
-    const onFocus = () => { if (document.visibilityState === 'visible') void poll(); };
-    const onVisible = () => { if (document.visibilityState === 'visible') void poll(); };
-    const onRefresh = () => { void poll(); };
+    const onLive = (e: Event) => {
+      const d = (e as CustomEvent).detail;
+      if (alive && d && typeof d.unread === 'number') setUnread(Math.max(0, Math.trunc(d.unread)));
+    };
+    if (!isWebApp()) void poll();
+    const id = isWebApp() ? 0 : window.setInterval(() => { if (document.visibilityState === 'visible') void poll(); }, 30000);
+    const onFocus = () => { if (!isWebApp() && document.visibilityState === 'visible') void poll(); };
+    const onVisible = () => { if (!isWebApp() && document.visibilityState === 'visible') void poll(); };
+    const onRefresh = () => { if (!isWebApp()) void poll(); };
+    window.addEventListener('guire:notifications-data', onLive);
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('guire:notifications-refresh', onRefresh);
     return () => {
       alive = false;
-      window.clearInterval(id);
+      if (id) window.clearInterval(id);
+      window.removeEventListener('guire:notifications-data', onLive);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('guire:notifications-refresh', onRefresh);

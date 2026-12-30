@@ -22,7 +22,7 @@ body { font-size: 13.5px; }
 .settings-about .logo { gap: 11px; }
 
 /* ---------- Typography 0.9.3: Bricolage Grotesque + Instrument Sans ---------- */
-.mast-title, .section-title, .pane-title, .panel-title, .hero-game-name, .login-title, .account-name, .ob-title, .auth-h2, .modal-title { font-weight: 650; }
+.mast-title, .section-title, .pane-title, .panel-title, .hero-game-name, .account-name, .ob-title, .auth-h2, .modal-title { font-weight: 650; }
 .hero-big-num, .time-big, .usage-pct { font-weight: 650; }
 
 /* ---------- Borderless top bar + Now Playing ---------- */
@@ -168,7 +168,6 @@ body { font-size: 13.5px; }
 .auth-panel .la-title { padding-bottom: 6px; }
 .auth-panel .la-note { padding-top: 2px; }
 .steam-btn { margin-top: 12px; height: 38px; }
-.login-or { margin: 9px 0; }
 .auth-trust { margin-top: 10px; padding-top: 9px; }
 .auth-report {
   display: block; width: 100%; margin-top: 8px; padding: 3px 0; border: 0; background: transparent;

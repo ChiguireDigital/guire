@@ -33,7 +33,7 @@
 .map-tab.on .agt-dlc { color: #F0D49A; border-color: rgba(217, 179, 108, .45); }
 
 .map-frame {
-  position: relative; margin-top: 2px; height: 560px;
+  position: relative; margin-top: 2px; width: 100%; aspect-ratio: 16 / 9; height: auto; min-height: 280px;
   border: 1px solid var(--line-2); background: #0b0607; overflow: hidden;
 }
 .map-frame iframe {
@@ -43,12 +43,24 @@
 .map-frame.is-loaded iframe { opacity: 1; }
 .map-placeholder {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center;
-  justify-content: center; gap: 9px; color: var(--muted); font-size: 12px;
+  justify-content: center; gap: 9px; padding: 14px; text-align: center; color: var(--muted); font-size: 12px;
   background:
-    radial-gradient(600px 300px at 50% 40%, rgba(110, 20, 40, .18), transparent 70%),
+    linear-gradient(rgba(243, 234, 226, .045) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(243, 234, 226, .045) 1px, transparent 1px) 0 0 / 28px 28px,
+    radial-gradient(600px 300px at 50% 40%, rgba(110, 20, 40, .22), transparent 70%),
     #0b0607;
 }
 .map-placeholder svg { color: var(--gold); }
+.map-placeholder.is-loading::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 30%, rgba(243, 234, 226, .045) 50%, transparent 70%);
+  background-size: 220% 100%; animation: mapSkeleton 1.8s linear infinite;
+}
+.map-placeholder > * { position: relative; z-index: 1; }
+.map-placeholder.is-slow svg { color: var(--gold-2); }
+.map-placeholder-action { margin-top: 2px; }
+@keyframes mapSkeleton { from { background-position: 180% 0; } to { background-position: -40% 0; } }
+@media (prefers-reduced-motion: reduce) { .map-placeholder.is-loading::before { animation: none; } }
 
 /* Fullscreen overlay inside Güire (Esc or the header button closes it) */
 .map-panel.is-fullscreen {
@@ -58,10 +70,10 @@
 }
 .map-panel.is-fullscreen .map-head { flex-shrink: 0; }
 .map-panel.is-fullscreen .map-tabs { flex-shrink: 0; }
-.map-panel.is-fullscreen .map-frame { flex: 1 1 auto; height: auto; min-height: 0; }
+.map-panel.is-fullscreen .map-frame { flex: 1 1 auto; height: auto; min-height: 0; aspect-ratio: auto; }
 .map-panel.is-fullscreen .map-note { display: none; }
 .map-note { margin: 8px 2px 0; }
 
 @media (max-width: 760px) {
-  .map-frame { height: 420px; }
+  .map-frame { aspect-ratio: 4 / 3; min-height: 280px; }
 }

@@ -173,9 +173,9 @@ export default function HomePage() {
 
   useEffect(() => {
     load();
-    // While Home is visible, refresh every 30 s so playtime updates on its own
-    // when Steam records the minutes (on game close or during the session).
-    const liveTimer = window.setInterval(() => {
+    // While Home is visible on desktop, refresh every 30 s so playtime updates on its own.
+    // On the web the single WebLive poller feeds live sessions and the dashboard updates on focus/events.
+    const liveTimer = isWebApp() ? 0 : window.setInterval(() => {
       if (document.visibilityState === 'visible') load(true);
     }, 30000);
     const fullTimer = window.setInterval(() => {
@@ -196,8 +196,8 @@ export default function HomePage() {
     window.addEventListener('focus', onWake);
     window.addEventListener('guire:game-state', onGameState as EventListener);
     return () => {
-      window.clearInterval(liveTimer);
-      window.clearInterval(fullTimer);
+      if (liveTimer) window.clearInterval(liveTimer);
+      if (fullTimer) window.clearInterval(fullTimer);
       document.removeEventListener('visibilitychange', onWake);
       window.removeEventListener('focus', onWake);
       window.removeEventListener('guire:game-state', onGameState as EventListener);
@@ -211,13 +211,36 @@ export default function HomePage() {
 
   useEffect(() => {
     let alive = true;
+    let liveInterval: number | null = null;
     const apply = (d: any) => { if (alive && d) setChSummary(d); };
     // Unread challenges arrive through Shell's summary poll and through /api/live below (no extra cloud call here).
     const onCh = (e: Event) => apply((e as CustomEvent).detail);
     window.addEventListener('guire:challenges', onCh);
 
-    // Live snapshot every 4 s: only commits to React state when sessions actually changed and never
-    // overlaps requests (in-flight guard + AbortController cancelled on unmount).
+    // Live snapshot: desktop polls /api/live every 4 s; web consumes the single WebLive aggregate event.
+    // Only commits to React state when sessions actually changed and never overlaps requests.
+    function applyLive(j: any, broadcast: boolean) {
+      if (!alive || !j) return;
+      const recent = Array.isArray(j.recentSessions) ? j.recentSessions : null;
+      const friends = j.friendSessions || null;
+      const fp = JSON.stringify({ recent, friends });
+      if (fp !== liveFingerprint.current) {
+        liveFingerprint.current = fp;
+        setData((prev: any) => (prev ? {
+          ...prev,
+          recentSessions: recent ?? prev.recentSessions,
+          friendSessions: friends ?? prev.friendSessions,
+        } : prev));
+      }
+      if (j.challengeSummary) {
+        const chFp = JSON.stringify(j.challengeSummary.unread || null);
+        if (chFp !== liveChFingerprint.current) {
+          liveChFingerprint.current = chFp;
+          setChSummary(j.challengeSummary);
+          if (broadcast) window.dispatchEvent(new CustomEvent('guire:challenges-data', { detail: { unread: j.challengeSummary.unread } }));
+        }
+      }
+    }
     async function pollLive() {
       if (liveInFlight.current) return;
       liveInFlight.current = true;
@@ -228,32 +251,13 @@ export default function HomePage() {
         if (!r.ok) return;
         const j = await r.json();
         if (!alive || ctrl.signal.aborted) return;
-        // Fingerprint the session payload: when nothing changed, skip setData so Home does not re-render every 4 s.
-        const recent = Array.isArray(j.recentSessions) ? j.recentSessions : null;
-        const friends = j.friendSessions || null;
-        const fp = JSON.stringify({ recent, friends });
-        if (fp !== liveFingerprint.current) {
-          liveFingerprint.current = fp;
-          setData((prev: any) => (prev ? {
-            ...prev,
-            recentSessions: recent ?? prev.recentSessions,
-            friendSessions: friends ?? prev.friendSessions,
-          } : prev));
-        }
-        if (j.challengeSummary) {
-          const chFp = JSON.stringify(j.challengeSummary.unread || null);
-          if (chFp !== liveChFingerprint.current) {
-            liveChFingerprint.current = chFp;
-            setChSummary(j.challengeSummary);
-            // Let the sidebar/top bar badges and toast react immediately without another network call.
-            window.dispatchEvent(new CustomEvent('guire:challenges-data', { detail: { unread: j.challengeSummary.unread } }));
-          }
-        }
+        applyLive(j, true);
       } catch { /* keep the last snapshot (also ignores aborted requests) */ }
       finally {
         if (liveAbort.current === ctrl) liveInFlight.current = false;
       }
     }
+    const onWebLive = (e: Event) => applyLive((e as CustomEvent).detail, false);
     // Shell polls the running Steam game for the whole app; use it to flip the focus card immediately.
     const onGameState = (e: Event) => {
       const detail = (e as CustomEvent).detail;
@@ -261,24 +265,28 @@ export default function HomePage() {
         ? { appid: Number(detail.game.appid), name: String(detail.game.name || '') }
         : null;
       setLiveNowPlaying(g);
-      void pollLive();
+      if (!isWebApp()) void pollLive();
     };
-    pollLive();
-    // Desktop: 4 s for a snappy "playing now" from the local engine. Web/phone: 9 s keeps friends'
-    // sessions fresh while cutting background requests (and mobile data/battery) by more than half.
-    const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, isWebApp() ? 9000 : 4000);
-    const onLiveWake = () => { if (document.visibilityState === 'visible') pollLive(); };
+    if (isWebApp()) window.addEventListener('guire:live-data', onWebLive);
+    else {
+      pollLive();
+      // Desktop: 4 s for a snappy "playing now" from the local engine.
+      const liveId = window.setInterval(() => { if (document.visibilityState === 'visible') pollLive(); }, 4000);
+      liveInterval = liveId;
+    }
+    const onLiveWake = () => { if (!isWebApp() && document.visibilityState === 'visible') pollLive(); };
     document.addEventListener('visibilitychange', onLiveWake);
     window.addEventListener('focus', onLiveWake);
     window.addEventListener('guire:game-state', onGameState as EventListener);
     return () => {
       alive = false;
-      window.clearInterval(liveId);
+      if (liveInterval) window.clearInterval(liveInterval);
       try { liveAbort.current?.abort(); } catch { /* noop */ }
       document.removeEventListener('visibilitychange', onLiveWake);
       window.removeEventListener('focus', onLiveWake);
       window.removeEventListener('guire:game-state', onGameState as EventListener);
       window.removeEventListener('guire:challenges', onCh);
+      window.removeEventListener('guire:live-data', onWebLive);
     };
   }, []);
 
@@ -323,6 +331,7 @@ export default function HomePage() {
   const valueCurrency = String(kpis.libraryValueCurrency || 'USD');
   const repertoireHours = Number(kpis.repertoireHours ?? kpis.totalHours ?? 0);
   const repertoireExtraHours = Number(kpis.repertoireExtraHours ?? 0);
+  const showRepertoire = repertoireHours > 0 && (repertoireExtraHours > 0 || Math.abs(repertoireHours - Number(kpis.totalHours || 0)) > 0.05);
 
   // Star game = the one with the most hours; its hero art decorates the main spread (a single image, without downloading 3 versions)
   const starGame = topGames?.[0] || null;
@@ -351,6 +360,9 @@ export default function HomePage() {
   const focusGame = playingSession
     ? { ...playingSession, isPlaying: true }
     : lastPlayed ? { ...lastPlayed, isPlaying: false } : null;
+  // When the most-played game is also the last played one (not currently playing), show a single
+  // hero instead of duplicating the same art/card; the "last played" time moves into the star meta.
+  const sameAsStar = !playingNow && !!starGame && !!focusGame && Number(starGame.appid) === Number(focusGame.appid);
   const lastArt = focusGame ? [focusGame.cardImage, focusGame.heroImage, steamHeroUrl(focusGame.appid), focusGame.coverImage, focusGame.headerImage].filter(Boolean) : [];
 
   // Almost 100%
@@ -416,7 +428,7 @@ export default function HomePage() {
             <span className="hero-big-unit">h</span>
           </div>
           <div className="hero-big-cap">{t('home.heroCaption')}</div>
-          {repertoireHours > 0 && (
+          {showRepertoire && (
             <div className="hero-repertoire" title={t('home.repertoireInfo')}>
               <span>{t('home.repertoireLabel')}</span>
               <b>{fmtPlaytime(repertoireHours)}</b>
@@ -468,11 +480,17 @@ export default function HomePage() {
                     <span><b>{starGame.completion.earned}/{starGame.completion.total}</b> {t('home.achMetaSuffix')} · {pctLabel(starGame.completion.pct)}</span>
                   </>
                 )}
+                {sameAsStar && starGame.lastPlayed && (
+                  <>
+                    <i />
+                    <span>{t('detail.lastPlayed', { ago: timeAgo(starGame.lastPlayed, t) })}</span>
+                  </>
+                )}
               </div>
             </div>
             <div className="hero-covers" aria-hidden="true">
               {stackCovers.map((g: any, i: number) => (
-                <Cover key={g.appid} appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`hc hc-${i}`} eager />
+                <Cover key={g.appid} appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className={`hc hc-${i}`} eager={i === 0} />
               ))}
             </div>
           </Link>
@@ -481,8 +499,8 @@ export default function HomePage() {
 
       {/* Last played / playing now + recent play sessions */}
       {(focusGame || recentSessions.length > 0) && (
-        <section className="home-recent">
-          {focusGame && (
+        <section className={`home-recent${!focusGame || sameAsStar ? ' is-single' : ''}`}>
+          {focusGame && !sameAsStar && (
             <Link to={`/juegos/${focusGame.appid}`} className={`last-played-card ${playingNow ? 'is-playing' : ''}`}>
               <BackdropArt className="hero-game-art" sources={lastArt} eager />
               <div className="hero-game-shade" />

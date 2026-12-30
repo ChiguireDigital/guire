@@ -1,7 +1,7 @@
 {
   "name": "guire",
   "private": true,
-  "version": "1.2.13-next.38",
+  "version": "1.2.13-next.39",
   "description": "Güire: Steam playtime, achievements, and library in a desktop app for Windows.",
   "license": "GPL-3.0-only",
   "author": "Chigüire",
@@ -31,7 +31,8 @@
     "web:dev": "node scripts/web-dev.mjs",
     "web:build": "npm run build -w apps/site",
     "web:worker": "node scripts/build-web-worker.mjs",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "web:check": "node scripts/check-web-build.mjs"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",

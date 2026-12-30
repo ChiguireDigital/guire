@@ -258,11 +258,6 @@ button.bar-plat::after{content:""; position:absolute; left:50%; bottom:-8px; wid
   .kv>div{flex-wrap:wrap; gap:3px 10px;}
   .set-name{font-size:17px; flex-wrap:wrap;}
   .set-actions .btn{flex:1 1 auto;}
-  .login-page{padding:24px 16px 20px;}
-  .login-hero h1{font-size:32px; letter-spacing:-1px;}
-  .login-lead{font-size:13px;}
-  .login-card{padding:22px 18px;}
-  .login-feats{grid-template-columns:1fr;}
   .dropdown{width:min(310px, calc(100vw - 24px));}
   .cards-tabs button{font-size:11px;}
   .cards-preview-wrap{padding-bottom:6px;}

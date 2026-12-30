@@ -545,7 +545,7 @@ export default function GamesPage() {
             </Sheet>
           )}
 
-          <div className="lib-summary">
+          <div className="lib-summary" tabIndex={0} role="region" aria-label={t('games.summaryAria')}>
             <span>{t('games.summaryCount', { shown: fmtInt(filtered.length), total: fmtInt(totalAll) })}</span>
             <span>
               {t('games.summaryOwned', { owned: fmtInt(meta.ownedCount) })}

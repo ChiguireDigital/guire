@@ -1,11 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { ArrowRight, Check, Copy, FileText, Mail, Printer } from 'lucide-react';
-import { useI18n } from '../i18n';
-import { useApp } from '../store';
-import { Logo } from '../components/Bits';
-import { IgdbAttribution } from '../components/IgdbAttribution';
 import {
   CLAIM_AMOUNT, CLAIM_DEADLINE_TEXT, CLAIM_SERVICE, LEGAL_PATHS, LEGAL_PROVIDER, LEGAL_UPDATED_LONG,
   SUPPORT_EMAIL, SITE_URL,
@@ -15,11 +10,16 @@ import { REPO_URL } from '../version';
 
 export type LegalPageDoc = LegalDoc;
 
-const DOC_META: Record<LegalDoc, { titleKey: string; kicker: string; crumb: string }> = {
-  privacy: { titleKey: 'legal.privacyTitle', kicker: 'LEGAL · PRIVACIDAD', crumb: 'Privacidad' },
-  terms: { titleKey: 'legal.termsTitle', kicker: 'LEGAL · TÉRMINOS', crumb: 'Términos' },
-  claims: { titleKey: 'legal.claimsTitle', kicker: 'LEGAL · LIBRO DE RECLAMACIONES', crumb: 'Libro de Reclamaciones' },
-  support: { titleKey: 'legal.supportTitle', kicker: 'SOPORTE', crumb: 'Soporte' },
+/**
+ * Static legal pages (rendered to HTML at build time by scripts/prerender-legal.mjs).
+ * No React hooks, router or app store here: the page chrome is localized at runtime by the small
+ * public/legal.js island, while the legal text stays in the official Spanish version.
+ */
+const DOC_META: Record<LegalDoc, { titleKey: string; kicker: string; title: string }> = {
+  privacy: { titleKey: 'legal.privacyTitle', kicker: 'LEGAL · PRIVACIDAD', title: 'Política de Privacidad' },
+  terms: { titleKey: 'legal.termsTitle', kicker: 'LEGAL · TÉRMINOS', title: 'Términos y Condiciones' },
+  claims: { titleKey: 'legal.claimsTitle', kicker: 'LEGAL · LIBRO DE RECLAMACIONES', title: 'Libro de Reclamaciones' },
+  support: { titleKey: 'legal.supportTitle', kicker: 'SOPORTE', title: 'Soporte' },
 };
 
 const NAV_DOCS: LegalDoc[] = ['privacy', 'terms', 'claims', 'support'];
@@ -29,79 +29,93 @@ const NAV_LABEL_KEY: Record<LegalDoc, string> = {
   claims: 'legal.claims',
   support: 'legal.support',
 };
+const NAV_LABEL_DEFAULT: Record<LegalDoc, string> = {
+  privacy: 'Privacidad',
+  terms: 'Términos',
+  claims: 'Libro de Reclamaciones',
+  support: 'Soporte',
+};
 
-function LegalProviderLine() {
+function LegalLogo({ size = 30 }: { size?: number }) {
   return (
-    <span>
-      {LEGAL_PROVIDER.name} · RUC {LEGAL_PROVIDER.ruc} · {LEGAL_PROVIDER.tradeName} · {LEGAL_PROVIDER.address}
-    </span>
+    <div className="logo" aria-label="Güire">
+      <img className="logo-mark" src="/logo-mark.svg" width={size} height={size} alt="" aria-hidden="true" draggable={false} />
+      <span className="logo-word" style={{ fontSize: Math.max(15, Math.round(size * 0.75)) }}>Güire</span>
+    </div>
   );
 }
 
 function LegalFrame({ doc, children, wide = false }: { doc: LegalDoc; children: ReactNode; wide?: boolean }) {
-  const { t, lang } = useI18n();
-  const { me } = useApp();
-  const { pathname } = useLocation();
   const meta = DOC_META[doc];
-  const title = t(meta.titleKey);
-
-  useEffect(() => {
-    const prev = document.title;
-    document.title = `${title} · Güire`;
-    return () => { document.title = prev; };
-  }, [title]);
-
   return (
     <div className={`legal-page${wide ? ' is-wide' : ''}`}>
       <header className="legal-top">
         <div className="legal-top-inner">
-          <Link to="/" className="legal-brand" aria-label="Güire">
-            <Logo size={30} withText />
-          </Link>
-          <nav className="legal-nav" aria-label={t('legal.navAria')}>
+          <a href="/" className="legal-brand" aria-label="Güire"><LegalLogo size={30} /></a>
+          <nav className="legal-nav" aria-label="Enlaces legales">
             {NAV_DOCS.map((d) => (
-              <Link
+              <a
                 key={d}
-                to={LEGAL_PATHS[d]}
-                className={`legal-nav-link${pathname === LEGAL_PATHS[d] ? ' is-active' : ''}`}
-                aria-current={pathname === LEGAL_PATHS[d] ? 'page' : undefined}
+                href={LEGAL_PATHS[d]}
+                className={`legal-nav-link${doc === d ? ' is-active' : ''}`}
+                aria-current={doc === d ? 'page' : undefined}
+                data-legal-i18n={NAV_LABEL_KEY[d]}
               >
-                {t(NAV_LABEL_KEY[d])}
-              </Link>
+                {NAV_LABEL_DEFAULT[d]}
+              </a>
             ))}
           </nav>
-          <Link to={me ? '/' : '/login'} className="btn btn-ghost btn-sm legal-top-cta">
-            {me ? t('legal.goToApp') : t('legal.signIn')} <ArrowRight size={13} />
-          </Link>
+          <a href="/login" className="btn btn-ghost btn-sm legal-top-cta" data-legal-cta>
+            <span data-legal-i18n="legal.signIn">Iniciar sesión</span> <ArrowRight size={13} aria-hidden="true" />
+          </a>
         </div>
       </header>
 
       <main className="legal-main">
         <div className="legal-head">
           <div className="kicker">{meta.kicker}</div>
-          <h1 className="legal-title">{title}</h1>
-          {doc !== 'support' && <p className="legal-updated">{t('legal.updatedLabel')}: <b>{LEGAL_UPDATED_LONG}</b></p>}
-          {doc !== 'support' && lang !== 'es' && (
-            <div className="legal-lang-note" role="note">{t('legal.spanishOnly')}</div>
+          <h1 className="legal-title" tabIndex={-1}>{meta.title}</h1>
+          {doc !== 'support' && (
+            <p className="legal-updated"><span data-legal-i18n="legal.updatedLabel">Última actualización</span>: <b>{LEGAL_UPDATED_LONG}</b></p>
+          )}
+          {doc !== 'support' && (
+            <div className="legal-lang-note" role="note" id="legal-lang-note" hidden>
+              La versión oficial de este documento es la redactada en español.
+            </div>
           )}
         </div>
+
+        <aside className="legal-toc legal-toc-desktop" aria-label="Secciones del documento" data-legal-toc="desktop">
+          <div className="legal-toc-title" data-legal-i18n="legal.toc">Contenido</div>
+          <nav aria-label="Secciones del documento"></nav>
+        </aside>
+        <details className="legal-toc legal-toc-mobile">
+          <summary data-legal-i18n="legal.toc">Contenido</summary>
+          <nav aria-label="Secciones del documento"></nav>
+        </details>
 
         {children}
 
         <footer className="legal-foot">
           <div className="legal-foot-brand">
-            <Logo size={26} withText />
-            <p><LegalProviderLine /></p>
+            <LegalLogo size={26} />
+            <p>
+              <span>
+                {LEGAL_PROVIDER.name} · RUC {LEGAL_PROVIDER.ruc} · {LEGAL_PROVIDER.tradeName} · {LEGAL_PROVIDER.address}
+              </span>
+            </p>
           </div>
           <div className="legal-foot-links">
             {NAV_DOCS.map((d) => (
-              <Link key={d} to={LEGAL_PATHS[d]}>{t(NAV_LABEL_KEY[d])}</Link>
+              <a key={d} href={LEGAL_PATHS[d]} data-legal-i18n={NAV_LABEL_KEY[d]}>{NAV_LABEL_DEFAULT[d]}</a>
             ))}
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>
           </div>
           <div className="legal-foot-bottom">
             <span>© 2026 Güire · GPL-3.0-only</span>
-            <IgdbAttribution />
+            <a className="igdb-attribution" href="https://www.igdb.com/" target="_blank" rel="noreferrer" data-legal-i18n="catalog.igdbPowered">
+              Los metadatos de juegos son proporcionados por IGDB.com
+            </a>
           </div>
         </footer>
       </main>
@@ -206,7 +220,7 @@ function PrivacyDoc() {
           </p>
           <h3>3.6. Libro de Reclamaciones</h3>
           <p>
-            Cuando registras una hoja en el <Link to="/libro-reclamaciones">Libro de Reclamaciones Virtual</Link>{' '}
+            Cuando registras una hoja en el <a href="/libro-reclamaciones">Libro de Reclamaciones Virtual</a>{' '}
             tratamos tu nombre completo, tipo y número de documento de identidad, domicilio, teléfono y correo
             electrónico; si eres menor de edad, los datos de tu padre, madre o representante; el tipo de
             solicitud (reclamo o queja), el detalle, tu pedido concreto, la fecha y hora de presentación, el código
@@ -304,7 +318,7 @@ function PrivacyDoc() {
           <h2>10. Cambios en esta política</h2>
           <p>
             Podemos actualizar esta Política de Privacidad cuando evolucione el Servicio. Publicaremos la nueva
-            versión en <Link to="/privacidad">guire.app/privacidad</Link> con su fecha de actualización y, si los
+            versión en <a href="/privacidad">guire.app/privacidad</a> con su fecha de actualización y, si los
             cambios son sustanciales, lo comunicaremos en la app o por correo cuando corresponda.
           </p>
         </section>
@@ -313,8 +327,8 @@ function PrivacyDoc() {
           <h2>11. Contacto</h2>
           <p>
             Para consultas, solicitudes sobre tus datos personales o soporte: <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
-            También puedes usar el <Link to="/libro-reclamaciones">Libro de Reclamaciones Virtual</Link> o visitar
-            la página de <Link to="/soporte">Soporte</Link>.
+            También puedes usar el <a href="/libro-reclamaciones">Libro de Reclamaciones Virtual</a> o visitar
+            la página de <a href="/soporte">Soporte</a>.
           </p>
         </section>
       </article>
@@ -351,7 +365,7 @@ function TermsDoc() {
           <h2>2. Aceptación y alcance</h2>
           <p>
             Al crear una cuenta, iniciar sesión o usar Güire aceptas estos Términos y la{' '}
-            <Link to="/privacidad">Política de Privacidad</Link>. Si no estás de acuerdo, no uses el Servicio.
+            <a href="/privacidad">Política de Privacidad</a>. Si no estás de acuerdo, no uses el Servicio.
           </p>
           <p>
             El código fuente de Güire es software libre bajo la licencia GPL-3.0-only; el uso, copia y
@@ -465,7 +479,7 @@ function TermsDoc() {
         <section>
           <h2>11. Privacidad</h2>
           <p>
-            El tratamiento de datos personales se describe en la <Link to="/privacidad">Política de Privacidad</Link>.
+            El tratamiento de datos personales se describe en la <a href="/privacidad">Política de Privacidad</a>.
             Al usar el Servicio aceptas dicho tratamiento en los términos allí indicados.
           </p>
         </section>
@@ -483,7 +497,7 @@ function TermsDoc() {
         <section>
           <h2>13. Reclamos y Libro de Reclamaciones</h2>
           <p>
-            Ponemos a tu disposición el <Link to="/libro-reclamaciones">Libro de Reclamaciones Virtual</Link> para
+            Ponemos a tu disposición el <a href="/libro-reclamaciones">Libro de Reclamaciones Virtual</a> para
             registrar reclamos (disconformidad con el servicio) o quejas (disconformidad con la atención). También
             puedes escribirnos a <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. Las respuestas se
             emitirán en un plazo máximo de {CLAIM_DEADLINE_TEXT}, conforme al artículo 24.1 de la Ley N.º 29571.
@@ -507,7 +521,7 @@ function TermsDoc() {
           <h2>15. Cambios y contacto</h2>
           <p>
             Podemos actualizar estos Términos; la versión vigente se publicará en{' '}
-            <Link to="/terminos">guire.app/terminos</Link> con su fecha de actualización. El uso continuado del
+            <a href="/terminos">guire.app/terminos</a> con su fecha de actualización. El uso continuado del
             Servicio después de una actualización implica su aceptación. Para cualquier consulta escríbenos a{' '}
             <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>.
           </p>
@@ -646,179 +660,6 @@ function claimMailto(claim: ClaimReceipt): string {
 }
 
 function ClaimsDoc() {
-  const { t } = useI18n();
-  const [form, setForm] = useState<ClaimForm>(EMPTY_CLAIM);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [receipt, setReceipt] = useState<ClaimReceipt | null>(null);
-  const receiptRef = useRef<HTMLDivElement>(null);
-  const errorRef = useRef<HTMLDivElement>(null);
-
-  function set<K extends keyof ClaimForm>(key: K, value: ClaimForm[K]) {
-    setForm((f) => ({ ...f, [key]: value }));
-  }
-
-  useEffect(() => {
-    if (receipt) receiptRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }, [receipt]);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setError(null);
-    const clientError = validateClaim(form);
-    if (clientError) {
-      setError(clientError);
-      requestAnimationFrame(() => errorRef.current?.focus());
-      return;
-    }
-    setBusy(true);
-    try {
-      const res = await fetch('/api/legal/claims', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          claimType: form.claimType,
-          consumerName: form.consumerName,
-          docType: form.docType,
-          docNumber: form.docNumber,
-          consumerEmail: form.consumerEmail,
-          consumerPhone: form.consumerPhone,
-          consumerAddress: form.consumerAddress,
-          minor: form.minor,
-          repName: form.repName,
-          repDocNumber: form.repDocNumber,
-          repEmail: form.repEmail,
-          repPhone: form.repPhone,
-          repAddress: form.repAddress,
-          detail: form.detail,
-          request: form.request,
-          accepted: form.accepted,
-          website: form.website,
-        }),
-      });
-      const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.ok) {
-        setError(typeof data?.error === 'string' && data.error ? data.error : 'No se pudo registrar la hoja. Inténtalo de nuevo en unos minutos.');
-        requestAnimationFrame(() => errorRef.current?.focus());
-        return;
-      }
-      setReceipt(data.claim as ClaimReceipt);
-    } catch {
-      setError('No se pudo conectar con el servidor. Revisa tu conexión e inténtalo de nuevo.');
-      requestAnimationFrame(() => errorRef.current?.focus());
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  function reset() {
-    setReceipt(null);
-    setError(null);
-    setForm(EMPTY_CLAIM);
-  }
-
-  if (receipt) {
-    return (
-      <LegalFrame doc="claims" wide>
-        <div className="claim-receipt-wrap" ref={receiptRef}>
-          <section className="claim-receipt" aria-labelledby="receipt-title">
-            <div className="claim-receipt-head">
-              <div>
-                <div className="kicker">LIBRO DE RECLAMACIONES VIRTUAL</div>
-                <h2 id="receipt-title">Hoja de Reclamación</h2>
-              </div>
-              <div className="claim-code">
-                <span>N.º correlativo</span>
-                <b>{receipt.code}</b>
-              </div>
-            </div>
-
-            <p className="claim-receipt-date">
-              Fecha y hora de presentación: <b>{receipt.createdLocal} (hora de Lima, UTC-5)</b>
-            </p>
-
-            <div className="claim-grid">
-              <div>
-                <h3>Proveedor</h3>
-                <p><b>{LEGAL_PROVIDER.name}</b><br />RUC {LEGAL_PROVIDER.ruc} · {LEGAL_PROVIDER.tradeName}<br />{LEGAL_PROVIDER.address}<br />{SUPPORT_EMAIL}</p>
-              </div>
-              <div>
-                <h3>Consumidor</h3>
-                <p><b>{receipt.consumerName}</b><br />{receipt.docType} {receipt.docNumber}<br />{receipt.consumerAddress}<br />Tel. {receipt.consumerPhone} · {receipt.consumerEmail}</p>
-              </div>
-              {receipt.minor && (
-                <div>
-                  <h3>Padre, madre o representante</h3>
-                  <p><b>{receipt.repName}</b><br />Documento {receipt.repDocNumber}<br />{receipt.repAddress}<br />Tel. {receipt.repPhone} · {receipt.repEmail}</p>
-                </div>
-              )}
-              <div>
-                <h3>Bien o servicio contratado</h3>
-                <p>{receipt.service}<br />Monto: {receipt.amount}</p>
-              </div>
-              <div>
-                <h3>Tipo de solicitud</h3>
-                <p>{receipt.claimType === 'reclamo'
-                  ? 'Reclamo: disconformidad con el producto o servicio.'
-                  : 'Queja: disconformidad con la atención al público.'}</p>
-              </div>
-              <div className="claim-wide">
-                <h3>Detalle del reclamo o queja</h3>
-                <p>{receipt.detail}</p>
-              </div>
-              <div className="claim-wide">
-                <h3>Pedido concreto del consumidor</h3>
-                <p>{receipt.request}</p>
-              </div>
-              <div className="claim-wide">
-                <h3>Respuesta del proveedor</h3>
-                <p className="claim-pending">
-                  Pendiente de respuesta. El proveedor atenderá esta hoja en un plazo no mayor a quince (15) días
-                  hábiles improrrogables, conforme al artículo 24.1 de la Ley N.º 29571.
-                </p>
-              </div>
-              <div className="claim-wide">
-                <h3>Conformidad y firma del consumidor</h3>
-                <p>
-                  El consumidor declara que la información consignada es veraz y acepta los Términos y Condiciones
-                  y la Política de Privacidad de Güire. La conformidad con el contenido de esta hoja se acredita
-                  mediante la aceptación expresa al momento del registro (firma digital sustituta, artículo 5
-                  del D.S. N.º 011-2011-PCM).
-                </p>
-              </div>
-            </div>
-
-            {receipt.email?.sent ? (
-              <p className="claim-email-status is-ok">Se envió una copia de esta hoja a <b>{receipt.consumerEmail}</b>.</p>
-            ) : (
-              <p className="claim-email-status">
-                No se pudo enviar automáticamente la copia por correo. Imprime o guarda esta hoja en PDF; también
-                puedes solicitar una copia escribiendo a <b>{SUPPORT_EMAIL}</b> e indicando el código <b>{receipt.code}</b>.
-              </p>
-            )}
-
-            <div className="claim-receipt-actions no-print">
-              <button type="button" className="btn btn-primary" onClick={() => window.print()}>
-                <Printer size={14} /> Imprimir / Guardar PDF
-              </button>
-              {!receipt.email?.sent && (
-                <a className="btn btn-ghost" href={claimMailto(receipt)}>
-                  <Mail size={14} /> Enviar copia a mi correo
-                </a>
-              )}
-              <button type="button" className="btn btn-ghost" onClick={reset}>
-                Registrar otra hoja
-              </button>
-            </div>
-            <p className="claim-receipt-foot no-print">
-              Guarda tu código <b>{receipt.code}</b> para dar seguimiento a tu solicitud.
-            </p>
-          </section>
-        </div>
-      </LegalFrame>
-    );
-  }
-
   return (
     <LegalFrame doc="claims" wide>
       <div className="claims-intro">
@@ -843,16 +684,16 @@ function ClaimsDoc() {
         </dl>
       </div>
 
-      <form className="claim-form" onSubmit={submit} noValidate>
+      <form className="claim-form" method="post" action="/api/legal/claims" noValidate>
         <fieldset className="claim-fieldset">
           <legend>1. Tipo de solicitud</legend>
           <div className="claim-type-grid">
-            <label className={`claim-type${form.claimType === 'reclamo' ? ' is-on' : ''}`}>
-              <input type="radio" name="claimType" value="reclamo" checked={form.claimType === 'reclamo'} onChange={() => set('claimType', 'reclamo')} />
+            <label className="claim-type is-on">
+              <input type="radio" name="claimType" value="reclamo" defaultChecked />
               <span><b>Reclamo</b><small>Disconformidad con el producto o servicio.</small></span>
             </label>
-            <label className={`claim-type${form.claimType === 'queja' ? ' is-on' : ''}`}>
-              <input type="radio" name="claimType" value="queja" checked={form.claimType === 'queja'} onChange={() => set('claimType', 'queja')} />
+            <label className="claim-type">
+              <input type="radio" name="claimType" value="queja" />
               <span><b>Queja</b><small>Disconformidad con la atención al público.</small></span>
             </label>
           </div>
@@ -863,11 +704,11 @@ function ClaimsDoc() {
           <div className="claim-two">
             <label className="claim-field claim-span2">
               <span>Nombre completo *</span>
-              <input name="consumerName" value={form.consumerName} onChange={(e) => set('consumerName', e.target.value)} maxLength={150} autoComplete="name" required />
+              <input name="consumerName" maxLength={150} autoComplete="name" required />
             </label>
             <label className="claim-field">
               <span>Tipo de documento *</span>
-              <select name="docType" value={form.docType} onChange={(e) => set('docType', e.target.value as DocType)}>
+              <select name="docType" defaultValue="DNI">
                 <option value="DNI">DNI</option>
                 <option value="CE">Carné de extranjería</option>
                 <option value="PASAPORTE">Pasaporte</option>
@@ -876,53 +717,51 @@ function ClaimsDoc() {
             </label>
             <label className="claim-field">
               <span>Número de documento *</span>
-              <input name="docNumber" value={form.docNumber} onChange={(e) => set('docNumber', e.target.value)} maxLength={20} inputMode="text" autoComplete="off" required />
+              <input name="docNumber" maxLength={20} inputMode="text" autoComplete="off" required />
             </label>
             <label className="claim-field">
               <span>Teléfono *</span>
-              <input name="consumerPhone" value={form.consumerPhone} onChange={(e) => set('consumerPhone', e.target.value)} maxLength={30} inputMode="tel" autoComplete="tel" required />
+              <input name="consumerPhone" maxLength={30} inputMode="tel" autoComplete="tel" required />
             </label>
             <label className="claim-field">
               <span>Correo electrónico *</span>
-              <input name="consumerEmail" type="email" value={form.consumerEmail} onChange={(e) => set('consumerEmail', e.target.value)} maxLength={254} inputMode="email" autoComplete="email" required />
+              <input name="consumerEmail" type="email" maxLength={254} inputMode="email" autoComplete="email" required />
             </label>
             <label className="claim-field claim-span2">
               <span>Domicilio *</span>
-              <input name="consumerAddress" value={form.consumerAddress} onChange={(e) => set('consumerAddress', e.target.value)} maxLength={200} autoComplete="street-address" required />
+              <input name="consumerAddress" maxLength={200} autoComplete="street-address" required />
             </label>
           </div>
 
           <label className="claim-check">
-            <input name="minor" type="checkbox" checked={form.minor} onChange={(e) => set('minor', e.target.checked)} />
+            <input name="minor" type="checkbox" />
             <span>Soy menor de edad</span>
           </label>
-          {form.minor && (
-            <div className="claim-rep">
-              <p className="claim-help">Si el consumidor es menor de edad, completa los datos de su padre, madre o representante:</p>
-              <div className="claim-two">
-                <label className="claim-field claim-span2">
-                  <span>Nombre completo del padre, madre o representante *</span>
-                  <input name="repName" value={form.repName} onChange={(e) => set('repName', e.target.value)} maxLength={150} autoComplete="off" required />
-                </label>
-                <label className="claim-field">
-                  <span>Número de documento *</span>
-                  <input name="repDocNumber" value={form.repDocNumber} onChange={(e) => set('repDocNumber', e.target.value)} maxLength={20} autoComplete="off" required />
-                </label>
-                <label className="claim-field">
-                  <span>Teléfono *</span>
-                  <input name="repPhone" value={form.repPhone} onChange={(e) => set('repPhone', e.target.value)} maxLength={30} inputMode="tel" required />
-                </label>
-                <label className="claim-field">
-                  <span>Correo electrónico *</span>
-                  <input name="repEmail" type="email" value={form.repEmail} onChange={(e) => set('repEmail', e.target.value)} maxLength={254} inputMode="email" required />
-                </label>
-                <label className="claim-field">
-                  <span>Domicilio *</span>
-                  <input name="repAddress" value={form.repAddress} onChange={(e) => set('repAddress', e.target.value)} maxLength={200} required />
-                </label>
-              </div>
+          <div className="claim-rep" hidden>
+            <p className="claim-help">Si el consumidor es menor de edad, completa los datos de su padre, madre o representante:</p>
+            <div className="claim-two">
+              <label className="claim-field claim-span2">
+                <span>Nombre completo del padre, madre o representante *</span>
+                <input name="repName" maxLength={150} autoComplete="off" required />
+              </label>
+              <label className="claim-field">
+                <span>Número de documento *</span>
+                <input name="repDocNumber" maxLength={20} autoComplete="off" required />
+              </label>
+              <label className="claim-field">
+                <span>Teléfono *</span>
+                <input name="repPhone" maxLength={30} inputMode="tel" required />
+              </label>
+              <label className="claim-field">
+                <span>Correo electrónico *</span>
+                <input name="repEmail" type="email" maxLength={254} inputMode="email" required />
+              </label>
+              <label className="claim-field">
+                <span>Domicilio *</span>
+                <input name="repAddress" maxLength={200} required />
+              </label>
             </div>
-          )}
+          </div>
         </fieldset>
 
         <fieldset className="claim-fieldset">
@@ -937,40 +776,36 @@ function ClaimsDoc() {
           <legend>4. Detalle y pedido</legend>
           <label className="claim-field">
             <span>Detalle del reclamo o queja *</span>
-            <textarea name="detail" value={form.detail} onChange={(e) => set('detail', e.target.value)} maxLength={4000} rows={6} required placeholder="Describe con claridad lo ocurrido, las fechas y los hechos relevantes." />
-            <small className="claim-help">{form.detail.length}/4000 caracteres · mínimo 10</small>
+            <textarea name="detail" maxLength={4000} rows={6} required placeholder="Describe con claridad lo ocurrido, las fechas y los hechos relevantes."></textarea>
+            <small className="claim-help">0/4000 caracteres · mínimo 10</small>
           </label>
           <label className="claim-field">
             <span>Pedido concreto *</span>
-            <textarea name="request" value={form.request} onChange={(e) => set('request', e.target.value)} maxLength={2000} rows={3} required placeholder="Indica qué solicitas como solución." />
-            <small className="claim-help">{form.request.length}/2000 caracteres · mínimo 5</small>
+            <textarea name="request" maxLength={2000} rows={3} required placeholder="Indica qué solicitas como solución."></textarea>
+            <small className="claim-help">0/2000 caracteres · mínimo 5</small>
           </label>
         </fieldset>
 
         <div className="claim-hp" aria-hidden="true">
           <label>No completar este campo
-            <input name="website" tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => set('website', e.target.value)} />
+            <input name="website" tabIndex={-1} autoComplete="off" />
           </label>
         </div>
 
         <label className="claim-check claim-accept">
-          <input name="accepted" type="checkbox" checked={form.accepted} onChange={(e) => set('accepted', e.target.checked)} />
+          <input name="accepted" type="checkbox" />
           <span>
             Declaro que la información proporcionada es veraz y acepto los{' '}
-            <Link to="/terminos" target="_blank">Términos y Condiciones</Link> y la{' '}
-            <Link to="/privacidad" target="_blank">Política de Privacidad</Link>. *
+            <a href="/terminos" target="_blank" rel="noreferrer">Términos y Condiciones</a> y la{' '}
+            <a href="/privacidad" target="_blank" rel="noreferrer">Política de Privacidad</a>. *
           </span>
         </label>
 
-        {error && (
-          <div className="claim-error" role="alert" tabIndex={-1} ref={errorRef}>
-            {error}
-          </div>
-        )}
+        <div className="claim-error" role="alert" tabIndex={-1} hidden></div>
 
         <div className="claim-actions">
-          <button type="submit" className="btn btn-primary claim-submit" disabled={busy}>
-            {busy ? 'Registrando…' : form.claimType === 'reclamo' ? 'Registrar reclamo' : 'Registrar queja'} <ArrowRight size={14} />
+          <button type="submit" className="btn btn-primary claim-submit">
+            Registrar reclamo <ArrowRight size={14} aria-hidden="true" />
           </button>
           <p className="claim-help">
             Al registrar la hoja recibirás un <b>código correlativo</b> y podrás imprimir o guardar tu constancia.
@@ -987,14 +822,6 @@ function ClaimsDoc() {
 /* ------------------------------------------------------------------ */
 
 function SupportDoc() {
-  const [copied, setCopied] = useState(false);
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(SUPPORT_EMAIL);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1800);
-    } catch { /* clipboard unavailable */ }
-  }
   return (
     <LegalFrame doc="support">
       <article className="legal-doc support-doc">
@@ -1014,9 +841,9 @@ function SupportDoc() {
               </p>
             </div>
             <div className="support-card-actions">
-              <a className="btn btn-primary" href={`mailto:${SUPPORT_EMAIL}`}><Mail size={14} /> Escribir correo</a>
-              <button type="button" className="btn btn-ghost" onClick={copy}>
-                {copied ? <><Check size={14} /> Copiado</> : <><Copy size={14} /> Copiar correo</>}
+              <a className="btn btn-primary" href={`mailto:${SUPPORT_EMAIL}`}><Mail size={14} aria-hidden="true" /> Escribir correo</a>
+              <button type="button" className="btn btn-ghost" data-copy-email>
+                <Copy size={14} aria-hidden="true" /> <span>Copiar correo</span>
               </button>
             </div>
           </div>
@@ -1036,8 +863,8 @@ function SupportDoc() {
           <h2>Otras vías</h2>
           <ul>
             <li><b>Reporte desde la app:</b> en escritorio, Ajustes → Ayuda → «Reportar un problema» (puedes adjuntar una captura).</li>
-            <li><b>Libro de Reclamaciones Virtual:</b> <Link to="/libro-reclamaciones">guire.app/libro-reclamaciones</Link> para reclamos o quejas formales.</li>
-            <li><b>Privacidad y datos personales:</b> <Link to="/privacidad">Política de Privacidad</Link> · <Link to="/terminos">Términos y Condiciones</Link>.</li>
+            <li><b>Libro de Reclamaciones Virtual:</b> <a href="/libro-reclamaciones">guire.app/libro-reclamaciones</a> para reclamos o quejas formales.</li>
+            <li><b>Privacidad y datos personales:</b> <a href="/privacidad">Política de Privacidad</a> · <a href="/terminos">Términos y Condiciones</a>.</li>
             <li><b>Código fuente e incidencias:</b> <a href={`${REPO_URL}/issues`} target="_blank" rel="noreferrer">{REPO_URL.replace('https://', '')}</a>.</li>
           </ul>
         </section>
@@ -1055,9 +882,22 @@ function SupportDoc() {
   );
 }
 
+const DOC_COMPONENTS: Record<LegalDoc, () => ReactNode> = {
+  privacy: PrivacyDoc,
+  terms: TermsDoc,
+  claims: ClaimsDoc,
+  support: SupportDoc,
+};
+
 export default function LegalPage({ doc }: { doc: LegalDoc }) {
-  if (doc === 'privacy') return <PrivacyDoc />;
-  if (doc === 'terms') return <TermsDoc />;
-  if (doc === 'claims') return <ClaimsDoc />;
-  return <SupportDoc />;
+  const Doc = DOC_COMPONENTS[doc];
+  return <Doc />;
 }
+
+/** Static HTML body for the prerender script (scripts/prerender-legal.mjs). */
+export function renderLegalMarkup(doc: LegalDoc): string {
+  const Doc = DOC_COMPONENTS[doc];
+  return renderToStaticMarkup(<Doc />);
+}
+
+export { DOC_META, NAV_DOCS };

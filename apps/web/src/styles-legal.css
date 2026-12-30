@@ -385,7 +385,7 @@
 .claim-code span {
   display: block;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .08em;
   text-transform: uppercase;
   color: var(--muted);
@@ -413,7 +413,7 @@
 .claim-grid h3 {
   margin: 0 0 4px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   letter-spacing: .09em;
   text-transform: uppercase;
@@ -505,7 +505,7 @@
   align-items: center;
   gap: 6px;
   font-family: var(--font-mono);
-  font-size: 10px;
+  font-size: 11px;
   letter-spacing: .1em;
   text-transform: uppercase;
   color: var(--gold-2);
@@ -557,7 +557,7 @@
     flex-wrap: nowrap;
     padding-bottom: 2px;
   }
-  .legal-nav-link { padding: 6px 8px; font-size: 10px; }
+  .legal-nav-link { padding: 6px 8px; font-size: 11px; }
   .legal-top-cta { margin-left: auto; }
   .legal-main { padding: 22px 16px 40px; }
   .legal-doc { font-size: 14px; }
@@ -599,3 +599,65 @@
   .claim-email-status { display: none !important; }
   .claim-grid { gap: 10px 18px; }
 }
+
+/* Legal TOC, section anchors and mobile back-to-top (#58) */
+.legal-anchor {
+  display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 7px;
+  border-radius: 5px; color: var(--faint); font-family: var(--font-mono); font-size: 12px; font-weight: 500;
+  text-decoration: none; vertical-align: middle; opacity: .55; transition: opacity .15s ease, color .15s ease, background .15s ease;
+}
+.legal-anchor:hover, .legal-anchor:focus-visible { opacity: 1; color: var(--gold-2); background: rgba(217, 179, 108, .1); }
+.legal-doc section[id] { scroll-margin-top: 86px; }
+.legal-main.has-toc { max-width: 1180px; display: grid; grid-template-columns: 230px minmax(0, 1fr); column-gap: 34px; align-items: start; }
+.legal-main.has-toc .legal-head, .legal-main.has-toc .legal-foot { grid-column: 1 / -1; }
+.legal-toc-desktop { grid-column: 1; grid-row: 2; position: sticky; top: 86px; max-height: calc(100dvh - 110px); overflow-y: auto; padding-right: 8px; border-right: 1px solid var(--line); }
+.legal-toc-title { font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: .12em; text-transform: uppercase; color: var(--gold-2); margin-bottom: 10px; }
+.legal-toc nav { display: flex; flex-direction: column; gap: 2px; }
+.legal-toc a { display: block; padding: 6px 8px; border-left: 2px solid transparent; border-radius: 0 5px 5px 0; color: var(--muted); font-size: 12px; line-height: 1.35; text-decoration: none; transition: color .15s ease, background .15s ease, border-color .15s ease; }
+.legal-toc a:hover { color: var(--text); background: rgba(243, 234, 226, .035); }
+.legal-toc a.is-active { color: var(--text); border-left-color: var(--gold); background: rgba(217, 179, 108, .07); }
+.legal-main.has-toc .legal-doc { grid-column: 2; grid-row: 2; min-width: 0; }
+.legal-toc-mobile { display: none; }
+.legal-toc-mobile summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); color: var(--text); font-family: var(--font-mono); font-size: 11.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; list-style: none; }
+.legal-toc-mobile summary::-webkit-details-marker { display: none; }
+.legal-toc-mobile summary::after { content: "+"; color: var(--gold-2); font-size: 16px; line-height: 1; }
+.legal-toc-mobile[open] summary::after { content: "?"; }
+.legal-toc-mobile nav { display: flex; flex-direction: column; margin-top: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.legal-toc-mobile a { display: flex; align-items: center; min-height: 40px; padding: 6px 8px; border-radius: 5px; color: var(--text-2); font-size: 13px; text-decoration: none; }
+.legal-toc-mobile a:active { background: rgba(217, 179, 108, .08); }
+.legal-backtop { position: fixed; right: 16px; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); z-index: 40; display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line-gold); background: rgba(19, 10, 13, .94); color: var(--gold-2); box-shadow: 0 8px 24px rgba(0, 0, 0, .45); cursor: pointer; opacity: 0; pointer-events: none; transform: translateY(8px); transition: opacity .18s ease, transform .18s ease, border-color .15s ease; }
+.legal-backtop.is-on { opacity: 1; pointer-events: auto; transform: none; }
+.legal-backtop:hover { border-color: var(--gold-2); }
+.legal-backtop svg { width: 18px; height: 18px; }
+@media (min-width: 1100px) {
+  .legal-backtop { display: none; }
+}
+@media (max-width: 1099px) {
+  .legal-main.has-toc { display: block; max-width: 920px; }
+  .legal-toc-desktop { display: none; }
+  .legal-toc-mobile { display: block; margin: 0 0 18px; }
+}
+@media (max-width: 720px) {
+  .legal-main.has-toc { padding-top: 20px; }
+  .legal-toc-mobile { margin-bottom: 14px; }
+}
+@media print {
+  .legal-toc, .legal-toc-mobile, .legal-backtop, .legal-anchor, .legal-top-btn, .no-print { display: none !important; }
+  .legal-main.has-toc { display: block; }
+}
+
+/* Shared primitives needed by the static legal pages (kept out of the app bundle). */
+.kicker {
+  font-family: var(--font-mono); font-size: 11px; font-weight: 600; letter-spacing: .16em;
+  text-transform: uppercase; color: var(--muted); line-height: 1.4;
+}
+.kicker.gold { color: var(--gold); }
+.igdb-attribution {
+  display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: none;
+  border-bottom: 1px solid rgba(243, 234, 226, .16); transition: color .15s ease, border-color .15s ease;
+}
+.igdb-attribution:hover { color: var(--gold-2); border-color: var(--line-gold); }
+.igdb-attribution:focus-visible { outline: 1px solid var(--gold-2); outline-offset: 2px; }
+
+/* Static pages live outside the app shell reset: keep padding inside declared widths. */
+.legal-page, .legal-page *, .legal-page *::before, .legal-page *::after, .legal-backtop { box-sizing: border-box; }

@@ -11,7 +11,7 @@ export function Logo({ size = 32, withText = false }: { size?: number; withText?
     <div className="logo" aria-label="Güire">
       <img
         className="logo-mark"
-        src="/logo-mark.png"
+        src="/logo-mark.svg"
         width={size}
         height={size}
         alt=""
@@ -98,11 +98,17 @@ export function BackdropArt({ sources, className = '', eager = false }: {
   );
 }
 
+/** Steam serves 64×64 `_medium.jpg` and 184×184 `_full.jpg`; small surfaces use the lighter variant. */
+export function steamAvatarUrl(url: string | null | undefined, size = 64): string | null {
+  if (!url) return null;
+  return size <= 64 ? url.replace(/_full\.(jpg|png)$/i, '_medium.$1') : url;
+}
+
 export function Avatar({ name, url, size = 34, className = '' }: { name: string; url?: string | null; size?: number; className?: string }) {
   const [err, setErr] = useState(false);
   useEffect(() => { setErr(false); }, [url]);
-  // For small avatars, Steam's medium variant is enough (64×64, much lighter than full).
-  const src = url ? (size <= 48 ? url.replace(/_full\.(jpg|png)$/i, '_medium.$1') : url) : null;
+  // Sidebar, friend cards and small lists use Steam's medium variant (64×64, ≤10 KB); the profile hero keeps _full.
+  const src = steamAvatarUrl(url, size);
   return (
     <span
       className={`avatar ${className}`}

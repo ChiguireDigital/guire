@@ -63,7 +63,10 @@ function serializeUser(profile, createdAt) {
 function cloudFail(r, fallback = 'No se pudo conectar con Güire Cloud.') {
   const status = r?.status === 401 ? 409 : (r?.status >= 400 && r?.status < 600 ? r.status : 502);
   const message = r?.data?.error || r?.error || fallback;
-  return apiError(String(message), status, r?.data?.code || (r?.status === 401 ? 'cloud_unlinked' : undefined));
+  // A cloud 401 means this browser session is not linked to Güire Cloud: keep a specific code so the
+  // UI shows the cloud-link message instead of "session expired" (issue #48).
+  const code = r?.status === 401 ? 'cloud_unlinked' : r?.data?.code;
+  return apiError(String(message), status, code);
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -666,6 +669,28 @@ async function handleLive(env, request, steamid) {
   };
   await hotWrite(env, liveKey, payload, 4, 3, false);
   return json(payload);
+}
+
+async function notificationsUnreadSummary(env, request, steamid) {
+  const nKey = `nsum:v1:${steamid}`;
+  let unread = await hotRead(env, nKey, 25);
+  if (typeof unread !== 'number') {
+    const r = await cloudJson(env, request, '/social/notifications?summary=1').catch(() => null);
+    unread = r?.ok ? Math.max(0, Math.trunc(Number(r.data?.unread || 0))) : 0;
+    if (r?.ok) await hotWrite(env, nKey, unread, 30, 25, false);
+  }
+  return Math.max(0, Math.trunc(Number(unread || 0)));
+}
+
+async function handleWebLive(env, request, steamid) {
+  // One lightweight aggregate poll for web tabs: /api/live (sessions + friends + challenge unread) +
+  // notification unread summary. Replaces three separate timers on the client without extra cloud calls
+  // (both halves reuse the existing hot caches).
+  const liveRes = await handleLive(env, request, steamid);
+  const live = await liveRes.json().catch(() => null);
+  if (!live) return liveRes;
+  const unread = await notificationsUnreadSummary(env, request, steamid);
+  return json({ ...live, notificationsSummary: { ok: true, linked: true, unread } });
 }
 
 async function handleAchievements(env, request, steamid) {
@@ -1463,6 +1488,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   // ---- steam data ----
   if (path === '/api/dashboard' && method === 'GET') return handleDashboard(env, request, steamid);
   if (path === '/api/live' && method === 'GET') return handleLive(env, request, steamid);
+  if (path === '/api/web/live' && method === 'GET') return handleWebLive(env, request, steamid);
   if (path === '/api/games' && method === 'GET') return handleGamesList(env, steamid);
   if (path === '/api/games/reviews' && method === 'GET') return handleGamesReviewsSummary(env, steamid);
   if (path === '/api/achievements' && method === 'GET') return handleAchievements(env, request, steamid);
@@ -1928,13 +1954,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   // ---- notifications ----
   if (path === '/api/notifications' && method === 'GET') return handleNotifications(env, request, steamid, url);
   if (path === '/api/notifications/summary' && method === 'GET') {
-    const nKey = `nsum:v1:${steamid}`;
-    let unread = await hotRead(env, nKey, 25);
-    if (typeof unread !== 'number') {
-      const r = await cloudJson(env, request, '/social/notifications?summary=1').catch(() => null);
-      unread = r?.ok ? Math.max(0, Math.trunc(Number(r.data?.unread || 0))) : 0;
-      if (r?.ok) await hotWrite(env, nKey, unread, 30, 25, false);
-    }
+    const unread = await notificationsUnreadSummary(env, request, steamid);
     return json({ ok: true, linked: true, unread });
   }
   if (path === '/api/notifications/seen' && method === 'POST') {

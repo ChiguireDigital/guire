@@ -1,9 +1,9 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { getSystemTimeZone, isValidTimeZone, setFormatLocale, setFormatTimeZone } from './format';
-import { LANGS, LOCALE_LOADERS, MESSAGES_EN } from './locales';
+import { LANGS, LOCALE_LOADERS } from './locales';
 import type { Lang } from './locales';
-import { prefetchApi } from './api';
+import { PUBLIC_MESSAGES } from './locales/public';
 
 export { LANGS };
 export type { Lang };
@@ -19,6 +19,8 @@ type I18nValue = {
   /** Plural-aware translation: uses `key.one` / `key.other` (and `.zero`/`.few`/`.many` if present). */
   tp: TPFunc;
   langLabel: string;
+  /** Loads the full locale table for the active language (public screens only need the small subset). */
+  ensureFull: () => Promise<void>;
   /** Effective time zone used by the API and by fmtDate() (saved preference or the system zone). */
   timezone: string;
   systemTimezone: string;
@@ -35,7 +37,8 @@ type PrefsResponse = {
 };
 
 const Ctx = createContext<I18nValue | null>(null);
-const tables = new Map<Lang, Record<string, string>>([['en', MESSAGES_EN]]);
+const tables = new Map<Lang, Record<string, string>>();
+const fullLoaded = new Set<Lang>();
 
 function isValidLang(value: unknown): value is Lang {
   return typeof value === 'string' && LANGS.some((l) => l.code === value);
@@ -49,6 +52,10 @@ function localLang(): Lang {
   return 'en';
 }
 
+function publicTable(lang: Lang): Record<string, string> {
+  return PUBLIC_MESSAGES[lang] || PUBLIC_MESSAGES.en;
+}
+
 /** The backend stores the language and time zone preferences independently of the random localhost port. */
 async function fetchPrefs(): Promise<PrefsResponse | null> {
   try {
@@ -60,8 +67,13 @@ async function fetchPrefs(): Promise<PrefsResponse | null> {
   }
 }
 
+function setLangCookie(next: Lang): void {
+  try { document.cookie = `guire_lang=${next}; Path=/; Max-Age=31536000; SameSite=Lax`; } catch { /* noop */ }
+}
+
 function persistLang(next: Lang): void {
   try { window.localStorage.setItem('guire_lang', next); } catch { /* noop */ }
+  setLangCookie(next);
   try {
     void fetch('/api/prefs', {
       method: 'POST',
@@ -71,62 +83,78 @@ function persistLang(next: Lang): void {
   } catch { /* noop */ }
 }
 
-async function loadTable(lang: Lang): Promise<Record<string, string>> {
-  const cached = tables.get(lang);
-  if (cached) return cached;
-  try {
-    const mod = await LOCALE_LOADERS[lang as Exclude<Lang, 'en'>]();
-    tables.set(lang, mod.default);
-    return mod.default;
-  } catch {
-    return MESSAGES_EN;
-  }
-}
-
 function applyVars(template: string, vars?: Record<string, string | number>): string {
   if (!vars) return template;
   return template.replace(/\{(\w+)\}/g, (_, k) => String(vars[k] ?? ''));
 }
 
 export function I18nProvider({ children }: { children: ReactNode }) {
-  const [lang, setLangState] = useState<Lang>('en');
-  const [table, setTable] = useState<Record<string, string>>(MESSAGES_EN);
+  const initialLang = localLang();
+  const [lang, setLangState] = useState<Lang>(initialLang);
+  const [table, setTable] = useState<Record<string, string>>(() => publicTable(initialLang));
   const [ready, setReady] = useState(false);
   const [timezone, setTimezoneState] = useState<string>(() => getSystemTimeZone());
   const [systemTimezone, setSystemTimezone] = useState<string>(() => getSystemTimeZone());
   const [timezoneCustom, setTimezoneCustom] = useState(false);
+  const langRef = useRef<Lang>(initialLang);
+  langRef.current = lang;
+  const sessionActiveRef = useRef(false);
   const info = LANGS.find((l) => l.code === lang) || LANGS[0];
   const pluralRules = useMemo(() => {
     try { return new Intl.PluralRules(info.locale); } catch { return null; }
   }, [info.locale]);
 
+  const loadFullTable = useCallback(async (target: Lang): Promise<void> => {
+    if (fullLoaded.has(target)) {
+      const cached = tables.get(target);
+      if (cached && langRef.current === target) setTable(cached);
+      return;
+    }
+    try {
+      const mod = await LOCALE_LOADERS[target]();
+      const full = mod.default;
+      tables.set(target, full);
+      fullLoaded.add(target);
+      if (langRef.current === target) setTable(full);
+    } catch { /* keep the public subset */ }
+  }, []);
+
+  const ensureFull = useCallback(async () => {
+    await loadFullTable(langRef.current);
+  }, [loadFullTable]);
+
   useEffect(() => {
     let alive = true;
-    // The session check does not depend on translations: start /api/me in parallel with /api/prefs
-    // so the app boots one network round trip faster (AppProvider reuses this in-flight request).
-    prefetchApi('/api/me');
     (async () => {
       // Saved preference (default English for fresh installs; existing installs keep Spanish) wins over localStorage.
       const prefs = await fetchPrefs();
       const serverLang = isValidLang(prefs?.language) ? prefs?.language : null;
       const next = serverLang || localLang();
-      const tab = await loadTable(next);
       if (!alive) return;
       const found = LANGS.find((l) => l.code === next) || LANGS[0];
       setFormatLocale(found.locale);
       const sys = isValidTimeZone(prefs?.systemTimezone) ? prefs.systemTimezone : getSystemTimeZone();
       const tz = isValidTimeZone(prefs?.timezone) ? prefs.timezone : sys;
       setFormatTimeZone(tz);
-      setTable(tab);
+      // Paint immediately with the tiny public subset; the full table loads only once signed in
+      // (or when a public screen explicitly needs it, e.g. the report dialog).
+      setTable(fullLoaded.has(next) ? (tables.get(next) || publicTable(next)) : publicTable(next));
       setLangState(next);
       setTimezoneState(tz);
       setSystemTimezone(sys);
       setTimezoneCustom(!!prefs?.timezoneCustom);
       setReady(true);
       try { window.localStorage.setItem('guire_lang', next); } catch { /* noop */ }
+      setLangCookie(next);
+      if (sessionActiveRef.current) void loadFullTable(next);
     })();
-    return () => { alive = false; };
-  }, []);
+    const onSession = () => {
+      sessionActiveRef.current = true;
+      if (alive) void loadFullTable(langRef.current);
+    };
+    window.addEventListener('guire:session', onSession);
+    return () => { alive = false; window.removeEventListener('guire:session', onSession); };
+  }, [loadFullTable]);
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -137,17 +165,15 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     if (!found) return;
     setFormatLocale(found.locale);
     persistLang(next);
-    const cached = tables.get(next);
-    if (cached) {
-      setTable(cached);
-      setLangState(next);
+    langRef.current = next;
+    setLangState(next);
+    if (fullLoaded.has(next)) {
+      setTable(tables.get(next) || publicTable(next));
       return;
     }
-    void loadTable(next).then((tab) => {
-      setTable(tab);
-      setLangState(next);
-    });
-  }, []);
+    setTable(publicTable(next));
+    if (sessionActiveRef.current) void loadFullTable(next);
+  }, [loadFullTable]);
 
   const setTimezone = useCallback(async (next: string) => {
     const value = String(next || '').trim();
@@ -167,9 +193,9 @@ export function I18nProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const t = useCallback<TFunc>((key, vars) => {
-    const template = table[key] ?? MESSAGES_EN[key] ?? key;
+    const template = table[key] ?? publicTable(lang)[key] ?? PUBLIC_MESSAGES.en[key] ?? key;
     return applyVars(template, vars);
-  }, [table]);
+  }, [table, lang]);
 
   const tp = useCallback<TPFunc>((key, n, vars) => {
     const count = Number(n) || 0;
@@ -179,16 +205,16 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     // Exact plural form first, then the generic "other" form, then the legacy unsuffixed counter key.
     const candidates = [`${key}.${rule}`, `${key}.other`, key];
     for (const k of candidates) {
-      const template = table[k] ?? MESSAGES_EN[k];
+      const template = table[k] ?? publicTable(lang)[k] ?? PUBLIC_MESSAGES.en[k];
       if (template !== undefined) return applyVars(template, withN);
     }
     return key;
-  }, [table, pluralRules]);
+  }, [table, lang, pluralRules]);
 
   const value = useMemo<I18nValue>(() => ({
-    lang, locale: info.locale, setLang, t, tp, langLabel: info.label,
+    lang, locale: info.locale, setLang, t, tp, langLabel: info.label, ensureFull,
     timezone, systemTimezone, timezoneCustom, setTimezone,
-  }), [lang, info.locale, info.label, setLang, t, tp, timezone, systemTimezone, timezoneCustom, setTimezone]);
+  }), [lang, info.locale, info.label, setLang, t, tp, ensureFull, timezone, systemTimezone, timezoneCustom, setTimezone]);
 
   if (!ready) {
     return <div className="full-loader" role="status" aria-live="polite"><span className="spinner" /></div>;

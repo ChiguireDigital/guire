@@ -1,0 +1,23 @@
+.offline-banner {
+  position: sticky;
+  top: 50px;
+  z-index: 34;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 30px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: .04em;
+  color: var(--gold-2);
+  background: rgba(60, 18, 28, .92);
+  border-bottom: 1px solid var(--line-gold);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+}
+.offline-banner.is-offline { color: #F3C2C7; background: rgba(74, 13, 27, .95); }
+.offline-banner svg { flex-shrink: 0; }
+@media (max-width: 720px) {
+  .offline-banner { top: calc(50px + env(safe-area-inset-top, 0px)); padding: 6px 14px; font-size: 11.5px; }
+}

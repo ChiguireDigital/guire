@@ -1,27 +1,92 @@
 {
-  "name": "Güire",
-  "short_name": "Güire",
-  "description": "Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, también en el navegador.",
+  "name": "G?ire",
+  "short_name": "G?ire",
+  "description": "Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, tambi?n en el navegador.",
   "lang": "es",
   "dir": "ltr",
   "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
-  "display_override": ["standalone", "minimal-ui"],
+  "display_override": [
+    "standalone",
+    "minimal-ui"
+  ],
   "orientation": "any",
   "background_color": "#090405",
   "theme_color": "#0E0709",
-  "categories": ["games", "entertainment", "social"],
+  "categories": [
+    "games",
+    "entertainment",
+    "social"
+  ],
   "icons": [
-    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "screenshots": [
+    {
+      "src": "/screenshots/gui-mobile.webp",
+      "sizes": "1170x2532",
+      "type": "image/webp",
+      "form_factor": "narrow",
+      "label": "G?ire en el m?vil"
+    },
+    {
+      "src": "/screenshots/gui-desktop.webp",
+      "sizes": "1440x900",
+      "type": "image/webp",
+      "form_factor": "wide",
+      "label": "G?ire en escritorio"
+    }
   ],
   "shortcuts": [
-    { "name": "Inicio", "short_name": "Inicio", "url": "/", "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }] },
-    { "name": "Mis juegos", "short_name": "Juegos", "url": "/juegos" },
-    { "name": "Amigos", "short_name": "Amigos", "url": "/amigos" },
-    { "name": "Reseñas", "short_name": "Reseñas", "url": "/resenas" }
-  ]
+    {
+      "name": "Inicio",
+      "short_name": "Inicio",
+      "url": "/",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
+      "name": "Mis juegos",
+      "short_name": "Juegos",
+      "url": "/juegos"
+    },
+    {
+      "name": "Amigos",
+      "short_name": "Amigos",
+      "url": "/amigos"
+    },
+    {
+      "name": "Rese?as",
+      "short_name": "Rese?as",
+      "url": "/resenas"
+    }
+  ],
+  "launch_handler": {
+    "client_mode": "navigate-existing"
+  },
+  "prefer_related_applications": false
 }

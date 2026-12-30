@@ -8,7 +8,7 @@
  * - App API (/api/*): desktop-compatible shapes served by web-api.js from D1 + Steam + Güire Cloud.
  */
 import {
-  WEB_VERSION, SESSION_COOKIE, SECURITY_HEADERS, json, apiError, nowSec, validSteamId, clientKey, rateLimited,
+  APP_VERSION, WEB_VERSION, BUILD_COMMIT, BUILD_ID, SESSION_COOKIE, SECURITY_HEADERS, json, apiError, nowSec, validSteamId, clientKey, rateLimited,
   getAccess, accessAllows, sessionSteamId, getProfileLoose, getLibrary, getFriends,
   getPrefs, handleAuthStart, handleAuthCallback, handleLogout, validOpenIdFields,
 } from './web-core.js';
@@ -16,15 +16,15 @@ import { handleAppApi, serializeUser, ageYears } from './web-api.js';
 
 async function handleHealth(env) {
   const access = await getAccess(env).catch(() => ({ mode: 'private', privateBeta: true }));
-  return json({ ok: true, name: 'Güire', version: '1.2.13-next.38', web: WEB_VERSION, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
+  return json({ ok: true, name: 'Güire', version: APP_VERSION, web: WEB_VERSION, commit: BUILD_COMMIT, build: BUILD_ID, cloud: true, access: { mode: access.mode, privateBeta: access.privateBeta } });
 }
 
-/** Desktop-compatible /api/me: 401 when signed out, full user payload when signed in. */
+/** Desktop-compatible /api/me payload; signed-out web visitors get 200 { authenticated:false } (no console 401). */
 async function handleMe(request, env) {
   const steamid = await sessionSteamId(request, env);
-  if (!steamid) return apiError('Not authenticated', 401, 'auth_required');
+  if (!steamid) return json({ authenticated: false });
   const access = await getAccess(env);
-  if (!accessAllows(access, steamid)) return apiError('Not authenticated', 401, 'auth_required');
+  if (!accessAllows(access, steamid)) return json({ authenticated: false });
   // Snapshot-backed library (same 375 rows, flags and art as desktop); falls back to Steam live.
   const [profile, lib, friends, createdRow, prefs] = await Promise.all([
     getProfileLoose(env, steamid),
@@ -38,6 +38,7 @@ async function handleMe(request, env) {
   }));
   const createdAt = Number(createdRow?.created_at || nowSec());
   return json({
+    authenticated: true,
     user: serializeUser(profile, createdAt),
     steamAgeYears: ageYears(profile.accountCreated),
     friendsCount: (friends.friends || []).length,
@@ -401,6 +402,98 @@ async function handleApi(request, env, url) {
   return handleAppApi(request, env, url, steamid, null);
 }
 
+// ---------- PWA manifest served dynamically with the visitor's language (static dist copy kept as fallback) ----------
+const MANIFEST_I18N = {
+  es: {
+    lang: 'es', description: 'Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, tambi?n en el navegador.',
+    wide: 'G?ire en escritorio', narrow: 'G?ire en el m?vil',
+    shortcuts: [['Inicio', 'Inicio'], ['Mis juegos', 'Juegos'], ['Amigos', 'Amigos'], ['Rese?as', 'Rese?as']],
+  },
+  en: {
+    lang: 'en', description: 'Your Steam playtime, achievements, library and friends. The same app, also in your browser.',
+    wide: 'G?ire on desktop', narrow: 'G?ire on mobile',
+    shortcuts: [['Home', 'Home'], ['My games', 'Games'], ['Friends', 'Friends'], ['Reviews', 'Reviews']],
+  },
+  pt: {
+    lang: 'pt', description: 'Suas horas de jogo, conquistas, biblioteca e amigos do Steam. O mesmo app, tamb?m no navegador.',
+    wide: 'G?ire no computador', narrow: 'G?ire no celular',
+    shortcuts: [['In?cio', 'In?cio'], ['Meus jogos', 'Jogos'], ['Amigos', 'Amigos'], ['Avalia??es', 'Avalia??es']],
+  },
+  fr: {
+    lang: 'fr', description: 'Vos heures de jeu, succ?s, biblioth?que et amis Steam. La m?me appli, aussi dans votre navigateur.',
+    wide: 'G?ire sur ordinateur', narrow: 'G?ire sur mobile',
+    shortcuts: [['Accueil', 'Accueil'], ['Mes jeux', 'Jeux'], ['Amis', 'Amis'], ['Avis', 'Avis']],
+  },
+  de: {
+    lang: 'de', description: 'Deine Spielzeit, Erfolge, Bibliothek und Steam-Freunde. Dieselbe App, auch im Browser.',
+    wide: 'G?ire am Computer', narrow: 'G?ire auf dem Smartphone',
+    shortcuts: [['Start', 'Start'], ['Meine Spiele', 'Spiele'], ['Freunde', 'Freunde'], ['Bewertungen', 'Bewertungen']],
+  },
+};
+
+function manifestLang(request) {
+  const cookie = request.headers.get('cookie') || '';
+  const m = /(?:^|;\s*)guire_lang=(es|en|pt|fr|de)(?:;|$)/.exec(cookie);
+  if (m) return m[1];
+  const al = request.headers.get('accept-language') || '';
+  for (const part of al.split(',')) {
+    const code = part.trim().slice(0, 2).toLowerCase();
+    if (MANIFEST_I18N[code]) return code;
+  }
+  return 'es';
+}
+
+function handleManifest(request, url) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: { ...SECURITY_HEADERS, allow: 'GET, HEAD' } });
+  const forced = (url.searchParams.get('lang') || '').toLowerCase();
+  const lang = MANIFEST_I18N[forced] ? forced : manifestLang(request);
+  const t = MANIFEST_I18N[lang];
+  const routes = ['/', '/juegos', '/amigos', '/resenas'];
+  const manifest = {
+    name: 'G?ire',
+    short_name: 'G?ire',
+    description: t.description,
+    lang: t.lang,
+    dir: 'ltr',
+    id: '/',
+    start_url: '/',
+    scope: '/',
+    display: 'standalone',
+    display_override: ['standalone', 'minimal-ui'],
+    orientation: 'any',
+    background_color: '#090405',
+    theme_color: '#0E0709',
+    categories: ['games', 'entertainment', 'social'],
+    icons: [
+      { src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+    screenshots: [
+      { src: '/screenshots/gui-mobile.webp', sizes: '1170x2532', type: 'image/webp', form_factor: 'narrow', label: t.narrow },
+      { src: '/screenshots/gui-desktop.webp', sizes: '1440x900', type: 'image/webp', form_factor: 'wide', label: t.wide },
+    ],
+    shortcuts: t.shortcuts.map((pair, i) => ({
+      name: pair[0],
+      short_name: pair[1],
+      url: routes[i],
+      icons: i === 0 ? [{ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }] : undefined,
+    })),
+    launch_handler: { client_mode: 'navigate-existing' },
+    prefer_related_applications: false,
+  };
+  const body = JSON.stringify(manifest);
+  return new Response(request.method === 'HEAD' ? null : body, {
+    status: 200,
+    headers: {
+      'content-type': 'application/manifest+json; charset=utf-8',
+      'cache-control': 'public, max-age=60, stale-while-revalidate=300',
+      vary: 'Accept-Language, Cookie',
+      ...SECURITY_HEADERS,
+    },
+  });
+}
+
 // ---------- embedded static assets (single-file deploy, generated by scripts/build-web-worker.mjs) ----------
 const EMBEDDED_CSP = [
   "default-src 'self'",
@@ -427,12 +520,27 @@ function embeddedAssetResponse(request, url) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: SECURITY_HEADERS });
   let pathname = url.pathname;
   try { pathname = decodeURIComponent(pathname); } catch { /* keep raw */ }
-  let asset = embeddedAsset(pathname);
+  const legalPath = pathname.replace(/\/+$/, '') || '/';
+  const legalAlias = { '/privacidad': '/privacidad/index.html', '/terminos': '/terminos/index.html', '/libro-reclamaciones': '/libro-reclamaciones/index.html', '/soporte': '/soporte/index.html' }[legalPath];
+  const loginAsset = embeddedAsset('/login/index.html');
+  const wantsLogin = pathname === '/login' || pathname === '/login/' || pathname === '/login.html';
+  let asset = null;
+  if (legalAlias && embeddedAsset(legalAlias)) { asset = embeddedAsset(legalAlias); pathname = legalAlias; }
+  else if (wantsLogin && loginAsset) { asset = loginAsset; pathname = '/login/index.html'; }
+  else asset = embeddedAsset(pathname);
   let isSpaFallback = false;
   if (!asset) {
     if (/\.[a-z0-9]{1,8}$/i.test(pathname)) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });
-    asset = embeddedAsset('/index.html');
-    isSpaFallback = true;
+    const cookie = request.headers.get('cookie') || '';
+    const hasSessionCookie = /(?:^|;\s*)guire_web_session=/.test(cookie);
+    // Unauthenticated visits get the lightweight static login (no app JS); signed-in users get the SPA.
+    if (!hasSessionCookie && loginAsset) {
+      asset = loginAsset;
+      pathname = '/login/index.html';
+    } else {
+      asset = embeddedAsset('/index.html');
+      isSpaFallback = true;
+    }
   }
   if (!asset) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });
   const cacheKey = isSpaFallback ? '/index.html' : pathname;
@@ -444,16 +552,87 @@ function embeddedAssetResponse(request, url) {
     if (EMBEDDED_CACHE.size < 200) EMBEDDED_CACHE.set(cacheKey, bytes);
   }
   const immutable = /^\/assets\//.test(pathname) && /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(pathname);
+  // Brand + PWA artwork is stable: cache it for 30 days instead of revalidating every hour (#49).
+  const longLived = /^\/(icons\/|screenshots\/|login-covers\/|favicon\.(?:png|svg)$|logo-mark\.(?:svg|png)$|og-image\.png$)/.test(pathname);
   return new Response(request.method === 'HEAD' ? null : bytes, {
     status: 200,
     headers: {
       'content-type': asset.t || 'application/octet-stream',
       'content-length': String(bytes.length),
-      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') || pathname === '/sw.js' || pathname === '/sw-assets.json' ? 'public, no-cache, no-transform' : (immutable ? 'public, max-age=31536000, immutable' : 'public, max-age=3600'),
+      'cache-control': isSpaFallback || pathname === '/' || pathname.endsWith('.html') || pathname === '/sw.js' || pathname === '/sw-assets.json' ? 'public, no-cache, no-transform' : (immutable ? 'public, max-age=31536000, immutable' : (longLived ? 'public, max-age=2592000' : 'public, max-age=3600')),
       ...SECURITY_HEADERS,
       'content-security-policy': EMBEDDED_CSP,
     },
   });
+}
+
+const CACHEABLE_API_GET = [
+  /^\/api\/games(\/|$)/, /^\/api\/dashboard$/, /^\/api\/collection(\/|$)/, /^\/api\/friends(\/|$)/,
+  /^\/api\/achievements(\/|$)/, /^\/api\/profile(\/|$)/, /^\/api\/goals(\/|$)/, /^\/api\/lists(\/|$)/,
+  /^\/api\/reviews\/mine\/keys$/, /^\/api\/catalog(\/|$)/, /^\/api\/playground(\/|$)/,
+];
+
+/** Private ETag/304 + short private cache headers for heavy authenticated GET endpoints. */
+async function withApiETag(request, url, res) {
+  if (request.method !== 'GET' || res.status !== 200) return res;
+  if (!CACHEABLE_API_GET.some((re) => re.test(url.pathname))) return res;
+  const ct = res.headers.get('content-type') || '';
+  if (!ct.includes('application/json')) return res;
+  const text = await res.text();
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  const etag = `"${text.length.toString(36)}-${h.toString(36)}"`;
+  const inm = request.headers.get('if-none-match') || '';
+  const cacheHeaders = { etag, 'cache-control': 'private, max-age=30, stale-while-revalidate=60', vary: 'Cookie', ...SECURITY_HEADERS };
+  if (inm && inm.split(',').map((s) => s.trim()).includes(etag)) {
+    return new Response(null, { status: 304, headers: cacheHeaders });
+  }
+  const headers = new Headers(res.headers);
+  headers.delete('content-length');
+  for (const [k, v] of Object.entries(cacheHeaders)) headers.set(k, v);
+  return new Response(text, { status: 200, headers });
+}
+
+const STEAM_IMG_HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|steamcommunity\.com)$/i;
+
+/** Same-origin resized WebP proxy for heavy Steam community backgrounds (wsrv.nl resizing + edge cache). */
+async function handleSteamImageProxy(request, env, url, ctx) {
+  if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: SECURITY_HEADERS });
+  const raw = url.searchParams.get('u') || '';
+  let target;
+  try { target = new URL(raw); } catch { return new Response('Bad image url', { status: 400, headers: SECURITY_HEADERS }); }
+  if (target.protocol !== 'https:' || !STEAM_IMG_HOSTS.test(target.hostname)) return new Response('Forbidden image host', { status: 400, headers: SECURITY_HEADERS });
+  const width = Math.max(160, Math.min(640, Math.trunc(Number(url.searchParams.get('w')) || 480)));
+  const cacheKeyUrl = `${url.origin}/img/steam-bg?u=${encodeURIComponent(target.href)}&w=${width}&v=1`;
+  const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;
+  let cacheKey = null;
+  try { cacheKey = new Request(cacheKeyUrl, { method: 'GET' }); } catch { /* noop */ }
+  if (cache && cacheKey) {
+    const hit = await cache.match(cacheKey).catch(() => null);
+    if (hit) return request.method === 'HEAD' ? new Response(null, { status: hit.status, headers: hit.headers }) : hit;
+  }
+  try {
+    const upstream = `https://wsrv.nl/?url=${encodeURIComponent(target.href)}&w=${width}&output=webp&q=70&we`;
+    const r = await fetch(upstream, { headers: { accept: 'image/webp,image/*,*/*;q=0.8', 'user-agent': 'Güire/1.0 (image resize proxy)' }, signal: AbortSignal.timeout(12000) });
+    const ct = r.headers.get('content-type') || '';
+    if (!r.ok || !ct.startsWith('image/')) {
+      // Proxy unavailable: fall back to the original image (browser still shows it; not cached as immutable).
+      return new Response(null, { status: 302, headers: { location: target.href, 'cache-control': 'public, max-age=300', ...SECURITY_HEADERS } });
+    }
+    const buf = await r.arrayBuffer();
+    const headers = new Headers({
+      'content-type': ct,
+      'content-length': String(buf.byteLength),
+      'cache-control': 'public, max-age=2592000, immutable',
+      'x-content-type-options': 'nosniff',
+      'referrer-policy': 'no-referrer',
+    });
+    const res = new Response(request.method === 'HEAD' ? null : buf, { status: 200, headers });
+    if (cache && cacheKey) { try { (ctx && ctx.waitUntil ? ctx.waitUntil(cache.put(cacheKey, res.clone())) : cache.put(cacheKey, res.clone())); } catch { /* noop */ } }
+    return res;
+  } catch {
+    return new Response(null, { status: 302, headers: { location: target.href, 'cache-control': 'public, max-age=300', ...SECURITY_HEADERS } });
+  }
 }
 
 const LEGACY_REDIRECTS = {
@@ -464,8 +643,10 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
+      if (url.pathname === '/img/steam-bg') return await handleSteamImageProxy(request, env, url, ctx);
       if (url.pathname.startsWith('/api/')) {
-        const res = await handleApi(request, env, url);
+        const rawRes = await handleApi(request, env, url);
+        const res = await withApiETag(request, url, rawRes);
         if (res.status >= 500 && url.pathname !== '/api/telemetry/error') {
           const task = (async () => {
             const body = await res.clone().text().catch(() => '');
@@ -481,6 +662,7 @@ export default {
       if ((request.method === 'GET' || request.method === 'HEAD') && LEGACY_REDIRECTS[url.pathname]) {
         return new Response(null, { status: 302, headers: { location: LEGACY_REDIRECTS[url.pathname] + url.search, 'cache-control': 'no-store' } });
       }
+      if (url.pathname === '/manifest.webmanifest') return handleManifest(request, url);
       if (typeof EMBEDDED_ASSETS !== 'undefined' && EMBEDDED_ASSETS) return embeddedAssetResponse(request, url);
       if (env.ASSETS) return await env.ASSETS.fetch(request);
       return new Response('Güire Web API', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });

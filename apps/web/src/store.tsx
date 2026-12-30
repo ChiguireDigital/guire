@@ -1,11 +1,13 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { Suspense, createContext, lazy, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { api, clearApiCache, prefetchApi, setUnauthorizedHandler } from './api';
-import { AlertCircle, Check, ExternalLink, Heart, X } from 'lucide-react';
+import { api, clearApiCache, prefetchApi, setUnauthorizedHandler, setApiCacheUser, markApiOffline, markApiOnline } from './api';
+import { AlertCircle, Check } from 'lucide-react';
 import { useI18n } from './i18n';
-import { openExternal, syncWidgetAuth } from './external';
-import FeedbackModal from './components/FeedbackModal';
-import Modal from './components/Modal';
+import { syncWidgetAuth } from './external';
+const FeedbackModal = lazy(() => import('./components/FeedbackModal'));
+const SupportModal = lazy(() => import('./components/SupportModal'));
+
+const ME_CACHE_KEY = 'guire_me_cache_v1';
 
 const Ctx = createContext<any>(null);
 export function useApp() {
@@ -13,7 +15,7 @@ export function useApp() {
 }
 
 export function AppProvider({ children }: { children: ReactNode }) {
-  const { t } = useI18n();
+  const { t, ensureFull } = useI18n();
   const [me, setMe] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -26,16 +28,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
       // First boot call passes fresh=false so it can reuse the /api/me request prefetched while the
       // preferences were loading; explicit refreshes (fresh=true) always bypass the 15 s cache.
       const d = await api('/api/me', fresh ? { fresh: true } : {});
-      setMe(d);
-      hadSessionRef.current = true;
-      syncWidgetAuth(true);
-      return d;
+      if (d && d.authenticated !== false && d.user) {
+        setApiCacheUser(d.user.steamid64 || d.user.steamid ? String(d.user.steamid64 || d.user.steamid) : null);
+        try { window.localStorage.setItem(ME_CACHE_KEY, JSON.stringify({ at: Date.now(), data: d })); } catch { /* noop */ }
+        setMe(d);
+        hadSessionRef.current = true;
+        markApiOnline();
+        syncWidgetAuth(true);
+        try { window.dispatchEvent(new CustomEvent('guire:session', { detail: { authenticated: true } })); } catch { /* noop */ }
+        return d;
+      }
+      // Güire Web answers signed-out /api/me with 200 { authenticated:false } (no console 401).
+      clearApiCache();
+      hadSessionRef.current = false;
+      setMe(null);
+      markApiOnline();
+      syncWidgetAuth(false);
+      return null;
     } catch (e: any) {
       // Only a real 401 means the session is gone. A network blip or a 5xx keeps the current session.
       if (e?.status === 401) {
+        clearApiCache();
         hadSessionRef.current = false;
         setMe(null);
         syncWidgetAuth(false);
+        return null;
+      }
+      if (e?.network || e?.timeout) {
+        markApiOffline(true);
+        // Offline boot: restore the last signed-in snapshot so Home/Mis juegos can paint saved data.
+        if (!fresh) {
+          try {
+            const cached = JSON.parse(window.localStorage.getItem(ME_CACHE_KEY) || 'null');
+            if (cached?.data?.user) {
+              setApiCacheUser(cached.data.user.steamid64 || cached.data.user.steamid ? String(cached.data.user.steamid64 || cached.data.user.steamid) : null);
+              setMe(cached.data);
+              hadSessionRef.current = true;
+              syncWidgetAuth(true);
+              try { window.dispatchEvent(new CustomEvent('guire:session', { detail: { authenticated: true } })); } catch { /* noop */ }
+              return cached.data;
+            }
+          } catch { /* ignore corrupt cache */ }
+        }
       }
       return null;
     }
@@ -81,13 +115,18 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [toast, t]);
 
   const openSupport = useCallback(() => setSupportOpen(true), []);
-  const openFeedback = useCallback(() => setFeedbackOpen(true), []);
+  // Public login can open the report dialog before the full locale chunk is needed: load it first.
+  const openFeedback = useCallback(() => {
+    void ensureFull().catch(() => {}).finally(() => setFeedbackOpen(true));
+  }, [ensureFull]);
 
   return (
     <Ctx.Provider value={{ me, setMe, refreshMe, loading, toast, supportOpen, setSupportOpen, openSupport, feedbackOpen, setFeedbackOpen, openFeedback }}>
       {children}
-      {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
-      {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
+      <Suspense fallback={null}>
+        {supportOpen && <SupportModal onClose={() => setSupportOpen(false)} />}
+        {feedbackOpen && <FeedbackModal onClose={() => setFeedbackOpen(false)} />}
+      </Suspense>
       <div className="toasts" role="status" aria-live="polite" aria-atomic="false">
         {toasts.map((t) => (
           <div key={t.id} className={`toast ${t.kind}`} role={t.kind === 'err' ? 'alert' : 'status'}>
@@ -97,46 +136,5 @@ export function AppProvider({ children }: { children: ReactNode }) {
         ))}
       </div>
     </Ctx.Provider>
-  );
-}
-
-function SupportModal({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n();
-  const [info, setInfo] = useState<any>(null);
-
-  useEffect(() => {
-    api('/api/support/info', { fresh: true }).then(setInfo).catch(() => setInfo({ configured: false }));
-  }, []);
-
-  const methods: any[] = info && info.kofi
-    ? [{ key: 'kofi', label: 'Ko-fi', value: info.kofi }]
-    : [];
-  const configured = methods.length > 0;
-
-  return (
-    <Modal className="support-modal" labelledBy="support-title" onClose={onClose}>
-      <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}><X size={17} /></button>
-      <div className="kicker gold">{t('support.kicker')}</div>
-      <h2 id="support-title" className="modal-title">{t('support.title')}</h2>
-      <p className="modal-lead">{t('support.lead')}</p>
-      {configured ? (
-        <div className="support-methods">
-          {methods.map((m) => (
-            <div className="support-method-row" key={m.key}>
-              <div className="sm-info"><b>{m.label}</b><span>{String(m.value || '').replace(/^https?:\/\//, '')}</span></div>
-              <a className="btn btn-gold btn-sm" href={m.value} target="_blank" rel="noreferrer" onClick={(e) => openExternal(m.value, e)}><Heart size={13} fill="currentColor" aria-hidden="true" /> {t('support.open')} <ExternalLink size={12} /></a>
-            </div>
-          ))}
-          <p className="fineprint">
-            {info.name ? t('support.fineprintName', { name: info.name }) : t('support.fineprint')}
-          </p>
-        </div>
-      ) : !info ? (
-        <div className="support-note">{t('settings.supportLoading')}</div>
-      ) : (
-        <div className="support-note">{t('support.note')}</div>
-      )}
-      <p className="fineprint center">{t('support.optionalFineprint')}</p>
-    </Modal>
   );
 }

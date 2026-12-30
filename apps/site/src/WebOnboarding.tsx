@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft, ArrowRight, Check, Compass, Download, ExternalLink, Gamepad2, Home, Library, MessageSquare,
-  ShieldCheck, Sparkles, Star, Swords, Trophy, Users, X,
+  ShieldCheck, Smartphone, Sparkles, Star, Swords, Trophy, Users, X,
 } from 'lucide-react';
-import { api } from '../api';
-import { useApp } from '../store';
-import { useI18n } from '../i18n';
-import { Logo } from '../components/Bits';
-import { LegalLink } from '../components/LegalLink';
-import { openExternal } from '../external';
-import { RELEASES_URL } from '../version';
+import '@app/styles-onboarding.css';
+import { api } from '@app/api';
+import { useApp } from '@app/store';
+import { useI18n } from '@app/i18n';
+import { Logo } from '@app/components/Bits';
+import { LegalLink } from '@app/components/LegalLink';
+import { usePwaInstall } from '@app/components/PwaInstall';
+import { openExternal } from '@app/external';
+import { RELEASES_URL } from '@app/version';
 
 const TOTAL = 4;
 
@@ -31,6 +33,7 @@ const FEATURES = [
 export default function WebOnboarding() {
   const { refreshMe } = useApp();
   const { t } = useI18n();
+  const pwa = usePwaInstall();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const replay = params.get('replay') === '1';
@@ -147,6 +150,18 @@ export default function WebOnboarding() {
                     <Download size={13} /> {t('onboarding.webDownload')} <ExternalLink size={12} />
                   </a>
                 </div>
+              </div>
+              <div className="wob-pwa" role="note">
+                <span className="wob-pwa-ic" aria-hidden="true"><Smartphone size={16} /></span>
+                <div className="wob-pwa-copy">
+                  <b>{t('onboarding.webPwaTitle')}</b>
+                  <p>{t('onboarding.webPwaText')}</p>
+                </div>
+                {pwa.canInstall && !pwa.standalone && (
+                  <button type="button" className="btn btn-ghost btn-sm wob-pwa-btn" onClick={() => { void pwa.promptInstall(); }}>
+                    <Smartphone size={13} /> {t('onboarding.webPwaBtn')}
+                  </button>
+                )}
               </div>
               <p className="wob-note">{t('onboarding.webSyncNote')}</p>
             </section>

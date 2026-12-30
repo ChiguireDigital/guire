@@ -85,13 +85,24 @@ export function TopFiveShowcase({
   const favoriteKey = state.favoriteKey;
   const emptyCount = editable ? Math.max(0, TOP_FIVE_MAX - items.length) : 0;
   const busy = !!busyKey;
+  const compactEmpty = editable && items.length === 0;
 
   return (
-    <section className={`panel pf-top5 ${editable ? 'is-editable' : 'is-readonly'}`} data-testid="top5-showcase" data-mobile-hidden={mobileHidden ? 'true' : undefined}>
+    <section className={`panel pf-top5 ${editable ? 'is-editable' : 'is-readonly'}${compactEmpty ? ' is-empty-compact' : ''}`} data-testid="top5-showcase" data-mobile-hidden={mobileHidden ? 'true' : undefined}>
       <div className="pf-top5-head">
         <h2 className="panel-title">{t('favorites.title')}</h2>
       </div>
 
+      {compactEmpty ? (
+        <div className="pf-top5-empty-row" data-testid="top5-empty-compact">
+          <span className="pf-top5-empty-ic" aria-hidden="true"><Star size={18} /></span>
+          <div className="pf-top5-empty-copy">
+            <b>{t('favorites.emptyTitle')}</b>
+            <span>{t('favorites.emptyCta')}</span>
+          </div>
+          <Link to="/juegos" className="btn btn-ghost btn-sm pf-top5-empty-cta">{t('favorites.emptySlotHint')}</Link>
+        </div>
+      ) : (
       <div className="pf-top5-grid" role="list" aria-label={t('favorites.title')}>
         {items.map((item) => {
           const key = item.key || topFiveKey(item);
@@ -171,6 +182,7 @@ export function TopFiveShowcase({
           </Link>
         ))}
       </div>
+      )}
     </section>
   );
 }

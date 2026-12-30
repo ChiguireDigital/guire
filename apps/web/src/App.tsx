@@ -3,7 +3,6 @@ import type { ComponentType, ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './store';
 import { useI18n } from './i18n';
-import Shell from './components/Shell';
 import ErrorBoundary from './components/ErrorBoundary';
 import { Loader } from './components/Bits';
 
@@ -40,8 +39,10 @@ const GoalsPage = lazyWithRetry(() => import('./pages/Goals'));
 const ListsPage = lazyWithRetry(() => import('./pages/Lists'));
 const PlaygroundPage = lazyWithRetry(() => import('./pages/Playground'));
 const SettingsPage = lazyWithRetry(() => import('./pages/Settings'));
-const LegalPage = lazyWithRetry(() => import('./pages/Legal'));
 const GameWidget = lazyWithRetry(() => import('./pages/Widget'));
+// The authenticated shell (and all its app CSS) loads only after sign-in; /login and the static
+// public pages never download it.
+const Shell = lazyWithRetry(() => import('./components/Shell'));
 
 function FullLoader() {
   const { t } = useI18n();
@@ -60,18 +61,16 @@ function Protected({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
-export default function App() {
+export default function App({ onboardingPage }: { onboardingPage?: ReactNode } = {}) {
   const { me, loading } = useApp();
   return (
     <Suspense fallback={<FullLoader />}>
       <Routes>
         <Route path="/widget" element={<ErrorBoundary><GameWidget /></ErrorBoundary>} />
         <Route path="/login" element={loading ? <FullLoader /> : me ? <Navigate to="/" replace /> : <ErrorBoundary><Login /></ErrorBoundary>} />
-        <Route path="/privacidad" element={<ErrorBoundary><LegalPage doc="privacy" /></ErrorBoundary>} />
-        <Route path="/terminos" element={<ErrorBoundary><LegalPage doc="terms" /></ErrorBoundary>} />
-        <Route path="/libro-reclamaciones" element={<ErrorBoundary><LegalPage doc="claims" /></ErrorBoundary>} />
-        <Route path="/soporte" element={<ErrorBoundary><LegalPage doc="support" /></ErrorBoundary>} />
-        <Route path="/onboarding" element={<Protected><ErrorBoundary><Onboarding /></ErrorBoundary></Protected>} />
+        {/* /privacidad, /terminos, /libro-reclamaciones and /soporte are static prerendered pages served
+            by the Worker (web) or external guire.app links (desktop), so they load no app bundle here. */}
+        <Route path="/onboarding" element={<Protected><ErrorBoundary>{onboardingPage ?? <Onboarding />}</ErrorBoundary></Protected>} />
         <Route element={<Protected><Shell /></Protected>}>
           <Route path="/" element={<HomePage />} />
           <Route path="/logros" element={<AchievementsPage />} />

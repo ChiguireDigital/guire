@@ -1,0 +1,71 @@
+name: Web build CI
+
+on:
+  pull_request:
+    paths:
+      - 'apps/site/**'
+      - 'apps/web/**'
+      - 'cloudflare/web-*.js'
+      - 'cloudflare/schema.sql'
+      - 'scripts/build-web-worker.mjs'
+      - 'scripts/prerender-legal.mjs'
+      - 'scripts/check-web-build.mjs'
+      - 'scripts/web-dev.mjs'
+      - 'package.json'
+      - 'package-lock.json'
+      - '.github/workflows/web-ci.yml'
+  push:
+    branches:
+      - next
+    paths:
+      - 'apps/site/**'
+      - 'apps/web/**'
+      - 'cloudflare/web-*.js'
+      - 'scripts/build-web-worker.mjs'
+      - 'scripts/prerender-legal.mjs'
+      - 'scripts/check-web-build.mjs'
+      - '.github/workflows/web-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  web:
+    name: Build and validate G?G?ire Web
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check shared renderer and web entry
+        run: |
+          npx tsc --noEmit -p apps/web
+          npx tsc --noEmit -p apps/site
+
+      - name: Build web app, static login/legal pages and single-file Worker
+        run: |
+          npm run web:build
+          npm run web:worker
+
+      - name: Validate budgets, static pages, locales and PWA manifest
+        run: node scripts/check-web-build.mjs
+
+      - name: Upload web build summary
+        if: always()
+        run: |
+          echo "### G?G?ire Web build" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f apps/site/dist/sw-assets.json ]; then
+            node -e "const m=requG?ire('./apps/site/dist/sw-assets.json'); console.log('SW version:', m.version, '| entry assets:', m.entry.length, '| langs:', Object.keys(m.langs).join(','))" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          ls -lh apps/site/dist/assets | head -n 25 >> "$GITHUB_STEP_SUMMARY" || true

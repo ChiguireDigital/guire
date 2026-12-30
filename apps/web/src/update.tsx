@@ -29,7 +29,9 @@ const Ctx = createContext<UpdateCtxValue | null>(null);
 
 export function useUpdate(): UpdateCtxValue {
   const ctx = useContext(Ctx);
-  if (!ctx) throw new Error('useUpdate outside UpdateProvider');
+  // Public web pages render without UpdateProvider (only the Tauri runtime needs it): expose the
+  // inert desktop-updater state so Shell/Settings keep working with the Download app button.
+  if (!ctx) return { supported: false, state: { phase: 'idle' }, busy: false, checkAndUpdate: async () => {} };
   return ctx;
 }
 
@@ -38,6 +40,12 @@ export function isTauriApp(): boolean {
 }
 
 const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
+
+/** Tauri IPC is loaded on demand so the public web entry never downloads @tauri-apps/api. */
+async function invokeCmd<T = any>(cmd: string, args?: Record<string, any>): Promise<T> {
+  const { invoke } = await import('@tauri-apps/api/core');
+  return args === undefined ? invokeCmd<T>(cmd) : invokeCmd<T>(cmd, args);
+}
 
 const CHECK_RETRY_DELAYS = [900, 2200];
 
@@ -50,7 +58,7 @@ async function checkWithRetry(): Promise<ReleaseInfo | null> {
   let lastError: any = null;
   for (let attempt = 0; attempt <= CHECK_RETRY_DELAYS.length; attempt++) {
     try {
-      return await invoke<ReleaseInfo | null>('update_check');
+      return await invokeCmd<ReleaseInfo | null>('update_check');
     } catch (e) {
       lastError = e;
       if (attempt < CHECK_RETRY_DELAYS.length) await sleep(CHECK_RETRY_DELAYS[attempt]);
@@ -108,13 +116,13 @@ export function UpdateProvider({ children }: { children: ReactNode }) {
         });
       });
 
-      await invoke('update_install');
+      await invokeCmd('update_install');
 
       // On Windows the installer closes Güire and reopens it automatically. On other platforms the
       // command returns after installing, so relaunch explicitly.
       setState((prev) => prev.phase === 'restarting' ? prev : { phase: 'restarting', version: nextVersion, progress: 100, notes });
       try {
-        await invoke('relaunch_app');
+        await invokeCmd('relaunch_app');
       } catch { /* the app will close anyway */ }
     } catch (e: any) {
       console.warn('[update] failed', e);

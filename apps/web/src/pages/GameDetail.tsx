@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ArrowLeft, ArrowRight, Check, ExternalLink, Loader2, Lock, MessageSquare, Send, Star, Swords, Trash2 } from 'lucide-react';
@@ -15,12 +15,37 @@ import ChallengeModal from '../components/ChallengeModal';
 import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
-import GameOstPanel from '../components/GameOstPanel';
+const GameOstPanel = lazy(() => import('../components/GameOstPanel'));
 import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
 import { useIsMobile } from '../components/MobileUI';
 import { resolveMapGenieGame } from '../mapgenie';
 import { resolveSoundtrackName } from '../soundtracks';
+
+/** Defers the 47 KB soundtrack panel until it approaches the viewport (or its phone tab becomes visible). */
+function DeferredOstPanel({ steamAppid, title, className }: { steamAppid: number | string; title: string; className?: string }) {
+  const ref = useRef<HTMLDivElement | null>(null);
+  const [show, setShow] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || show) return;
+    if (typeof IntersectionObserver === 'undefined') { setShow(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setShow(true); io.disconnect(); }
+    }, { rootMargin: '320px 0px' });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [show]);
+  return (
+    <div ref={ref} className={className}>
+      {show ? (
+        <Suspense fallback={<div className="panel ost-lazy-placeholder" aria-hidden="true" />}>
+          <GameOstPanel steamAppid={steamAppid} title={title} />
+        </Suspense>
+      ) : null}
+    </div>
+  );
+}
 
 function reviewErrorText(e: any, t: (key: string, vars?: Record<string, string | number>) => string): string {
   const code = String(e?.code || '');
@@ -536,8 +561,8 @@ export default function GameDetail() {
       {/* Map Genie interactive map (full catalog: 279 games / 849 maps) */}
       <GameMapPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
 
-      {/* Soundtrack search links (all games) — on phones it shares the "Mapa y OST" tab */}
-      <GameOstPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
+      {/* Soundtrack search links (all games) - on phones it shares the "Mapa y OST" tab */}
+      <DeferredOstPanel steamAppid={g.appid} title={g.name} className={tabClass('mapa')} />
 
       {/* Steam Trading Cards: owned + missing cards, right below plan and achievements */}
       {(g.hasTradingCards || tcards) && (
@@ -568,17 +593,15 @@ export default function GameDetail() {
               </div>
             </>
           ) : cardsLoading ? (
-            <div className="cards-unavailable">
-              <Empty icon={<Star size={20} />} title={t('common.loading')} />
+            <div className="cards-unavailable cards-compact">
+              <Loader2 size={16} className="spin" aria-hidden="true" />
+              <span>{t('common.loading')}</span>
             </div>
           ) : (
-            <div className="cards-unavailable">
-              <Empty
-                icon={<Star size={20} />}
-                title={t('cards.unavailableTitle')}
-                text={t('cards.unavailableText')}
-                action={<a className="btn btn-ghost btn-sm" href={cardsUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(cardsUrl, e)}>{t('cards.openSteam')} <ExternalLink size={12} /></a>}
-              />
+            <div className="cards-unavailable cards-compact">
+              <Star size={16} aria-hidden="true" />
+              <span className="cards-compact-txt"><b>{t('cards.unavailableTitle')}</b> {t('cards.unavailableSub')}</span>
+              <a className="btn btn-ghost btn-sm" href={cardsUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(cardsUrl, e)}>{t('cards.openSteam')} <ExternalLink size={12} /></a>
             </div>
           )}
         </section>

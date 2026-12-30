@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import '../styles-map.css';
 import { ExternalLink, ListFilter, Loader2, Map as MapIcon, Maximize2, Minimize2, X } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openExternal } from '../external';
@@ -32,6 +33,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
   const [selected, setSelected] = useState<string>('');
   const [visible, setVisible] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const [timedOut, setTimedOut] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const [legendMode, setLegendMode] = useState(false);
   const frameRef = useRef<HTMLDivElement>(null);
@@ -52,6 +54,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
     setLegendMode(false);
     setVisible(false);
     setLoaded(false);
+    setTimedOut(false);
     if (!game) {
       setSelected('');
       return;
@@ -85,6 +88,13 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
     return () => io.disconnect();
   }, [game, visible]);
 
+  // If the third-party iframe stalls, surface a direct Map Genie action instead of an endless loader.
+  useEffect(() => {
+    if (!visible || loaded || legendMode) { setTimedOut(false); return; }
+    const timer = window.setTimeout(() => setTimedOut(true), 9000);
+    return () => window.clearTimeout(timer);
+  }, [visible, loaded, legendMode, selected]);
+
   // Fullscreen overlay: lock page scroll. Focus trap, initial focus and Escape are handled by
   // useDialogA11y; a floating close button stays clickable even while focus is inside the iframe.
   useEffect(() => {
@@ -100,6 +110,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
     if (slug === map?.slug) return;
     setSelected(slug);
     setLoaded(false);
+    setTimedOut(false);
     try { window.localStorage.setItem(STORAGE_PREFIX + game!.key, slug); } catch { /* noop */ }
   }
 
@@ -237,6 +248,7 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
             title={t('map.iframeTitle', { game: game.name, map: map.name })}
             tabIndex={fullscreen ? -1 : undefined}
             allowFullScreen
+            loading="lazy"
             referrerPolicy="no-referrer"
             // Map Genie needs scripts, same-origin storage (login/PRO progress) and popups for its Steam
             // sign-in; the sandbox still blocks top navigation, plugins and arbitrary downloads.
@@ -245,9 +257,14 @@ export default function GameMapPanel({ steamAppid, igdbId, title, className = ''
           />
         ) : null}
         {!showFrame && (
-          <div className="map-placeholder">
+          <div className={`map-placeholder${visible ? ' is-loading' : ''}${timedOut ? ' is-slow' : ''}`}>
             {visible ? <Loader2 size={18} className="spin" /> : <MapIcon size={22} />}
-            <span>{t('map.loading')}</span>
+            <span>{timedOut ? t('map.slow') : t('map.loading')}</span>
+            {timedOut && (
+              <a className="btn btn-ghost btn-sm map-placeholder-action" href={externalUrl} target="_blank" rel="noreferrer" onClick={(e) => openExternal(externalUrl, e)}>
+                {t('map.openMapGenie')} <ExternalLink size={12} />
+              </a>
+            )}
           </div>
         )}
       </div>

@@ -964,3 +964,14 @@ select.entry-input { padding-right: 6px; }
 /* 1.2.1-next.6: cloud sync confirmation on import result */
 .export-done-cloud { display: inline-flex; align-items: center; justify-content: center; gap: 6px; color: var(--gold-2); }
 .export-cloud-warn { margin-top: 12px; align-items: flex-start; text-align: left; }
+
+/* Compact game-detail empty states + deferred OST placeholder */
+.cards-unavailable.cards-compact { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 0; margin-top: 0; padding: 10px 12px; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; line-height: 1.4; }
+.cards-unavailable.cards-compact > svg { color: var(--gold); flex-shrink: 0; }
+.cards-compact-txt { flex: 1 1 220px; min-width: 0; }
+.cards-compact-txt b { color: var(--text-2); font-weight: 600; }
+.cards-panel .panel-head { margin-bottom: 10px; }
+.cards-panel .panel-sub { margin-top: 3px; }
+.reviews-note { padding: 10px 12px; }
+.ost-lazy-placeholder { min-height: 64px; opacity: .5; }
+.home-recent.is-single { grid-template-columns: minmax(0, 1fr); }

@@ -1,36 +1,43 @@
-/* Güire Web service worker: offline app shell + immutable asset cache.
- * Live API calls (/api/*) and cross-origin requests are never intercepted or cached. */
-const VERSION = 'guire-web-v2';
-const SHELL_CACHE = `${VERSION}-shell`;
-const ASSET_CACHE = `${VERSION}-assets`;
+/* Güire Web service worker: versioned app shell + minimal precache + branded offline fallback.
+ * Live API calls (/api/*) and cross-origin requests are never intercepted or cached here. */
+const VERSION = '__SW_VERSION__';
+const SHELL_CACHE = `guire-web-${VERSION}-shell`;
+const ASSET_CACHE = `guire-web-${VERSION}-assets`;
 const PRECACHE = [
   '/',
+  '/offline.html',
+  '/offline.js',
+  '/offline.css',
   '/manifest.webmanifest',
+  '/favicon.svg',
   '/favicon.png',
-  '/logo-mark.png',
+  '/logo-mark.svg',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
 ];
+const PUBLIC_STATIC_PREFIXES = ['/privacidad', '/terminos', '/libro-reclamaciones', '/soporte', '/login'];
 
-async function precacheAssets() {
+async function precacheAssets(lang) {
   try {
     const res = await fetch('/sw-assets.json', { cache: 'reload' });
     if (!res || !res.ok) return;
-    const list = await res.json();
-    if (!Array.isArray(list)) return;
+    const manifest = await res.json();
+    if (!manifest || !Array.isArray(manifest.entry)) return;
+    const urls = [...manifest.entry, ...((manifest.langs && manifest.langs[lang]) || [])];
     const assets = await caches.open(ASSET_CACHE);
-    for (let i = 0; i < list.length; i += 8) {
-      const batch = list.slice(i, i + 8);
+    for (let i = 0; i < urls.length; i += 6) {
+      const batch = urls.slice(i, i + 6);
       await Promise.allSettled(batch.map(async (url) => {
         if (await assets.match(url)) return;
         try {
           const r = await fetch(url, { cache: 'reload' });
           if (r && r.ok) await assets.put(url, r);
-        } catch { /* noop */ }
+        } catch { /* offline install: assets stay cached on demand */ }
       }));
     }
-  } catch { /* offline install: assets stay cached on demand */ }
+  } catch { /* best effort */ }
 }
 
 self.addEventListener('install', (event) => {
@@ -49,34 +56,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter((key) => !key.startsWith(VERSION)).map((key) => caches.delete(key)));
+    const keep = new Set([SHELL_CACHE, ASSET_CACHE]);
+    await Promise.all(keys.filter((key) => !keep.has(key) && (key.startsWith('guire-web-') || key.startsWith('guire-web-'))).map((key) => caches.delete(key)));
     await self.clients.claim();
   })());
 });
 
-// Background precache on demand: the page asks for it once it is loaded and idle, so the first
-// visit's data requests never compete with ~1.6 MB of asset downloads (repeat visits skip cached files).
 self.addEventListener('message', (event) => {
   const data = event.data || {};
-  if (data && data.type === 'GUIRA_PRECACHE') {
-    event.waitUntil(precacheAssets());
+  if (data.type === 'GUIRA_PRECACHE') {
+    event.waitUntil(precacheAssets(String(data.lang || 'en')));
   }
 });
-
-async function networkFirstNavigation(request) {
-  try {
-    const res = await fetch(request);
-    if (res && res.ok) {
-      const cache = await caches.open(SHELL_CACHE);
-      cache.put('/index.html', res.clone()).catch(() => {});
-    }
-    return res;
-  } catch {
-    const cache = await caches.open(SHELL_CACHE);
-    const cached = (await cache.match('/index.html')) || (await cache.match('/'));
-    return cached || new Response('Sin conexión', { status: 503, headers: { 'content-type': 'text/plain; charset=utf-8' } });
-  }
-}
 
 async function cacheFirst(request) {
   const cache = await caches.open(ASSET_CACHE);
@@ -87,18 +78,29 @@ async function cacheFirst(request) {
   return res;
 }
 
-async function staleWhileRevalidate(request) {
-  const cache = await caches.open(ASSET_CACHE);
-  const hit = await cache.match(request);
-  const network = fetch(request)
-    .then((res) => {
-      if (res && res.ok) cache.put(request, res.clone()).catch(() => {});
-      return res;
-    })
-    .catch(() => null);
+async function shellFirst(request) {
+  const shell = await caches.open(SHELL_CACHE);
+  const hit = await shell.match(request) || await shell.match(new URL(request.url).pathname);
   if (hit) return hit;
-  const fresh = await network;
-  return fresh || Response.error();
+  return cacheFirst(request);
+}
+
+async function handleNavigation(event) {
+  const request = event.request;
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = (await cache.match('/index.html')) || (await cache.match('/'));
+  const network = fetch(request).then((res) => {
+    if (res && res.ok) cache.put('/index.html', res.clone()).catch(() => {});
+    return res;
+  }).catch(() => null);
+  if (cached) {
+    event.waitUntil(network);
+    return cached;
+  }
+  const res = await network;
+  if (res) return res;
+  const offline = await cache.match('/offline.html');
+  return offline || new Response('<!doctype html><meta charset="utf-8"><title>Güire</title><body style="background:#090405;color:#F3EAE2;font-family:system-ui;display:grid;place-items:center;min-height:100vh"><p>Sin conexión · Offline</p></body>', { status: 503, headers: { 'content-type': 'text/html; charset=utf-8' } });
 }
 
 self.addEventListener('fetch', (event) => {
@@ -107,15 +109,22 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/')) return;
-
-  if (request.mode === 'navigate') {
-    event.respondWith(networkFirstNavigation(request));
-    return;
-  }
-  const hashed = /^\/assets\/.*-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(url.pathname);
-  if (hashed) {
+  if (url.pathname === '/manifest.webmanifest' || url.pathname === '/sw.js' || url.pathname === '/sw-assets.json') return;
+  if (url.pathname.startsWith('/img/steam-bg')) {
     event.respondWith(cacheFirst(request));
     return;
   }
-  event.respondWith(staleWhileRevalidate(request));
+  if (url.pathname.startsWith('/img/')) return;
+  if (PUBLIC_STATIC_PREFIXES.some((p) => url.pathname === p || url.pathname.startsWith(p + '/'))) return;
+  if (request.mode === 'navigate') {
+    event.respondWith(handleNavigation(event));
+    return;
+  }
+  if (PRECACHE.includes(url.pathname)) {
+    event.respondWith(shellFirst(request));
+    return;
+  }
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(cacheFirst(request));
+  }
 });
