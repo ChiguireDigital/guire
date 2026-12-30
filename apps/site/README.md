@@ -128,7 +128,7 @@ npm run web:check      # node scripts/check-web-build.mjs: budgets, static pages
 - CI: `.github/workflows/web-ci.yml` runs on PRs/pushes touching `apps/site`, `apps/web`, `cloudflare/web-*.js`, scripts or lockfile: `tsc --noEmit` for web+site, `npm run web:build`, `npm run web:worker` and `node scripts/check-web-build.mjs` (fails on broken build, locale parity drift, budget overflow, missing static login/legal pages or invalid PWA metadata).
 - CSP (embedded + dev): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://mapgenie.io https://*.mapgenie.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
 - Static public routes (`/login`, `/privacidad`, `/terminos`, `/libro-reclamaciones`, `/soporte`) are served from embedded prerendered HTML before the SPA fallback in both `web-worker.js` and `scripts/web-dev.mjs`.
-- **0.4.39 live state:** `guire-cloud` 1.5.54 (version `fc9dbced-29f6-4be5-9161-446d4459b78a` / deployment `28499200-f649-4cd5-b6d7-e8e550149186`), `guire-web` 0.4.39 (version `45466848-3db2-4a16-953d-bbd245fb7fad` / deployment `16b800fc-51d1-47f3-b6ac-539219b62132`, commit `feffac4`, build `1575c58fc2`).
+- **0.4.39 live state:** `guire-cloud` 1.5.54 (version `fc9dbced-29f6-4be5-9161-446d4459b78a` / deployment `28499200-f649-4cd5-b6d7-e8e550149186`), `guire-web` 0.4.39 (version `1639ed17-d629-43a7-9e46-5b5ac9be6eb6` / deployment `e2f4236c-78aa-4cb5-a8ac-a7a270a32577`, commit `f6db393`, build `c541c099a5`).
 
 ## Security notes
 
