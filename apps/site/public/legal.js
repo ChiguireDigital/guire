@@ -35,11 +35,11 @@
     },
   };
   var TITLES = {
-    es: { privacy: 'Pol?tica de Privacidad', terms: 'T?rminos y Condiciones', claims: 'Libro de Reclamaciones', support: 'Soporte' },
+    es: { privacy: 'Política de Privacidad', terms: 'Términos y Condiciones', claims: 'Libro de Reclamaciones', support: 'Soporte' },
     en: { privacy: 'Privacy Policy', terms: 'Terms and Conditions', claims: 'Complaints Book', support: 'Support' },
-    pt: { privacy: 'Pol?tica de Privacidade', terms: 'Termos e Condi??es', claims: 'Livro de Reclama??es', support: 'Suporte' },
-    fr: { privacy: 'Politique de confidentialit?', terms: 'Conditions g?n?rales', claims: 'Registre de r?clamations', support: 'Assistance' },
-    de: { privacy: 'Datenschutzerkl?rung', terms: 'Allgemeine Gesch?ftsbedingungen', claims: 'Beschwerdebuch', support: 'Support' }
+    pt: { privacy: 'Política de Privacidade', terms: 'Termos e Condições', claims: 'Livro de Reclamações', support: 'Suporte' },
+    fr: { privacy: 'Politique de confidentialité', terms: 'Conditions générales', claims: 'Registre de réclamations', support: 'Assistance' },
+    de: { privacy: 'Datenschutzerklärung', terms: 'Allgemeine Geschäftsbedingungen', claims: 'Beschwerdebuch', support: 'Support' }
   };
   function pickLang() {
     var saved = '';
@@ -49,7 +49,7 @@
     return LANGS.indexOf(nav) >= 0 ? nav : 'es';
   }
   var TITLE_KEYS = { privacy: 'legal.privacyTitle', terms: 'legal.termsTitle', claims: 'legal.claimsTitle', support: 'legal.supportTitle' };
-  var IGDB = { es: 'Los metadatos de juegos son proporcionados por IGDB.com', en: 'Games metadata is powered by IGDB.com', pt: 'Os metadados dos jogos s?o fornecidos por IGDB.com', fr: 'Les m?tadonn?es des jeux sont fournies par IGDB.com', de: 'Spielmetadaten werden bereitgestellt von IGDB.com' };
+  var IGDB = { es: 'Los metadatos de juegos son proporcionados por IGDB.com', en: 'Games metadata is powered by IGDB.com', pt: 'Os metadados dos jogos são fornecidos por IGDB.com', fr: 'Les métadonnées des jeux sont fournies par IGDB.com', de: 'Spielmetadaten werden bereitgestellt von IGDB.com' };
   var lang = pickLang();
   function tr(key) { return (L[lang] && L[lang][key]) || L.es[key] || key; }
   function applyLang(next) {
@@ -87,7 +87,7 @@
       var titleText = (TITLES[lang] && TITLES[lang][docKey]) || TITLES.es[docKey];
       var h1 = document.querySelector('.legal-title');
       if (h1) h1.textContent = titleText;
-      document.title = titleText + ' ? G?ire';
+      document.title = titleText + ' · Güire';
     }
     var igdb = document.querySelector('.igdb-attribution');
     if (igdb) igdb.textContent = IGDB[lang] || IGDB.es;

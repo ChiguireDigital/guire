@@ -405,28 +405,28 @@ async function handleApi(request, env, url) {
 // ---------- PWA manifest served dynamically with the visitor's language (static dist copy kept as fallback) ----------
 const MANIFEST_I18N = {
   es: {
-    lang: 'es', description: 'Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, tambi?n en el navegador.',
-    wide: 'G?ire en escritorio', narrow: 'G?ire en el m?vil',
-    shortcuts: [['Inicio', 'Inicio'], ['Mis juegos', 'Juegos'], ['Amigos', 'Amigos'], ['Rese?as', 'Rese?as']],
+    lang: 'es', description: 'Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, también en el navegador.',
+    wide: 'Güire en escritorio', narrow: 'Güire en el móvil',
+    shortcuts: [['Inicio', 'Inicio'], ['Mis juegos', 'Juegos'], ['Amigos', 'Amigos'], ['Reseñas', 'Reseñas']],
   },
   en: {
     lang: 'en', description: 'Your Steam playtime, achievements, library and friends. The same app, also in your browser.',
-    wide: 'G?ire on desktop', narrow: 'G?ire on mobile',
+    wide: 'Güire on desktop', narrow: 'Güire on mobile',
     shortcuts: [['Home', 'Home'], ['My games', 'Games'], ['Friends', 'Friends'], ['Reviews', 'Reviews']],
   },
   pt: {
-    lang: 'pt', description: 'Suas horas de jogo, conquistas, biblioteca e amigos do Steam. O mesmo app, tamb?m no navegador.',
-    wide: 'G?ire no computador', narrow: 'G?ire no celular',
-    shortcuts: [['In?cio', 'In?cio'], ['Meus jogos', 'Jogos'], ['Amigos', 'Amigos'], ['Avalia??es', 'Avalia??es']],
+    lang: 'pt', description: 'Suas horas de jogo, conquistas, biblioteca e amigos do Steam. O mesmo app, também no navegador.',
+    wide: 'Güire no computador', narrow: 'Güire no celular',
+    shortcuts: [['Início', 'Início'], ['Meus jogos', 'Jogos'], ['Amigos', 'Amigos'], ['Avaliações', 'Avaliações']],
   },
   fr: {
-    lang: 'fr', description: 'Vos heures de jeu, succ?s, biblioth?que et amis Steam. La m?me appli, aussi dans votre navigateur.',
-    wide: 'G?ire sur ordinateur', narrow: 'G?ire sur mobile',
+    lang: 'fr', description: 'Vos heures de jeu, succès, bibliothèque et amis Steam. La même appli, aussi dans votre navigateur.',
+    wide: 'Güire sur ordinateur', narrow: 'Güire sur mobile',
     shortcuts: [['Accueil', 'Accueil'], ['Mes jeux', 'Jeux'], ['Amis', 'Amis'], ['Avis', 'Avis']],
   },
   de: {
     lang: 'de', description: 'Deine Spielzeit, Erfolge, Bibliothek und Steam-Freunde. Dieselbe App, auch im Browser.',
-    wide: 'G?ire am Computer', narrow: 'G?ire auf dem Smartphone',
+    wide: 'Güire am Computer', narrow: 'Güire auf dem Smartphone',
     shortcuts: [['Start', 'Start'], ['Meine Spiele', 'Spiele'], ['Freunde', 'Freunde'], ['Bewertungen', 'Bewertungen']],
   },
 };
@@ -450,8 +450,8 @@ function handleManifest(request, url) {
   const t = MANIFEST_I18N[lang];
   const routes = ['/', '/juegos', '/amigos', '/resenas'];
   const manifest = {
-    name: 'G?ire',
-    short_name: 'G?ire',
+    name: 'Güire',
+    short_name: 'Güire',
     description: t.description,
     lang: t.lang,
     dir: 'ltr',
