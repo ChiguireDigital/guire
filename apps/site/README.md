@@ -1,6 +1,6 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.35** (with `guire-cloud` 1.5.50+ and desktop 1.2.13-next.36+ syncing snapshots).
+Current Worker version: **`guire-web` 0.4.35** (with `guire-cloud` 1.5.51+ and desktop 1.2.13-next.36+ syncing snapshots).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), a realtime polling bridge (`src/WebRealtime.tsx`) and a tiny `web.css`.
 

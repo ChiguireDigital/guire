@@ -508,11 +508,23 @@ async function recordCloudError(env, entry) {
   const route = String(entry.route || '/').split(/[?#]/)[0].slice(0, 160);
   const stack = entry.stack ? String(entry.stack).slice(0, 1800) : null;
   const fingerprint = cloudFingerprint(`${source}|${kind}|${route}|${message.toLowerCase().slice(0, 200)}`);
+  const entryStatus = entry.status == null ? null : Number(entry.status);
   let shouldAlert = true;
-  try {
-    const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
-    if (recent) shouldAlert = false;
-  } catch { /* keep alert */ }
+  // Transient Steam upstream timeouts / gateway errors are recorded for monitoring but stay quiet
+  // unless they repeat (5+ times in 10 minutes), so a slow Steam response does not spam the inbox.
+  if (route.startsWith('/steam/') && (entryStatus === 502 || entryStatus === 504)) {
+    shouldAlert = false;
+    try {
+      const recentCount = await env.DB.prepare('SELECT COUNT(*) AS c FROM error_events WHERE fingerprint = ? AND created_at > ?').bind(fingerprint, now - 10 * 60).first();
+      if (Number(recentCount?.c || 0) + 1 >= 5) shouldAlert = true;
+    } catch { /* keep quiet for a single transient upstream failure */ }
+  }
+  if (shouldAlert) {
+    try {
+      const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
+      if (recent) shouldAlert = false;
+    } catch { /* keep alert */ }
+  }
   let id = 0;
   try {
     const res = await env.DB.prepare(
@@ -900,25 +912,40 @@ async function handleSteamProxy(request, env, url) {
   for (const [k, v] of url.searchParams) target.searchParams.set(k, v);
   target.searchParams.set('key', key);
   if (!target.searchParams.has('format')) target.searchParams.set('format', 'json');
-  try {
-    const res = await fetch(target.toString(), {
-      method: 'GET',
-      headers: { 'accept': 'application/json', 'user-agent': 'Guire/1.0 (+https://github.com/ChiguireDigital/guire)' },
-      signal: AbortSignal.timeout(8000),
-    });
-    const body = await res.arrayBuffer();
-    return new Response(body, {
-      status: res.status,
-      headers: {
-        'content-type': res.headers.get('content-type') || 'application/json; charset=utf-8',
-        'cache-control': 'no-store',
-      },
-    });
-  } catch (e) {
-    const timeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
-    console.error('[steam proxy]', timeout ? 'timeout' : e);
-    return err(timeout ? 'Steam timed out' : 'Could not contact Steam', timeout ? 504 : 502);
+  const targetUrl = target.toString();
+  let lastResponse = null;
+  let lastTimeout = false;
+  // Steam occasionally takes longer than 8 s on GetOwnedGames (large libraries). One quick retry
+  // with a 9 s budget per attempt absorbs those transient timeouts and gateway 5xx responses.
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    try {
+      const res = await fetch(targetUrl, {
+        method: 'GET',
+        headers: { 'accept': 'application/json', 'user-agent': 'Guire/1.0 (+https://github.com/ChiguireDigital/guire)' },
+        signal: AbortSignal.timeout(9000),
+      });
+      const body = await res.arrayBuffer();
+      lastResponse = { status: res.status, body, contentType: res.headers.get('content-type') || 'application/json; charset=utf-8' };
+      if (res.status >= 500 && attempt < 2) {
+        console.error('[steam proxy] retry status', res.status);
+        continue;
+      }
+      return new Response(body, {
+        status: res.status,
+        headers: { 'content-type': lastResponse.contentType, 'cache-control': 'no-store' },
+      });
+    } catch (e) {
+      lastTimeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
+      console.error('[steam proxy]', attempt, lastTimeout ? 'timeout' : e);
+    }
   }
+  if (lastResponse) {
+    return new Response(lastResponse.body, {
+      status: lastResponse.status,
+      headers: { 'content-type': lastResponse.contentType, 'cache-control': 'no-store' },
+    });
+  }
+  return err(lastTimeout ? 'Steam timed out' : 'Could not contact Steam', lastTimeout ? 504 : 502);
 }
 
 function validOpenIdFields(sp) {
@@ -6577,7 +6604,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.50' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.51' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
