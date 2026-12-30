@@ -6367,7 +6367,7 @@ async function igdbFetch(env, endpoint, body, retry = true) {
   return { configured: true, data: Array.isArray(data) ? data : [] };
 }
 
-const IGDB_GAME_FIELDS = 'name,summary,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,total_rating,rating,aggregated_rating,total_rating_count,external_games.category,external_games.external_game_source,external_games.uid,url,websites.url,websites.category,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,involved_companies.company.url,involved_companies.company.websites.url,involved_companies.company.websites.category';
+const IGDB_GAME_FIELDS = 'name,summary,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,total_rating,rating,aggregated_rating,total_rating_count,external_games.category,external_games.external_game_source,external_games.uid,url,websites.url,websites.type,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,involved_companies.company.url,involved_companies.company.websites.url,involved_companies.company.websites.type';
 function igdbImageUrl(id, size) {
   return id ? `https://images.igdb.com/igdb/image/upload/${size}/${id}.jpg` : null;
 }
@@ -6735,7 +6735,7 @@ async function handleIgdbSearch(request, env, ctx) {
     }
   }
 
-  const cacheKey = id ? `game:v3:${id}` : (steamAppid ? `steamapp:v1:${steamAppid}` : (q ? `search:v6:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v3:${limit}` : `popular:v3:${year ? `y${year}:` : ''}${limit}${offset ? `:o${offset}` : ''}`)));
+  const cacheKey = id ? `game:v4:${id}` : (steamAppid ? `steamapp:v2:${steamAppid}` : (q ? `search:v7:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v4:${limit}` : `popular:v4:${year ? `y${year}:` : ''}${limit}${offset ? `:o${offset}` : ''}`)));
   const cached = await igdbCacheGet(env, cacheKey);
   if (Array.isArray(cached)) {
     if (browsePopular) return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached.slice(0, limit), hasMore: cached.length > limit, offset });
@@ -6746,7 +6746,7 @@ async function handleIgdbSearch(request, env, ctx) {
   const query = id
     ? `fields ${IGDB_GAME_FIELDS}; where id = ${id}; limit 1;`
     : (steamAppid
-      ? `fields ${IGDB_GAME_FIELDS}; where external_games.uid = "${steamAppid}" & external_games.category = 1; limit 1;`
+      ? `fields ${IGDB_GAME_FIELDS}; where external_games.uid = "${steamAppid}" & external_games.external_game_source = 1; limit 1;`
       : (q
         ? `search "${q}"; fields ${IGDB_GAME_FIELDS}; where version_parent = null${yearWhere}; limit ${limit};`
         : (top
@@ -6853,7 +6853,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.55' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.56' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
