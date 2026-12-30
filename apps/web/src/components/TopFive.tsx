@@ -109,7 +109,7 @@ export function TopFiveShowcase({
           const isFav = !!favoriteKey && (favoriteKey === item.key || favoriteKey === key);
           const itemBusy = busyKey === key;
           return (
-            <article
+            <div
               key={key}
               role="listitem"
               className={`pf-top5-card ${isFav ? 'is-favorite' : ''}`}
@@ -161,7 +161,7 @@ export function TopFiveShowcase({
                   </button>
                 </div>
               )}
-            </article>
+            </div>
           );
         })}
 
