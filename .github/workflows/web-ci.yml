@@ -32,7 +32,7 @@ permissions:
 
 jobs:
   web:
-    name: Build and validate G?G?ire Web
+    name: Build and validate Güire Web
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -64,8 +64,8 @@ jobs:
       - name: Upload web build summary
         if: always()
         run: |
-          echo "### G?G?ire Web build" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Güire Web build" >> "$GITHUB_STEP_SUMMARY"
           if [ -f apps/site/dist/sw-assets.json ]; then
-            node -e "const m=requG?ire('./apps/site/dist/sw-assets.json'); console.log('SW version:', m.version, '| entry assets:', m.entry.length, '| langs:', Object.keys(m.langs).join(','))" >> "$GITHUB_STEP_SUMMARY"
+            node -e "const m=require('./apps/site/dist/sw-assets.json'); console.log('SW version:', m.version, '| entry assets:', m.entry.length, '| langs:', Object.keys(m.langs).join(','))" >> "$GITHUB_STEP_SUMMARY"
           fi
           ls -lh apps/site/dist/assets | head -n 25 >> "$GITHUB_STEP_SUMMARY" || true

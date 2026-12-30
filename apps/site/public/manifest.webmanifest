@@ -1,7 +1,7 @@
 {
-  "name": "G?ire",
-  "short_name": "G?ire",
-  "description": "Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, tambi?n en el navegador.",
+  "name": "Güire",
+  "short_name": "Güire",
+  "description": "Tus horas de juego, logros, biblioteca y amigos de Steam. La misma app, también en el navegador.",
   "lang": "es",
   "dir": "ltr",
   "id": "/",
@@ -46,14 +46,14 @@
       "sizes": "1170x2532",
       "type": "image/webp",
       "form_factor": "narrow",
-      "label": "G?ire en el m?vil"
+      "label": "Güire en el móvil"
     },
     {
       "src": "/screenshots/gui-desktop.webp",
       "sizes": "1440x900",
       "type": "image/webp",
       "form_factor": "wide",
-      "label": "G?ire en escritorio"
+      "label": "Güire en escritorio"
     }
   ],
   "shortcuts": [
@@ -80,8 +80,8 @@
       "url": "/amigos"
     },
     {
-      "name": "Rese?as",
-      "short_name": "Rese?as",
+      "name": "Reseñas",
+      "short_name": "Reseñas",
       "url": "/resenas"
     }
   ],
