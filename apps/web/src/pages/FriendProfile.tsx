@@ -281,9 +281,9 @@ export default function FriendProfile() {
 
       <ProfileMobileTabs tab={mobileTab} onChange={changeMobileTab} reviewsCount={stats.count} />
 
-      <TopFiveShowcase favorites={data.favorites} guestView mobileHidden={mobileTab !== 'summary'} />
-
       <ProfileAbout about={data.about} mobileHidden={mobileTab !== 'summary'} />
+
+      <TopFiveShowcase favorites={data.favorites} guestView mobileHidden={mobileTab !== 'summary'} />
 
       <div className="pf-layout">
         <section className="panel pf-panel" data-mobile-hidden={mobileTab !== 'reviews' ? 'true' : undefined}>

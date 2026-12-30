@@ -323,6 +323,13 @@ export default function MyProfile() {
 
       <ProfileMobileTabs tab={mobileTab} onChange={changeMobileTab} reviewsCount={stats.count} />
 
+      <ProfileAbout
+        about={data.about}
+        editable={!!data.linked}
+        mobileHidden={mobileTab !== 'summary'}
+        onSaved={(about) => setData((d: any) => (d ? { ...d, about } : d))}
+      />
+
       <TopFiveShowcase
         favorites={favorites}
         editable
@@ -330,13 +337,6 @@ export default function MyProfile() {
         busyKey={favBusy}
         onRemove={removeFavorite}
         onSetFavorite={setFavorite}
-      />
-
-      <ProfileAbout
-        about={data.about}
-        editable={!!data.linked}
-        mobileHidden={mobileTab !== 'summary'}
-        onSaved={(about) => setData((d: any) => (d ? { ...d, about } : d))}
       />
 
       <div className="pf-layout">

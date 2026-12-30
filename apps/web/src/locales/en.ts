@@ -51,8 +51,6 @@ const en: Record<string, string> = {
   'shell.steamYearOne': '{n} year on Steam',
   'shell.steamAccount': 'Steam account',
   'shell.steamUser': 'Steam user',
-
-  'sidebar.updates': 'Updates',
   'sidebar.downloadApp': 'Download app',
   'sidebar.desktopOnly': 'Desktop app for Windows.',
   'sidebar.thanksSupport': 'THANKS FOR YOUR SUPPORT',

@@ -323,7 +323,7 @@ export default function Shell() {
         <SupportMini />
 
         <Link to="/perfil" className={`user-chip${location.pathname === '/perfil' ? ' active' : ''}`} onClick={() => setMenuOpen(false)} title={t('nav.myProfile')}>
-          <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={30} />
+          <Avatar name={user.personaName || '?'} url={user.avatarUrl} size={28} />
           <span className="uc-info">
             <span className="uc-name">{user.personaName || t('shell.steamUser')}</span>
             <span className="uc-meta">{ageLabel}</span>
@@ -455,10 +455,6 @@ function SidebarUpdate() {
 
   return (
     <div className={`side-update phase-${phase}`} aria-live="polite">
-      <div className="su-head">
-        <span className="mono-label">{t('sidebar.updates')}</span>
-        <span className="su-ver" title={isWebApp() ? `Güire Web ${displayVersion()}` : `Güire ${displayVersion()}`}>v{displayVersion()}</span>
-      </div>
       {supported ? (
         <>
           <button
