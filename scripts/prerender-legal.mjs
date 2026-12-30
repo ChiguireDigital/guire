@@ -94,23 +94,15 @@ function enhanceMarkup(html) {
   return { html: out, tocCount: toc.length };
 }
 
-// 2. Minimal legal CSS: fonts + core tokens/primitives + legal page rules (no app CSS).
+// 2. Minimal legal CSS: core tokens/primitives + legal page rules (no app CSS, no webfonts:
+// legal pages use the system font stack so every legal page transfers < 50 KB on mobile).
 const assetsDir = path.join(DIST, 'assets');
 const assetFiles = fs.existsSync(assetsDir) ? fs.readdirSync(assetsDir) : [];
-const fontOf = (prefix) => assetFiles.find((f) => f.startsWith(prefix) && f.endsWith('.woff2'));
-const bricolage = fontOf('bricolage-grotesque-latin-wght-normal-');
-const instrument = fontOf('instrument-sans-latin-wght-normal-');
-if (!bricolage || !instrument) {
-  console.error('[prerender-legal] Missing hashed latin font assets in dist/assets. Run vite build first.');
-  process.exit(1);
-}
-let fontsCss = fs.readFileSync(path.join(WEB_SRC, 'fonts.css'), 'utf8');
-fontsCss = fontsCss
-  .replace(/\.\/assets\/fonts\/bricolage-grotesque-latin-wght-normal\.woff2/g, `/assets/${bricolage}`)
-  .replace(/\.\/assets\/fonts\/instrument-sans-latin-wght-normal\.woff2/g, `/assets/${instrument}`);
+const bricolage = assetFiles.find((f) => f.startsWith('bricolage-grotesque-latin-wght-normal-') && f.endsWith('.woff2')) || '';
+const instrument = assetFiles.find((f) => f.startsWith('instrument-sans-latin-wght-normal-') && f.endsWith('.woff2')) || '';
 const coreCss = fs.readFileSync(path.join(WEB_SRC, 'styles-070-core.css'), 'utf8');
 const legalCss = fs.readFileSync(path.join(WEB_SRC, 'styles-legal.css'), 'utf8');
-const rawCss = `${fontsCss}\n${coreCss}\n${legalCss}`;
+const rawCss = `${coreCss}\n${legalCss}`;
 const minified = (await transform(rawCss, { loader: 'css', minify: true, legalComments: 'none' })).code;
 const cssHash = crypto.createHash('sha256').update(minified).digest('hex').slice(0, 8);
 const cssName = `legal-${cssHash}.css`;
@@ -158,8 +150,6 @@ for (const [doc, urlPath] of Object.entries(PAGES)) {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/${bricolage}" />
-    <link rel="preload" as="font" type="font/woff2" crossorigin href="/assets/${instrument}" />
     <link rel="stylesheet" href="/assets/${cssName}" />
   </head>
   <body>
