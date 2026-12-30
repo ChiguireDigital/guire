@@ -69,6 +69,35 @@ function safeSourceUrl(value: any): string | null {
   } catch { return null; }
 }
 
+function safeCompanyUrl(value: any): string | null {
+  const s = safeText(value, 300);
+  if (!s) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
+    return u.toString().slice(0, 300);
+  } catch { return null; }
+}
+
+function companyNames(...lists: any[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const item of (Array.isArray(list) ? list : [])) {
+      const raw = typeof item === 'string' ? item : (item && typeof item === 'object' ? item.name : '');
+      const name = safeText(raw, 100).replace(/\s+/g, ' ');
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+
 function cleanList(value: any, maxItems = 12): string[] {
   let arr: any = value;
   if (typeof value === 'string') {
@@ -613,10 +642,10 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
   if (igdbGames.length || steamGames.length) {
     tx(() => {
       for (const g of igdbGames) {
-        if (g && g.sourceId) cacheSet(`cataloggame:v1:igdb:${g.sourceId}`, g);
+        if (g && g.sourceId) cacheSet(`cataloggame:v2:igdb:${g.sourceId}`, g);
       }
       for (const g of steamGames) {
-        if (g && g.steamAppid) cacheSet(`cataloggame:v1:steam:${g.steamAppid}`, g);
+        if (g && g.steamAppid) cacheSet(`cataloggame:v2:steam:${g.steamAppid}`, g);
       }
     });
   }
@@ -690,7 +719,7 @@ export async function searchCatalog(user: any, rawQuery: string, lang: string, c
 }
 
 async function steamAppDetails(id: number, country: string, lang: string): Promise<any | null> {
-  const key = `steamapp:v2:${country}:${lang}:${id}`;
+  const key = `steamapp:v3:${country}:${lang}:${id}`;
   const cached = cacheGet(key, 24 * 3600);
   if (cached) return cached;
   const primaryCc = /^[A-Za-z]{2}$/.test(String(country || '')) ? String(country).toUpperCase() : 'US';
@@ -740,9 +769,26 @@ async function steamAppDetails(id: number, country: string, lang: string): Promi
     summary: safeText(d.short_description, 2000),
     communityRating: null,
     sourceUrl: `https://store.steampowered.com/app/${id}/`,
+    developers: companyNames(d.developers),
+    publishers: companyNames(d.publishers),
+    website: safeCompanyUrl(d.website),
+    developerWebsite: null,
   };
   cacheSet(key, game);
   return game;
+}
+
+async function getIgdbCatalogGame(userId: number, id: number): Promise<any | null> {
+  const key = `cataloggame:v2:igdb:${id}`;
+  const cached = cacheGet(key, 7 * 86400);
+  if (cached && cached.name) return cached;
+  if (!hasCloudSync(userId)) return null;
+  try {
+    const res = await getCloudIgdbGame(userId, id);
+    const g = res.ok && Array.isArray(res.data?.games) ? res.data.games[0] : null;
+    if (g && g.name) { cacheSet(key, g); return g; }
+  } catch { /* ignore */ }
+  return null;
 }
 
 export type ResolvedExternalGame = {
@@ -784,26 +830,30 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
       redirectAppid: null, steamAppid: appid, gameKey, reviewMode: appid ? 'appid' : 'gameKey',
     };
   };
+  const mergeCompanies = (base: any, extra: any) => ({
+    ...base,
+    developers: companyNames(base?.developers, extra?.developers),
+    publishers: companyNames(base?.publishers, extra?.publishers),
+    website: safeCompanyUrl(extra?.website) || safeCompanyUrl(base?.website),
+    developerWebsite: safeCompanyUrl(extra?.developerWebsite) || safeCompanyUrl(base?.developerWebsite),
+  });
   const exactCopy = getCollectionEntry(userId, source, sourceId, true);
   if (exactCopy) {
     const appid = exactCopy.steamAppid || (exactCopy.source === 'steam' ? Number(exactCopy.sourceId) : null);
-    return copyView(exactCopy, appid);
+    const out = copyView(exactCopy, appid);
+    const extra = source === 'igdb'
+      ? await getIgdbCatalogGame(userId, id)
+      : await steamAppDetails(id, country, lang).catch(() => null);
+    if (extra) out.game = mergeCompanies(out.game, extra);
+    return out;
   }
 
-  const cacheKey = `cataloggame:v1:${source}:${sourceId}`;
+  const cacheKey = `cataloggame:v2:${source}:${sourceId}`;
   let game: any = null;
   const cached = cacheGet(cacheKey, 7 * 86400);
   if (cached && cached.name) game = cached;
   if (!game && source === 'igdb') {
-    if (hasCloudSync(userId)) {
-      try {
-        const res = await getCloudIgdbGame(userId, id);
-        if (res.ok) {
-          const g = Array.isArray(res.data?.games) ? res.data.games[0] : null;
-          if (g && g.name) { game = g; cacheSet(cacheKey, game); }
-        }
-      } catch { /* fall through to not found */ }
-    }
+    game = await getIgdbCatalogGame(userId, id);
   } else if (!game && source === 'steam') {
     try {
       game = await steamAppDetails(id, country, lang);
@@ -844,10 +894,19 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
   if (!game) return { ...empty, error: source === 'igdb' ? 'IGDB game not available' : 'Steam game not available' };
 
   const steamAppid = validPositiveId(game.steamAppid) || (source === 'steam' ? id : null);
+  if (source === 'igdb' && steamAppid) {
+    // IGDB records often omit companies or websites; Steam appdetails fills any gaps.
+    const steamInfo = await steamAppDetails(steamAppid, country, lang).catch(() => null);
+    if (steamInfo) game = mergeCompanies(game, steamInfo);
+  }
   if (steamAppid) {
     // A copy may have been saved under another catalog identity (e.g. IGDB vs Steam store) with the same appid.
     const copyRow = get('SELECT * FROM collection_entries WHERE user_id = ? AND external = 1 AND steam_appid = ? ORDER BY updated_at DESC LIMIT 1', userId, steamAppid) as any;
-    if (copyRow) return copyView(mapCollectionRow(copyRow), steamAppid);
+    if (copyRow) {
+      const out = copyView(mapCollectionRow(copyRow), steamAppid);
+      out.game = mergeCompanies(out.game, game);
+      return out;
+    }
   }
   const steamOwned = !!(steamAppid && isSteamOwned(userId, steamAppid));
   const gameKey = steamAppid ? null : (source === 'igdb' ? `igdb:${id}` : `steam:${id}`);
@@ -866,6 +925,10 @@ export async function resolveExternalGame(user: any, rawSource: string, rawSourc
     summary: safeText(game.summary, 2000),
     communityRating: game.communityRating != null && Number.isFinite(Number(game.communityRating)) ? Math.round(Number(game.communityRating)) : null,
     sourceUrl: safeSourceUrl(game.sourceUrl) || (source === 'steam' ? `https://store.steampowered.com/app/${id}/` : `https://www.igdb.com/games/${id}`),
+    developers: companyNames(game.developers),
+    publishers: companyNames(game.publishers),
+    website: safeCompanyUrl(game.website),
+    developerWebsite: safeCompanyUrl(game.developerWebsite),
     external: true,
     inCollection: false,
   };

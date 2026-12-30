@@ -1,6 +1,6 @@
 import { all, get, run, cacheGet, cacheSet, nowSec } from './db.ts';
 import {
-  getCloudProfile, getCloudReviewsFeed, getCloudReviewKeys, saveCloudProfileCover,
+  getCloudProfile, getCloudReviewsFeed, getCloudReviewKeys, saveCloudProfileCover, saveCloudProfileAbout,
   hasCloudSync,
 } from './cloud.ts';
 import { getStoreItems, storeAssetUrl, getOwnedGames, sleep } from './steam.ts';
@@ -46,7 +46,7 @@ export function invalidateSocialCaches(userId: number, what: { feed?: boolean; p
   // Prefixes end with ':' so user 1 never matches user 10's keys; revkeys is a single exact key.
   const patterns: { prefix: string; exact?: boolean }[] = [];
   if (feed) patterns.push({ prefix: `feedcache:v2:${userId}:` });
-  if (profile) patterns.push({ prefix: `profilecache:v2:${userId}:` });
+  if (profile) patterns.push({ prefix: `profilecache:v3:${userId}:` });
   if (keys) patterns.push({ prefix: `revkeys:v1:${userId}`, exact: true });
   for (const { prefix, exact } of patterns) {
     try {
@@ -109,6 +109,55 @@ export function sanitizeSteamAssetUrl(value: any): string | null {
   } catch {
     return null;
   }
+}
+
+export type ProfileAboutLink = { label: string; url: string };
+export type ProfileAbout = { bio: string; links: ProfileAboutLink[] };
+
+function cleanProfileBio(v: any): string {
+  return String(v ?? '').replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, 300);
+}
+function normalizeProfileLinkUrl(raw: any): string | null {
+  let s = String(raw ?? '').trim();
+  if (!s || s.length > 300) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    if (!u.hostname || (!u.hostname.includes('.') && u.hostname !== 'localhost')) return null;
+    const href = u.toString();
+    return href.length <= 300 ? href : null;
+  } catch { return null; }
+}
+function normalizeProfileAboutInput(raw: any): { about?: ProfileAbout; error?: string } {
+  const bio = cleanProfileBio(raw?.bio);
+  const list = raw?.links === undefined ? [] : raw.links;
+  if (!Array.isArray(list)) return { error: 'Enlaces no válidos.' };
+  if (list.length > 6) return { error: 'Puedes añadir hasta 6 redes.' };
+  const links: ProfileAboutLink[] = [];
+  const seen = new Set<string>();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return { error: 'Enlace no válido.' };
+    const rawLabel = String(item.label ?? '').trim();
+    const rawUrl = String(item.url ?? '').trim();
+    if (!rawLabel && !rawUrl) continue;
+    const label = String(item.label ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+    const url = normalizeProfileLinkUrl(item.url);
+    if (!label || !url) return { error: 'Cada red necesita un nombre y una URL válida (http/https).' };
+    const key = `${label.toLowerCase()}|${url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ label, url });
+  }
+  return { about: { bio, links } };
+}
+function normalizeProfileAbout(raw: any): ProfileAbout {
+  const norm = normalizeProfileAboutInput(raw && typeof raw === 'object' ? raw : {});
+  return norm.about || { bio: '', links: [] };
 }
 
 export type SteamProfileBackground = { url: string | null; video: string | null };
@@ -534,7 +583,7 @@ async function loadOwnCloudProfile(userId: number, steamid: string, limit: numbe
   if (!hasCloudSync(userId)) {
     return { cloud: { linked: false, profile: null, cover: null, reviews: [], stats: { count: 0, average: 0 }, hasMore: false, nextBefore: null }, cloudError: null };
   }
-  const key = `profilecache:v2:${userId}:${limit}:${before}`;
+  const key = `profilecache:v3:${userId}:${limit}:${before}`;
   const fetchFresh = async (): Promise<OwnCloudProfile> => {
     const res = await getCloudProfile(userId, steamid, { limit, before });
     if (res.ok && res.data) return { cloud: { linked: true, ...res.data }, cloudError: null };
@@ -630,6 +679,7 @@ export async function getOwnProfileData(user: any, opts: { limit?: any; before?:
       steamUrl: `https://steamcommunity.com/profiles/${steamid}`,
     },
     cover,
+    about: normalizeProfileAbout(cloud.about),
     favorites,
     reviews,
     reviewStats: cloud.stats || { count: 0, average: 0 },
@@ -761,6 +811,7 @@ export async function getFriendProfileData(user: any, friendSteamid: string, opt
       steamUrl: `https://steamcommunity.com/profiles/${friendSteamid}`,
     },
     cover,
+    about: normalizeProfileAbout(cloud.about),
     favorites: cloud.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : { items: [], favoriteKey: null, updatedAt: 0 },
     reviews,
     reviewStats: cloud.stats || { count: 0, average: 0 },
@@ -792,4 +843,15 @@ export async function saveOwnProfileCover(user: any, body: any): Promise<any> {
   if (res.unlinked) throw new ProfileError('Vincula tu cuenta con Güire Cloud para personalizar tu portada.', 409);
   if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
   return { ok: true, cover: res.data?.cover || null };
+}
+
+export async function saveOwnProfileAbout(user: any, body: any): Promise<any> {
+  const userId = Number(user.id);
+  if (!hasCloudSync(userId)) throw new ProfileError('Vincula tu cuenta con Güire Cloud para editar tu perfil.', 409);
+  const norm = normalizeProfileAboutInput(body);
+  if (norm.error || !norm.about) throw new ProfileError(norm.error || 'Datos de perfil no válidos.', 400);
+  const res = await saveCloudProfileAbout(userId, norm.about);
+  if (res.unlinked) throw new ProfileError('Vincula tu cuenta con Güire Cloud para editar tu perfil.', 409);
+  if (!res.ok) throw new ProfileError(cloudErrorMessage(res), res.status >= 400 && res.status < 500 ? res.status : 502);
+  return { ok: true, about: normalizeProfileAbout(res.data?.about || norm.about) };
 }

@@ -15,6 +15,7 @@ import ChallengeModal from '../components/ChallengeModal';
 import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
+import GameCredits from '../components/GameCredits';
 const GameOstPanel = lazy(() => import('../components/GameOstPanel'));
 import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
@@ -323,6 +324,7 @@ export default function GameDetail() {
             </div>
             <h1 className="dossier-title">{g.name}</h1>
             {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
+            <GameCredits developers={g.developers} publishers={g.publishers} developerWebsite={g.developerWebsite} website={g.website} />
             <div className="dossier-meta">
               <span title={customHours != null ? t('collection.hoursModeCustom') : undefined}><b>{fmtPlaytime(customHours != null ? customHours : ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
               <i />

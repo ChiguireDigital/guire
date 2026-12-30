@@ -1973,6 +1973,7 @@ async function handleSyncDelete(request, env) {
     env.DB.prepare('DELETE FROM game_reviews WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM profile_favorites WHERE steamid = ?').bind(steamid),
     env.DB.prepare('DELETE FROM profile_covers WHERE steamid = ?').bind(steamid),
+    env.DB.prepare('DELETE FROM profile_about WHERE steamid = ?').bind(steamid),
     // Problem reports are anonymized (the SteamID link is removed) and kept for support; the text
     // and optional screenshot remain available in the creator panel without an account identity.
     env.DB.prepare('UPDATE feedback SET steamid = NULL WHERE steamid = ?').bind(steamid),
@@ -3698,6 +3699,88 @@ async function handleSocialReleasesAgenda(request, env) {
   }
 }
 
+// ---- Profile about: short biography + social links as "Label: URL" (Worker 1.5.55) ----
+const PROFILE_ABOUT_BIO_MAX = 300;
+const PROFILE_ABOUT_LINKS_MAX = 6;
+
+function cleanProfileBio(v) {
+  return String(v ?? '').replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, PROFILE_ABOUT_BIO_MAX);
+}
+
+function normalizeProfileLinkUrl(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s || s.length > 300) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    if (!u.hostname || (!u.hostname.includes('.') && u.hostname !== 'localhost')) return null;
+    const href = u.toString();
+    return href.length <= 300 ? href : null;
+  } catch { return null; }
+}
+
+function normalizeProfileLinkLabel(raw) {
+  return String(raw ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+}
+
+function normalizeProfileAboutInput(raw) {
+  const bio = cleanProfileBio(raw?.bio);
+  const list = raw?.links === undefined ? [] : raw.links;
+  if (!Array.isArray(list)) return { error: 'Invalid links' };
+  if (list.length > PROFILE_ABOUT_LINKS_MAX) return { error: 'Too many links' };
+  const links = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return { error: 'Invalid link' };
+    const rawLabel = String(item.label ?? '').trim();
+    const rawUrl = String(item.url ?? '').trim();
+    if (!rawLabel && !rawUrl) continue;
+    const label = normalizeProfileLinkLabel(item.label);
+    const url = normalizeProfileLinkUrl(item.url);
+    if (!label || !url) return { error: 'Invalid link' };
+    const key = `${label.toLowerCase()}|${url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ label, url });
+  }
+  return { about: { bio, links } };
+}
+
+function parseProfileAboutRow(row) {
+  let links = [];
+  try {
+    const arr = JSON.parse(String(row?.links || '[]'));
+    if (Array.isArray(arr)) {
+      const norm = normalizeProfileAboutInput({ bio: row?.bio || '', links: arr });
+      if (norm.about) links = norm.about.links;
+    }
+  } catch { links = []; }
+  return { bio: cleanProfileBio(row?.bio || ''), links, updatedAt: Number(row?.updated_at || 0) };
+}
+
+async function handleSocialProfileAbout(request, env) {
+  if (request.method !== 'PUT') return err('Method not allowed', 405);
+  const me = await authUser(request, env);
+  if (!me) return err('Unauthorized', 401);
+  const limited = await rateLimitedDurable(env, request, 'profile-about', 60, 60 * 1000, me);
+  if (limited) return errRateLimited('Too many requests', limited);
+  const parsed = await readJsonLimited(request, 8192);
+  if (parsed.error) return parsed.error;
+  const norm = normalizeProfileAboutInput(parsed.data || {});
+  if (norm.error) return err(norm.error, 400);
+  const now = Math.floor(Date.now() / 1000);
+  await env.DB.prepare(
+    `INSERT INTO profile_about (steamid, bio, links, updated_at) VALUES (?, ?, ?, ?)
+     ON CONFLICT(steamid) DO UPDATE SET bio = excluded.bio, links = excluded.links, updated_at = excluded.updated_at`
+  ).bind(me, norm.about.bio, JSON.stringify(norm.about.links), now).run();
+  return json({ ok: true, about: { bio: norm.about.bio, links: norm.about.links, updatedAt: now } });
+}
+
 async function handleSocialProfile(request, env, url, steamid) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
   const me = await authUser(request, env);
@@ -3711,12 +3794,13 @@ async function handleSocialProfile(request, env, url, steamid) {
   }
   const limit = cleanInt(url.searchParams.get('limit') || 20, 1, 50) || 20;
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999) || 9999999999;
-  const [rows, profileMap, stats, coverRow, favoritesRow] = await Promise.all([
+  const [rows, profileMap, stats, coverRow, favoritesRow, aboutRow] = await Promise.all([
     loadReviewsForSteamId(env, steamid, limit, before),
     getSteamProfiles(env, [steamid]),
     collectReviewStats(env, steamid),
     env.DB.prepare('SELECT cover_url, zoom, offset_x, offset_y, updated_at FROM profile_covers WHERE steamid = ?').bind(steamid).first(),
     env.DB.prepare('SELECT data, favorite_key, updated_at FROM profile_favorites WHERE steamid = ?').bind(steamid).first(),
+    env.DB.prepare('SELECT bio, links, updated_at FROM profile_about WHERE steamid = ?').bind(steamid).first().catch(() => null),
   ]);
   const page = pageSocialReviews(rows, limit);
   await attachReviewAuthorProfiles(env, page.reviews);
@@ -3737,6 +3821,7 @@ async function handleSocialProfile(request, env, url, steamid) {
       updatedAt: Number(coverRow.updated_at || 0),
     } : null,
     favorites: parseProfileFavorites(favoritesRow),
+    about: parseProfileAboutRow(aboutRow),
     reviews: page.reviews,
     stats,
     hasMore: page.hasMore,
@@ -6282,7 +6367,7 @@ async function igdbFetch(env, endpoint, body, retry = true) {
   return { configured: true, data: Array.isArray(data) ? data : [] };
 }
 
-const IGDB_GAME_FIELDS = 'name,summary,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,total_rating,rating,aggregated_rating,total_rating_count,external_games.category,external_games.external_game_source,external_games.uid,url';
+const IGDB_GAME_FIELDS = 'name,summary,first_release_date,cover.image_id,artworks.image_id,screenshots.image_id,genres.name,platforms.name,total_rating,rating,aggregated_rating,total_rating_count,external_games.category,external_games.external_game_source,external_games.uid,url,websites.url,websites.category,involved_companies.developer,involved_companies.publisher,involved_companies.company.name,involved_companies.company.url,involved_companies.company.websites.url,involved_companies.company.websites.category';
 function igdbImageUrl(id, size) {
   return id ? `https://images.igdb.com/igdb/image/upload/${size}/${id}.jpg` : null;
 }
@@ -6293,6 +6378,42 @@ function normalizeIgdbScreenshots(list) {
     const full = igdbImageUrl(imageId, 't_1080p');
     return thumb && full ? { thumb, full } : null;
   }).filter(Boolean);
+}
+function igdbSafeSiteUrl(v) {
+  try {
+    const u = new URL(String(v || '').trim());
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (u.username || u.password) return null;
+    const href = u.toString();
+    return href.length <= 300 ? href : null;
+  } catch { return null; }
+}
+function normalizeIgdbCompanies(g) {
+  const involved = Array.isArray(g?.involved_companies) ? g.involved_companies : [];
+  const devs = []; const pubs = []; const seenDev = new Set(); const seenPub = new Set();
+  for (const ic of involved.slice(0, 24)) {
+    const c = ic?.company;
+    const name = String(c?.name || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (!name) continue;
+    const sites = Array.isArray(c?.websites) ? c.websites : [];
+    const official = sites.find((w) => Number(w?.category ?? w?.type ?? 0) === 1 && igdbSafeSiteUrl(w?.url))
+      || sites.find((w) => igdbSafeSiteUrl(w?.url));
+    const cUrl = igdbSafeSiteUrl(c?.url);
+    const fallbackUrl = cUrl && !/^https?:\/\/(?:www\.)?igdb\.com\//i.test(cUrl) ? cUrl : null;
+    const url = igdbSafeSiteUrl(official?.url) || fallbackUrl || null;
+    const key = name.toLowerCase();
+    if (ic?.developer && !seenDev.has(key)) { seenDev.add(key); devs.push({ name, url }); }
+    if (ic?.publisher && !seenPub.has(key)) { seenPub.add(key); pubs.push({ name, url }); }
+  }
+  const gameSites = Array.isArray(g?.websites) ? g.websites : [];
+  const gameOfficial = gameSites.find((w) => Number(w?.category ?? w?.type ?? 0) === 1 && igdbSafeSiteUrl(w?.url))
+    || gameSites.find((w) => igdbSafeSiteUrl(w?.url));
+  return {
+    developers: devs.slice(0, 6).map((d) => d.name),
+    publishers: pubs.slice(0, 6).map((d) => d.name),
+    developerWebsite: (devs.find((d) => d.url) || {}).url || null,
+    website: igdbSafeSiteUrl(gameOfficial?.url) || null,
+  };
 }
 function normalizeIgdbGame(g) {
   const coverId = g?.cover?.image_id || null;
@@ -6308,6 +6429,7 @@ function normalizeIgdbGame(g) {
     }
   }
   const score = g?.total_rating ?? g?.rating ?? g?.aggregated_rating ?? null;
+  const companies = normalizeIgdbCompanies(g);
   return {
     source: 'igdb', sourceId: String(g.id), igdbId: Number(g.id), steamAppid,
     name: String(g.name || 'Untitled'),
@@ -6321,6 +6443,10 @@ function normalizeIgdbGame(g) {
     summary: String(g.summary || '').slice(0, 1500),
     communityRating: score != null && Number.isFinite(Number(score)) ? Math.round(Number(score)) : null,
     sourceUrl: g.url || (g.id ? `https://www.igdb.com/games/${g.id}` : null),
+    developers: companies.developers,
+    publishers: companies.publishers,
+    developerWebsite: companies.developerWebsite,
+    website: companies.website,
   };
 }
 
@@ -6550,6 +6676,7 @@ async function handleIgdbSearch(request, env, ctx) {
   const upcomingMeta = upcoming && (body.meta === true || body.meta === 1 || body.meta === '1');
   const top = body.top === true || body.top === 1 || body.top === '1';
   const id = cleanInt(body.id, 1, 900000000);
+  const steamAppid = id ? null : cleanInt(body.steamAppid, 1, 899999999);
   const year = cleanInt(body.year, 1950, 2100);
   const yearWhere = year ? ` & first_release_date >= ${Math.floor(Date.UTC(year, 0, 1) / 1000)} & first_release_date < ${Math.floor(Date.UTC(year + 1, 0, 1) / 1000)}` : '';
   const q = String(body.q || '').trim().slice(0, 120).replace(/["\\]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -6557,7 +6684,7 @@ async function handleIgdbSearch(request, env, ctx) {
   // Empty q without `top` browses the most-rated games (optionally for one year) page by page:
   // each page requests limit + 1 rows so the client knows whether there are more IGDB games.
   const limit = cleanInt(body.limit, 1, top ? 60 : (q ? 30 : 50)) || (top ? 40 : 24);
-  const browsePopular = !id && !q && !top && !upcoming;
+  const browsePopular = !id && !q && !top && !upcoming && !steamAppid;
   const cfg = await getIgdbConfig(env);
   if (!cfg.clientId || !cfg.clientSecret) {
     return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
@@ -6608,7 +6735,7 @@ async function handleIgdbSearch(request, env, ctx) {
     }
   }
 
-  const cacheKey = id ? `game:v2:${id}` : (q ? `search:v5:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v2:${limit}` : `popular:v2:${year ? `y${year}:` : ''}${limit}${offset ? `:o${offset}` : ''}`));
+  const cacheKey = id ? `game:v3:${id}` : (steamAppid ? `steamapp:v1:${steamAppid}` : (q ? `search:v6:${limit}:${year || 0}:${q.toLowerCase()}` : (top ? `top:v3:${limit}` : `popular:v3:${year ? `y${year}:` : ''}${limit}${offset ? `:o${offset}` : ''}`)));
   const cached = await igdbCacheGet(env, cacheKey);
   if (Array.isArray(cached)) {
     if (browsePopular) return json({ ok: true, configured: true, source: 'IGDB', cached: true, games: cached.slice(0, limit), hasMore: cached.length > limit, offset });
@@ -6618,11 +6745,13 @@ async function handleIgdbSearch(request, env, ctx) {
   const offsetSql = browsePopular && offset > 0 ? ` offset ${offset};` : '';
   const query = id
     ? `fields ${IGDB_GAME_FIELDS}; where id = ${id}; limit 1;`
-    : (q
-      ? `search "${q}"; fields ${IGDB_GAME_FIELDS}; where version_parent = null${yearWhere}; limit ${limit};`
-      : (top
-        ? `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating != null & total_rating_count >= 200 & first_release_date != null & first_release_date < ${Math.floor(Date.now() / 1000)}; sort total_rating desc; limit ${limit};`
-        : `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating_count != null${yearWhere}; sort total_rating_count desc; limit ${fetchLimit};${offsetSql}`));
+    : (steamAppid
+      ? `fields ${IGDB_GAME_FIELDS}; where external_games.uid = "${steamAppid}" & external_games.category = 1; limit 1;`
+      : (q
+        ? `search "${q}"; fields ${IGDB_GAME_FIELDS}; where version_parent = null${yearWhere}; limit ${limit};`
+        : (top
+          ? `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating != null & total_rating_count >= 200 & first_release_date != null & first_release_date < ${Math.floor(Date.now() / 1000)}; sort total_rating desc; limit ${limit};`
+          : `fields ${IGDB_GAME_FIELDS}; where version_parent = null & total_rating_count != null${yearWhere}; sort total_rating_count desc; limit ${fetchLimit};${offsetSql}`)));
   try {
     const out = await igdbFetch(env, 'games', query);
     if (!out.configured) return json({ ok: false, configured: false, error: 'IGDB is not configured', games: [] }, 503);
@@ -6641,7 +6770,7 @@ async function handleIgdbSearch(request, env, ctx) {
         }
       } catch { /* exact lookup is best-effort */ }
     }
-    if (games.length) await igdbCacheSet(env, cacheKey, games, id ? 7 * 86400 : (q ? 12 * 3600 : 6 * 3600));
+    if (games.length) await igdbCacheSet(env, cacheKey, games, id || steamAppid ? 7 * 86400 : (q ? 12 * 3600 : 6 * 3600));
     if (browsePopular) {
       return json({ ok: true, configured: true, source: 'IGDB', cached: false, games: games.slice(0, limit), hasMore: games.length > limit, offset });
     }
@@ -6724,7 +6853,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.54' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.55' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -6762,6 +6891,7 @@ async function handleWorkerRequest(request, env, ctx) {
       if (path === '/social/reviews/feed') return handleSocialReviewsFeed(request, env, url);
       if (path === '/social/reviews/global') return handleSocialReviewsGlobal(request, env);
       if (path === '/social/releases/agenda') return handleSocialReleasesAgenda(request, env);
+      if (path === '/social/profile/about') return handleSocialProfileAbout(request, env);
       if (path === '/social/profile/cover') return handleSocialProfileCover(request, env, url);
       if (path === '/social/favorites') return handleSocialFavorites(request, env);
       if (path === '/social/playground') return handleSocialPlayground(request, env);

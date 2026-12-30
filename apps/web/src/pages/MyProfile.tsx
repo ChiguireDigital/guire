@@ -10,6 +10,7 @@ import { openExternal } from '../external';
 import { fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
 import { Cover, Empty, PageLoader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
+import ProfileAbout from '../components/ProfileAbout';
 import type { CoverValue } from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
 import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
@@ -329,6 +330,13 @@ export default function MyProfile() {
         busyKey={favBusy}
         onRemove={removeFavorite}
         onSetFavorite={setFavorite}
+      />
+
+      <ProfileAbout
+        about={data.about}
+        editable={!!data.linked}
+        mobileHidden={mobileTab !== 'summary'}
+        onSaved={(about) => setData((d: any) => (d ? { ...d, about } : d))}
       />
 
       <div className="pf-layout">

@@ -27,10 +27,10 @@ import {
   ensureCloudCollectionFresh, kickCloudCollectionSync, ensureCloudGoalsFresh, kickCloudGoalsSync, ensureCloudSessionsFresh,
   ensureCloudListsFresh, kickCloudListsSync, syncCloudLists,
   syncCloudCollection, syncCloudGoals, syncCloudSessions, hasSyncMarker, forgetCloudUser,
-  searchCloudIgdbUpcoming, getCloudGlobalReviews,
+  searchCloudIgdbUpcoming, getCloudGlobalReviews, getCloudIgdbSteamGame,
 } from './cloud.ts';
 import {
-  getOwnedGames, getPlayerAchievements, getPlayerSummaries, getFriendList, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards,
+  getOwnedGames, getPlayerAchievements, getPlayerSummaries, getFriendList, mapLimit, getAppReviewSummary, getAppReviewSummaries, getTradingCards, getAppDetails,
 } from './steam.ts';
 import {
   decorateCloudReviews, getDemoReviews, saveDemoReview, deleteDemoReview,
@@ -61,7 +61,7 @@ import {
   getPlaygroundScreenshots,
 } from './playground.ts';
 import {
-  ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover,
+  ProfileError, getReviewsFeedData, getOwnProfileData, getOwnReviewKeys, getFriendProfileData, saveOwnProfileCover, saveOwnProfileAbout,
   invalidateSocialCaches, forgetSocialUser,
   peekSteamProfileBackground, isSteamProfileBackgroundPending, warmSteamProfileBackgrounds, FRIEND_BG_BATCH,
   steamProfileBackgroundCooldownUntil,
@@ -1694,6 +1694,65 @@ app.get('/api/games/reviews', async (c) => {
   return c.json({ reviews, unavailable, total: appids.length, found: Object.keys(reviews).length });
 });
 
+function safeCompanyUrl(v: any): string | null {
+  const s = String(v || '').trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 300 ? s : null;
+}
+function cleanCompanyNames(...lists: any[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const list of lists) {
+    for (const item of (Array.isArray(list) ? list : [])) {
+      const raw = typeof item === 'string' ? item : (item && typeof item === 'object' ? item.name : '');
+      const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+/** Developers, publishers and official/developer website for a Steam game (Steam appdetails + IGDB companies, cached). */
+async function gameCompaniesForSteam(userId: number, appid: number, country: string): Promise<{ developers: string[]; publishers: string[]; website: string | null; developerWebsite: string | null }> {
+  const sdKey = `steamdetails:v2:${appid}`;
+  let sd: any = cacheGet(sdKey, 7 * 86400);
+  if (!sd) {
+    const d = await getAppDetails(appid, country || 'US', 'english').catch(() => null as any);
+    if (d) {
+      sd = {
+        developers: cleanCompanyNames(d.developers),
+        publishers: cleanCompanyNames(d.publishers),
+        website: safeCompanyUrl(d.website),
+      };
+      cacheSet(sdKey, sd);
+    }
+  }
+  const igKey = `igdbsteam:v1:${appid}`;
+  let ig: any = cacheGet(igKey, 7 * 86400);
+  if (!ig && hasCloudSync(userId)) {
+    const res = await getCloudIgdbSteamGame(userId, appid).catch(() => null as any);
+    const g = res?.ok && Array.isArray(res.data?.games) ? res.data.games[0] : null;
+    if (g) {
+      ig = {
+        developers: cleanCompanyNames(g.developers),
+        publishers: cleanCompanyNames(g.publishers),
+        website: safeCompanyUrl(g.website),
+        developerWebsite: safeCompanyUrl(g.developerWebsite),
+      };
+      cacheSet(igKey, ig);
+    }
+  }
+  return {
+    developers: cleanCompanyNames(sd?.developers, ig?.developers),
+    publishers: cleanCompanyNames(sd?.publishers, ig?.publishers),
+    website: safeCompanyUrl(sd?.website) || safeCompanyUrl(ig?.website) || null,
+    developerWebsite: safeCompanyUrl(ig?.developerWebsite) || null,
+  };
+}
+
 app.get('/api/games/:appid', async (c) => {
   const user = currentUser(c);
   if (!user) return c.json({ error: 'Not authenticated' }, 401);
@@ -1799,6 +1858,7 @@ app.get('/api/games/:appid', async (c) => {
     reviewSummary = await getAppReviewSummary(appid).catch(() => null);
     if (reviewSummary) cacheSet(`steamreviews:${appid}`, reviewSummary);
   }
+  const companies = await gameCompaniesForSteam(userId, appid, pricing.country).catch(() => ({ developers: [], publishers: [], website: null, developerWebsite: null }));
   const lazyReviews = c.req.query('lazy') === '1';
   const cardsInfo = await loadTradingCards(user, appid, categories, uiLang, false).catch(() => ({ hasCards: hasTradingCards(categories), cards: null }));
   let reviewsInfo: any = null;
@@ -1818,6 +1878,8 @@ app.get('/api/games/:appid', async (c) => {
       hasTradingCards: cardsInfo.hasCards,
       priceCents: row.pricing_price_cents, priceCurrency: row.pricing_currency || pricing.currency, priceInitialCents: row.pricing_price_initial_cents,
       discountPercent: row.pricing_discount_percent ?? 0, releaseDate: row.release_date, shortDescription: row.short_description,
+      developers: companies.developers, publishers: companies.publishers,
+      website: companies.website, developerWebsite: companies.developerWebsite,
     },
     reviewSummary: reviewSummary || null, language: uiLang,
     tradingCards: cardsInfo.hasCards ? cardsInfo.cards : null,
@@ -2920,6 +2982,19 @@ app.put('/api/profile/cover', async (c) => {
     return c.json(saved);
   } catch (e: any) {
     return profileErrorResponse(c, e, 'No se pudo guardar la portada.');
+  }
+});
+
+app.put('/api/profile/about', async (c) => {
+  const user = currentUser(c);
+  if (!user) return c.json({ error: 'Not authenticated' }, 401);
+  try {
+    const body = await c.req.json().catch(() => ({}));
+    const saved = await saveOwnProfileAbout(user, body);
+    invalidateSocialCaches(Number(user.id), { feed: false, keys: false });
+    return c.json(saved);
+  } catch (e: any) {
+    return profileErrorResponse(c, e, 'No se pudo guardar tu presentación.');
   }
 });
 

@@ -192,6 +192,14 @@ CREATE TABLE IF NOT EXISTS profile_favorites (
   updated_at INTEGER NOT NULL DEFAULT 0
 );
 
+-- Editable profile biography + social links (Worker 1.5.55): short bio and up to 6 label/url links.
+CREATE TABLE IF NOT EXISTS profile_about (
+  steamid TEXT PRIMARY KEY,
+  bio TEXT NOT NULL DEFAULT '',
+  links TEXT NOT NULL DEFAULT '[]',
+  updated_at INTEGER NOT NULL DEFAULT 0
+);
+
 -- Personal collection sync (Worker 1.5.11): personal library and external games across devices.
 -- deleted = 1 rows are tombstones so deletions propagate without resurrecting stale entries.
 -- hours_offset (Worker 1.5.23): extra hours added to current Steam playtime for owned Steam games

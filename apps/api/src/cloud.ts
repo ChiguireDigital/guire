@@ -1087,6 +1087,10 @@ export function saveCloudProfileCover(userId: number, payload: { coverUrl: strin
   return socialRequest(userId, '/social/profile/cover', { method: 'PUT', body: payload, timeoutMs: 10000 });
 }
 
+export function saveCloudProfileAbout(userId: number, payload: { bio: string; links: Array<{ label: string; url: string }> }): Promise<CloudResult> {
+  return socialRequest(userId, '/social/profile/about', { method: 'PUT', body: payload, timeoutMs: 10000 });
+}
+
 export function syncCloudFavorites(userId: number, payload: Record<string, any>): Promise<CloudResult> {
   return socialRequest(userId, '/social/favorites', { method: 'POST', body: payload, timeoutMs: 10000 });
 }
@@ -1215,6 +1219,10 @@ export function searchCloudIgdb(userId: number, q: string, limit = 24, year?: nu
 
 export function getCloudIgdbGame(userId: number, id: number): Promise<CloudResult> {
   return socialRequest(userId, '/igdb/search', { method: 'POST', body: { id: Number(id) }, timeoutMs: 12000 });
+}
+
+export function getCloudIgdbSteamGame(userId: number, steamAppid: number): Promise<CloudResult> {
+  return socialRequest(userId, '/igdb/search', { method: 'POST', body: { steamAppid: Number(steamAppid) }, timeoutMs: 12000 });
 }
 
 /** Highest-rated IGDB games (for the "Mejores OSTs" Guerra de OSTs mode). */

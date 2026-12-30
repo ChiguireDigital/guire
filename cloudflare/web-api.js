@@ -961,6 +961,97 @@ async function friendCommon(env, steamid, friendId, lib) {
   return val;
 }
 
+// ---------- Profile about: editable bio + social links ("Label: URL", max 6) ----------
+const PROFILE_ABOUT_BIO_MAX = 300;
+const PROFILE_ABOUT_LINKS_MAX = 6;
+function cleanProfileBio(v) {
+  return String(v ?? '').replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim().slice(0, PROFILE_ABOUT_BIO_MAX);
+}
+function normalizeProfileLinkUrl(raw) {
+  let s = String(raw ?? '').trim();
+  if (!s || s.length > 300) return null;
+  if (!/^[a-z][a-z0-9+.-]*:/i.test(s)) s = `https://${s}`;
+  if (!/^https?:\/\//i.test(s)) return null;
+  try {
+    const u = new URL(s);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
+    if (u.username || u.password) return null;
+    if (!u.hostname || (!u.hostname.includes('.') && u.hostname !== 'localhost')) return null;
+    const href = u.toString();
+    return href.length <= 300 ? href : null;
+  } catch { return null; }
+}
+function normalizeAboutInput(raw) {
+  const bio = cleanProfileBio(raw?.bio);
+  const list = raw?.links === undefined ? [] : raw.links;
+  if (!Array.isArray(list)) return { error: 'Invalid links' };
+  if (list.length > PROFILE_ABOUT_LINKS_MAX) return { error: 'Too many links' };
+  const links = [];
+  const seen = new Set();
+  for (const item of list) {
+    if (!item || typeof item !== 'object') return { error: 'Invalid link' };
+    const rawLabel = String(item.label ?? '').trim();
+    const rawUrl = String(item.url ?? '').trim();
+    if (!rawLabel && !rawUrl) continue;
+    const label = String(item.label ?? '').replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 24);
+    const url = normalizeProfileLinkUrl(item.url);
+    if (!label || !url) return { error: 'Invalid link' };
+    const key = `${label.toLowerCase()}|${url}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    links.push({ label, url });
+  }
+  return { about: { bio, links } };
+}
+function parseAboutRow(row) {
+  if (!row) return { bio: '', links: [], updatedAt: 0 };
+  let links = [];
+  try {
+    const arr = JSON.parse(String(row.links || '[]'));
+    if (Array.isArray(arr)) { const norm = normalizeAboutInput({ bio: row.bio || '', links: arr }); if (norm.about) links = norm.about.links; }
+  } catch { links = []; }
+  return { bio: cleanProfileBio(row.bio || ''), links, updatedAt: Number(row.updated_at || 0) };
+}
+function normalizeCloudAbout(raw) {
+  const norm = normalizeAboutInput(raw && typeof raw === 'object' ? raw : {});
+  const a = norm.about || { bio: '', links: [] };
+  return { bio: a.bio, links: a.links, updatedAt: Number(raw?.updatedAt || 0) };
+}
+function normalizeProfileAbout(cloudAbout, localRow) {
+  if (cloudAbout && typeof cloudAbout === 'object' && (typeof cloudAbout.bio === 'string' || Array.isArray(cloudAbout.links))) {
+    return normalizeCloudAbout(cloudAbout);
+  }
+  return parseAboutRow(localRow);
+}
+async function readLocalProfileAbout(env, steamid) {
+  try { return await env.DB.prepare('SELECT bio, links, updated_at FROM profile_about WHERE steamid = ?').bind(steamid).first(); } catch { return null; }
+}
+async function writeLocalProfileAbout(env, steamid, about) {
+  const now = nowSec();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO profile_about (steamid, bio, links, updated_at) VALUES (?, ?, ?, ?)
+       ON CONFLICT(steamid) DO UPDATE SET bio = excluded.bio, links = excluded.links, updated_at = excluded.updated_at`
+    ).bind(steamid, about.bio, JSON.stringify(about.links), now).run();
+  } catch { /* mirror is best effort */ }
+  return { bio: about.bio, links: about.links, updatedAt: now };
+}
+async function handleProfileAboutSave(env, request, steamid) {
+  const body = await request.json().catch(() => ({}));
+  const norm = normalizeAboutInput(body);
+  if (norm.error) return apiError(norm.error, 400, 'invalid_input');
+  const r = await cloudJson(env, request, '/social/profile/about', {
+    method: 'PUT', body: { bio: norm.about.bio, links: norm.about.links }, timeoutMs: 10000,
+  }).catch(() => null);
+  if (r?.status === 400) return apiError(String(r.data?.error || 'Invalid profile about'), 400, 'invalid_input');
+  const about = r?.ok && r.data?.about ? normalizeCloudAbout(r.data.about) : { bio: norm.about.bio, links: norm.about.links, updatedAt: nowSec() };
+  // Mirror in the web D1 table so the profile also works locally when Cloud is briefly unavailable.
+  const saved = await writeLocalProfileAbout(env, steamid, about);
+  return json({ ok: true, about: saved, ...(r?.ok ? {} : { cloudSynced: false }) });
+}
+
 async function handleOwnProfile(env, request, steamid, url) {
   const limit = cleanInt(url.searchParams.get('limit') || 20, 1, 50, 20);
   const before = cleanInt(url.searchParams.get('before') || 9999999999, 1, 9999999999, 9999999999);
@@ -1022,6 +1113,7 @@ async function handleOwnProfile(env, request, steamid, url) {
     savedCover = { ...savedCover, url: steamBg.url };
   }
   const cover = effectiveCover(savedCover, steamBg.url, steamBg.video);
+  const about = normalizeProfileAbout(cloud?.about, await readLocalProfileAbout(env, steamid));
   return json({
     ok: true,
     linked: true,
@@ -1034,6 +1126,7 @@ async function handleOwnProfile(env, request, steamid, url) {
       steamUrl: `https://steamcommunity.com/profiles/${steamid}`,
     },
     cover,
+    about,
     favorites,
     reviews,
     reviewStats: cloud?.stats || { count: 0, average: 0 },
@@ -1073,6 +1166,7 @@ async function handleFriendProfile(env, request, steamid, friendId, url) {
   const cloud = cloudRes?.ok && cloudRes.data ? cloudRes.data : null;
   const reviews = await enrichProfileReviews(env, request, steamid, cloud?.reviews || [], lib);
   const cover = effectiveCover(cloud?.cover || null, steamBg?.url || null, steamBg?.video || null);
+  const about = normalizeProfileAbout(cloud?.about, await readLocalProfileAbout(env, friendId));
   return json({
     ok: true, linked: true, cloudError: cloud ? null : (cloudRes?.data?.error || null),
     profile: {
@@ -1083,6 +1177,7 @@ async function handleFriendProfile(env, request, steamid, friendId, url) {
       steamUrl: `https://steamcommunity.com/profiles/${friendId}`,
     },
     cover,
+    about,
     favorites: cloud?.favorites && Array.isArray(cloud.favorites.items) ? cloud.favorites : { items: [], favoriteKey: null, updatedAt: 0 },
     reviews,
     reviewStats: cloud?.stats || { count: 0, average: 0 },
@@ -1237,17 +1332,55 @@ async function handleChallenges(env, request, steamid, url, method) {
 // =====================================================================
 // Games detail + reviews + cards
 // =====================================================================
+function safeWebUrl(v) {
+  const s = String(v || '').trim();
+  return /^https?:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 300 ? s : null;
+}
+function mergeCompanyNames(...lists) {
+  const out = [];
+  const seen = new Set();
+  for (const list of lists) {
+    for (const item of (Array.isArray(list) ? list : [])) {
+      const raw = typeof item === 'string' ? item : (item && typeof item === 'object' ? item.name : '');
+      const name = String(raw || '').replace(/\s+/g, ' ').trim().slice(0, 100);
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(name);
+      if (out.length >= 6) return out;
+    }
+  }
+  return out;
+}
+/** IGDB companies (and official developer website) for a Steam appid; D1-cached 7 days. */
+async function getIgdbSteamCompanies(env, request, appid) {
+  const key = `igdbsteam:v1:${appid}`;
+  const cached = await cacheRead(env, key);
+  if (cached !== undefined) return cached;
+  const r = await cloudJson(env, request, '/igdb/search', { method: 'POST', body: { steamAppid: appid } }).catch(() => null);
+  const g = r?.ok && Array.isArray(r.data?.games) ? r.data.games[0] : null;
+  const info = g ? {
+    developers: mergeCompanyNames(g.developers),
+    publishers: mergeCompanyNames(g.publishers),
+    developerWebsite: safeWebUrl(g.developerWebsite),
+    website: safeWebUrl(g.website),
+  } : null;
+  await cacheWrite(env, key, info, info ? 7 * 86400 : 300);
+  return info;
+}
+
 async function handleGameDetail(env, request, steamid, appid, url) {
   const lib = await getLibrary(env, steamid);
   if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
   const g = lib.games.find((x) => x.appid === appid);
   if (!g) return apiError('Game not found in your library', 404, 'not_found');
   const lazy = url.searchParams.get('lazy') === '1';
-  // Snapshot rows already include Steam details (genres, categories, description, release date,
-  // prices); only ask the Steam store when the snapshot lacks them.
-  const needsDetails = !g.fromSnapshot || !(g.genres && g.genres.length) || !g.shortDescription;
-  const [details, ach, summary, colRow] = await Promise.all([
-    needsDetails ? getAppDetails(env, appid).catch(() => null) : Promise.resolve(null),
+  // Steam appdetails supplies developers/publishers/website (cached 7 days); IGDB adds any missing
+  // companies and the developer's official website for the detail-page button.
+  const [details, igdbInfo, ach, summary, colRow] = await Promise.all([
+    getAppDetails(env, appid).catch(() => null),
+    getIgdbSteamCompanies(env, request, appid).catch(() => null),
     getGameAchievements(env, steamid, appid).catch(() => ({ available: false, earned: 0, total: 0, percent: 0, items: [], groups: [] })),
     getAchSummaryCached(env, steamid),
     getCollectionRow(env, steamid, 'steam', String(appid), 0).catch(() => null),
@@ -1316,6 +1449,10 @@ async function handleGameDetail(env, request, steamid, appid, url) {
       priceInitialCents: g.priceInitialCents ?? null, discountPercent: Number(g.discountPercent || 0),
       releaseDate: g.releaseDate || details?.releaseDate || null,
       shortDescription: g.shortDescription || details?.shortDescription || g.summary || '',
+      developers: mergeCompanyNames(details?.developers, igdbInfo?.developers),
+      publishers: mergeCompanyNames(details?.publishers, igdbInfo?.publishers),
+      website: safeWebUrl(details?.website) || igdbInfo?.website || null,
+      developerWebsite: igdbInfo?.developerWebsite || null,
     },
     reviewSummary,
     language: 'es',
@@ -1348,11 +1485,12 @@ async function resolveExternalDetail(env, request, steamid, lib, source, sourceI
     ownedSteam = !!owned;
     const extRow = await getCollectionRow(env, steamid, 'steam', String(appid), ownedSteam ? 1 : 0);
     entry = extRow && !extRow.deleted ? mapCollectionRow(extRow) : null;
-    let details = null; let art = null;
-    if (!owned) {
-      const [d, artMap] = await Promise.all([getAppDetails(env, appid).catch(() => null), resolveArt(env, [appid]).catch(() => new Map())]);
-      details = d; art = artMap.get(appid) || null;
-    }
+    const [d, artMap, igdbInfo] = await Promise.all([
+      getAppDetails(env, appid).catch(() => null),
+      resolveArt(env, [appid]).catch(() => new Map()),
+      getIgdbSteamCompanies(env, request, appid).catch(() => null),
+    ]);
+    const details = d; const art = artMap.get(appid) || null;
     const gArt = owned || null;
     game = {
       source: 'steam', sourceId: String(appid), steamAppid: appid, igdbId: null,
@@ -1363,6 +1501,10 @@ async function resolveExternalDetail(env, request, steamid, lib, source, sourceI
       releaseYear: entry?.releaseYear || null, genres: details?.genres || [], platforms: ['PC'],
       summary: details?.shortDescription || art?.summary || entry?.summary || '', communityRating: null,
       sourceUrl: `https://store.steampowered.com/app/${appid}/`,
+      developers: mergeCompanyNames(details?.developers, igdbInfo?.developers),
+      publishers: mergeCompanyNames(details?.publishers, igdbInfo?.publishers),
+      website: safeWebUrl(details?.website) || igdbInfo?.website || null,
+      developerWebsite: igdbInfo?.developerWebsite || null,
       external: true, hours: entry?.hours ?? null, platform: entry?.platform || '',
     };
     reviewMode = 'steam'; reviewAppid = appid; gameKey = null;
@@ -1371,19 +1513,29 @@ async function resolveExternalDetail(env, request, steamid, lib, source, sourceI
     if (!id) return null;
     const row = await getCollectionRow(env, steamid, 'igdb', String(id), 1);
     entry = row && !row.deleted ? mapCollectionRow(row) : null;
+    const r = await cloudJson(env, request, '/igdb/search', { method: 'POST', body: { id } }).catch(() => null);
+    const ig = r?.ok && Array.isArray(r.data?.games) ? r.data.games[0] : null;
     if (entry) {
-      game = { ...entry };
+      game = {
+        ...entry,
+        developers: mergeCompanyNames(entry.developers, ig?.developers),
+        publishers: mergeCompanyNames(entry.publishers, ig?.publishers),
+        developerWebsite: safeWebUrl(ig?.developerWebsite) || safeWebUrl(entry.developerWebsite) || null,
+        website: safeWebUrl(ig?.website) || safeWebUrl(entry.website) || null,
+      };
       if (entry.steamAppid) { steamAppid = Number(entry.steamAppid); reviewMode = 'steam'; reviewAppid = steamAppid; ownedSteam = lmap.has(steamAppid); }
       else { reviewMode = 'gameKey'; gameKey = `igdb:${id}`; }
     } else {
-      const r = await cloudJson(env, request, '/igdb/search', { method: 'POST', body: { id } }).catch(() => null);
-      const ig = r?.ok && Array.isArray(r.data?.games) ? r.data.games[0] : null;
       if (!ig) return null;
       game = {
         source: 'igdb', sourceId: String(id), steamAppid: ig.steamAppid || null, igdbId: id,
         name: ig.name || `Juego ${id}`, coverImage: ig.coverImage || null, headerImage: ig.headerImage || null,
         iconUrl: null, releaseYear: ig.releaseYear || null, genres: ig.genres || [], platforms: ig.platforms || [],
         summary: ig.summary || '', communityRating: ig.communityRating ?? null, sourceUrl: ig.sourceUrl || null,
+        developers: mergeCompanyNames(ig.developers),
+        publishers: mergeCompanyNames(ig.publishers),
+        website: safeWebUrl(ig.website),
+        developerWebsite: safeWebUrl(ig.developerWebsite),
         external: true, hours: null, platform: '',
       };
       if (ig.steamAppid) { steamAppid = Number(ig.steamAppid); reviewMode = 'steam'; reviewAppid = steamAppid; ownedSteam = lmap.has(steamAppid); }
@@ -1738,6 +1890,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
 
   // ---- profile / favorites / cover ----
   if (path === '/api/profile' && method === 'GET') return handleOwnProfile(env, request, steamid, url);
+  if (path === '/api/profile/about' && method === 'PUT') return handleProfileAboutSave(env, request, steamid);
   if (path === '/api/profile/cover' && method === 'PUT') {
     const body = await request.json().catch(() => ({}));
     const coverUrl = sanitizeAssetUrl(body?.coverUrl);

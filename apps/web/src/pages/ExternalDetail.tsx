@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, ExternalLink, Library, Loader2, Lock, NotebookPen, Plus, Send, Trash2 } from 'lucide-react';
+import GameCredits from '../components/GameCredits';
 import { api, peekCache } from '../api';
 import { errorText, friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
@@ -223,6 +224,12 @@ export default function ExternalDetail() {
             </div>
             <h1 className="dossier-title">{entry.name}</h1>
             {entry.summary && <p className="dossier-desc">{entry.summary}</p>}
+            <GameCredits
+              developers={(d.game?.developers?.length ? d.game.developers : entry.developers)}
+              publishers={(d.game?.publishers?.length ? d.game.publishers : entry.publishers)}
+              developerWebsite={d.game?.developerWebsite || entry.developerWebsite}
+              website={d.game?.website || entry.website}
+            />
             <div className="dossier-meta">
               {hasHours && (
                 <span><b>{entry.hours != null ? fmtPlaytime(entry.hours) : '—'}</b> {t('detail.hoursPlayedSuffix')}</span>
