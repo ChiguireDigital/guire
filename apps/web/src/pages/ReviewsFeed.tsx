@@ -6,7 +6,7 @@ import { errorText, friendlyError } from '../errors';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { timeAgo } from '../format';
-import { Avatar, Empty, Loader } from '../components/Bits';
+import { Avatar, Empty, PageLoader } from '../components/Bits';
 import ReviewArt from '../components/ReviewArt';
 import ReviewText from '../components/ReviewText';
 import ReviewLikes from '../components/ReviewLikes';
@@ -279,7 +279,7 @@ export default function ReviewsFeed() {
       )}
 
       {loading && !reviews.length ? (
-        <div className="page-loader"><Loader text={t('feed.loading')} /></div>
+        <PageLoader label={t('feed.loading')} />
       ) : linked && !err && reviews.length === 0 ? (
         <div className="panel feed-empty-panel">
           <Empty icon={<Star size={20} />} title={t('feed.emptyTitle')} text={t('feed.empty')} />

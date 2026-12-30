@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { Avatar, Loader, Logo } from './Bits';
+import { Avatar, Logo, PageLoader } from './Bits';
 import ErrorBoundary from './ErrorBoundary';
 import WindowControls from './WindowControls';
 import InviteModal from './InviteModal';
@@ -390,7 +390,7 @@ export default function Shell() {
 
         <div className="page" key={location.pathname} data-route={location.pathname}>
           <ErrorBoundary resetKey={location.pathname} compact>
-            <Suspense fallback={<div className="page-loader"><Loader text={t('common.loading')} /></div>}>
+            <Suspense fallback={<PageLoader label={t('common.loading')} />}>
               <Outlet />
             </Suspense>
           </ErrorBoundary>

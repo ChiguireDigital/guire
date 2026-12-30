@@ -6,7 +6,7 @@ import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtPlaytime, fmtInt, getFormatLocale, localizeGenre, pctLabel } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, Loader, PageLoader } from '../components/Bits';
 import { Sheet, useIsMobile } from '../components/MobileUI';
 import { isWebApp } from '../version';
 import CatalogPanel from '../components/CatalogPanel';
@@ -415,7 +415,7 @@ export default function GamesPage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text={t('games.loading')} /></div>;
+  if (!data) return <PageLoader label={t('games.loading')} />;
 
   const playedCount = allGames.filter(isPlayedGame).length;
   const unplayedCount = allGames.filter(isUnplayedGame).length;

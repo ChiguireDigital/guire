@@ -10,7 +10,7 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtCompletedDate, fmtPlaytime, fmtRating, localizeGenre } from '../format';
 import ReviewScopeList from '../components/ReviewScopeList';
-import { BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { BackdropArt, Cover, Empty, Ring, PageLoader } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
 import GameMapPanel from '../components/GameMapPanel';
@@ -162,7 +162,7 @@ export default function ExternalDetail() {
       </div>
     );
   }
-  if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
+  if (!d) return <PageLoader label={t('detail.loading')} />;
   const entry = d.entry || d.game;
   const inCollection = !!d.entry;
   const steamOwned = !!d.steamOwned;

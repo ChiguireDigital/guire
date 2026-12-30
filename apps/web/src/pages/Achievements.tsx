@@ -6,7 +6,7 @@ import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtInt, fmtPlaytime, pctLabel, currentYearInFormatTz } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, PageLoader } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 
 export default function AchievementsPage() {
@@ -59,7 +59,7 @@ export default function AchievementsPage() {
       </div>
     );
   }
-  if (!d) return <div className="page-loader"><Loader text={t('ach.loading')} /></div>;
+  if (!d) return <PageLoader label={t('ach.loading')} />;
 
   const totals = d.totals;
   const byYear: any[] = d.byYear || [];

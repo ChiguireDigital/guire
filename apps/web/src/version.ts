@@ -1,4 +1,4 @@
-export const APP_VERSION = '1.2.13-next.39';
+export const APP_VERSION = '1.2.13-next.40';
 export const REPO_URL = 'https://github.com/ChiguireDigital/guire';
 export const RELEASES_URL = `${REPO_URL}/releases/latest`;
 

@@ -8,7 +8,7 @@ import { friendlyError } from '../errors';
 import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, PageLoader } from '../components/Bits';
 import { computeOstBracket, maxAllowedYear, seededShuffle, tierCompactFont, tierInk, toPlaygroundGame } from './playground/landing';
 import type { RetoKey, GotyBallot, YearFavorite, VersusTournament, TierList, OstTournament } from './playground/common';
 import type { PlaygroundGame } from '../components/PlaygroundPicker';
@@ -168,7 +168,7 @@ export default function PlaygroundPage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+  if (!data) return <PageLoader label={t('common.loading')} />;
 
   const ballots: GotyBallot[] = Array.isArray(data.goty) ? data.goty : [];
   const gotysBallots: GotyBallot[] = Array.isArray(data.gotys) ? data.gotys : [];
@@ -222,7 +222,7 @@ export default function PlaygroundPage() {
         </div>
       </header>
 
-      <Suspense fallback={<div className="page-loader"><Loader text={t('common.loading')} /></div>}>
+      <Suspense fallback={<PageLoader label={t('common.loading')} />}>
       {reto === 'goty' ? (
         <GotyView ballots={ballots} onBallotChange={handleBallotChange} onBack={() => selectReto(null)} lang={lang} />
       ) : reto === 'gotys' ? (

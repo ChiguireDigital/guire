@@ -10,7 +10,7 @@ import RetryBanner from '../components/RetryBanner';
 import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtInt, timeAgo } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, Loader, PageLoader } from '../components/Bits';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 import { tabKeyNav } from '../components/Tabs';
@@ -510,7 +510,7 @@ export default function ListsPage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+  if (!data) return <PageLoader label={t('common.loading')} />;
 
   const lists: any[] = data.lists || [];
   const active = selectedId ? lists.find((l: any) => String(l.id) === String(selectedId)) || null : null;

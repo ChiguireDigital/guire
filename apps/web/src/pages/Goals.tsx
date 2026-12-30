@@ -8,7 +8,7 @@ import RetryBanner from '../components/RetryBanner';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { fmtCompletedDate, fmtInt, getFormatLocale, monthInFormatTz } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, PageLoader } from '../components/Bits';
 import Modal from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
 
@@ -159,7 +159,7 @@ export default function GoalsPage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+  if (!data) return <PageLoader label={t('common.loading')} />;
   const goals: any[] = data.goals || [];
 
   return (

@@ -10,7 +10,7 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtInt, fmtPlaytime, fmtMoney, fmtRating, initials, localizeGenre, pctLabel, timeAgo, steamHeroUrl } from '../format';
 import { getLadder } from '../ladder';
-import { AchMedal, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { AchMedal, BackdropArt, Cover, Empty, Ring, PageLoader } from '../components/Bits';
 import ChallengeModal from '../components/ChallengeModal';
 import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
@@ -245,7 +245,7 @@ export default function GameDetail() {
       />
     </div>
   );
-  if (!d) return <div className="page-loader"><Loader text={t('detail.loading')} /></div>;
+  if (!d) return <PageLoader label={t('detail.loading')} />;
 
   const g = d.game;
   const ug = d.userGame;

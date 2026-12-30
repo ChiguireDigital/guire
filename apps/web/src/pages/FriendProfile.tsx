@@ -8,7 +8,7 @@ import { useI18n } from '../i18n';
 import { useApp } from '../store';
 import { openExternal } from '../external';
 import { fmtDate, fmtDecimal, fmtHours, fmtInt, fmtPlaytime, fmtRating } from '../format';
-import { Cover, Empty, Loader } from '../components/Bits';
+import { Cover, Empty, PageLoader } from '../components/Bits';
 import ProfileHero from '../components/ProfileBits';
 import ProfileReviewRow from '../components/ProfileReviewRow';
 import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
@@ -183,7 +183,7 @@ export default function FriendProfile() {
 
   if (me?.user?.steamid64 && steamid === String(me.user.steamid64)) return <Navigate to="/perfil" replace />;
 
-  if (!data && loading) return <div className="page-loader"><Loader text={t('profile.loading')} /></div>;
+  if (!data && loading) return <PageLoader label={t('profile.loading')} />;
   if (!data && err) {
     return (
       <div className="panel pf-error-panel">

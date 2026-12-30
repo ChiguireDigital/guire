@@ -10,7 +10,7 @@ import { useApp } from '../store';
 import { useI18n } from '../i18n';
 import { fmtDate, fmtPlaytime, pctLabel, timeAgo } from '../format';
 import { getLadder } from '../ladder';
-import { AchMedal, Avatar, Cover, Empty, Loader } from '../components/Bits';
+import { AchMedal, Avatar, Cover, Empty, PageLoader } from '../components/Bits';
 import { challengeErrorText } from '../components/ChallengeModal';
 import Modal, { useDialogA11y } from '../components/Modal';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -115,7 +115,7 @@ export default function ChallengesPage() {
   }
 
   if (err && !data) return <div className="panel"><Empty icon={<Swords size={20} />} title={t('challenges.errorTitle')} text={err} action={<button className="btn btn-ghost btn-sm" onClick={() => load({ fresh: true, spinner: true })}>{t('common.retry')}</button>} /></div>;
-  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+  if (!data) return <PageLoader label={t('common.loading')} />;
 
   const incoming: any[] = data.incoming || [];
   const outgoing: any[] = data.outgoing || [];

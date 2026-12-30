@@ -11,7 +11,7 @@ import {
   steamCoverUrl, steamHeroUrl,
 } from '../format';
 import { getLadder } from '../ladder';
-import { Avatar, BackdropArt, Cover, Empty, Loader, Ring } from '../components/Bits';
+import { Avatar, BackdropArt, Cover, Empty, Ring, PageLoader } from '../components/Bits';
 import { YearBars } from '../components/Charts';
 import { tabKeyNav } from '../components/Tabs';
 import { isWebApp } from '../version';
@@ -309,7 +309,7 @@ export default function HomePage() {
       </div>
     );
   }
-  if (!data) return <div className="page-loader"><Loader text={t('common.loading')} /></div>;
+  if (!data) return <PageLoader label={t('common.loading')} />;
 
   const { kpis, achievementsByYear, topGames, nearComplete, lastPlayed, recentSessions = [], friendSessions = { active: [], recent: [] }, ranges = {} } = data;
   const fsActive: any[] = friendSessions.active || [];

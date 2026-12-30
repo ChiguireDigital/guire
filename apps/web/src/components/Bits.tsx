@@ -189,6 +189,16 @@ export function Loader({ text = 'Loading…' }: { text?: string }) {
   );
 }
 
+/** Page-level loader: spinner only; its label stays available to screen readers (no visible loading text flash on tab changes). */
+export function PageLoader({ label = 'Loading…' }: { label?: string }) {
+  return (
+    <div className="page-loader" role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </div>
+  );
+}
+
 /** Achievement medal: real icon if available; otherwise a wine plate with a star (unlocked) or a question mark. */
 export function AchMedal({ iconUrl, percent, unlocked = true, size = 40 }: { iconUrl?: string | null; percent?: number | null; unlocked?: boolean; size?: number }) {
   const [err, setErr] = useState(false);

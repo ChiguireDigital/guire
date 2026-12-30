@@ -4,7 +4,6 @@ import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { useApp } from './store';
 import { useI18n } from './i18n';
 import ErrorBoundary from './components/ErrorBoundary';
-import { Loader } from './components/Bits';
 
 /**
  * React.lazy with one retry: after an update the previous hashed chunk may be gone, and a
@@ -46,7 +45,12 @@ const Shell = lazyWithRetry(() => import('./components/Shell'));
 
 function FullLoader() {
   const { t } = useI18n();
-  return <div className="full-loader"><Loader text={t('app.loading')} /></div>;
+  return (
+    <div className="full-loader" role="status" aria-live="polite">
+      <span className="spinner" aria-hidden="true" />
+      <span className="sr-only">{t('app.loading')}</span>
+    </div>
+  );
 }
 
 function Protected({ children }: { children: ReactNode }) {
