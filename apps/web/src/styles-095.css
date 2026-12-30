@@ -107,19 +107,23 @@
 .su-bar i { display: block; height: 100%; background: var(--wine); border-radius: 0; }
 
 .side-support {
-  margin: 0; padding: 7px 2px 0; border: 0; border-top: 1px solid var(--line);
-  border-radius: 0; background: transparent; overflow: visible;
+  margin: 0; padding: 0; border: 0; background: transparent; overflow: visible;
 }
-.side-support .sm-kicker { display: block; font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: .1em; color: var(--faint); padding: 0 2px 5px; }
-.side-support .sm-kicker svg { display: none; }
-.side-support.is-on .sm-kicker { color: var(--muted); }
 .side-support-btn {
-  display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 8px;
-  padding: 0 2px 5px; border: 0; background: transparent; font-family: var(--font-body);
-  font-size: 11.5px; font-weight: 500; color: var(--muted); cursor: pointer; text-align: left; transition: color .15s ease;
+  display: flex; align-items: center; justify-content: flex-start; width: 100%; gap: 9px;
+  padding: 9px 10px; border: 1px solid rgba(240, 212, 154, .85); border-radius: 10px;
+  background: linear-gradient(135deg, #F4DCA4 0%, #D9B36C 55%, #C49A4E 100%); color: #2A1116;
+  box-shadow: 0 8px 20px rgba(217, 179, 108, .18), inset 0 1px 0 rgba(255, 255, 255, .35);
+  font-family: var(--font-body); cursor: pointer; text-align: left;
+  transition: transform .16s ease, box-shadow .16s ease, filter .16s ease;
 }
-.side-support-btn:hover { color: var(--text); }
-.side-support-btn .sm-side { display: inline-flex; align-items: center; gap: 3px; font-family: var(--font-mono); font-size: 11px; color: var(--faint); white-space: nowrap; }
+.side-support-btn:hover { color: #2A1116; transform: translateY(-1px); filter: brightness(1.04); box-shadow: 0 11px 24px rgba(217, 179, 108, .28), inset 0 1px 0 rgba(255, 255, 255, .4); }
+.side-support-btn:active { transform: translateY(0) scale(.985); }
+.side-support-btn .ss-ic { width: 30px; height: 30px; flex: 0 0 30px; border-radius: 9px; display: inline-flex; align-items: center; justify-content: center; background: rgba(42, 17, 22, .14); color: #2A1116; }
+.side-support-btn .ss-copy { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.side-support-btn .ss-copy b { font-size: 12.5px; font-weight: 700; letter-spacing: -.1px; line-height: 1.2; color: #2A1116; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-support-btn .ss-copy small { font-size: 10.5px; font-weight: 550; line-height: 1.25; color: rgba(42, 17, 22, .78); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-support-btn .ss-arrow { flex-shrink: 0; color: rgba(42, 17, 22, .72); }
 
 .user-chip { display: flex; align-items: center; gap: 9px; margin-top: 8px; padding: 9px 2px 2px; border-top: 1px solid var(--line); }
 .uc-name { font-size: 12px; font-weight: 600; }

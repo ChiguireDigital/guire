@@ -85,6 +85,17 @@
 .m-more-row-main small { font-size: 11.5px; color: var(--muted); line-height: 1.35; white-space: normal; }
 .m-more-row-side { margin-left: auto; display: inline-flex; color: var(--gold-2); font-family: var(--font-mono); font-size: 16px; }
 .m-more-row-ext { margin-left: auto; color: var(--faint) !important; }
+.m-more-row.is-support {
+  margin: 8px 0 4px; min-height: 58px; padding: 10px 12px; gap: 10px;
+  border: 1px solid rgba(240, 212, 154, .85); border-radius: 12px;
+  background: linear-gradient(135deg, #F4DCA4 0%, #D9B36C 55%, #C49A4E 100%); color: #2A1116;
+  box-shadow: 0 10px 22px rgba(217, 179, 108, .18), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+.m-more-row.is-support:active { background: linear-gradient(135deg, #F4DCA4 0%, #D9B36C 55%, #C49A4E 100%); transform: scale(.985); }
+.m-more-support-ic { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 10px; display: inline-flex; align-items: center; justify-content: center; background: rgba(42, 17, 22, .14); color: #2A1116; }
+.m-more-row.is-support .m-more-row-main b { font-size: 14px; font-weight: 700; color: #2A1116; }
+.m-more-row.is-support .m-more-row-main small { font-size: 11.5px; color: rgba(42, 17, 22, .78); }
+.m-more-row.is-support .m-more-row-side { color: rgba(42, 17, 22, .75); }
 .m-ios-help { margin: 8px 0 4px; padding: 12px 14px; border: 1px solid var(--line-gold); background: rgba(217, 179, 108, .05); border-radius: 8px; }
 .m-ios-help b { display: block; font-family: var(--font-display); font-size: 15px; color: var(--text); margin-bottom: 8px; }
 .m-ios-help ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; line-height: 1.45; color: var(--text-2); }
@@ -186,8 +197,12 @@
   body .sidebar { width: min(320px, 88vw); padding: calc(16px + env(safe-area-inset-top, 0px)) 12px calc(14px + env(safe-area-inset-bottom, 0px)); }
   body .sidebar .side-close { top: calc(12px + env(safe-area-inset-top, 0px)); right: 10px; width: 38px; height: 38px; }
   body .sidebar .nav-item { height: 42px; font-size: 14px; padding: 0 12px; border-bottom: 1px solid var(--rule-soft); }
-  body .sidebar .side-update, body .sidebar .side-support { padding-top: 10px; padding-bottom: 4px; }
-  body .sidebar .side-update-btn, body .sidebar .side-support-btn { font-size: 12.5px; min-height: 32px; }
+  body .sidebar .side-update { padding-top: 10px; padding-bottom: 4px; }
+  body .sidebar .side-support { padding: 0; }
+  body .sidebar .side-update-btn { font-size: 12.5px; min-height: 32px; }
+  body .sidebar .side-support-btn { min-height: 48px; font-size: 13px; }
+  body .sidebar .side-support-btn .ss-copy b { font-size: 13px; }
+  body .sidebar .side-support-btn .ss-copy small { font-size: 11px; }
   body .sidebar .side-invite-btn { height: 42px; font-size: 14px; }
   body .sidebar .user-chip { padding: 10px; margin-top: 6px; }
 

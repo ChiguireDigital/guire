@@ -110,8 +110,13 @@ export function MobileMoreSheet({ open, onClose, unreadChallenges, onInvite }: {
         <button type="button" className="m-more-row" onClick={() => { onClose(); onInvite(); }}>
           <UserPlus size={17} aria-hidden="true" /> <span>{t('nav.invite')}</span>
         </button>
-        <button type="button" className="m-more-row" onClick={() => { onClose(); openSupport(); }}>
-          <Heart size={17} aria-hidden="true" /> <span>{t('sidebar.supportProjectBtn')}</span>
+        <button type="button" className="m-more-row is-support" onClick={() => { onClose(); openSupport(); }}>
+          <span className="m-more-support-ic" aria-hidden="true"><Heart size={16} fill="currentColor" /></span>
+          <span className="m-more-row-main">
+            <b>{t('sidebar.supportProjectBtn')}</b>
+            <small>{t('sidebar.supportHint')}</small>
+          </span>
+          <ArrowRight size={15} aria-hidden="true" className="m-more-row-side" />
         </button>
         {showInstall && (
           <button type="button" className="m-more-row is-install" onClick={() => { void install(); }} aria-expanded={pwa.ios ? iosHelp : undefined}>

@@ -4028,6 +4028,11 @@ const PLAYGROUND_OST_SAGAS = {
   reddead: { name: 'Red Dead Redemption', collections: [2100] },
   tlou: { name: 'The Last of Us', collections: [864] },
   uncharted: { name: 'Uncharted', collections: [97] },
+  assassinscreed: { name: "Assassin's Creed", collections: [18] },
+  tombraider: { name: 'Tomb Raider', collections: [183] },
+  batman: { name: 'Batman: Arkham', collections: [68] },
+  sims: { name: 'The Sims', collections: [61] },
+  deathstranding: { name: 'Death Stranding', collections: [10104] },
 };
 const OST_SAGA_GAME_LIMIT = 24;
 const OST_SAGA_CACHE_TTL = 365 * 86400;
@@ -6604,7 +6609,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.51' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.52' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { api, clearApiCache, prefetchApi, setUnauthorizedHandler } from './api';
-import { AlertCircle, Check, ExternalLink, X } from 'lucide-react';
+import { AlertCircle, Check, ExternalLink, Heart, X } from 'lucide-react';
 import { useI18n } from './i18n';
 import { openExternal, syncWidgetAuth } from './external';
 import FeedbackModal from './components/FeedbackModal';
@@ -124,13 +124,15 @@ function SupportModal({ onClose }: { onClose: () => void }) {
           {methods.map((m) => (
             <div className="support-method-row" key={m.key}>
               <div className="sm-info"><b>{m.label}</b><span>{String(m.value || '').replace(/^https?:\/\//, '')}</span></div>
-              <a className="btn btn-ghost btn-sm" href={m.value} target="_blank" rel="noreferrer" onClick={(e) => openExternal(m.value, e)}>{t('support.open')} <ExternalLink size={12} /></a>
+              <a className="btn btn-gold btn-sm" href={m.value} target="_blank" rel="noreferrer" onClick={(e) => openExternal(m.value, e)}><Heart size={13} fill="currentColor" aria-hidden="true" /> {t('support.open')} <ExternalLink size={12} /></a>
             </div>
           ))}
           <p className="fineprint">
             {info.name ? t('support.fineprintName', { name: info.name }) : t('support.fineprint')}
           </p>
         </div>
+      ) : !info ? (
+        <div className="support-note">{t('settings.supportLoading')}</div>
       ) : (
         <div className="support-note">{t('support.note')}</div>
       )}

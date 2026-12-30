@@ -453,10 +453,13 @@ function SupportMini() {
   const supporter = !!me?.user?.supporter;
   return (
     <div className={`side-support ${supporter ? 'is-on' : ''}`}>
-      <div className="sm-kicker"><Heart size={10} fill="currentColor" /> {supporter ? t('sidebar.thanksSupport') : t('sidebar.supportProject')}</div>
       <button type="button" className="side-support-btn" onClick={openSupport}>
-        <span>{supporter ? t('sidebar.supportAgain') : t('sidebar.supportProjectBtn')}</span>
-        <span className="sm-side">{t('sidebar.optional')} <ArrowUpRight size={11} /></span>
+        <span className="ss-ic" aria-hidden="true"><Heart size={15} fill="currentColor" /></span>
+        <span className="ss-copy">
+          <b>{supporter ? t('sidebar.supportAgain') : t('sidebar.supportProjectBtn')}</b>
+          <small>{supporter ? t('settings.supportThanks') : t('sidebar.supportHint')}</small>
+        </span>
+        <ArrowUpRight size={14} aria-hidden="true" className="ss-arrow" />
       </button>
     </div>
   );

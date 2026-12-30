@@ -103,6 +103,11 @@ const OST_SAGAS: OstSaga[] = [
   { id: 'reddead', name: 'Red Dead Redemption' },
   { id: 'tlou', name: 'The Last of Us' },
   { id: 'uncharted', name: 'Uncharted' },
+  { id: 'assassinscreed', name: "Assassin's Creed" },
+  { id: 'tombraider', name: 'Tomb Raider' },
+  { id: 'batman', name: 'Batman: Arkham' },
+  { id: 'sims', name: 'The Sims' },
+  { id: 'deathstranding', name: 'Death Stranding' },
 ];
 function ostSagaById(id: string | null | undefined): OstSaga | null {
   return id ? OST_SAGAS.find((s) => s.id === id) || null : null;
@@ -142,7 +147,7 @@ function useSagaCoverPicks(): Record<string, string> {
   return picks;
 }
 
-/** Shared "Collector's Vault" catalogue of the 30 pre-established sagas (OST battles and preset Tier Lists). */
+/** Shared "Collector's Vault" catalogue of the 35 pre-established sagas (OST battles and preset Tier Lists). */
 function SagaVault({ kicker, countLabel, title, goLabel, coverPick, onPick, loadingId }: {
   kicker: string; countLabel: string; title: string; goLabel: string;
   coverPick: Record<string, string>; onPick: (saga: OstSaga) => void; loadingId?: string | null;

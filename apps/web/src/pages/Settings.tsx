@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Mail, Power, RefreshCw, Share, Smartphone, Sparkles, Trash2, Upload } from 'lucide-react';
+import { AlertCircle, BookOpen, Bug, Check, Download, ExternalLink, FileDown, FolderOpen, Gamepad2, Heart, Languages, LogOut, Mail, RefreshCw, Share, Smartphone, Sparkles, Trash2, Upload } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
 import { api } from '../api';
 import { errorText } from '../errors';
@@ -363,7 +363,6 @@ export default function SettingsPage() {
                 <div className="kicker">{t('settings.startupKicker')}</div>
                 <h2 className="panel-title">{t('settings.startupTitle')}</h2>
               </div>
-              <span className="tag gold"><Power size={12} /> Windows</span>
             </div>
             <div className="lang-row">
               <div className="lang-current">
@@ -439,7 +438,7 @@ export default function SettingsPage() {
             <>
               <div className="plan-now"><b>{t('settings.supportThanks')}</b><span>{supportTotal ? t('settings.supportTotal', { amount: fmtMoney(supportTotal) }) : t('settings.supportHelps')}</span></div>
               <p className="set-text">{t('settings.supportTextThanks')}</p>
-              <button className="btn btn-gold" onClick={openSupport} disabled={supportInfo ? !supportConfigured : false}><Heart size={13} fill="currentColor" /> {t('settings.supportAgain')}</button>
+              <button className="btn btn-gold support-cta" onClick={openSupport} disabled={supportInfo ? !supportConfigured : false}><Heart size={15} fill="currentColor" /> {t('settings.supportAgain')}</button>
             </>
           ) : (
             <>
@@ -451,7 +450,7 @@ export default function SettingsPage() {
                   <span className="fineprint">{supportInfo ? t('settings.supportSoon') : t('settings.supportLoading')}</span>
                 )}
               </div>
-              <button className="btn btn-gold" onClick={openSupport} disabled={supportInfo ? !supportConfigured : false}><Heart size={13} fill="currentColor" /> {t('settings.supportBtn')}</button>
+              <button className="btn btn-gold support-cta" onClick={openSupport} disabled={supportInfo ? !supportConfigured : false}><Heart size={15} fill="currentColor" /> {t('settings.supportBtn')}</button>
             </>
           )}
           <p className="fineprint">{t('settings.supportFineprint')}</p>
