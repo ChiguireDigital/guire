@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.39** (with `guire-cloud` 1.5.54+ and desktop 1.2.13-next.39+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.40** (with `guire-cloud` 1.5.54+ and desktop 1.2.13-next.40+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.40 — sin texto visible de carga al cambiar de pestaña
+
+- `components/Bits.tsx` exporta `PageLoader` (spinner visible + etiqueta `.sr-only`) y sustituye el fallback visible `Cargando…` de `Shell` y de los estados `!data` de las páginas (Inicio, Juegos, Logros, Retos, Metas, Listas, Reseñas, Amigos/Perfil, Detalle, Playground); `FullLoader` de `App` (Suspense exterior de `Shell` perezoso) pinta solo el spinner con `app.loading` en `.sr-only`. Los loaders dentro de paneles/modales conservan su texto.
+- **Rendimiento intacto:** `Shell` y el CSS por ruta siguen siendo perezosos. Verificado retardando los chunks 1,3 s: el spinner se ve y la etiqueta queda en 1×1 px con `clip`, sin texto visible.
+- **0.4.40 live state:** `guire-cloud` 1.5.54 (version `fc9dbced-29f6-4be5-9161-446d4459b78a` / deployment `28499200-f649-4cd5-b6d7-e8e550149186`), `guire-web` 0.4.40 (version `805bcecf-77d0-4210-8e81-b2ef6b5a21c2` / deployment `bb8b777b-f607-4686-83de-7b06573747a3`, commit `9d5c875`, build `7afd6540f6`).
 
 ## 0.4.39 — auditoría de rendimiento y visual (issues #42–#64)
 
@@ -128,7 +134,7 @@ npm run web:check      # node scripts/check-web-build.mjs: budgets, static pages
 - CI: `.github/workflows/web-ci.yml` runs on PRs/pushes touching `apps/site`, `apps/web`, `cloudflare/web-*.js`, scripts or lockfile: `tsc --noEmit` for web+site, `npm run web:build`, `npm run web:worker` and `node scripts/check-web-build.mjs` (fails on broken build, locale parity drift, budget overflow, missing static login/legal pages or invalid PWA metadata).
 - CSP (embedded + dev): `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' https:; font-src 'self' data:; connect-src 'self'; frame-src https://mapgenie.io https://*.mapgenie.io; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`.
 - Static public routes (`/login`, `/privacidad`, `/terminos`, `/libro-reclamaciones`, `/soporte`) are served from embedded prerendered HTML before the SPA fallback in both `web-worker.js` and `scripts/web-dev.mjs`.
-- **0.4.39 live state:** `guire-cloud` 1.5.54 (version `fc9dbced-29f6-4be5-9161-446d4459b78a` / deployment `28499200-f649-4cd5-b6d7-e8e550149186`), `guire-web` 0.4.39 (version `1639ed17-d629-43a7-9e46-5b5ac9be6eb6` / deployment `e2f4236c-78aa-4cb5-a8ac-a7a270a32577`, commit `f6db393`, build `c541c099a5`).
+- **0.4.39 previous deployment:** `guire-web` 0.4.39 (version `1639ed17-d629-43a7-9e46-5b5ac9be6eb6` / deployment `e2f4236c-78aa-4cb5-a8ac-a7a270a32577`, commit `f6db393`, build `c541c099a5`).
 
 ## Security notes
 
