@@ -516,14 +516,14 @@ function embeddedAsset(pathname) {
   return Object.prototype.hasOwnProperty.call(EMBEDDED_ASSETS, pathname) ? EMBEDDED_ASSETS[pathname] : null;
 }
 
-function embeddedAssetResponse(request, url) {
+function embeddedAssetResponse(request, url, loginPrivate = null) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: SECURITY_HEADERS });
   let pathname = url.pathname;
   try { pathname = decodeURIComponent(pathname); } catch { /* keep raw */ }
   const legalPath = pathname.replace(/\/+$/, '') || '/';
   const legalAlias = { '/privacidad': '/privacidad/index.html', '/terminos': '/terminos/index.html', '/libro-reclamaciones': '/libro-reclamaciones/index.html', '/soporte': '/soporte/index.html' }[legalPath];
   const loginAsset = embeddedAsset('/login/index.html');
-  const wantsLogin = pathname === '/login' || pathname === '/login/' || pathname === '/login.html';
+  const wantsLogin = pathname === '/login' || pathname === '/login/' || pathname === '/login.html' || pathname === '/login/index.html';
   let asset = null;
   if (legalAlias && embeddedAsset(legalAlias)) { asset = embeddedAsset(legalAlias); pathname = legalAlias; }
   else if (wantsLogin && loginAsset) { asset = loginAsset; pathname = '/login/index.html'; }
@@ -543,12 +543,21 @@ function embeddedAssetResponse(request, url) {
     }
   }
   if (!asset) return new Response('Not found', { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });
-  const cacheKey = isSpaFallback ? '/index.html' : pathname;
+  const isLoginHtml = pathname === '/login/index.html';
+  const cacheKey = isSpaFallback ? '/index.html' : (isLoginHtml && loginPrivate !== null ? `${pathname}#${loginPrivate ? 'private' : 'public'}` : pathname);
   let bytes = EMBEDDED_CACHE.get(cacheKey);
   if (!bytes) {
     const bin = atob(asset.b || '');
     bytes = new Uint8Array(bin.length);
     for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    // Render the private/public access state in the initial HTML so the login layout never shifts
+    // after /api/health resolves (CLS 0 on mobile; #50/#52/#53).
+    if (isLoginHtml && loginPrivate !== null) {
+      let html = new TextDecoder().decode(bytes);
+      if (loginPrivate) html = html.replace('id="login-private" role="status" hidden', 'id="login-private" role="status"');
+      else html = html.replace('<div class="access-page" id="login-page">', '<div class="access-page is-public" id="login-page">');
+      bytes = new TextEncoder().encode(html);
+    }
     if (EMBEDDED_CACHE.size < 200) EMBEDDED_CACHE.set(cacheKey, bytes);
   }
   const immutable = /^\/assets\//.test(pathname) && /-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(pathname);
@@ -663,7 +672,21 @@ export default {
         return new Response(null, { status: 302, headers: { location: LEGACY_REDIRECTS[url.pathname] + url.search, 'cache-control': 'no-store' } });
       }
       if (url.pathname === '/manifest.webmanifest') return handleManifest(request, url);
-      if (typeof EMBEDDED_ASSETS !== 'undefined' && EMBEDDED_ASSETS) return embeddedAssetResponse(request, url);
+      if (typeof EMBEDDED_ASSETS !== 'undefined' && EMBEDDED_ASSETS) {
+        if (request.method === 'GET' || request.method === 'HEAD') {
+          const clean = url.pathname.replace(/\/+$/, '') || '/';
+          const cookie = request.headers.get('cookie') || '';
+          const hasSession = /(?:^|;\s*)guire_web_session=/.test(cookie);
+          const isLoginPath = clean === '/login' || clean === '/login.html' || clean === '/login/index.html';
+          const isPublicStatic = /^\/(privacidad|terminos|libro-reclamaciones|soporte)(\/|$)/.test(clean);
+          const isSpaCandidate = !/\.[a-z0-9]{1,8}$/i.test(clean) && !isPublicStatic;
+          if (isLoginPath || (!hasSession && isSpaCandidate)) {
+            const isPrivate = await getAccess(env).then((a) => a.mode !== 'public').catch(() => true);
+            return embeddedAssetResponse(request, url, isPrivate);
+          }
+        }
+        return embeddedAssetResponse(request, url);
+      }
       if (env.ASSETS) return await env.ASSETS.fetch(request);
       return new Response('Güire Web API', { status: 200, headers: { 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS } });
     } catch (e) {
