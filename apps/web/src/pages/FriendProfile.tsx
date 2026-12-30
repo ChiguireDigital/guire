@@ -14,6 +14,8 @@ import ProfileReviewRow from '../components/ProfileReviewRow';
 import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileReviewSort';
 import type { ReviewSortMode } from '../components/ProfileReviewSort';
 import TopFiveShowcase from '../components/TopFive';
+import ProfileMobileTabs from '../components/ProfileMobileTabs';
+import type { ProfileMobileTab } from '../components/ProfileMobileTabs';
 
 const PAGE_SIZE = 20;
 
@@ -34,6 +36,7 @@ export default function FriendProfile() {
   const [loading, setLoading] = useState(!data);
   const [loadingMore, setLoadingMore] = useState(false);
   const [err, setErr] = useState<{ message: string; status?: number; code?: string; network?: boolean; timeout?: boolean } | null>(null);
+  const [mobileTab, setMobileTab] = useState<ProfileMobileTab>('summary');
   const reqRef = useRef(0);
   const loadAbort = useRef<AbortController | null>(null);
   const loadMoreAbort = useRef<AbortController | null>(null);
@@ -209,6 +212,12 @@ export default function FriendProfile() {
   const hasCommon = common && !common.private && common.count != null;
   const friendSinceLabel = p.friendSince ? fmtDate(p.friendSince, { month: 'long', year: 'numeric' }) : null;
 
+  function changeMobileTab(next: ProfileMobileTab) {
+    if (next === mobileTab) return;
+    setMobileTab(next);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
   const sub = (
     <>
       {friendSinceLabel && <span>{t('profile.friendSince', { date: friendSinceLabel })}</span>}
@@ -269,10 +278,12 @@ export default function FriendProfile() {
         cover={data.cover}
       />
 
-      <TopFiveShowcase favorites={data.favorites} guestView />
+      <ProfileMobileTabs tab={mobileTab} onChange={changeMobileTab} reviewsCount={stats.count} />
+
+      <TopFiveShowcase favorites={data.favorites} guestView mobileHidden={mobileTab !== 'summary'} />
 
       <div className="pf-layout">
-        <section className="panel pf-panel">
+        <section className="panel pf-panel" data-mobile-hidden={mobileTab !== 'reviews' ? 'true' : undefined}>
           <div className="pf-panel-head">
             <div>
               <div className="kicker">{t('profile.reviewsKicker')}</div>
@@ -309,7 +320,7 @@ export default function FriendProfile() {
           ) : null}
         </section>
 
-        <aside className="pf-side">
+        <aside className="pf-side" data-mobile-hidden={mobileTab !== 'summary' ? 'true' : undefined}>
           <section className="panel pf-side-panel">
             <div className="kicker">{t('profile.commonKicker')}</div>
             {hasCommon ? (

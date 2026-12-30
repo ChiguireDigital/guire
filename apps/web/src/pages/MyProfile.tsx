@@ -16,6 +16,8 @@ import ReviewSortButtons, { sortProfileReviews } from '../components/ProfileRevi
 import type { ReviewSortMode } from '../components/ProfileReviewSort';
 import TopFiveShowcase, { topFiveKey } from '../components/TopFive';
 import type { TopFiveItem, TopFiveState } from '../components/TopFive';
+import ProfileMobileTabs from '../components/ProfileMobileTabs';
+import type { ProfileMobileTab } from '../components/ProfileMobileTabs';
 
 const PAGE_SIZE = 20;
 
@@ -43,6 +45,7 @@ export default function MyProfile() {
   const [err, setErr] = useState<string | null>(null);
   const [favorites, setFavorites] = useState<TopFiveState>(() => favState(peekCache(apiPath)?.favorites));
   const [favBusy, setFavBusy] = useState<string | null>(null);
+  const [mobileTab, setMobileTab] = useState<ProfileMobileTab>('summary');
   const reqRef = useRef(0);
   const loadAbort = useRef<AbortController | null>(null);
   const loadMoreAbort = useRef<AbortController | null>(null);
@@ -219,6 +222,12 @@ export default function MyProfile() {
     return persistFavorites(favorites.items, nextKey, key, nextKey ? 'favorites.favoriteSetToast' : 'favorites.favoriteClearedToast');
   }
 
+  function changeMobileTab(next: ProfileMobileTab) {
+    if (next === mobileTab) return;
+    setMobileTab(next);
+    if (typeof window !== 'undefined') window.scrollTo({ top: 0, behavior: 'auto' });
+  }
+
   if (!data && loading) return <div className="page-loader"><Loader text={t('profile.loading')} /></div>;
   if (!data && err) {
     return (
@@ -311,16 +320,19 @@ export default function MyProfile() {
         cover={data.cover} editable={editable} onSaveCover={saveCover}
       />
 
+      <ProfileMobileTabs tab={mobileTab} onChange={changeMobileTab} reviewsCount={stats.count} />
+
       <TopFiveShowcase
         favorites={favorites}
         editable
+        mobileHidden={mobileTab !== 'summary'}
         busyKey={favBusy}
         onRemove={removeFavorite}
         onSetFavorite={setFavorite}
       />
 
       <div className="pf-layout">
-        <section className="panel pf-panel">
+        <section className="panel pf-panel" data-mobile-hidden={mobileTab !== 'reviews' ? 'true' : undefined}>
           <div className="pf-panel-head">
             <div>
               <div className="kicker">{t('profile.reviewsKicker')}</div>
@@ -361,7 +373,7 @@ export default function MyProfile() {
           </Link>
         </section>
 
-        <aside className="pf-side">
+        <aside className="pf-side" data-mobile-hidden={mobileTab !== 'summary' ? 'true' : undefined}>
           <section className="panel pf-side-panel">
             <div className="kicker">{t('profile.ownLibraryKicker')}</div>
             <h3>{t('profile.ownLibraryTitle')}</h3>

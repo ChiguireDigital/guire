@@ -147,9 +147,12 @@
 .notif-sheet .notif-readall { min-height: 36px; font-size: 11.5px; }
 
 /* ============================ PHONE LAYOUT (≤ 720 px) ============================ */
+/* Phone-only profile tabs (hidden on desktop/tablet). */
+.pf-mobile-tabs { display: none; }
+
 @media (max-width: 720px) {
   html { -webkit-text-size-adjust: 100%; }
-  html, body { max-width: 100%; overflow-x: hidden; }
+  html, body { max-width: 100%; overflow-x: hidden; overflow-x: clip; }
   body { -webkit-tap-highlight-color: transparent; }
   button, a, [role="button"], label { touch-action: manipulation; }
   input:not([type="range"]):not([type="checkbox"]):not([type="radio"]):not([type="file"]), select, textarea { font-size: 16px !important; }
@@ -189,10 +192,10 @@
   body .sidebar .user-chip { padding: 10px; margin-top: 6px; }
 
   /* ---------- typography, buttons, touch targets ---------- */
-  .btn { height: 40px; padding: 0 14px; font-size: 13px; }
-  .btn-sm { height: 34px; padding: 0 11px; font-size: 12px; }
-  .icon-btn { width: 38px; height: 38px; }
-  .text-link { min-height: 34px; padding: 6px 0; }
+  .btn { height: 42px; padding: 0 14px; font-size: 13px; }
+  .btn-sm { height: 38px; padding: 0 12px; font-size: 12px; }
+  .icon-btn { width: 40px; height: 40px; }
+  .text-link { min-height: 38px; padding: 8px 0; }
   .masthead { flex-wrap: wrap; align-items: flex-end; gap: 8px; padding-bottom: 10px; }
   .masthead .kicker { display: none; }
   .mast-title { font-size: 27px; letter-spacing: -.8px; margin-top: 0; }
@@ -545,6 +548,23 @@
 
   /* ---------- PROFILES ---------- */
   .pf-back { margin-bottom: -4px; font-size: 12.5px; padding: 4px 0; }
+  .pf-mobile-tabs {
+    position: sticky; top: calc(50px + env(safe-area-inset-top, 0px)); z-index: 24;
+    display: flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 12px;
+    background: rgba(14, 7, 9, .93); -webkit-backdrop-filter: blur(14px) saturate(1.2); backdrop-filter: blur(14px) saturate(1.2);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, .35);
+  }
+  .pf-mobile-tab {
+    appearance: none; flex: 1 1 0; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 0 10px; border: 0; border-radius: 9px; background: transparent; color: var(--text-2);
+    font-family: var(--font-body); font-size: 13.5px; font-weight: 650; cursor: pointer;
+  }
+  .pf-mobile-tab.is-active { color: #1B0B10; background: linear-gradient(160deg, #F0D49A, #D9B36C); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+  .pf-mobile-tab-count { font-family: var(--font-mono); font-size: 10px; font-weight: 600; line-height: 1; padding: 3px 6px; border-radius: 999px; background: rgba(243, 234, 226, .09); }
+  .pf-mobile-tab.is-active .pf-mobile-tab-count { background: rgba(27, 11, 16, .16); }
+  .pf-top5[data-mobile-hidden="true"], .pf-panel[data-mobile-hidden="true"], .pf-side[data-mobile-hidden="true"] { display: none !important; }
+  .pf-panel-more { min-height: 44px; }
+  .pf-side-link { min-height: 40px; display: flex; align-items: center; }
   .prof-hero { border-radius: 12px; }
   .prof-cover { padding: 14px 14px 15px; min-height: 206px; display: flex; flex-direction: column; justify-content: flex-end; }
   .prof-cover-shade { background: linear-gradient(0deg, rgba(9, 4, 5, .94) 0%, rgba(9, 4, 5, .56) 46%, rgba(9, 4, 5, .2) 100%); }
@@ -553,7 +573,7 @@
   .prof-name { font-size: 28px; letter-spacing: -.9px; margin-bottom: 5px; }
   .prof-sub { font-size: 11.5px; gap: 6px; }
   .prof-hero-actions { width: 100%; justify-content: flex-start; gap: 6px; margin-top: 8px; }
-  .prof-hero-actions .btn { height: 36px; }
+  .prof-hero-actions .btn { height: 40px; }
   .prof-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; padding: 0; }
   .prof-kpi { padding: 12px 10px 12px 14px; border-left: 1px solid var(--line); border-top: 1px solid var(--line); }
   .prof-kpi:nth-child(odd) { padding-left: 14px; border-left: 0; }
@@ -581,14 +601,14 @@
   .pf-top5-card.is-favorite { flex-basis: 154px; }
   .pf-top5-name { font-size: 13.5px; }
   .pf-top5-actions { margin-top: 6px; padding-top: 6px; gap: 5px; }
-  .pf-top5-fav-btn { height: 32px; font-size: 10.5px; }
-  .pf-top5-remove { width: 32px; height: 32px; }
+  .pf-top5-fav-btn { height: 34px; font-size: 10.5px; }
+  .pf-top5-remove { width: 34px; height: 34px; }
   .pf-layout { grid-template-columns: 1fr; gap: 14px; }
   .pf-panel-head { padding: 14px 14px 12px; gap: 10px; align-items: flex-start; flex-wrap: wrap; }
   .pf-panel-head .panel-title { font-size: 20px; }
   .pf-head-actions { flex-direction: row; align-items: center; gap: 6px; width: 100%; justify-content: space-between; }
   .pf-head-actions .pf-sort-btns { flex-direction: row; width: auto; gap: 6px; }
-  .pf-sort-btn { height: 34px; padding: 0 10px; }
+  .pf-sort-btn { height: 38px; padding: 0 11px; }
   .pf-rev-row { padding: 12px 14px; gap: 10px; }
   .pf-rev-row .rv-art-row { height: 160px; }
   .pf-rev-title { font-size: 17.5px; }
@@ -600,7 +620,7 @@
   .feed-toolbar { padding: 8px; gap: 8px; border-radius: 10px; }
   .feed-tabs { width: 100%; gap: 4px; overflow-x: auto; padding-bottom: 0; scrollbar-width: none; }
   .feed-tabs::-webkit-scrollbar { display: none; }
-  .feed-tab { flex: 1 0 auto; justify-content: center; height: 36px; padding: 0 10px; font-size: 12.5px; }
+  .feed-tab { flex: 1 0 auto; justify-content: center; height: 40px; padding: 0 10px; font-size: 12.5px; }
   .feed-search { flex: 1 1 100%; width: auto; height: 40px; margin: 0; }
   .feed-sort-btns { flex: 1 1 auto; min-width: 0; }
   .feed-sort-btns .pf-sort-btns { width: 100%; gap: 6px; }
@@ -632,7 +652,7 @@
   .ch-col .panel-head { align-items: center; }
   .ch-list { gap: 10px; }
   .ch-card { padding: 12px; gap: 9px; }
-  .ch-actions .btn { min-height: 36px; }
+  .ch-actions .btn { min-height: 40px; }
   .ch-msg { font-size: 12.5px; }
   .ch-shot { max-height: 240px; }
   .reply-upload { min-height: 88px; }
@@ -644,7 +664,7 @@
   .goal-title { font-size: 20px; }
   .goal-head { gap: 8px; }
   .goal-actions { gap: 5px; }
-  .goal-actions .btn { height: 34px; padding: 0 9px; font-size: 11.5px; }
+  .goal-actions .btn { height: 38px; padding: 0 10px; font-size: 11.5px; }
   .goal-numbers b { font-size: 28px; }
   .goal-games { margin-top: 12px; padding-top: 10px; }
   .goal-game { padding: 7px 2px; }
@@ -692,6 +712,7 @@
   .panel-actions { gap: 8px; margin-top: 12px; }
   .panel-actions .btn { flex: 1 1 auto; height: 40px; }
   .set-text { font-size: 12.5px; line-height: 1.55; }
+  .set-link, .settings-legal-links a, .settings-about a { min-height: 34px; display: inline-flex; align-items: center; }
   .steps li { padding: 8px 0; font-size: 12.5px; }
   .settings-about { padding-top: 14px; gap: 12px; }
   .data-actions .btn { flex: 1 1 46%; }
@@ -704,7 +725,10 @@
   .page[data-route="/logros"] .led-cell .s { display: none; }
   .ach-split { gap: 14px; }
   .near-row { padding: 9px 2px; gap: 10px; }
-  .near-name { font-size: 13px; }
+  .near-name { font-size: 13px; display: inline-flex; align-items: center; min-height: 30px; }
+  .app-foot-links { gap: 2px 14px; }
+  .app-foot-links a { display: inline-flex; align-items: center; min-height: 32px; padding: 4px 0; }
+  .igdb-attribution { display: inline-flex; align-items: center; min-height: 30px; }
   .near-meta { font-size: 11px; white-space: normal; line-height: 1.4; }
   .row-arrow { width: 34px; height: 34px; flex-shrink: 0; }
   .years-panel .panel-head { margin-bottom: 10px; }

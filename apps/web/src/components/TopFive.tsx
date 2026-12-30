@@ -63,6 +63,7 @@ export function TopFiveShowcase({
   favorites,
   editable = false,
   guestView = false,
+  mobileHidden = false,
   busyKey = null,
   onRemove,
   onSetFavorite,
@@ -71,6 +72,8 @@ export function TopFiveShowcase({
   editable?: boolean;
   /** True when rendering another user's profile: owned Steam favorites open the catalog dossier. */
   guestView?: boolean;
+  /** Phone-only tabs can hide the showcase without affecting the desktop layout. */
+  mobileHidden?: boolean;
   busyKey?: string | null;
   onRemove?: (item: TopFiveItem) => void | Promise<void>;
   onSetFavorite?: (item: TopFiveItem, nextFavoriteKey: string | null) => void | Promise<void>;
@@ -84,7 +87,7 @@ export function TopFiveShowcase({
   const busy = !!busyKey;
 
   return (
-    <section className={`panel pf-top5 ${editable ? 'is-editable' : 'is-readonly'}`} data-testid="top5-showcase">
+    <section className={`panel pf-top5 ${editable ? 'is-editable' : 'is-readonly'}`} data-testid="top5-showcase" data-mobile-hidden={mobileHidden ? 'true' : undefined}>
       <div className="pf-top5-head">
         <h2 className="panel-title">{t('favorites.title')}</h2>
       </div>

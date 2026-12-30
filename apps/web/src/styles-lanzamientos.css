@@ -365,9 +365,9 @@
 }
 @media (max-width: 820px) {
   .lz-page { --lz-pad: 16px; min-height: 0; }
-  .lz-masthead { height: 62px; padding: 14px 16px 0; gap: 10px; align-items: baseline; }
-  .lz-masthead h1 { font-size: 26px; letter-spacing: -.65px; }
-  .lz-masthead p { font-size: 12.5px; }
+  .lz-masthead { height: auto; min-height: 0; flex-direction: column; align-items: flex-start; padding: 12px 16px 10px; gap: 3px; }
+  .lz-masthead h1 { font-size: 26px; letter-spacing: -.65px; line-height: 1.05; }
+  .lz-masthead p { font-size: 12px; line-height: 1.35; }
   .lz-tabswrap { top: calc(50px + env(safe-area-inset-top, 0px)); }
   .lz-tabs { padding: 0 28px 0 16px; gap: 22px; scroll-padding-inline: 16px 28px; }
   .lz-tab { font-size: 15px; }

@@ -861,7 +861,42 @@
 }
 
 @media (max-width: 760px) {
-  .pg-card-body .list-card-title { font-size: 21px; }
+  .lists-grid.pg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .pg-card-open { aspect-ratio: auto; height: 100%; }
+  .pg-card-art { min-height: 132px; padding: 14px 6px 6px; }
+  .pg-card-body { padding: 10px 11px 11px; }
+  .pg-card-body .list-card-title { font-size: 15.5px; letter-spacing: -.25px; line-height: 1.15; }
+  .pg-card-stack-cover, .pg-vs-mini-cover { width: 54px !important; height: 75px !important; flex-basis: 54px; border-radius: 4px; }
+  .pg-card-stack-cover.pg-stack-0 { transform: rotate(-7deg) translate(5px, 3px); }
+  .pg-card-stack-cover.pg-stack-2 { transform: rotate(7deg) translate(-5px, 3px); }
+  .pg-card-stack-cover:only-child { transform: rotate(-4deg) translateY(-1px); }
+  .pg-vs-mini-cover.is-left { transform: rotate(-7deg) translateX(7px); }
+  .pg-vs-mini-cover.is-right { transform: rotate(7deg) translateX(-7px); }
+  .pg-vs-mini-badge { width: 28px; height: 28px; flex-basis: 28px; margin: 0 -5px; font-size: 9.5px; border-width: 1.5px; }
+  .pg-card-stack-crown { width: 22px; height: 22px; right: calc(50% - 38px); padding: 4px; }
+  .pg-card-emblem { gap: 7px; }
+  .pg-card-emblem-ring { width: 56px; height: 56px; }
+  .pg-card-emblem-ring svg { width: 22px; height: 22px; }
+  .pg-emblem-word { font-size: 9px; letter-spacing: .1em; }
+  .pg-goty-slot-0, .pg-goty-slot-4 { width: 42px; height: 59px; margin: -29px 0 0 -21px; }
+  .pg-goty-slot-1, .pg-goty-slot-3 { width: 48px; height: 67px; margin: -33px 0 0 -24px; }
+  .pg-goty-slot-2 { width: 56px; height: 78px; margin: -39px 0 0 -28px; }
+  .pg-goty-slot-0 { transform: translate(-50px, 10px) rotate(-14deg); }
+  .pg-goty-slot-1 { transform: translate(-28px, 5px) rotate(-7deg); }
+  .pg-goty-slot-3 { transform: translate(28px, 5px) rotate(7deg); }
+  .pg-goty-slot-4 { transform: translate(50px, 10px) rotate(14deg); }
+  .pg-collage-crown { width: 20px; height: 20px; top: -7px; right: -7px; }
+  .pg-fav-slot-0, .pg-fav-slot-3 { width: 44px; height: 61px; margin: -30px 0 0 -22px; }
+  .pg-fav-slot-1, .pg-fav-slot-2 { width: 50px; height: 69px; margin: -34px 0 0 -25px; }
+  .pg-fav-slot-0 { transform: translate(-46px, 8px) rotate(-13deg); }
+  .pg-fav-slot-1 { transform: translate(-17px, 2px) rotate(-5deg); }
+  .pg-fav-slot-2 { transform: translate(17px, 2px) rotate(5deg); }
+  .pg-fav-slot-3 { transform: translate(46px, 8px) rotate(13deg); }
+  .pg-tier-card-mini { gap: 3px; max-width: 140px; }
+  .pg-tier-card-mini-row { grid-template-columns: 20px minmax(0, 1fr); gap: 3px; height: 28px; border-radius: 3px; }
+  .pg-tier-card-mini-games { gap: 2px; padding: 2px 3px; }
+  .pg-tier-card-mini-cover { width: 17px !important; height: 23px !important; flex-basis: 17px; }
+  .pg-card-ghost-year { font-size: 56px; right: 4px; bottom: -10px; letter-spacing: -2px; }
   .pg-sub-head { padding: 14px; }
   .pg-sub-title { font-size: 25px; }
   .pg-goty-bar { padding: 10px 12px; }
@@ -967,7 +1002,7 @@
   .pg-shots-block { padding: 0; }
   .pg-shots-grid { gap: 6px; }
   .pg-round-tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
-  .pg-round-tab { appearance: none; display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; height: 32px; padding: 0 11px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
+  .pg-round-tab { appearance: none; display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; height: 36px; padding: 0 12px; border: 1px solid var(--line-2); border-radius: 999px; background: transparent; color: var(--muted); font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; cursor: pointer; white-space: nowrap; }
   .pg-round-tab.on { color: #1B0B0F; background: linear-gradient(160deg, #F0D49A, #D9B36C); border-color: transparent; }
   .pg-bracket-wrap { overflow-x: visible; }
   .pg-bracket { display: block; min-width: 0; }
