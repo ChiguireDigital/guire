@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { invoke } from '@tauri-apps/api/core';
 import { APP_VERSION } from './version';
 import { useI18n } from './i18n';
 import { updateErrorMessage } from './update-errors';
@@ -43,8 +42,8 @@ const sleep = (ms: number) => new Promise((resolve) => window.setTimeout(resolve
 
 /** Tauri IPC is loaded on demand so the public web entry never downloads @tauri-apps/api. */
 async function invokeCmd<T = any>(cmd: string, args?: Record<string, any>): Promise<T> {
-  const { invoke } = await import('@tauri-apps/api/core');
-  return args === undefined ? invokeCmd<T>(cmd) : invokeCmd<T>(cmd, args);
+  const mod = await import('@tauri-apps/api/core');
+  return args === undefined ? mod.invoke<T>(cmd) : mod.invoke<T>(cmd, args);
 }
 
 const CHECK_RETRY_DELAYS = [900, 2200];
