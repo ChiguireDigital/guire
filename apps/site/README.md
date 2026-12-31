@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.48** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.48+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.49** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.49+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.49 - widget más compacto (240×78), nombre 13.5 px y sin sombra exterior
+
+- **Ajuste del widget:** ventana/tarjeta 240×78 (antes 280×96), padding 0 y radio 11 px; título 13.5 px, tiempo 25 px; se quita la sombra exterior que se recortaba como recuadro oscuro en la ventana transparente (solo queda `inset 0 1px 0`).
+- **QA:** local widget **11/11** (5 idiomas + H:MM:SS), escritorio next.49 CDP **7/7**, vivo **6/6**; `tsc` + `web:build` + `web:worker` + `web:check` OK (2.042 claves × 5).
+- **0.4.49 live state:** `guire-cloud` sigue **1.5.57** (`a1b07bdb-a516-4f73-be99-62e7bd57fa11` / `388b3394-0ba9-4a35-ae56-731d9c4ffae2`, cron `17 3 * * *`), `guire-web` **0.4.49** (version `d4a0e7d8-84c3-4aeb-9d42-13e89d7f6f80` / deployment `d4a0e7d884c34aeb9d4213e89d7f6f80`, commit `96c70b8`, build `01fc78a0a7`, SW `0.4.49-fbbe8048`). Instalador `Güire_1.2.13-next.49_x64-setup.exe` 28.771.891 bytes SHA-256 `766263097CD3ED87C0E767CA8CE36B7C67B62CF9725D2FA96C0AE54B37A72ED5`; `.sig` SHA-256 `CE84CA619D7ACBC116A3ECDE451CA12332862AD8FC0FC9C772E0B82570413D85`; limpio `guire.exe` PID **25208** / sidecar **13660** (puerto **51924**), CDP cerrado. Lanzamiento público acordado: **Güire 2.0**.
 
 ## 0.4.48 - widget de juego rediseñado (cover horizontal 272×88)
 
