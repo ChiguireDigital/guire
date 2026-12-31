@@ -4,7 +4,7 @@
 
 # Güire
 
-A free, open-source Windows desktop app that brings your Steam playtime, achievements, library, friends and personal collection into one clean, orderly interface.
+A free, open-source Windows desktop app and web app (with an installable mobile PWA) that brings your Steam playtime, achievements, library, friends and personal collection into one clean, orderly interface.
 
 [![Latest version](https://img.shields.io/github/v/release/ChiguireDigital/guire?style=flat-square&color=6E1428&label=download)](https://github.com/ChiguireDigital/guire/releases/latest)
 [![License](https://img.shields.io/badge/license-GPL--3.0--only-6E1428?style=flat-square)](LICENSE)
@@ -75,17 +75,16 @@ Güire checks for updates automatically shortly after launch and every 5 minutes
 - **Support:** in-app form to report a problem with a description and an optional screenshot, plus optional support methods such as Ko-fi.
 - **Languages:** Spanish, English, Portuguese (Brazil), French and German across the app and installer.
 
-## What's new in 1.2.12
+## What's new in 2.0.0
 
-This update brings the Phase 0–2 improvements: soundtracks on every game, total repertoire hours on Home, moving games between lists, updater temp cleanup, the Friends Counting-House Ledger redesign and launcher-helper session fixes (EA SPORTS FC / EALink). Everything from 1.2.11 and earlier is included.
+Güire 2.0 is the biggest update yet: **Güire Web** and the installable mobile app at [guire.app](https://guire.app), the new **Playground** tab with six challenges, **Upcoming releases** with your own agenda, **Global reviews**, and redesigned **Friends**, **game detail** and **game widget**. Everything stays free and syncs across web, mobile and desktop.
 
-- **Soundtrack panel on every game:** the **Banda sonora** panel now appears on any Steam or external game, with direct Spotify, Apple Music and YouTube Music searches for its soundtrack; the five curated titles keep their canonical names.
-- **Repertoire hours on Home:** below the Steam total, Home shows **Repertorio total** (Steam + external games + custom hours), with a breakdown when extras exist.
-- **Move games between lists:** move a game from one list to another from the list page, with destination counts and no duplicates.
-- **Friends — Counting-House Ledger:** new masthead, friends/oldest-friendship summary, ledger-style rows with square avatars, tenure column, search, **Comparar bibliotecas** action and empty states.
-- **Launcher helpers (EA SPORTS FC):** when Steam reports a helper such as EALink, Güire resolves the real installed game executable (for example FC27.exe → EA SPORTS FC™ 27) and records the session under the right game; historical helper sessions are repaired too.
-- **Updater cleanup:** stale `%TEMP%\Güire-*-updater-*` folders are removed at startup.
-- **Backend:** Güire Cloud stays on **Worker 1.5.27** with D1 migrations through `0008_notifications` (creator panel login fix).
+- **Güire Web + mobile app (PWA):** sign in with Steam at [guire.app](https://guire.app) and get the same library, achievements, reviews, friends, Playground and releases as on desktop. On phones the interface adapts to mobile and can be installed as an app from the browser; everything syncs across web, mobile and desktop.
+- **Playground:** Personal GOTYS (five categories), GOTYs (by release year), Favorite game of each year, Game Versus (8/16/32, random/hours/rating/manual/saga), OST Battle / Guerra de OSTs (16/32-song YouTube tournaments, 35 sagas, licensed Death Stranding music) and Tier Lists (up to 500 games, custom items with photos, PNG download, share codes and saga vaults).
+- **Upcoming releases:** monthly calendar with platform filters and a detail sheet; add games to **Mi agenda** and sync it across devices while the catalog refreshes itself.
+- **Global reviews:** the highest-rated games on Güire plus recent and featured community reviews, including your friends'.
+- **Redesigns:** Friends directory with real Steam backgrounds, live presence, search, status filter and quick actions; "Double facade" game detail with large cover, achievement/review seal, readable description and clean credits with developer website; compact widget with the horizontal game cover, centered title and timer, and Alt+A in the corner.
+- **100 % free:** any support is very welcome at [ko-fi.com/chiguirefeo](https://ko-fi.com/chiguirefeo). Thanks to **Ender** for his contributions: typography and style improvements, plus his security and performance audits.
 
 Full version history: [`CHANGELOG.md`](CHANGELOG.md) and [GitHub Releases](https://github.com/ChiguireDigital/guire/releases).
 

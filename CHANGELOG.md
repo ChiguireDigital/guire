@@ -2,7 +2,7 @@
 
 All notable changes to Güire are documented in this file. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versioning follows [SemVer](https://semver.org/).
 
-## [Unreleased]
+## [2.0.0] - 2026-12-31
 
 ### Changed
 - **Fondo animado de perfil siempre reproduciéndose (web, móvil y escritorio) y fuera el botón para activarlo u ocultarlo (web 0.4.51, escritorio 1.2.13-next.51; cloud sigue 1.5.57; 2026-12-31 UTC, `next` only).**
