@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.49** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.49+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.50** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.50+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.50 - Playground OST: portada solo con botón e i18n completo
+
+- **OST Battle:** la portada de la lista queda solo con el botón «Nueva guerra» (sin título ni párrafo); claves `heroTitle`/`heroLead` eliminadas (paridad 2.040 × 5). Modo traducido: en `OST Battle`, fr `Guerre des OST`, de `OST-Schlacht`; es/pt conservan `Guerra de OSTs`. Resto de `playground.*` auditado sin restos en español.
+- **QA:** prueba de idioma Playground **115/115** en 5 idiomas (landing, goty, gotys, favoritos, versus, tierlists, OST lista/setup/picker/activo/bracket, atributos y claves crudas); escritorio next.50 CDP **7/7** + Playground OST en inglés **2/2**; vivo **6/6**; `tsc` + `web:build` + `web:worker` + `web:check` OK.
+- **0.4.50 live state:** `guire-cloud` sigue **1.5.57** (`a1b07bdb-a516-4f73-be99-62e7bd57fa11` / `388b3394-0ba9-4a35-ae56-731d9c4ffae2`, cron `17 3 * * *`), `guire-web` **0.4.50** (version `ee196165-e8ae-466c-9113-211f5c35f9b7` / deployment `ee196165e8ae466c9113211f5c35f9b7`, commit `15e57a6`, build `cfb0bd5224`, SW `0.4.50-7d36a7fc`). Instalador `Güire_1.2.13-next.50_x64-setup.exe` 28.773.247 bytes SHA-256 `AB0F17CB3EF3CEC6C5814630D943250CBCD3936D324A0955C6341530C7494C3B`; `.sig` SHA-256 `A6AE1AC7FFF1628D0C65FF4995A7554F36A8C8B697013E552BD82C9A875F1960`; limpio `guire.exe` PID **19720** / sidecar **14904** (puerto **55227**), CDP cerrado. Lanzamiento público acordado: **Güire 2.0**.
 
 ## 0.4.49 - widget más compacto (240×78), nombre 13.5 px y sin sombra exterior
 
