@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.50** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.50+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.51** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.51+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.51 - fondo animado de perfil siempre activo y sin botón
+
+- **Perfil:** se elimina el botón «Ver/Ocultar fondo animado» y toda restricción por móvil, reduced-motion o Save-Data; el vídeo (`cover.video`) se reproduce siempre en bucle y silenciado en web, móvil y escritorio (si falla, queda el póster). Claves `profile.playVideo`/`profile.pauseVideo` y CSS `.prof-video-toggle*` eliminados (paridad 2.038 × 5).
+- **QA:** perfil **9/9** (escritorio, móvil y móvil con reduced-motion reproduciendo solos, sin botón), escritorio next.51 CDP **4/4**, vivo **6/6**; `tsc` + `web:build` + `web:worker` + `web:check` OK.
+- **0.4.51 live state:** `guire-cloud` sigue **1.5.57** (`a1b07bdb-a516-4f73-be99-62e7bd57fa11` / `388b3394-0ba9-4a35-ae56-731d9c4ffae2`, cron `17 3 * * *`), `guire-web` **0.4.51** (version `5c4891a4-c184-46ab-b8db-8d57dfafbc35` / deployment `5c4891a4c18446abb8db8d57dfafbc35`, commit `a31e72f`, build `d9f8eb67f4`, SW `0.4.51-2bf6aeca`). Instalador `Güire_1.2.13-next.51_x64-setup.exe` 28.784.877 bytes SHA-256 `2089CA847457A34A74CEBDDE95D5A478276FAE70BA334644AD1BF1C29A122BB8`; `.sig` SHA-256 `980CB369F9B40D6285F4F7A28B4991F82BBF4FCC92F6666763AD1F6821324AB6`; limpio `guire.exe` PID **10808** / sidecar **16708** (puerto **58271**), CDP cerrado. Lanzamiento público acordado: **Güire 2.0**.
 
 ## 0.4.50 - Playground OST: portada solo con botón e i18n completo
 
