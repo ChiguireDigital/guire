@@ -8,6 +8,16 @@ const FeedbackModal = lazy(() => import('./components/FeedbackModal'));
 const SupportModal = lazy(() => import('./components/SupportModal'));
 
 const ME_CACHE_KEY = 'guire_me_cache_v1';
+// Session-only personal snapshot cache (issue #70): cleared on sign-out and when the tab closes.
+function readMeCache(): any {
+  try {
+    const raw = window.sessionStorage.getItem(ME_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch { return null; }
+}
+function writeMeCache(data: any): void {
+  try { window.sessionStorage.setItem(ME_CACHE_KEY, JSON.stringify({ at: Date.now(), data })); } catch { /* noop */ }
+}
 
 const Ctx = createContext<any>(null);
 export function useApp() {
@@ -30,7 +40,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       const d = await api('/api/me', fresh ? { fresh: true } : {});
       if (d && d.authenticated !== false && d.user) {
         setApiCacheUser(d.user.steamid64 || d.user.steamid ? String(d.user.steamid64 || d.user.steamid) : null);
-        try { window.localStorage.setItem(ME_CACHE_KEY, JSON.stringify({ at: Date.now(), data: d })); } catch { /* noop */ }
+        writeMeCache(d);
         setMe(d);
         hadSessionRef.current = true;
         markApiOnline();
@@ -59,7 +69,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         // Offline boot: restore the last signed-in snapshot so Home/Mis juegos can paint saved data.
         if (!fresh) {
           try {
-            const cached = JSON.parse(window.localStorage.getItem(ME_CACHE_KEY) || 'null');
+            const cached = readMeCache();
             if (cached?.data?.user) {
               setApiCacheUser(cached.data.user.steamid64 || cached.data.user.steamid ? String(cached.data.user.steamid64 || cached.data.user.steamid) : null);
               setMe(cached.data);

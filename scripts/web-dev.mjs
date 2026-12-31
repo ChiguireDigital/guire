@@ -125,6 +125,9 @@ function assetHeaders(contentType, isHtml, relPath = '') {
     'x-content-type-options': 'nosniff',
     'referrer-policy': 'strict-origin-when-cross-origin',
     'x-frame-options': 'DENY',
+    'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+    'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+    'cross-origin-opener-policy': 'same-origin',
     'content-security-policy': CSP,
   };
 }

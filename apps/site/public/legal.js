@@ -257,7 +257,7 @@
       var reps = r.minor ? '<div><h3>Padre, madre o representante</h3><p><b>' + escapeHtml(r.repName) + '</b><br />Documento ' + escapeHtml(r.repDocNumber) + '<br />' + escapeHtml(r.repAddress) + '<br />Tel. ' + escapeHtml(r.repPhone) + ' · ' + escapeHtml(r.repEmail) + '</p></div>' : '';
       var emailStatus = r.email && r.email.sent
         ? '<p class="claim-email-status is-ok">Se envió una copia de esta hoja a <b>' + escapeHtml(r.consumerEmail) + '</b>.</p>'
-        : '<p class="claim-email-status">No se pudo enviar automáticamente la copia por correo. Imprime o guarda esta hoja en PDF; también puedes solicitar una copia escribiendo a <b>' + SUPPORT + '</b> e indicando el código <b>' + escapeHtml(r.code) + '</b>.</p>';
+        : '<p class="claim-email-status">Guarda o imprime esta hoja en PDF. Si quieres una copia en tu correo, usa el botón «Enviar copia a mi correo» (se abrirá tu propia aplicación de correo); Güire no envía correos automáticos a direcciones de terceros.</p>';
       var html = '<div class="claim-receipt-wrap"><section class="claim-receipt" aria-labelledby="receipt-title">' +
         '<div class="claim-receipt-head"><div><div class="kicker">LIBRO DE RECLAMACIONES VIRTUAL</div><h2 id="receipt-title">Hoja de Reclamación</h2></div><div class="claim-code"><span>N.º correlativo</span><b>' + escapeHtml(r.code) + '</b></div></div>' +
         '<p class="claim-receipt-date">Fecha y hora de presentación: <b>' + escapeHtml(r.createdLocal) + ' (hora de Lima, UTC-5)</b></p>' +

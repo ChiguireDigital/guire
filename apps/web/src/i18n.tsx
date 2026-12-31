@@ -4,6 +4,7 @@ import { getSystemTimeZone, isValidTimeZone, setFormatLocale, setFormatTimeZone 
 import { LANGS, LOCALE_LOADERS } from './locales';
 import type { Lang } from './locales';
 import { PUBLIC_MESSAGES } from './locales/public';
+import { csrfHeader } from './csrf';
 
 export { LANGS };
 export type { Lang };
@@ -75,11 +76,12 @@ function persistLang(next: Lang): void {
   try { window.localStorage.setItem('guire_lang', next); } catch { /* noop */ }
   setLangCookie(next);
   try {
-    void fetch('/api/prefs', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ language: next }),
-    }).catch(() => {});
+    void (async () => {
+      try {
+        const headers: Record<string, string> = { 'Content-Type': 'application/json', ...(await csrfHeader()) };
+        await fetch('/api/prefs', { method: 'POST', headers, body: JSON.stringify({ language: next }) });
+      } catch { /* noop */ }
+    })();
   } catch { /* noop */ }
 }
 
@@ -179,7 +181,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const value = String(next || '').trim();
     const res = await fetch('/api/prefs', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await csrfHeader()) },
       body: JSON.stringify({ timezone: value }),
     });
     const data: PrefsResponse | null = await res.json().catch(() => null);

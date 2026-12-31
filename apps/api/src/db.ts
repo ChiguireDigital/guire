@@ -1,12 +1,13 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { DB_PATH, TZ } from './env.ts';
 
 fs.mkdirSync(path.dirname(DB_PATH), { recursive: true });
 
 /** Schema version (PRAGMA user_version). Bump it whenever a migration is added so a backup is made before upgrading. */
-const SCHEMA_VERSION = 15;
+const SCHEMA_VERSION = 16;
 const BACKUP_DIR = path.join(path.dirname(DB_PATH), 'backups');
 const AUTO_BACKUPS_KEPT = 7;
 const PRE_BACKUPS_KEPT = 5;
@@ -14,6 +15,124 @@ const PRE_BACKUPS_KEPT = 5;
 function backupDir(): string {
   fs.mkdirSync(BACKUP_DIR, { recursive: true });
   return BACKUP_DIR;
+}
+
+/** Local sessions are stored as SHA-256 hashes with a version prefix (issue #74). */
+export function hashSessionToken(token: string): string {
+  return 'sha256:' + crypto.createHash('sha256').update(String(token)).digest('hex');
+}
+
+/**
+ * Removes auth sessions, Cloud bearer tokens and legacy device tokens from a backup database
+ * and rewrites it with secure_delete + VACUUM so no token bytes remain in free pages (issue #74).
+ * Returns true when the file is readable/sanitized (even if it had nothing to remove).
+ */
+function sanitizeBackupDatabase(file: string): boolean {
+  let database: DatabaseSync | null = null;
+  try {
+    database = new DatabaseSync(file);
+    database.exec('PRAGMA secure_delete = ON;');
+    const tables = new Set((database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all() as any[]).map((r) => String(r.name)));
+    let changed = false;
+    for (const table of ['auth_sessions', 'cloud_sync', 'devices']) {
+      if (!tables.has(table)) continue;
+      try {
+        const res = database.prepare(`DELETE FROM ${table}`).run();
+        if (Number((res as any)?.changes || 0) > 0) changed = true;
+      } catch { /* table schema from an older backup: skip */ }
+    }
+    if (changed) {
+      try { database.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* no WAL */ }
+      database.exec('VACUUM;');
+      try { database.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* no WAL */ }
+    }
+    database.close();
+    database = null;
+    return true;
+  } catch (e) {
+    try { database?.close(); } catch { /* noop */ }
+    console.warn('[db] could not sanitize backup', path.basename(file), e);
+    return false;
+  }
+}
+
+/** Extra safety on every startup: scrub any older backup that still contains tokens. */
+function sanitizeExistingBackups(): void {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return;
+    for (const name of fs.readdirSync(BACKUP_DIR)) {
+      if (!name.endsWith('.db')) continue;
+      sanitizeBackupDatabase(path.join(BACKUP_DIR, name));
+    }
+  } catch (e) {
+    console.warn('[db] backup sanitization scan failed', e);
+  }
+}
+
+/** Removes one deleted account's rows from all local backups (issue #74). */
+function purgeUserFromBackupFile(file: string, userId: number, steamid: string): void {
+  let database: DatabaseSync | null = null;
+  try {
+    database = new DatabaseSync(file);
+    database.exec('PRAGMA secure_delete = ON;');
+    const tables = (database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all() as any[]).map((r) => String(r.name));
+    let changed = false;
+    for (const table of tables) {
+      const quoted = `"${table.replace(/"/g, '""')}"`;
+      let cols: Set<string>;
+      try {
+        cols = new Set((database.prepare(`PRAGMA table_info(${quoted})`).all() as any[]).map((r) => String(r.name)));
+      } catch { continue; }
+      const clauses: string[] = [];
+      const params: any[] = [];
+      if (cols.has('user_id')) { clauses.push('user_id = ?'); params.push(userId); }
+      if (steamid && cols.has('steamid')) { clauses.push('steamid = ?'); params.push(steamid); }
+      if (steamid && cols.has('steamid64')) { clauses.push('steamid64 = ?'); params.push(steamid); }
+      if (!clauses.length) continue;
+      try {
+        const res = database.prepare(`DELETE FROM ${quoted} WHERE ${clauses.join(' OR ')}`).run(...params);
+        if (Number((res as any)?.changes || 0) > 0) changed = true;
+      } catch { /* skip incompatible table */ }
+    }
+    if (changed) {
+      try { database.exec('PRAGMA wal_checkpoint(TRUNCATE);'); } catch { /* no WAL */ }
+      database.exec('VACUUM;');
+    }
+    database.close();
+    database = null;
+  } catch (e) {
+    try { database?.close(); } catch { /* noop */ }
+    console.warn('[db] could not purge deleted account from backup', path.basename(file), e);
+  }
+}
+
+export function purgeUserFromBackups(userId: number, steamid: string): void {
+  try {
+    if (!fs.existsSync(BACKUP_DIR)) return;
+    for (const name of fs.readdirSync(BACKUP_DIR)) {
+      if (!name.endsWith('.db')) continue;
+      purgeUserFromBackupFile(path.join(BACKUP_DIR, name), Number(userId), String(steamid || ''));
+    }
+  } catch (e) {
+    console.warn('[db] backup user purge scan failed', e);
+  }
+}
+
+/** Writes a consistent, token-free copy of the database with VACUUM INTO + sanitization. */
+function createSanitizedCopy(database: DatabaseSync, dest: string): boolean {
+  const tmp = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  try {
+    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* noop */ }
+    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
+    database.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
+    if (!sanitizeBackupDatabase(tmp)) throw new Error('sanitize failed');
+    fs.renameSync(tmp, dest);
+    return true;
+  } catch (e) {
+    try { fs.rmSync(tmp, { force: true }); } catch { /* noop */ }
+    console.warn('[db] could not create sanitized backup', path.basename(dest), e);
+    return false;
+  }
 }
 
 function backupStamp(): string {
@@ -43,10 +162,10 @@ function backupBeforeUpgrade(database: DatabaseSync): void {
     if (!fs.existsSync(DB_PATH) || fs.statSync(DB_PATH).size === 0) return;
     // A brand-new database file has no user tables yet: nothing to back up.
     if (userTableCount(database) === 0) return;
-    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
     const dir = backupDir();
     const dest = path.join(dir, `guire-pre-v${SCHEMA_VERSION}-${backupStamp()}.db`);
-    fs.copyFileSync(DB_PATH, dest);
+    // Pre-upgrade backups are sanitized too: no local session hashes, Cloud bearer tokens or devices.
+    if (!createSanitizedCopy(database, dest)) return;
     // Rotate by numeric schema version first (v10 is newer than v9 even though "1" < "9" as text), then name.
     const preVersion = (name: string) => Number(/^guire-pre-v(\d+)-/.exec(name)?.[1] || 0);
     const backups = fs.readdirSync(dir)
@@ -82,9 +201,8 @@ function runAutoBackupOn(database: DatabaseSync): string | null {
     if (fs.existsSync(dest)) return dest;
     const tmp = `${dest}.tmp`;
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* noop */ }
-    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    database.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    fs.renameSync(tmp, dest);
+    // VACUUM INTO + sanitize (auth_sessions, cloud_sync and devices are excluded from backups).
+    if (!createSanitizedCopy(database, dest)) return null;
     const autos = fs.readdirSync(dir).filter((f) => /^guire-auto-\d{4}-\d{2}-\d{2}\.db$/.test(f)).sort();
     while (autos.length > AUTO_BACKUPS_KEPT) {
       const old = autos.shift();
@@ -194,6 +312,7 @@ function openDatabase(): DatabaseSync {
   configureDatabase(database);
   if (existed && healthy && prevVersion < SCHEMA_VERSION) backupBeforeUpgrade(database);
   migrateDatabase(database, prevVersion);
+  sanitizeExistingBackups();
   return database;
 }
 
@@ -236,11 +355,7 @@ function createNamedBackupOn(database: DatabaseSync, purpose: 'pre-import' | 'pr
     if (userTableCount(database) === 0) return null;
     const dir = backupDir();
     const dest = path.join(dir, `guire-${purpose}-${backupStamp()}.db`);
-    const tmp = `${dest}.tmp`;
-    try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch { /* noop */ }
-    database.exec('PRAGMA wal_checkpoint(TRUNCATE)');
-    database.exec(`VACUUM INTO '${tmp.replace(/'/g, "''")}'`);
-    fs.renameSync(tmp, dest);
+    if (!createSanitizedCopy(database, dest)) return null;
     const pattern = new RegExp(`^guire-${purpose}-[A-Za-z0-9-]+\\.db$`);
     const copies = fs.readdirSync(dir).filter((f) => pattern.test(f)).sort();
     while (copies.length > NAMED_BACKUPS_KEPT) {
@@ -313,7 +428,8 @@ export function restoreBackup(name: string): { ok: boolean; error?: string; safe
     try { db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); } catch { /* noop */ }
     try { db.close(); } catch { /* noop */ }
     fs.copyFileSync(src, tmp);
-    if (!isValidBackupFile(tmp)) {
+    // Whatever backup is restored, sessions and Cloud tokens are never brought back to life.
+    if (!sanitizeBackupDatabase(tmp) || !isValidBackupFile(tmp)) {
       try { fs.unlinkSync(tmp); } catch { /* noop */ }
       db = new DatabaseSync(DB_PATH);
       configureDatabase(db);
@@ -881,6 +997,16 @@ function migrateDatabase(database: DatabaseSync, prevVersion: number): void {
       database.exec('DELETE FROM play_events WHERE id NOT IN (SELECT MIN(id) FROM play_events GROUP BY user_id, appid, date)');
     }
     database.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_play_events_user_app_date ON play_events(user_id, appid, date)');
+    // Schema v16: hash any legacy plaintext auth_sessions tokens (issue #74). New sessions are stored hashed.
+    {
+      const sessionRows = database.prepare('SELECT rowid, token FROM auth_sessions').all() as any[];
+      const updateSession = database.prepare('UPDATE auth_sessions SET token = ? WHERE rowid = ?');
+      for (const row of sessionRows) {
+        const token = String(row?.token || '');
+        if (!token || token.startsWith('sha256:')) continue;
+        updateSession.run(hashSessionToken(token), row.rowid);
+      }
+    }
     database.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
     database.exec('COMMIT');
   } catch (e) {

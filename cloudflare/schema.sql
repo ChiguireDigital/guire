@@ -487,6 +487,8 @@ CREATE TABLE IF NOT EXISTS ost_song_cache (
   data TEXT NOT NULL DEFAULT '[]',
   fetched_at INTEGER NOT NULL DEFAULT 0
 );
+-- Issue #76: daily retention purge of old soundtrack cache rows.
+CREATE INDEX IF NOT EXISTS idx_ost_song_cache_fetched ON ost_song_cache(fetched_at);
 
 -- Playground cross-device deletions (Worker 1.5.36): cleared GOTY ballots, removed favorites and
 -- deleted tier lists / OST battles. Tombstones stop another device with an older local copy from

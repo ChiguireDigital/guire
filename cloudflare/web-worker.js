@@ -10,7 +10,7 @@
 import {
   APP_VERSION, WEB_VERSION, BUILD_COMMIT, BUILD_ID, SESSION_COOKIE, SECURITY_HEADERS, json, apiError, nowSec, validSteamId, clientKey, rateLimited,
   getAccess, accessAllows, sessionSteamId, getProfileLoose, getLibrary, getFriends,
-  getPrefs, handleAuthStart, handleAuthCallback, handleLogout, validOpenIdFields,
+  getPrefs, savePrefs, handleAuthStart, handleAuthCallback, handleLogout, validOpenIdFields, readJsonLimited,
 } from './web-core.js';
 import { handleAppApi, serializeUser, ageYears } from './web-api.js';
 
@@ -89,7 +89,18 @@ async function durablePublicRate(env, prefix, key, limit, windowMs) {
     return { allowed: !blocked, count: 0, retryAfter: 60 };
   }
 }
-function durableLegalRate(env, key, limit, windowMs) { return durablePublicRate(env, 'legal-claim', key, limit, windowMs); }
+function durableLegalRate(env, key, limit, windowMs, scope = 'legal-claim') { return durablePublicRate(env, scope, key, limit, windowMs); }
+function rateLimitedApiResponse(limited, message = 'Demasiadas solicitudes. Espera un momento.') {
+  const res = apiError(message, 429, 'rate_limited');
+  if (limited?.retryAfter) res.headers.set('retry-after', String(limited.retryAfter));
+  return res;
+}
+function loginRateRedirect(url) {
+  return new Response(null, {
+    status: 302,
+    headers: { location: '/login?error=rate', 'cache-control': 'no-store', ...SECURITY_HEADERS },
+  });
+}
 
 function parseClaimBody(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'Solicitud inválida.' };
@@ -161,28 +172,25 @@ function claimEmailText(c) {
 
 async function sendClaimEmails(env, claim) {
   const mailer = env.EMAIL;
+  // Never send automatic mail to the consumer-supplied address (issue #78): the public form could
+  // otherwise be abused to send arbitrary text/phishing from soporte@guire.app. The receipt screen
+  // offers a client-side mailto: copy instead, and only the fixed support inbox is notified.
   if (!mailer || typeof mailer.send !== 'function') return { sent: false, status: 'not_configured', messageId: null };
+  const mailLimit = await durableLegalRate(env, 'all', 60, 24 * 3600 * 1000, 'legal-claim-email-global');
+  if (!mailLimit.allowed) return { sent: false, status: 'throttled', messageId: null };
   const from = { email: LEGAL_SUPPORT_EMAIL, name: 'Güire · Libro de Reclamaciones' };
-  let sent = false, messageId = null;
+  let messageId = null;
   try {
     const r = await mailer.send({
-      to: claim.consumerEmail, from, replyTo: LEGAL_SUPPORT_EMAIL,
-      subject: `Hoja de Reclamación ${claim.code} — Güire`, text: claimEmailText(claim),
-    });
-    sent = true; messageId = r?.messageId || null;
-  } catch (e) {
-    console.error('[legal claim email consumer]', e?.code || e?.message || e);
-  }
-  try {
-    await mailer.send({
-      to: LEGAL_SUPPORT_EMAIL, from, replyTo: claim.consumerEmail,
+      to: LEGAL_SUPPORT_EMAIL, from,
       subject: `[Libro de Reclamaciones] ${claim.claimType === 'reclamo' ? 'Reclamo' : 'Queja'} ${claim.code} — ${claim.consumerName}`,
       text: claimEmailText(claim),
     });
+    messageId = r?.messageId || null;
   } catch (e) {
     console.error('[legal claim email notify]', e?.code || e?.message || e);
   }
-  return { sent, status: sent ? 'sent' : 'failed', messageId };
+  return { sent: false, status: messageId ? 'support_notified' : 'failed', messageId };
 }
 
 async function handleLegalClaimSubmit(request, env, url) {
@@ -190,15 +198,12 @@ async function handleLegalClaimSubmit(request, env, url) {
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return apiError('Origen no permitido', 403, 'forbidden');
   const limited = await durableLegalRate(env, clientKey(request), 8, 15 * 60 * 1000);
-  if (!limited.allowed) {
-    const res = apiError('Demasiadas hojas registradas desde esta conexión. Espera unos minutos antes de intentarlo de nuevo.', 429, 'rate_limited');
-    res.headers.set('retry-after', String(limited.retryAfter || 60));
-    return res;
-  }
-  const text = await request.text().catch(() => '');
-  if (!text || text.length > CLAIM_BODY_LIMIT) return apiError('La solicitud es demasiado grande o está vacía.', 413, 'payload_too_large');
-  let body = null;
-  try { body = JSON.parse(text); } catch { return apiError('Solicitud inválida.', 400, 'invalid_input'); }
+  if (!limited.allowed) return rateLimitedApiResponse(limited, 'Demasiadas hojas registradas desde esta conexión. Espera unos minutos antes de intentarlo de nuevo.');
+  const globalLimited = await durableLegalRate(env, 'all', 200, 24 * 3600 * 1000, 'legal-claim-global');
+  if (!globalLimited.allowed) return rateLimitedApiResponse(globalLimited, 'El Libro de Reclamaciones recibió demasiadas solicitudes hoy. Inténtalo de nuevo mañana.');
+  const parsedBody = await readJsonLimited(request, CLAIM_BODY_LIMIT);
+  if (parsedBody.error) return parsedBody.error;
+  const body = parsedBody.data;
   const parsed = parseClaimBody(body);
   if (parsed.error) return apiError(parsed.error, 400, 'invalid_input');
   const c = parsed.claim;
@@ -272,12 +277,18 @@ async function recordErrorEvent(env, entry) {
   const message = String(entry.message || 'Error').replace(/\s+/g, ' ').trim().slice(0, 400) || 'Error';
   const route = sanitizeRoutePath(entry.route);
   const stack = entry.stack ? String(entry.stack).slice(0, 1800) : null;
-  const fingerprint = fnv1aHex(`${source}|${kind}|${route}|${message.toLowerCase().slice(0, 200)}`);
+  // Issue #78: group alerts by source + kind + route (never by message), so rotating the error
+  // text cannot bypass the 30-minute cooldown and flood the support inbox.
+  const fingerprint = fnv1aHex(`${source}|${kind}|${route}`);
   let shouldAlert = true;
   try {
     const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
     if (recent) shouldAlert = false;
   } catch { /* if lookup fails, keep alert */ }
+  if (shouldAlert) {
+    const alertCap = await durablePublicRate(env, 'error-alert-global', 'all', 12, 60 * 60 * 1000);
+    if (!alertCap.allowed) shouldAlert = false;
+  }
   let id = 0;
   try {
     const res = await env.DB.prepare(
@@ -319,16 +330,13 @@ async function handleTelemetryError(request, env, url) {
   if (request.method !== 'POST') return apiError('Method not allowed', 405, 'method_not_allowed');
   const origin = request.headers.get('origin');
   if (origin && origin !== url.origin) return apiError('Origen no permitido', 403, 'forbidden');
-  const limited = await durablePublicRate(env, 'telemetry-error', clientKey(request), 30, 10 * 60 * 1000);
-  if (!limited.allowed) {
-    const res = apiError('Too many error reports', 429, 'rate_limited');
-    res.headers.set('retry-after', String(limited.retryAfter || 60));
-    return res;
-  }
-  const raw = await request.text().catch(() => '');
-  if (!raw || raw.length > TELEMETRY_BODY_LIMIT) return apiError('Invalid payload', 400, 'invalid_input');
-  let body = null;
-  try { body = JSON.parse(raw); } catch { return apiError('Invalid payload', 400, 'invalid_input'); }
+  const limited = await durablePublicRate(env, 'telemetry-error', clientKey(request), 20, 10 * 60 * 1000);
+  if (!limited.allowed) return rateLimitedApiResponse(limited, 'Too many error reports');
+  const globalLimited = await durablePublicRate(env, 'telemetry-error-global', 'all', 1000, 24 * 3600 * 1000);
+  if (!globalLimited.allowed) return rateLimitedApiResponse(globalLimited, 'Too many error reports');
+  const parsedBody = await readJsonLimited(request, TELEMETRY_BODY_LIMIT);
+  if (parsedBody.error) return parsedBody.error;
+  const body = parsedBody.data;
   if (!body || typeof body !== 'object' || Array.isArray(body)) return apiError('Invalid payload', 400, 'invalid_input');
   const kind = ['error', 'unhandledrejection', 'boundary', 'server'].includes(body.kind) ? body.kind : 'error';
   const message = collapseClaimText(body.message).slice(0, 400);
@@ -350,8 +358,20 @@ async function handleApi(request, env, url) {
   const method = request.method.toUpperCase();
   if (path === '/api/health' && method === 'GET') return handleHealth(env);
   if (path === '/api/me' && method === 'GET') return handleMe(request, env);
-  if (path === '/api/auth/steam' && method === 'GET') return handleAuthStart(request, env, url);
-  if (path === '/api/auth/steam/callback' && method === 'GET') return handleAuthCallback(request, env, url);
+  if (path === '/api/auth/steam' && method === 'GET') {
+    const startLimit = await durablePublicRate(env, 'auth-start', clientKey(request), 30, 10 * 60 * 1000);
+    if (!startLimit.allowed) return rateLimitedApiResponse(startLimit, 'Demasiados intentos. Espera un momento.');
+    const startGlobal = await durablePublicRate(env, 'auth-start-global', 'all', 300, 10 * 60 * 1000);
+    if (!startGlobal.allowed) return rateLimitedApiResponse(startGlobal, 'Demasiados intentos. Espera un momento.');
+    return handleAuthStart(request, env, url);
+  }
+  if (path === '/api/auth/steam/callback' && method === 'GET') {
+    const cbLimit = await durablePublicRate(env, 'auth-callback', clientKey(request), 40, 10 * 60 * 1000);
+    if (!cbLimit.allowed) return loginRateRedirect(url);
+    const cbGlobal = await durablePublicRate(env, 'auth-callback-global', 'all', 400, 10 * 60 * 1000);
+    if (!cbGlobal.allowed) return loginRateRedirect(url);
+    return handleAuthCallback(request, env, url);
+  }
   if (path === '/api/auth/logout' && method === 'POST') return handleLogout(request, env, url);
   // Public legal form (Libro de Reclamaciones Virtual): no session required; rate-limited + validated.
   if (path === '/api/legal/claims') return handleLegalClaimSubmit(request, env, url);
@@ -361,9 +381,18 @@ async function handleApi(request, env, url) {
   // Preferences and the local-accounts probe are used before sign-in (login page language, etc.).
   const maybeUser = await sessionSteamId(request, env);
   if (path === '/api/local/steam-accounts' && method === 'GET') return json({ accounts: [] });
-  if (path === '/api/prefs' && method === 'GET') return json(await getPrefs(env, request, maybeUser));
+  if (path === '/api/prefs' && method === 'GET') {
+    const readLimit = await durablePublicRate(env, 'prefs-read', clientKey(request), 600, 10 * 60 * 1000);
+    if (!readLimit.allowed) return rateLimitedApiResponse(readLimit);
+    return json(await getPrefs(env, request, maybeUser));
+  }
   if (path === '/api/prefs' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    // Issue #75: durable rate limit before parsing + 4 KB byte-capped JSON + mandatory JSON Content-Type.
+    const writeLimit = await durablePublicRate(env, 'prefs-write', clientKey(request), 120, 10 * 60 * 1000);
+    if (!writeLimit.allowed) return rateLimitedApiResponse(writeLimit);
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const patch = {};
     if (body?.language !== undefined) {
       if (!['es', 'en', 'pt', 'fr', 'de'].includes(String(body.language))) return apiError('Invalid language', 400, 'invalid_language');
@@ -383,7 +412,6 @@ async function handleApi(request, env, url) {
       patch.webOnboardingDone = !!body.webOnboardingDone;
     }
     if (body?.language === undefined && body?.timezone === undefined && body?.widgetEnabled === undefined && body?.webOnboardingDone === undefined) return apiError('No preferences to update', 400, 'invalid_input');
-    const { savePrefs } = await import('./web-core.js');
     await savePrefs(env, maybeUser || '', patch);
     return json({ ok: true, ...(await getPrefs(env, request, maybeUser)) });
   }
@@ -393,7 +421,31 @@ async function handleApi(request, env, url) {
   if (!steamid) return apiError('Not authenticated', 401, 'auth_required');
   const access = await getAccess(env);
   if (!accessAllows(access, steamid)) return apiError('Not authenticated', 401, 'auth_required');
-  if (rateLimited(`api:${steamid}`, 300, 60 * 1000)) return apiError('Demasiadas solicitudes. Espera un momento.', 429, 'rate_limited');
+  // Issue #79: durable (D1) per-account limiter shared across isolates/colo instead of an in-memory Map.
+  const apiLimit = await durablePublicRate(env, 'api', steamid, 300, 60 * 1000);
+  if (!apiLimit.allowed) return rateLimitedApiResponse(apiLimit, 'Demasiadas solicitudes. Espera un momento.');
+  const routeLimits = [];
+  if (method === 'GET' && path === '/api/dashboard') routeLimits.push(['route-dashboard', steamid, 120, 60 * 1000, 'Demasiadas solicitudes al panel. Espera un momento.']);
+  if (method === 'GET' && path === '/api/games') routeLimits.push(['route-games', steamid, 120, 60 * 1000, 'Demasiadas solicitudes a la biblioteca. Espera un momento.']);
+  if (method === 'GET' && path === '/api/catalog/search') {
+    routeLimits.push(['route-catalog-ip', clientKey(request), 300, 60 * 1000, 'Demasiadas búsquedas. Espera un momento.']);
+    routeLimits.push(['route-catalog', steamid, 120, 60 * 1000, 'Demasiadas búsquedas. Espera un momento.']);
+    routeLimits.push(['route-catalog-day', steamid, 3000, 24 * 3600 * 1000, 'Límite diario de búsquedas alcanzado.']);
+  }
+  if (path === '/api/export') {
+    routeLimits.push(['route-export-hour', steamid, 60, 3600 * 1000, 'Límite temporal de exportaciones alcanzado.']);
+    routeLimits.push(['route-export-day', steamid, 200, 24 * 3600 * 1000, 'Límite diario de exportaciones alcanzado.']);
+  }
+  if (path.startsWith('/api/review-import/')) {
+    const kind = path.endsWith('/apply') ? 'apply' : (path.endsWith('/preview') ? 'preview' : 'search');
+    const daily = kind === 'apply' ? 30 : (kind === 'preview' ? 100 : 500);
+    routeLimits.push([`route-review-import-${kind}`, steamid, daily, 24 * 3600 * 1000, 'Límite diario de importación de reseñas alcanzado.']);
+    routeLimits.push(['route-review-import-minute', steamid, 60, 60 * 1000, 'Demasiadas solicitudes de importación. Espera un momento.']);
+  }
+  for (const [scope, identity, limit, windowMs, message] of routeLimits) {
+    const lim = await durablePublicRate(env, scope, identity, limit, windowMs);
+    if (!lim.allowed) return rateLimitedApiResponse(lim, message);
+  }
   // Same-origin guard for state-changing requests when the browser sends Origin.
   if (method !== 'GET' && method !== 'HEAD') {
     const origin = request.headers.get('origin');
@@ -604,13 +656,29 @@ async function withApiETag(request, url, res) {
 
 const STEAM_IMG_HOSTS = /(^|\.)(steamstatic\.com|akamaihd\.net|steamcommunity\.com)$/i;
 
+function imageRateLimited(limited) {
+  const headers = new Headers({ 'content-type': 'text/plain; charset=utf-8', ...SECURITY_HEADERS });
+  if (limited?.retryAfter) headers.set('retry-after', String(limited.retryAfter));
+  return new Response('Too many image requests', { status: 429, headers });
+}
+
 /** Same-origin resized WebP proxy for heavy Steam community backgrounds (wsrv.nl resizing + edge cache). */
 async function handleSteamImageProxy(request, env, url, ctx) {
   if (request.method !== 'GET' && request.method !== 'HEAD') return new Response('Method not allowed', { status: 405, headers: SECURITY_HEADERS });
+  // Issue #79: durable per-IP + global limits before touching cache/fetch (prevents filling
+  // caches.default with unique URLs). Also reject non-default ports and URL credentials.
+  const ipLimit = await durablePublicRate(env, 'steam-img-ip', clientKey(request), 300, 10 * 60 * 1000);
+  if (!ipLimit.allowed) return imageRateLimited(ipLimit);
+  const globalLimit = await durablePublicRate(env, 'steam-img-global', 'all', 5000, 10 * 60 * 1000);
+  if (!globalLimit.allowed) return imageRateLimited(globalLimit);
   const raw = url.searchParams.get('u') || '';
+  if (!raw || raw.length > 600) return new Response('Bad image url', { status: 400, headers: SECURITY_HEADERS });
   let target;
   try { target = new URL(raw); } catch { return new Response('Bad image url', { status: 400, headers: SECURITY_HEADERS }); }
-  if (target.protocol !== 'https:' || !STEAM_IMG_HOSTS.test(target.hostname)) return new Response('Forbidden image host', { status: 400, headers: SECURITY_HEADERS });
+  if (target.protocol !== 'https:' || !STEAM_IMG_HOSTS.test(target.hostname) || target.port || target.username || target.password) {
+    return new Response('Forbidden image host', { status: 400, headers: SECURITY_HEADERS });
+  }
+  target.hash = '';
   const width = Math.max(160, Math.min(640, Math.trunc(Number(url.searchParams.get('w')) || 480)));
   const cacheKeyUrl = `${url.origin}/img/steam-bg?u=${encodeURIComponent(target.href)}&w=${width}&v=1`;
   const cache = typeof caches !== 'undefined' && caches.default ? caches.default : null;

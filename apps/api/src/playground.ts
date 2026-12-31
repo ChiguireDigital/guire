@@ -2050,10 +2050,11 @@ export async function drawOstSongs(userId: number, body: any): Promise<{ songs: 
         }
       }
       if (r?.unlinked || r?.status === 401) throw new PlaygroundError('cloud_unlinked', 409, 'cloud_unlinked');
-      const code = String(r?.data?.code || '');
+      // CloudResult carries code/error at the top level on failures (not nested under data).
+      const code = String(r?.code || r?.data?.code || '');
       if (code.startsWith('ost_')) {
         const status = r?.status && r.status >= 400 && r.status < 600 ? r.status : 400;
-        lastErr = { status, code, message: String(r?.data?.error || 'Could not draw songs.') };
+        lastErr = { status, code, message: String(r?.error || r?.data?.error || 'Could not draw songs.') };
         break;
       }
       if (r?.status === 429) { lastErr = { status: 429, code: 'rate_limited', message: 'Too many requests' }; break; }

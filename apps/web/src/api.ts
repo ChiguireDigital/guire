@@ -1,4 +1,5 @@
 import { isWebApp } from './version';
+import { csrfHeader, resetCsrfToken } from './csrf';
 
 type ApiOpts = { method?: string; body?: any; fresh?: boolean; signal?: AbortSignal; timeoutMs?: number };
 
@@ -32,13 +33,41 @@ const PERSIST_RE = [
   /^\/api\/reviews\/mine\/keys$/, /^\/api\/catalog(\/|$)/, /^\/api\/playground(\/|$)/,
 ];
 const PERSIST_PREFIX = 'guire_api_v1:';
+const ME_CACHE_KEY = 'guire_me_cache_v1';
+const CACHE_USER_KEY = 'guire_cache_user';
 const PERSIST_TTL_MS = 30 * 1000;
 const PEEK_MAX_AGE_MS = 5 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 45000;
 
+// Personal Steam data is cached in sessionStorage only (issue #70): it survives reloads and
+// offline navigation within the tab, but not closing the tab, and is cleared on sign-out.
+function sessionGet(key: string): string | null {
+  try { return typeof window !== 'undefined' ? window.sessionStorage.getItem(key) : null; } catch { return null; }
+}
+function sessionSet(key: string, value: string): void {
+  try { window.sessionStorage.setItem(key, value); } catch { /* noop */ }
+}
+function sessionRemove(key: string): void {
+  try { window.sessionStorage.removeItem(key); } catch { /* noop */ }
+}
+/** Removes legacy localStorage copies left by <= next.45 so they do not linger after upgrade. */
+function clearLegacyPersonalCache(): void {
+  try {
+    if (typeof window === 'undefined') return;
+    for (const key of Object.keys(window.localStorage)) {
+      if (key.startsWith(PERSIST_PREFIX) || key === ME_CACHE_KEY || key === CACHE_USER_KEY) {
+        window.localStorage.removeItem(key);
+      }
+    }
+  } catch { /* noop */ }
+}
+
 let apiUser: string | null = null;
 try {
-  if (typeof window !== 'undefined') apiUser = window.localStorage.getItem('guire_cache_user') || null;
+  if (typeof window !== 'undefined') {
+    clearLegacyPersonalCache();
+    apiUser = sessionGet(CACHE_USER_KEY);
+  }
 } catch { /* noop */ }
 
 export type ApiStatus = { offline: boolean; cached: boolean };
@@ -63,11 +92,11 @@ export function markApiOnline(): void { setApiStatus({ offline: false, cached: f
 export function setApiCacheUser(steamid: string | null): void {
   const next = steamid ? String(steamid) : null;
   if (apiUser && next && apiUser !== next) clearPersistentCache();
+  if (!next) clearPersistentCache();
   apiUser = next;
-  try {
-    if (next) window.localStorage.setItem('guire_cache_user', next);
-    else window.localStorage.removeItem('guire_cache_user');
-  } catch { /* noop */ }
+  clearLegacyPersonalCache();
+  if (next) sessionSet(CACHE_USER_KEY, next);
+  else sessionRemove(CACHE_USER_KEY);
 }
 export function getApiCacheUser(): string | null { return apiUser; }
 
@@ -90,7 +119,7 @@ function canPersist(path: string): boolean {
 function readPersistEntry(path: string): PersistEntry | null {
   if (!canPersist(path)) return null;
   try {
-    const raw = window.localStorage.getItem(persistKey(path));
+    const raw = sessionGet(persistKey(path));
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || !parsed.data || !Number.isFinite(Number(parsed.at))) return null;
@@ -100,34 +129,35 @@ function readPersistEntry(path: string): PersistEntry | null {
 function writePersistEntry(path: string, data: any, etag?: string | null): void {
   if (!canPersist(path)) return;
   try {
-    window.localStorage.setItem(persistKey(path), JSON.stringify({ data, at: Date.now(), etag: etag || null }));
+    sessionSet(persistKey(path), JSON.stringify({ data, at: Date.now(), etag: etag || null }));
   } catch {
     // Quota exceeded: drop the oldest persistent entries (never fail the request).
     try {
-      const keys = Object.keys(window.localStorage).filter((k) => k.startsWith(`${PERSIST_PREFIX}${apiUser}:`));
-      for (const key of keys) window.localStorage.removeItem(key);
-      window.localStorage.setItem(persistKey(path), JSON.stringify({ data, at: Date.now(), etag: etag || null }));
+      const keys = Object.keys(window.sessionStorage).filter((k) => k.startsWith(`${PERSIST_PREFIX}${apiUser}:`));
+      for (const key of keys) window.sessionStorage.removeItem(key);
+      sessionSet(persistKey(path), JSON.stringify({ data, at: Date.now(), etag: etag || null }));
     } catch { /* ignore */ }
   }
 }
 function deletePersistMatching(prefixes: string[]): void {
   if (typeof window === 'undefined' || !prefixes.length) return;
   try {
-    for (const key of Object.keys(window.localStorage)) {
+    for (const key of Object.keys(window.sessionStorage)) {
       if (!key.startsWith(PERSIST_PREFIX)) continue;
       const tail = key.slice(key.indexOf(':', PERSIST_PREFIX.length) + 1);
       let path = '';
       try { path = decodeURIComponent(tail); } catch { path = tail; }
-      if (prefixes.some((p) => path === p || path.startsWith(p))) window.localStorage.removeItem(key);
+      if (prefixes.some((p) => path === p || path.startsWith(p))) window.sessionStorage.removeItem(key);
     }
   } catch { /* noop */ }
 }
 function clearPersistentCache(): void {
   try {
-    for (const key of Object.keys(window.localStorage)) {
-      if (key.startsWith(PERSIST_PREFIX)) window.localStorage.removeItem(key);
+    for (const key of Object.keys(window.sessionStorage)) {
+      if (key.startsWith(PERSIST_PREFIX)) window.sessionStorage.removeItem(key);
     }
   } catch { /* noop */ }
+  clearLegacyPersonalCache();
 }
 
 function browserOffline(): boolean {
@@ -154,7 +184,13 @@ export function peekCache<T = any>(path: string): T | null {
 export function clearApiCache(): void {
   cache.clear();
   clearPersistentCache();
-  try { window.localStorage.removeItem('guire_me_cache_v1'); } catch { /* noop */ }
+  sessionRemove(ME_CACHE_KEY);
+  try { window.localStorage.removeItem(ME_CACHE_KEY); } catch { /* noop */ }
+  // Issue #70: never leave the previous SteamID (or its namespace) behind after logout/401.
+  apiUser = null;
+  sessionRemove(CACHE_USER_KEY);
+  clearLegacyPersonalCache();
+  resetCsrfToken();
 }
 
 /**
@@ -193,8 +229,7 @@ function invalidateForMutation(path: string): void {
     return;
   }
   if (p === '/api/account' || p === '/api/auth/logout') {
-    cache.clear();
-    clearPersistentCache();
+    clearApiCache();
     return;
   }
   if (p === '/api/sync') {
@@ -266,7 +301,7 @@ async function revalidatePersistent(path: string, entry: PersistEntry): Promise<
       return;
     }
     if (res.status === 401) {
-      cache.clear();
+      clearApiCache();
       try { unauthorizedHandler?.(); } catch { /* noop */ }
       return;
     }
@@ -317,6 +352,8 @@ export async function api<T = any>(path: string, opts: ApiOpts = {}): Promise<T>
       headers['Content-Type'] = 'application/json';
       body = JSON.stringify(opts.body);
     }
+    const isMutation = method !== 'GET' && method !== 'HEAD';
+    if (isMutation) Object.assign(headers, await csrfHeader());
     const ctrl = new AbortController();
     let timedOut = false;
     let externallyAborted = false;
@@ -328,8 +365,17 @@ export async function api<T = any>(path: string, opts: ApiOpts = {}): Promise<T>
       else opts.signal.addEventListener('abort', onExternalAbort, { once: true });
     }
     let res: Response;
+    const send = () => fetch(path, { method, credentials: 'include', headers, body, signal: ctrl.signal, cache: opts.fresh ? 'no-store' : 'default' });
     try {
-      res = await fetch(path, { method, credentials: 'include', headers, body, signal: ctrl.signal, cache: opts.fresh ? 'no-store' : 'default' });
+      res = await send();
+      // The sidecar restarted or rotated its per-launch token: refresh it once on a CSRF rejection.
+      if (isMutation && res.status === 403) {
+        const rejected: any = await res.clone().json().catch(() => null);
+        if (rejected?.code === 'csrf_invalid' || rejected?.code === 'csrf_missing') {
+          Object.assign(headers, await csrfHeader(true));
+          res = await send();
+        }
+      }
     } catch (e: any) {
       if (externallyAborted) throw new ApiError('aborted', { code: 'aborted', aborted: true });
       if (timedOut) throw new ApiError('timeout', { code: 'timeout', timeout: true });
@@ -354,7 +400,7 @@ export async function api<T = any>(path: string, opts: ApiOpts = {}): Promise<T>
       setApiStatus({ offline: false, cached: false });
       const unauthorized = res.status === 401;
       if (unauthorized) {
-        cache.clear();
+        clearApiCache();
         if (path.split('?')[0] !== '/api/me') {
           try { unauthorizedHandler?.(); } catch { /* noop */ }
         }
@@ -364,6 +410,7 @@ export async function api<T = any>(path: string, opts: ApiOpts = {}): Promise<T>
         : res.status === 404 ? 'not_found'
         : res.status === 409 ? 'conflict'
         : res.status === 413 ? 'payload_too_large'
+        : res.status === 415 ? 'unsupported_media_type'
         : res.status === 429 ? 'rate_limited'
         : res.status >= 500 ? 'server_error'
         : res.status === 400 ? 'invalid_input'

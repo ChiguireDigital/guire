@@ -1,9 +1,82 @@
-import { CLOUD_URL } from './env.ts';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { CLOUD_URL, DATA_DIR } from './env.ts';
 import { get, all, run, tx, nowSec, todayInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 import { LIST_UID_RE, cleanListName, normalizeListItems, parseListData } from './listModel.ts';
 import { isLauncherHelperApp } from './localsteam.ts';
 
 /** Cloud sync (Güire Cloud): account linking, canonical events, and deletion. */
+
+const CLOUD_TOKEN_KEY_FILE = path.join(DATA_DIR, '.cloud-token.key');
+let cachedCloudTokenKey: Buffer | null = null;
+
+/** Local AES-256-GCM key for the Cloud bearer stored in SQLite (never included in backups). */
+function cloudTokenKey(): Buffer {
+  if (cachedCloudTokenKey) return cachedCloudTokenKey;
+  try {
+    const existing = fs.readFileSync(CLOUD_TOKEN_KEY_FILE);
+    if (existing.length === 32) { cachedCloudTokenKey = existing; return existing; }
+  } catch { /* first run */ }
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+  const key = crypto.randomBytes(32);
+  try {
+    fs.writeFileSync(CLOUD_TOKEN_KEY_FILE, key, { mode: 0o600 });
+    try { fs.chmodSync(CLOUD_TOKEN_KEY_FILE, 0o600); } catch { /* best effort on Windows */ }
+  } catch (e) {
+    // If the key cannot be persisted, keep it only for this process instead of writing plaintext.
+    console.warn('[cloud] could not persist token encryption key', e);
+  }
+  cachedCloudTokenKey = key;
+  return key;
+}
+
+export function encryptCloudToken(token: string): string {
+  const raw = String(token || '');
+  if (!raw || raw.startsWith('enc:v1:')) return raw;
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', cloudTokenKey(), iv);
+  const enc = Buffer.concat([cipher.update(raw, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `enc:v1:${iv.toString('base64')}:${tag.toString('base64')}:${enc.toString('base64')}`;
+}
+
+export function decryptCloudToken(stored: string): string | null {
+  const raw = String(stored || '');
+  if (!raw) return null;
+  if (!raw.startsWith('enc:v1:')) return raw; // legacy plaintext row; migrated on startup/first read
+  const parts = raw.split(':');
+  if (parts.length !== 5) return null;
+  try {
+    const iv = Buffer.from(parts[2], 'base64');
+    const tag = Buffer.from(parts[3], 'base64');
+    const data = Buffer.from(parts[4], 'base64');
+    if (iv.length !== 12 || tag.length !== 16) return null;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', cloudTokenKey(), iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(data), decipher.final()]).toString('utf8');
+  } catch (e) {
+    console.warn('[cloud] could not decrypt stored sync token', e);
+    return null;
+  }
+}
+
+/** One-time / startup migration: encrypt legacy plaintext cloud_sync tokens at rest (issue #74). */
+export function encryptLegacyCloudTokens(): number {
+  let rows: any[] = [];
+  try { rows = all("SELECT user_id, token FROM cloud_sync WHERE token IS NOT NULL AND token != '' AND token NOT LIKE 'enc:v1:%'"); } catch { return 0; }
+  let updated = 0;
+  for (const row of rows) {
+    const token = String(row?.token || '');
+    if (!token) continue;
+    try {
+      run('UPDATE cloud_sync SET token = ? WHERE user_id = ?', encryptCloudToken(token), Number(row.user_id));
+      updated += 1;
+    } catch (e) { console.warn('[cloud] could not encrypt legacy token', e); }
+  }
+  if (updated) console.log(`[cloud] encrypted ${updated} legacy sync token(s) at rest`);
+  return updated;
+}
 
 export function cloudEnabled(): boolean {
   return !!CLOUD_URL;
@@ -13,7 +86,13 @@ export function getCloudSync(userId: number): { token: string; steamid: string }
   if (!CLOUD_URL) return null;
   const row = get('SELECT token, steamid FROM cloud_sync WHERE user_id = ?', userId) as any;
   if (!row?.token || !row?.steamid) return null;
-  return { token: String(row.token), steamid: String(row.steamid) };
+  const stored = String(row.token);
+  const token = decryptCloudToken(stored);
+  if (!token) return null;
+  if (!stored.startsWith('enc:v1:')) {
+    try { run('UPDATE cloud_sync SET token = ? WHERE user_id = ?', encryptCloudToken(token), userId); } catch { /* lazy migration best effort */ }
+  }
+  return { token, steamid: String(row.steamid) };
 }
 
 export function hasCloudSync(userId: number): boolean {
@@ -74,7 +153,7 @@ export function saveCloudLink(userId: number, steamid: string, token: string): v
   run(
     `INSERT INTO cloud_sync (user_id, steamid, token, linked_at) VALUES (?, ?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET steamid = excluded.steamid, token = excluded.token, linked_at = excluded.linked_at`,
-    userId, steamid, token, nowSec()
+    userId, steamid, encryptCloudToken(token), nowSec()
   );
 }
 
@@ -889,26 +968,36 @@ export function forgetCloudUser(userId: number): void {
   presenceQueues.delete(id);
 }
 
-/** Revokes this device's cloud token (on local sign-out). Removes the local link if the cloud confirms or the token is already invalid. */
+/**
+ * Revokes this device's cloud token (on local sign-out). The local cloud_sync row (encrypted bearer)
+ * is always removed, even if Cloud is unreachable; a token-free pending marker is kept for diagnostics
+ * so a failed revocation is visible without retaining a usable bearer (issue #74).
+ */
 export async function revokeCloudToken(userId: number): Promise<boolean> {
   const sync = getCloudSync(userId);
-  if (!CLOUD_URL || !sync) return true;
+  if (!CLOUD_URL || !sync) {
+    try { run('DELETE FROM cloud_sync WHERE user_id = ?', userId); } catch { /* noop */ }
+    return true;
+  }
+  let revoked = false;
   try {
     const res = await fetch(CLOUD_URL + '/auth/revoke', {
       method: 'POST',
       headers: { authorization: `Bearer ${sync.token}` },
       signal: AbortSignal.timeout(6000),
     });
-    if (res.ok || res.status === 401) {
-      run('DELETE FROM cloud_sync WHERE user_id = ?', userId);
-      return true;
-    }
-    console.warn('[cloud] revoke failed:', res.status);
-    return false;
+    if (res.ok || res.status === 401) revoked = true;
+    else console.warn('[cloud] revoke failed:', res.status);
   } catch (e: any) {
     console.warn('[cloud] revoke error:', e?.message || e);
-    return false;
   }
+  // Never keep the bearer locally after sign-out, even when revocation could not be confirmed.
+  try { run('DELETE FROM cloud_sync WHERE user_id = ?', userId); } catch { /* noop */ }
+  try { run('DELETE FROM app_cache WHERE key LIKE ?', `cloudRevokePending:v1:${userId}%`); } catch { /* noop */ }
+  if (!revoked) {
+    try { cacheSet(`cloudRevokePending:v1:${userId}`, { steamid: sync.steamid, at: nowSec() }, 180 * 86400); } catch { /* noop */ }
+  }
+  return revoked;
 }
 
 export type CloudDeleteResult = { ok: boolean; unlinked: boolean; error?: string };

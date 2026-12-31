@@ -13,7 +13,7 @@ import {
   completionFor, getFriends, getFriendIds, getLibrary, getPrefs, effectiveTz, tzToday, tzDate, tzYear,
   UI_LANGS, libGameFromOwned, fallbackArt, APP_VERSION, savePrefs, getSteamBgInfo, effectiveCover,
   getCachedSteamBgs, warmSteamBackgrounds, FRIEND_BG_BATCH, steamBgCooldownUntil,
-  hotRead, hotWrite, hotDelete, hotInvalidate, edgeGetJson, edgeSetJson,
+  hotRead, hotWrite, hotDelete, hotInvalidate, edgeGetJson, edgeSetJson, readJsonLimited,
 } from './web-core.js';
 import {
   DataError, mapCollectionRow, listCollectionRows, listCollectionEntries, getCollectionRow, getCollectionEntry,
@@ -1039,7 +1039,9 @@ async function writeLocalProfileAbout(env, steamid, about) {
   return { bio: about.bio, links: about.links, updatedAt: now };
 }
 async function handleProfileAboutSave(env, request, steamid) {
-  const body = await request.json().catch(() => ({}));
+  const parsed = await readJsonLimited(request, 8192);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
   const norm = normalizeAboutInput(body);
   if (norm.error) return apiError(norm.error, 400, 'invalid_input');
   const r = await cloudJson(env, request, '/social/profile/about', {
@@ -1301,7 +1303,9 @@ async function handleChallenges(env, request, steamid, url, method) {
     });
   }
   // POST /api/challenges (create)
-  const body = await request.json().catch(() => ({}));
+  const parsed = await readJsonLimited(request, 65536);
+  if (parsed.error) return parsed.error;
+  const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
   const toSteamid = String(body?.toSteamid || '');
   const appid = Math.trunc(Number(body?.appid || 0));
   const targetType = body?.targetType === 'platinum' ? 'platinum' : (body?.targetType === 'achievement' ? 'achievement' : '');
@@ -1570,6 +1574,37 @@ function handleDataError(e, fallback = 'Invalid request') {
   return apiError(fallback, 500, 'internal');
 }
 
+/** Canonical game metadata from the user's own library/collection (never client-supplied names). */
+function canonicalOstGames(lib, entries) {
+  const out = new Map();
+  for (const g of lib?.games || []) {
+    const appid = Number(g?.appid);
+    if (!Number.isInteger(appid) || appid <= 0 || appid >= 900000000) continue;
+    const name = String(g?.name || `App ${appid}`).replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!name) continue;
+    out.set(`owned:steam:${appid}`, {
+      key: `owned:steam:${appid}`, owned: true, source: 'steam', sourceId: String(appid), name,
+      coverImage: sanitizeAssetUrl(g?.coverImage) || null, headerImage: sanitizeAssetUrl(g?.headerImage) || null,
+      iconUrl: sanitizeAssetUrl(g?.iconUrl) || null, steamAppid: appid, igdbId: null,
+    });
+  }
+  for (const e of entries || []) {
+    if (!e?.external) continue;
+    const source = e.source === 'igdb' ? 'igdb' : (e.source === 'steam' ? 'steam' : null);
+    const sourceId = String(e.sourceId || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+    const name = String(e.name || '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+    if (!source || !sourceId || !name) continue;
+    const steamAppid = Number(e.steamAppid) > 0 ? Number(e.steamAppid) : (source === 'steam' ? Number(sourceId) : null);
+    const igdbId = Number(e.igdbId) > 0 ? Number(e.igdbId) : (source === 'igdb' ? Number(sourceId) : null);
+    out.set(`ext:${source}:${sourceId}`, {
+      key: `ext:${source}:${sourceId}`, owned: false, source, sourceId, name,
+      coverImage: sanitizeAssetUrl(e.coverImage) || null, headerImage: sanitizeAssetUrl(e.headerImage) || null,
+      iconUrl: sanitizeAssetUrl(e.iconUrl) || null, steamAppid: steamAppid || null, igdbId: igdbId || null,
+    });
+  }
+  return out;
+}
+
 // =====================================================================
 // Router
 // =====================================================================
@@ -1583,7 +1618,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   // ---- preferences / sync / local helpers ----
   if (path === '/api/prefs' && method === 'GET') return json(prefs);
   if (path === '/api/prefs' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const patch = {};
     if (body?.language !== undefined) {
       if (!UI_LANGS.includes(String(body.language))) return apiError('Invalid language', 400, 'invalid_language');
@@ -1625,7 +1662,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ...info, configured: !!info.kofi });
   }
   if (path === '/api/feedback' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 1200000);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const message = String(body?.message || '').trim();
     if (message.length < 10) return apiError('Describe the problem with a bit more detail.', 400);
     if (message.length > 2500) return apiError('The message is too long (maximum 2500 characters).', 400);
@@ -1670,7 +1709,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
         return json({ ok: true, reviews });
       }
       if (method === 'POST') {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await readJsonLimited(request, 65536);
+        if (parsed.error) return parsed.error;
+        const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
         const rating = Number(body?.rating);
         if (!Number.isFinite(rating) || rating < 1 || rating > 10) return apiError('Rating must be between 1 and 10', 400, 'invalid_input');
         const text = String(body?.text || '').trim().slice(0, 4000);
@@ -1798,7 +1839,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, linked: true, scope: r.data.scope || scope, reviews, hasMore: !!r.data.hasMore, nextBefore: r.data.nextBefore ?? null });
   }
   if (path === '/api/reviews/like' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const kind = body?.kind === 'gameKey' ? 'gameKey' : (body?.kind === 'steam' ? 'steam' : null);
     const steamidTarget = String(body?.steamid || '').trim();
     if (!kind || !validSteamId(steamidTarget) || typeof body?.liked !== 'boolean') return apiError('Invalid review target', 400, 'invalid_input');
@@ -1857,7 +1900,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, comments, count: Math.max(0, Math.trunc(Number(d.count || 0))), hasMore: d.hasMore === true, nextBefore: d.nextBefore ?? null });
   }
   if (path === '/api/reviews/comments' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 16384);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const kind = body?.kind === 'gameKey' ? 'gameKey' : (body?.kind === 'steam' ? 'steam' : null);
     const steamidTarget = String(body?.steamid || '').trim();
     const text = String(body?.text ?? '').trim();
@@ -1871,7 +1916,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json(r.data || { ok: true });
   }
   if (path === '/api/reviews/comments/delete' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const id = cleanInt(body?.id, 1, 9999999999);
     if (!id) return apiError('Invalid comment id', 400, 'invalid_input');
     const r = await cloudJson(env, request, '/social/reviews/comments/delete', { method: 'POST', body: { id } });
@@ -1892,7 +1939,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   if (path === '/api/profile' && method === 'GET') return handleOwnProfile(env, request, steamid, url);
   if (path === '/api/profile/about' && method === 'PUT') return handleProfileAboutSave(env, request, steamid);
   if (path === '/api/profile/cover' && method === 'PUT') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const coverUrl = sanitizeAssetUrl(body?.coverUrl);
     const zoom = Number(body?.zoom); const x = Number(body?.x); const y = Number(body?.y);
     if (!coverUrl) return apiError('URL de portada no válida.', 400);
@@ -1909,7 +1958,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, ...state });
   }
   if (path === '/api/favorites' && method === 'PUT') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 32768);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     try {
       const saved = await saveFavorites(env, steamid, body);
       return json({ ok: true, ...saved });
@@ -1950,31 +2001,41 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, ...playgroundRandomGames(lib, entries, size, filter, ratings) });
   }
   if (path === '/api/playground/goty' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 65536);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/goty', { method: 'POST', body: { year: body?.year, categories: body?.categories, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/gotys' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 65536);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/gotys', { method: 'POST', body: { year: body?.year, categories: body?.categories, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la boleta.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/favorites' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 32768);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/favorites', { method: 'POST', body: { year: body?.year, game: body?.game ?? null, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar tu favorito.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/versus' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 65536);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/versus', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter, ...(body?.saga ? { saga: body.saga } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar el versus.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/tierlists' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 1200000);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/tierlists', {
       method: 'POST', timeoutMs: 15000,
       body: { id: body?.id, name: body?.name, tiers: body?.tiers, games: body?.games, placements: body?.placements, order: body?.order },
@@ -1983,25 +2044,33 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/tierlists/delete' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/tierlists/delete', { method: 'POST', body: { id: body?.id, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la tier list.');
     return json(r.data || { ok: true, deleted: true });
   }
   if (path === '/api/playground/tierlists/share' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/tierlists/share', { method: 'POST', timeoutMs: 15000, body: { id: body?.id } });
     if (!r.ok) return cloudFail(r, 'No se pudo crear el código para compartir.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/tierlists/share/delete' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/tierlists/share/delete', { method: 'POST', body: { id: body?.id } });
     if (!r.ok) return cloudFail(r, 'No se pudo desactivar el código.');
     return json(r.data || { ok: true, revoked: true });
   }
   if (path === '/api/playground/tierlists/redeem' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const code = String(body?.code ?? '').slice(0, 40);
     const rr = await cloudJson(env, request, '/social/playground/tierlists/redeem', { method: 'POST', timeoutMs: 15000, body: { code } });
     if (!rr.ok) return cloudFail(rr, 'Código no válido.');
@@ -2029,7 +2098,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     }
   }
   if (path === '/api/playground/ost/draw' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 65536);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const filterParam = String(body?.filter || 'manual');
     const filter = filterParam === 'random' || filterParam === 'hours' || filterParam === 'rating' || filterParam === 'top' || filterParam === 'saga' ? filterParam : 'manual';
     const exclude = Array.isArray(body?.exclude)
@@ -2038,7 +2109,30 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const drawBase = exclude.length ? { exclude } : {};
     let drawBody;
     if (filter === 'manual') {
-      drawBody = { games: body?.games, size: body?.size, filter, ...drawBase };
+      // Issue #77: ignore client names and resolve every selected game from the user's own
+      // library/collection before asking the Cloud Worker to search YouTube/cache OST results.
+      const lib = await loadLibOr502();
+      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      const entries = await listCollectionEntries(env, steamid).catch(() => []);
+      const canonical = canonicalOstGames(lib, entries);
+      const rawGames = Array.isArray(body?.games) ? body.games.slice(0, 40) : [];
+      const games = [];
+      const seen = new Set();
+      for (const raw of rawGames) {
+        if (!raw || typeof raw !== 'object') return apiError('Juego no v\u00e1lido.', 400, 'ost_game_unverified');
+        const owned = raw.owned === true || raw.owned === 1 || raw.owned === 'true';
+        const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
+        const sourceId = String(raw.sourceId ?? raw.source_id ?? '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+        if (!source || !sourceId) return apiError('Juego no v\u00e1lido.', 400, 'ost_game_unverified');
+        const key = owned ? (source === 'steam' ? `owned:steam:${sourceId}` : '') : `ext:${source}:${sourceId}`;
+        const g = key ? canonical.get(key) : null;
+        if (!g) return apiError('El juego seleccionado no est\u00e1 en tu biblioteca o colecci\u00f3n.', 400, 'ost_game_unverified');
+        if (seen.has(g.key)) continue;
+        seen.add(g.key);
+        games.push(g);
+      }
+      if (!games.length) return apiError('Elige al menos un juego.', 400, 'ost_no_games');
+      drawBody = { games, size: body?.size, filter, ...drawBase };
     } else if (filter === 'saga') {
       const saga = String(body?.saga || '');
       if (!/^[a-z0-9_]{2,32}$/.test(saga)) return apiError('Saga no válida.', 400, 'invalid_input');
@@ -2076,25 +2170,33 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/ost' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 131072);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/ost', { method: 'POST', body: { id: body?.id, size: body?.size, games: body?.games, songs: body?.songs, picks: body?.picks, champion: body?.champion ?? null, filter: body?.filter, saga: body?.saga ?? null } });
     if (!r.ok) return cloudFail(r, 'No se pudo guardar la guerra de OSTs.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/ost/delete' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/ost/delete', { method: 'POST', body: { id: body?.id, ...(body?.deletedAt != null ? { deletedAt: body.deletedAt } : {}) } });
     if (!r.ok) return cloudFail(r, 'No se pudo eliminar la guerra de OSTs.');
     return json(r.data || { ok: true, deleted: true });
   }
   if (path === '/api/playground/suggestions' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/playground/suggestions', { method: 'POST', body: { message: body?.message } });
     if (!r.ok) return cloudFail(r, 'No se pudo enviar la sugerencia.');
     return json(r.data || { ok: true });
   }
   if (path === '/api/playground/screenshots' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 8192);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const games = (Array.isArray(body?.games) ? body.games : []).slice(0, 8).map((g) => ({
       key: String(g?.key || ''), source: g?.source, sourceId: g?.sourceId, steamAppid: g?.steamAppid, igdbId: g?.igdbId,
     })).filter((g) => g.key);
@@ -2111,7 +2213,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, linked: true, unread });
   }
   if (path === '/api/notifications/seen' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 8192);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const ids = Array.isArray(body?.ids) ? body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0).slice(0, 100) : [];
     const all = body?.all === true;
     if (!all && !ids.length) return apiError('Invalid input', 400, 'invalid_input');
@@ -2131,7 +2235,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ linked: true, unread: { incoming: Number(unread.incoming || 0), replies: Number(unread.replies || 0), total: Number(unread.total || 0) } });
   }
   if (path === '/api/challenges/seen' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/challenges/seen', { method: 'POST', body: body || {} });
     if (!r.ok) return cloudFail(r, 'Could not update challenges');
     await Promise.all([invalidateSocialLive(steamid), hotInvalidate(`live:v2:${steamid}`)]);
@@ -2140,7 +2246,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   {
     const m = path.match(/^\/api\/challenges\/(\d+)\/replies$/);
     if (m && method === 'POST') {
-      const body = await request.json().catch(() => ({}));
+      const parsed = await readJsonLimited(request, 1600000);
+      if (parsed.error) return parsed.error;
+      const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       const message = String(body?.message || '').trim().slice(0, 1000);
       const screenshot = typeof body?.screenshot === 'string' && body.screenshot ? body.screenshot : undefined;
       const action = body?.action == null ? 'reply' : String(body.action);
@@ -2184,7 +2292,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, goals: await listGoals(env, steamid, today), syncing: false });
   }
   if (path === '/api/goals' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 16384);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     try {
       const out = await createGoal(env, steamid, body, today);
       return json({ ok: true, ...out });
@@ -2193,7 +2303,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   {
     const m = path.match(/^\/api\/goals\/([^/]+)$/);
     if (m && method === 'PUT') {
-      const body = await request.json().catch(() => ({}));
+      const parsed = await readJsonLimited(request, 16384);
+      if (parsed.error) return parsed.error;
+      const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       try { return json({ ok: true, ...(await updateGoal(env, steamid, decodeURIComponent(m[1]), body, today)) }); }
       catch (e) { return handleDataError(e); }
     }
@@ -2222,7 +2334,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, ...out });
   }
   if (path === '/api/lists' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 16384);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     try {
       const list = await createList(env, steamid, body);
       return json({ ok: true, list, lists: await listLists(env, steamid) });
@@ -2238,7 +2352,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     }
     const mMove = path.match(/^\/api\/lists\/([^/]+)\/move$/);
     if (mMove && method === 'POST') {
-      const body = await request.json().catch(() => ({}));
+      const parsed = await readJsonLimited(request, 4096);
+      if (parsed.error) return parsed.error;
+      const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       try {
         const result = await moveListItem(env, steamid, decodeURIComponent(mMove[1]), body);
         return json({
@@ -2249,7 +2365,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     }
     const mItems = path.match(/^\/api\/lists\/([^/]+)\/items$/);
     if (mItems && method === 'POST') {
-      const body = await request.json().catch(() => ({}));
+      const parsed = await readJsonLimited(request, 16384);
+      if (parsed.error) return parsed.error;
+      const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       const lib = await loadLibOr502();
       if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
       try {
@@ -2259,7 +2377,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     }
     const mList = path.match(/^\/api\/lists\/([^/]+)$/);
     if (mList && method === 'PUT') {
-      const body = await request.json().catch(() => ({}));
+      const parsed = await readJsonLimited(request, 16384);
+      if (parsed.error) return parsed.error;
+      const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       try {
         const list = await updateList(env, steamid, decodeURIComponent(mList[1]), body);
         return json({ ok: true, list, lists: await listLists(env, steamid) });
@@ -2280,7 +2400,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json({ ok: true, entries, externalCount: entries.filter((e) => e.external).length, syncing: false });
   }
   if (path === '/api/collection' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 65536);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const lib = await loadLibOr502();
     if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
     try {
@@ -2303,7 +2425,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
         return json({ ok: true, reviews });
       }
       if (method === 'POST') {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await readJsonLimited(request, 65536);
+        if (parsed.error) return parsed.error;
+        const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
         const rating = Number(body?.rating);
         if (!Number.isFinite(rating) || rating < 1 || rating > 10) return apiError('Rating must be between 1 and 10', 400, 'invalid_input');
         const text = String(body?.text || '').trim().slice(0, 4000);
@@ -2336,7 +2460,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (mCol) {
       const source = decodeURIComponent(mCol[1]); const sourceId = decodeURIComponent(mCol[2]);
       if (method === 'PUT' || method === 'POST') {
-        const body = await request.json().catch(() => ({}));
+        const parsed = await readJsonLimited(request, 65536);
+        if (parsed.error) return parsed.error;
+        const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
         const lib = await loadLibOr502();
         if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
         try {
@@ -2391,7 +2517,9 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     return json(r.data);
   }
   if (path === '/api/releases/agenda' && method === 'POST') {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 4096);
+    if (parsed.error) return parsed.error;
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const r = await cloudJson(env, request, '/social/releases/agenda', {
       method: 'POST', timeoutMs: 8000,
       body: { id: body?.id, added: body?.added, ...(body?.at != null ? { at: body.at } : {}) },

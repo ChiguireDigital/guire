@@ -37,6 +37,11 @@ export const SECURITY_HEADERS = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
   'x-frame-options': 'DENY',
+  // Issue #69: HTTPS is enforced for guire.app (and the workers.dev API host) and matches the
+  // published privacy/security policy. COOP isolates the top-level browsing context.
+  'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
 };
 
 export function nowSec() { return Math.floor(Date.now() / 1000); }
@@ -163,6 +168,50 @@ export function rateLimited(key, max, windowMs) {
 
 export function clientKey(request) {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'local';
+}
+
+/**
+ * Reads a JSON body counting real bytes from the stream (Content-Length cannot be spoofed or
+ * omitted to bypass it), cancels the stream as soon as maxBytes is exceeded and requires
+ * Content-Type: application/json (issue #75). Returns { data } or { error: Response }.
+ */
+export async function readJsonLimited(request, maxBytes = 65536) {
+  const ct = String(request.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
+  if (ct !== 'application/json') {
+    return { error: apiError('Content-Type must be application/json', 415, 'unsupported_media_type') };
+  }
+  const lenHeader = request.headers.get('content-length');
+  if (lenHeader != null) {
+    const len = Number(lenHeader);
+    if (Number.isFinite(len) && len > maxBytes) return { error: apiError('Request too large', 413, 'payload_too_large') };
+  }
+  const body = request.body;
+  if (!body) return { error: apiError('Invalid JSON body', 400, 'invalid_input') };
+  const reader = body.getReader();
+  const chunks = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || !value.byteLength) continue;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        try { await reader.cancel(); } catch { /* noop */ }
+        return { error: apiError('Request too large', 413, 'payload_too_large') };
+      }
+      chunks.push(value);
+    }
+  } catch {
+    return { error: apiError('Invalid request body', 400, 'invalid_input') };
+  }
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  let text;
+  try { text = new TextDecoder().decode(bytes); } catch { return { error: apiError('Invalid JSON body', 400, 'invalid_input') }; }
+  if (!text.trim()) return { error: apiError('Invalid JSON body', 400, 'invalid_input') };
+  try { return { data: JSON.parse(text) }; } catch { return { error: apiError('Invalid JSON body', 400, 'invalid_input') }; }
 }
 
 // ---------- D1 cache helpers ----------
@@ -467,7 +516,7 @@ export async function steamGet(env, path, params = {}, opts = {}) {
     let res;
     if (env.CLOUD && typeof env.CLOUD.fetch === 'function') {
       res = await env.CLOUD.fetch(`https://guire-cloud.internal/steam${path}?${qs}`, {
-        headers: { accept: 'application/json' },
+        headers: { accept: 'application/json', 'x-guire-internal': 'web' },
         signal: AbortSignal.timeout(12000),
       });
     } else {

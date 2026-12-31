@@ -19,6 +19,10 @@ const CODE_KEYS: Record<string, string> = {
   timeout: 'errors.timeout',
   network: 'errors.network',
   tierlist_share_not_found: 'playground.tierlists.redeemInvalid',
+  reauth_required: 'settings.backupReauthRequired',
+  backup_owner_only: 'settings.backupOwnerOnly',
+  backup_confirm_required: 'settings.backupConfirmRequired',
+  unsupported_media_type: 'errors.invalidInput',
 };
 
 /**

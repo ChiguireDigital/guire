@@ -177,9 +177,12 @@ function PrivacyDoc() {
           <h3>3.2. Datos guardados en tu dispositivo</h3>
           <p>
             La aplicación guarda una base de datos SQLite y ajustes en <code>%LOCALAPPDATA%\Güire\data</code>:
-            biblioteca, colección personal, horas, sesiones, preferencias (idioma, zona horaria, widget) y copias
-            de seguridad locales (copias previas a migraciones, importaciones/restauraciones y copias diarias
-            rotativas). Estas copias son locales y no se suben a la nube.
+            biblioteca, colección personal, horas, sesiones, preferencias (idioma, zona horaria, widget), tokens de
+            sesión locales (solo su hash SHA-256) y el token de sincronización de Güire Cloud cifrado con AES-256-GCM
+            mediante una clave local del equipo. Las copias de seguridad locales (previas a migraciones,
+            importaciones/restauraciones y diarias rotativas; últimas 5 por tipo y 7 diarias) excluyen por completo
+            sesiones, tokens de Cloud y dispositivos, y solo pueden gestionarse desde la cuenta local propietaria con
+            reautenticación reciente y confirmación explícita. Estas copias son locales y no se suben a la nube.
           </p>
           <h3>3.3. Datos sincronizados en Güire Cloud</h3>
           <p>
@@ -206,6 +209,7 @@ function PrivacyDoc() {
             <li><b>Cookie de sesión <code>guire_web_session</code>:</b> token aleatorio que se guarda en tu navegador (30 días, HttpOnly, Secure, SameSite=Lax); en la base D1 solo se conserva su hash SHA-256. Se elimina al cerrar sesión.</li>
             <li><b>Cookie temporal <code>guire_web_state</code>:</b> se usa durante el inicio de sesión con Steam OpenID y caduca en minutos.</li>
             <li><b>Preferencias:</b> idioma y zona horaria (en D1 como <code>web_prefs</code> y en el almacenamiento local del navegador).</li>
+            <li><b>Caché local de sesión:</b> la web guarda en <code>sessionStorage</code> (solo mientras la pestaña está abierta; se borra al cerrar sesión o la pestaña) una copia temporal de tus datos de Steam y de Güire (biblioteca, panel, colección, amigos, logros, perfil, metas, listas, reseñas propias, catálogo, Playground y perfil de <code>/api/me</code>) bajo las claves <code>guire_api_v1:&lt;SteamID64&gt;:*</code>, <code>guire_me_cache_v1</code> y <code>guire_cache_user</code>. Sirve para pintar la interfaz al instante y permitir la navegación offline básica; caduca a los 30 segundos (lectura instantánea hasta 5 minutos) y se elimina al cerrar sesión o recibir un 401. No se usa para publicidad ni seguimiento.</li>
             <li><b>Datos técnicos:</b> Cloudflare procesa tu dirección IP, agente de usuario y marcas de tiempo para entregar y proteger el Servicio y aplicar límites de tasa.</li>
             <li><b>Diagnóstico de errores:</b> si la web falla, se envía un registro técnico con el mensaje y la traza del error, la ruta, la versión, tu navegador y, si tienes sesión iniciada, tu SteamID. No incluye los campos de formularios ni los parámetros de la URL. Se usa solo para detectar y corregir fallos, se conserva 30 días y no se emplea para publicidad ni para crear perfiles.</li>
           </ul>
@@ -226,7 +230,9 @@ function PrivacyDoc() {
             solicitud (reclamo o queja), el detalle, tu pedido concreto, la fecha y hora de presentación, el código
             correlativo y las acciones de respuesta. La base legal es la Ley N.º 29571, Código de Protección y
             Defensa del Consumidor, y su Reglamento del Libro de Reclamaciones (D.S. N.º 011-2011-PCM y normas
-            modificatorias).
+            modificatorias). La constancia se muestra en pantalla para imprimir o guardar en PDF y el envío de una
+            copia a tu correo se hace desde tu propia aplicación de correo; Güire no envía correos automáticos a
+            direcciones de terceros y solo notifica a su buzón de soporte.
           </p>
         </section>
 
@@ -250,11 +256,12 @@ function PrivacyDoc() {
           <ul>
             <li><b>Cuenta:</b> hasta que elimines tu cuenta o la solicites. Puedes eliminar tu cuenta y tus datos desde <b>Ajustes → Sesión</b> en la aplicación de escritorio, o escribir a <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. La eliminación borra tus datos locales y solicita el borrado de tus datos en Güire Cloud (horas, colección, metas, listas, sesiones, favoritos, portada, presencia, reseñas, likes, comentarios, retos y respuestas).</li>
             <li><b>Reseñas y comentarios:</b> mientras estén publicados o hasta que los borres o elimines tu cuenta.</li>
-            <li><b>Reportes de problemas:</b> se conservan para soporte; al eliminar tu cuenta se anonimizan (se elimina el vínculo con tu SteamID) salvo que pidas su borrado total.</li>
-            <li><b>Limpieza automática diaria en Güire Cloud:</b> caché de IGDB/YouTube caducada, tombstones de borrado con más de 90 días, sesiones recientes de amigos con más de 30 días, presencia con más de 7 días, sesiones recientes de escritorio con más de 365 días, contadores de límite de tasa con más de 2 días y cuotas diarias de sincronización con más de 30 días.</li>
-            <li><b>Cookies:</b> la sesión web dura hasta 30 días o hasta que cierres sesión; la cookie de estado caduca en minutos.</li>
+            <li><b>Reportes de problemas:</b> se conservan para soporte y se eliminan automáticamente a los 180 días; al eliminar tu cuenta se anonimizan (se elimina el vínculo con tu SteamID) salvo que pidas su borrado total.</li>
+            <li><b>Limpieza automática diaria en Güire Cloud:</b> caché de IGDB/YouTube y de Steam caducada, caché de OST con más de 30 días, tombstones de borrado con más de 90 días, sesiones recientes de amigos con más de 30 días, presencia con más de 7 días, sesiones recientes de escritorio con más de 365 días, contadores de límite de tasa con más de 2 días, cuotas diarias de sincronización con más de 30 días, sesiones y estados de inicio de sesión web caducados, y reportes de problemas con más de 180 días.</li>
+            <li><b>Cookies y almacenamiento del navegador:</b> la sesión web dura hasta 30 días o hasta que cierres sesión; la cookie de estado caduca en minutos. Las preferencias de idioma y zona horaria se guardan en el almacenamiento local y la caché personal de sesión en <code>sessionStorage</code> se borra al cerrar sesión o la pestaña.</li>
             <li><b>Registros de errores:</b> los diagnósticos técnicos de errores de la web se eliminan automáticamente a los 30 días.</li>
-            <li><b>Libro de Reclamaciones:</b> durante el tiempo necesario para atender la hoja y acreditar su cumplimiento ante la autoridad.</li>
+            <li><b>Copias locales:</b> las copias de seguridad del equipo se rotan (últimas 5 por tipo y 7 diarias) y nunca contienen sesiones ni tokens; al eliminar una cuenta se purgan también sus datos de las copias locales.</li>
+            <li><b>Libro de Reclamaciones:</b> los datos de la hoja se conservan durante 24 meses (730 días) para atenderla y acreditar su cumplimiento ante la autoridad; después se eliminan automáticamente.</li>
           </ul>
         </section>
 
@@ -295,8 +302,9 @@ function PrivacyDoc() {
         <section>
           <h2>8. Seguridad</h2>
           <ul>
-            <li>La web usa HTTPS (con HSTS en <code>guire.app</code>) y cookies HttpOnly y Secure.</li>
-            <li>Los tokens de sincronización y de sesión se almacenan como hash SHA-256 y se revocan al cerrar sesión.</li>
+            <li>La web usa HTTPS con HSTS (<code>max-age=31536000; includeSubDomains; preload</code> en <code>guire.app</code>), <code>Permissions-Policy</code> restrictiva, <code>Cross-Origin-Opener-Policy: same-origin</code> y cookies HttpOnly y Secure.</li>
+            <li>En la web, los tokens de sincronización y de sesión se almacenan como hash SHA-256 y se revocan al cerrar sesión. En el escritorio, las sesiones locales se guardan como hash SHA-256 y el token de Cloud se cifra con AES-256-GCM; ninguno se incluye en las copias de seguridad.</li>
+            <li>La API local exige el origen exacto (esquema, host y puerto), una cabecera CSRF por lanzamiento y <code>Content-Type: application/json</code> en las mutaciones; las copias locales solo las gestiona la cuenta propietaria con reautenticación reciente y confirmación explícita.</li>
             <li>El acceso a la web es privado durante la beta: solo las cuentas autorizadas pueden iniciar sesión.</li>
             <li>El actualizador de escritorio verifica la firma Ed25519 de cada instalador antes de aplicarlo.</li>
             <li>La aplicación no incluye claves de API ni secretos.</li>

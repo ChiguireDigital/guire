@@ -1,6 +1,6 @@
 # Güire Privacy Policy
 
-**Last updated:** 2026-12-29
+**Last updated:** 2026-12-31
 
 > The canonical, official version of this policy is published in Spanish at **https://guire.app/privacidad** (together with the Terms at https://guire.app/terminos and the Libro de Reclamaciones Virtual at https://guire.app/libro-reclamaciones). This repository copy is provided for transparency; the Spanish version prevails.
 
@@ -27,11 +27,16 @@ The app keeps a local SQLite database and settings in `%LOCALAPPDATA%\Guire\data
 - Steam library, playtime, achievements, friends, and profile data read from Steam.
 - Your personal collection (status, rating, platform, hours, completion dates, private notes and
   reviews, external games) and play sessions recorded on this PC.
-- Preferences (language, game widget, window state, time zone) and backup copies of the local database,
-  including a copy made before each schema upgrade (last 5 kept), a safety copy before applying an
-  import or restoring a backup (last 5 kept per kind) and rotating automatic daily backups (last 7
-  kept), all stored locally in `%LOCALAPPDATA%\Guire\data\backups`. These copies are never uploaded;
-  restoring one from Settings only replaces the local database.
+- Preferences (language, game widget, window state, time zone), local session hashes (SHA-256, never raw
+  session tokens) and the Güire Cloud sync token encrypted at rest with AES-256-GCM using a local key
+  (`.cloud-token.key`) kept next to the database, never in backups.
+- Backup copies of the local database, including a copy made before each schema upgrade (last 5
+  kept), a safety copy before applying an import or restoring a backup (last 5 kept per kind) and
+  rotating automatic daily backups (last 7 kept), all stored locally in
+  `%LOCALAPPDATA%\Guire\data\backups`. Backups never contain auth sessions, Cloud sync tokens or
+  legacy device tokens, and are only managed by the local owner account after recent Steam sign-in
+  and an explicit typed confirmation. These copies are never uploaded; restoring one replaces the
+  local database for all local accounts, so everyone signs in again.
 
 Uninstalling the app does not automatically delete `%LOCALAPPDATA%\Guire\data`. You can remove it
 manually or use the delete-account option in the app.
@@ -77,11 +82,17 @@ When you sign in with Steam, Güire Cloud (hosted on Cloudflare Workers and D1) 
   document type and number, address, phone, email; parent/guardian details when the consumer is a
   minor), the claim type (reclamo/queja), detail, request, correlative code, Lima date/time and
   email delivery status, to handle the claim under Peru's Ley N.º 29571 and D.S. N.º 011-2011-PCM.
-- **Web cookies:** guire_web_session (random session token; only its SHA-256 hash is stored in D1,
-  30 days, HttpOnly/Secure/SameSite=Lax, deleted on sign-out) and the short-lived guire_web_state
-  OpenID login cookie; language/timezone preferences (web_prefs). Cloudflare processes technical
-  request data (IP address, user agent, timestamps) to deliver and protect the service and enforce
-  rate limits. Güire uses no advertising cookies or own analytics.
+- **Web cookies and browser storage:** guire_web_session (random session token; only its SHA-256 hash is
+  stored in D1, 30 days, HttpOnly/Secure/SameSite=Lax, deleted on sign-out) and the short-lived
+  guire_web_state OpenID login cookie; language and timezone preferences in localStorage; and a
+  session-only personal cache in `sessionStorage` (`guire_api_v1:<SteamID64>:*`, `guire_me_cache_v1`,
+  `guire_cache_user`) holding Steam and Güire data (library, dashboard, collection, friends,
+  achievements, profile, goals, lists, own reviews, catalog, Playground and `/api/me`) to paint the UI
+  instantly and allow basic offline navigation. It expires after 30 seconds (instant use up to 5
+  minutes), is deleted on sign-out/401 and when the tab closes, and is never used for advertising or
+  tracking. Cloudflare processes technical request data (IP address, user agent, timestamps) to
+  deliver and protect the service and enforce rate limits. Güire uses no advertising cookies or own
+  analytics.
 - **Problem reports:** the message you write, optional screenshot, app version, screen name, and
   SteamID if you are signed in. When you delete your account, the SteamID link is removed from your
   reports (anonymized); the message and optional screenshot are kept for support unless you ask us
@@ -148,20 +159,37 @@ served by that provider under its own policies.
 - **Problem reports** sent from the app are kept to fix issues. When you delete your account, reports
   linked to your SteamID are anonymized (the SteamID is removed and the text/screenshot is kept for
   support). To have a report deleted entirely, contact us using the details below.
-- **Backups** on your PC rotate automatically (last 5 pre-upgrade copies and last 7 daily automatic
-  copies) and remain until rotated out or deleted by you. Backups are local files and are not
-  uploaded to Güire Cloud.
-- **Automatic cloud cleanup:** Güire Cloud runs a daily retention job that deletes expired IGDB
-  catalog cache entries, collection, goal and list deletion tombstones older than 90 days, friends' recent
-  sessions older than 30 days, presence rows older than 7 days, recent desktop sessions older than
-  365 days, rate-limit counters older than 2 days and daily sync quota rows older than 30 days.
-  Challenge replies are deleted with their challenge or account (at most 50 replies per challenge;
-  at most 20 screenshots per user per day).
+- **Backups** on your PC rotate automatically (last 5 copies per pre-upgrade/import/restore kind and
+  last 7 daily automatic copies), never contain tokens or sessions, and remain until rotated out or
+  deleted by you. Deleting an account also purges that account's rows from local backups. Backups are
+  local files and are not uploaded to Güire Cloud.
+- **Automatic cloud cleanup:** Güire Cloud runs a daily retention job that deletes expired IGDB/Steam
+  catalog cache entries, expired web cache rows, OST song cache older than 30 days, collection, goal,
+  list and Playground deletion tombstones older than 90 days, friends' recent sessions older than 30
+  days, presence rows older than 7 days, recent desktop sessions older than 365 days, rate-limit
+  counters older than 2 days, daily sync quota rows older than 30 days, expired web sessions/OpenID
+  states, error diagnostics older than 30 days, and problem reports older than 180 days. Challenge
+  replies are deleted with their challenge or account (at most 50 replies per challenge; at most 5
+  screenshots per user per day and 40 globally per day). Tier lists have a 4 MB per-account quota;
+  feedback keeps at most 30 screenshots globally per day and is deleted after 180 days.
+- **Libro de Reclamaciones:** claim records are kept for 24 months (730 days) to handle the claim and
+  evidence compliance, then deleted automatically. The public form only notifies the fixed support
+  inbox; it never sends automatic mail to the consumer-supplied address (the receipt offers a
+  client-side mailto copy and print/PDF).
 
 ## Security
 
-- Cloud tokens are stored hashed, expire, and are revoked on sign-out.
-- The app verifies the Ed25519 signature of every update installer before running it.
+- Cloud tokens are stored hashed on Güire Cloud and revoked on sign-out; local session tokens are
+  stored as SHA-256 hashes and the local Cloud sync bearer is encrypted at rest with AES-256-GCM.
+  Backup copies exclude sessions and tokens, and failed Cloud revocation never keeps a local bearer.
+- The local API rejects non-exact origins, requires a per-launch `X-Guire-CSRF` header and JSON
+  Content-Type on mutations, and restricts backup management to the local owner after recent sign-in.
+- Production web responses send HSTS (`max-age=31536000; includeSubDomains; preload`),
+  Permissions-Policy and Cross-Origin-Opener-Policy.
+- Web/API JSON bodies are read with byte caps (413 on excess), public forms have durable global
+  limits and telemetry alerts are grouped by route/kind with a global hourly cap.
+- The app verifies the Ed25519 signature of every update installer before running it, and CI pins
+  actions by commit SHA, fixes the Rust toolchain and isolates signing in a protected environment.
 - No API keys or secrets are shipped in the app.
 
 ## Children

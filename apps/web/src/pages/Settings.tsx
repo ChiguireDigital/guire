@@ -94,7 +94,7 @@ export default function SettingsPage() {
     if (!backup || restoringBackup) return;
     setRestoringBackup(true);
     try {
-      await api('/api/backups/restore', { method: 'POST', body: { name: backup.name } });
+      await api('/api/backups/restore', { method: 'POST', body: { name: backup.name, confirm: backup.name } });
       setBackupRestoreTarget(null);
       toast(t('settings.backupRestored'), 'ok');
       window.setTimeout(() => window.location.reload(), 500);
@@ -655,6 +655,7 @@ export default function SettingsPage() {
             date: fmtDate(backupRestoreTarget.modifiedAt, { day: 'numeric', month: 'short', year: 'numeric' }),
           })}
           confirmLabel={t('settings.backupsRestore')}
+          requireText={backupRestoreTarget.name}
           danger
           busy={restoringBackup}
           onConfirm={() => restoreBackupNow(backupRestoreTarget)}

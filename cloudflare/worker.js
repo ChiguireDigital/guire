@@ -15,8 +15,33 @@ const JSON_HEADERS = {
   'cache-control': 'no-store',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
+  'x-frame-options': 'DENY',
+  // Issue #69: enforce HTTPS on production responses (guire-cloud / guire.app).
+  'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+  'cross-origin-opener-policy': 'same-origin',
 };
 const STEAM_PREFIXES = ['/ISteamUser/', '/IPlayerService/', '/ISteamUserStats/', '/ISteamApps/', '/IStoreBrowseService/'];
+// Issue #72: exact proxy routes + allowed query parameters (anything else is rejected).
+const STEAM_ROUTES = {
+  '/ISteamUser/GetPlayerSummaries/v0002/': { params: ['steamids', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/ISteamUser/GetFriendList/v0001/': { params: ['steamid', 'relationship', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/ISteamUser/GetPlayerBans/v1/': { params: ['steamids', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/IPlayerService/GetOwnedGames/v0001/': { params: ['steamid', 'include_appinfo', 'include_played_free_games', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/IPlayerService/GetRecentlyPlayedGames/v0001/': { params: ['steamid', 'count', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/IPlayerService/GetBadges/v1/': { params: ['steamid', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 300 },
+  '/IPlayerService/GetGameAchievements/v0001/': { params: ['appid', 'language', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 6 * 3600 },
+  '/ISteamUserStats/GetSchemaForGame/v2/': { params: ['appid', 'l', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 12 * 3600 },
+  '/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v0002/': { params: ['gameid', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 12 * 3600 },
+  '/ISteamUserStats/GetPlayerAchievements/v0001/': { params: ['steamid', 'appid', 'l', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 60 },
+  '/IStoreBrowseService/GetItems/v1/': { params: ['input_json', 'format'], ip: 1500, window: 5 * 60 * 1000, cache: 6 * 3600 },
+};
+const STEAM_GLOBAL_DAILY_LIMIT = 100000;
+const FEEDBACK_RETENTION_DAYS = 180;
+const WEB_CACHE_RETENTION_DAYS = 2;
+const OST_CACHE_RETENTION_DAYS = 30;
+const LEGAL_CLAIM_RETENTION_DAYS = 730;
+const PLAYGROUND_TIERLIST_ACCOUNT_BYTES = 4 * 1024 * 1024;
 const TOKEN_PREFIX = 'gsc_';
 const PAID_PLAN = {
   name: 'Workers Paid',
@@ -44,10 +69,10 @@ const SYNC_DAILY_ROW_LIMIT = 1500000;
 const SYNC_PLAYTIME_MAX_GAMES = 3000;
 const SYNC_PLAYTIME_MAX_EVENTS = 30000;
 const MAX_REPLIES_PER_CHALLENGE = 50;
-const MAX_SCREENSHOTS_PER_USER_DAY = 20;
-const MAX_SCREENSHOTS_GLOBAL_DAY = 200;
-const MAX_FEEDBACK_GLOBAL_DAY = 300;
-const MAX_FEEDBACK_SHOTS_GLOBAL_DAY = 100;
+const MAX_SCREENSHOTS_PER_USER_DAY = 5;
+const MAX_SCREENSHOTS_GLOBAL_DAY = 40;
+const MAX_FEEDBACK_GLOBAL_DAY = 150;
+const MAX_FEEDBACK_SHOTS_GLOBAL_DAY = 30;
 const MANUAL_REVIEW_MAX_CHARS = 4000;
 const IMPORT_REVIEW_MAX_CHARS = 50000;
 const UPDATER_MANIFEST_TTL_MS = 10 * 60 * 1000;
@@ -170,7 +195,7 @@ function rateLimit(key, limit, windowMs) {
   return true;
 }
 function clientIp(request) {
-  return request.headers.get('cf-connecting-ip') || (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || 'local';
+  return request.headers.get('cf-connecting-ip') || (request.headers.get('x-forwarded-for') || '').split(',')[0].trim() || (request.headers.get('x-guire-internal') === 'web' ? 'web-internal' : 'local');
 }
 function rateLimited(request, scope, limit, windowMs) {
   return !rateLimit(`${scope}:${clientIp(request)}`, limit, windowMs);
@@ -507,7 +532,8 @@ async function recordCloudError(env, entry) {
   const message = String(entry.message || 'Error').replace(/\s+/g, ' ').trim().slice(0, 400) || 'Error';
   const route = String(entry.route || '/').split(/[?#]/)[0].slice(0, 160);
   const stack = entry.stack ? String(entry.stack).slice(0, 1800) : null;
-  const fingerprint = cloudFingerprint(`${source}|${kind}|${route}|${message.toLowerCase().slice(0, 200)}`);
+  // Group alerts by source + kind + route (never by message) so rotating messages cannot flood ops mail (#78).
+  const fingerprint = cloudFingerprint(`${source}|${kind}|${route}`);
   const entryStatus = entry.status == null ? null : Number(entry.status);
   let shouldAlert = true;
   // Transient Steam upstream timeouts / gateway errors are recorded for monitoring but stay quiet
@@ -524,6 +550,10 @@ async function recordCloudError(env, entry) {
       const recent = await env.DB.prepare('SELECT id FROM error_events WHERE fingerprint = ? AND alerted_at IS NOT NULL AND alerted_at > ? LIMIT 1').bind(fingerprint, now - ERROR_ALERT_COOLDOWN_SEC).first();
       if (recent) shouldAlert = false;
     } catch { /* keep alert */ }
+  }
+  if (shouldAlert) {
+    const cap = await durableRateLimit(env, 'cloud-error-alert-global', 12, 60 * 60 * 1000);
+    if (!cap.allowed) shouldAlert = false;
   }
   let id = 0;
   try {
@@ -696,6 +726,9 @@ function updaterManifestResponse(manifest, requestUrl, source) {
       'cache-control': 'no-store',
       'access-control-allow-origin': '*',
       'x-content-type-options': 'nosniff',
+      'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+      'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+      'cross-origin-opener-policy': 'same-origin',
       'x-guire-update-source': source,
     },
   });
@@ -828,6 +861,7 @@ async function handleUpdateDownload(request, version, env) {
       'content-disposition': `attachment; filename="${asset}"`,
       'access-control-allow-origin': '*',
       'x-content-type-options': 'nosniff',
+      'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
     };
     const len = res.headers.get('content-length');
     if (len) headers['content-length'] = len;
@@ -901,38 +935,125 @@ async function handleFeedback(request, env) {
   return json({ ok: true });
 }
 
+function validateSteamParams(path, params) {
+  const steamIdRe = /^\d{17}$/;
+  const appidRe = /^[1-9]\d{0,8}$/;
+  const get = (k) => params.get(k);
+  if (get('format') != null && String(get('format')).toLowerCase() !== 'json') return 'Only format=json is allowed';
+  if (get('steamids') != null) {
+    const ids = String(get('steamids')).split(',').filter(Boolean);
+    if (!ids.length || ids.length > 100 || ids.some((id) => !steamIdRe.test(id))) return 'Invalid steamids';
+  }
+  if (get('steamid') != null && !steamIdRe.test(String(get('steamid')))) return 'Invalid steamid';
+  if (get('gameid') != null && !appidRe.test(String(get('gameid')))) return 'Invalid gameid';
+  if (get('appid') != null && !appidRe.test(String(get('appid')))) return 'Invalid appid';
+  if (get('relationship') != null && get('relationship') !== 'friend') return 'Invalid relationship';
+  if (get('count') != null) { const n = Number(get('count')); if (!Number.isInteger(n) || n < 1 || n > 1000) return 'Invalid count'; }
+  for (const k of ['include_appinfo', 'include_played_free_games']) {
+    if (get(k) != null && !['0', '1'].includes(String(get(k)))) return `Invalid ${k}`;
+  }
+  for (const k of ['language', 'l']) {
+    if (get(k) != null && !/^[a-z]{2,16}$/.test(String(get(k)))) return `Invalid ${k}`;
+  }
+  if (get('input_json') != null) {
+    const raw = String(get('input_json'));
+    if (!raw || raw.length > 4000) return 'Invalid input_json';
+    try { JSON.parse(raw); } catch { return 'Invalid input_json'; }
+  }
+  if (path === '/ISteamUser/GetPlayerSummaries/v0002/' && !get('steamids')) return 'Missing steamids';
+  if ((path === '/ISteamUser/GetFriendList/v0001/' || path === '/IPlayerService/GetOwnedGames/v0001/' || path === '/IPlayerService/GetRecentlyPlayedGames/v0001/' || path === '/IPlayerService/GetBadges/v1/') && !get('steamid')) return 'Missing steamid';
+  if ((path === '/IPlayerService/GetGameAchievements/v0001/' || path === '/ISteamUserStats/GetSchemaForGame/v2/' || path === '/ISteamUserStats/GetPlayerAchievements/v0001/') && !get('appid')) return 'Missing appid';
+  if (path === '/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v0002/' && !get('gameid')) return 'Missing gameid';
+  if (path === '/ISteamUserStats/GetPlayerAchievements/v0001/' && !get('steamid')) return 'Missing steamid';
+  if (path === '/IStoreBrowseService/GetItems/v1/' && !get('input_json')) return 'Missing input_json';
+  return '';
+}
+async function steamCacheRead(env, cacheKey) {
+  try {
+    const row = await env.DB.prepare('SELECT v, expires_at FROM web_cache WHERE k = ?').bind(cacheKey).first();
+    if (!row || Number(row.expires_at || 0) <= Math.floor(Date.now() / 1000)) return null;
+    const parsed = JSON.parse(String(row.v || 'null'));
+    return parsed && typeof parsed.text === 'string' ? parsed : null;
+  } catch { return null; }
+}
+async function steamCacheWrite(env, cacheKey, entry, ttlSec) {
+  try {
+    await env.DB.prepare(
+      'INSERT INTO web_cache (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at'
+    ).bind(cacheKey, JSON.stringify(entry), Math.floor(Date.now() / 1000) + ttlSec).run();
+  } catch { /* cache is best effort */ }
+}
+
 async function handleSteamProxy(request, env, url) {
   if (request.method !== 'GET') return err('Method not allowed', 405);
-  if (rateLimited(request, 'steam', 1500, 5 * 60 * 1000)) return err('Too many requests to Steam. Please wait a moment.', 429);
   const path = url.pathname.slice('/steam'.length);
-  if (!STEAM_PREFIXES.some((p) => path.startsWith(p))) return err('Steam path not allowed', 403);
+  const route = STEAM_ROUTES[path];
+  if (!route) return err('Steam path not allowed', 403, 'forbidden');
+  // Issue #72: reject unknown/duplicate parameters before doing any work or adding the key.
+  const seenParams = new Set();
+  for (const k of url.searchParams.keys()) {
+    if (!route.params.includes(k) || seenParams.has(k)) return err('Steam parameter not allowed', 400, 'invalid_input');
+    seenParams.add(k);
+  }
+  const paramError = validateSteamParams(path, url.searchParams);
+  if (paramError) return err(paramError, 400, 'invalid_input');
+  // Durable per-IP limit across isolates/colo (memory limiter only inside D1 failure fallback).
+  // Internal calls from guire-web share a separate, higher bucket because the web Worker already
+  // applies durable per-account/route limits; direct public callers stay on the strict per-IP bucket.
+  const who = clientIp(request);
+  const ipCap = who === 'web-internal' ? 20000 : (route.ip || 1500);
+  const ipLimited = await durableRateLimit(env, `steam-ip:${who}`, ipCap, route.window || 5 * 60 * 1000);
+  if (!ipLimited.allowed) return errRateLimited('Too many requests to Steam. Please wait a moment.', ipLimited);
+  // Responses for identical queries are cached briefly in D1 to avoid spending Steam quota.
+  const canonicalParams = [...url.searchParams.entries()]
+    .filter(([k]) => k !== 'format')
+    .sort(([a], [b]) => a.localeCompare(b));
+  const cacheKey = route.cache > 0
+    ? `steam:v2:${(await sha256Hex(JSON.stringify([path, canonicalParams]))).slice(0, 40)}`
+    : '';
+  if (cacheKey) {
+    const hit = await steamCacheRead(env, cacheKey);
+    if (hit) {
+      return new Response(hit.text, {
+        status: 200,
+        headers: { 'content-type': hit.contentType || 'application/json; charset=utf-8', 'cache-control': 'no-store', ...JSON_HEADERS },
+      });
+    }
+  }
+  const globalLimited = await durableRateLimit(env, 'steam-global', STEAM_GLOBAL_DAILY_LIMIT, 24 * 3600 * 1000);
+  if (!globalLimited.allowed) return errRateLimited('Steam proxy daily quota reached. Try again tomorrow.', globalLimited);
   const key = await getSteamKey(env);
   if (!key) return err('Proxy not configured', 503);
   const target = new URL('https://api.steampowered.com' + path);
   for (const [k, v] of url.searchParams) target.searchParams.set(k, v);
   target.searchParams.set('key', key);
   if (!target.searchParams.has('format')) target.searchParams.set('format', 'json');
-  const targetUrl = target.toString();
   let lastResponse = null;
   let lastTimeout = false;
   // Steam occasionally takes longer than 8 s on GetOwnedGames (large libraries). One quick retry
   // with a 9 s budget per attempt absorbs those transient timeouts and gateway 5xx responses.
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
-      const res = await fetch(targetUrl, {
+      const res = await fetch(target.toString(), {
         method: 'GET',
         headers: { 'accept': 'application/json', 'user-agent': 'Guire/1.0 (+https://github.com/ChiguireDigital/guire)' },
         signal: AbortSignal.timeout(9000),
       });
       const body = await res.arrayBuffer();
-      lastResponse = { status: res.status, body, contentType: res.headers.get('content-type') || 'application/json; charset=utf-8' };
+      const contentType = res.headers.get('content-type') || 'application/json; charset=utf-8';
+      lastResponse = { status: res.status, body, contentType };
       if (res.status >= 500 && attempt < 2) {
         console.error('[steam proxy] retry status', res.status);
         continue;
       }
+      if (res.status === 200 && cacheKey) {
+        const text = new TextDecoder().decode(body);
+        // Skip storing giant rows; D1 rows are limited and cache is best-effort.
+        if (text.length <= 400000) await steamCacheWrite(env, cacheKey, { text, contentType }, route.cache);
+      }
       return new Response(body, {
         status: res.status,
-        headers: { 'content-type': lastResponse.contentType, 'cache-control': 'no-store' },
+        headers: { 'content-type': contentType, 'cache-control': 'no-store', ...JSON_HEADERS },
       });
     } catch (e) {
       lastTimeout = e?.name === 'TimeoutError' || e?.name === 'AbortError';
@@ -942,7 +1063,7 @@ async function handleSteamProxy(request, env, url) {
   if (lastResponse) {
     return new Response(lastResponse.body, {
       status: lastResponse.status,
-      headers: { 'content-type': lastResponse.contentType, 'cache-control': 'no-store' },
+      headers: { 'content-type': lastResponse.contentType, 'cache-control': 'no-store', ...JSON_HEADERS },
     });
   }
   return err(lastTimeout ? 'Steam timed out' : 'Could not contact Steam', lastTimeout ? 504 : 502);
@@ -4353,7 +4474,8 @@ function ostPoolBelongsTo(candidate, game, games) {
   const owner = ostCandidateOwner(candidate, games);
   return !owner || owner === game.key;
 }
-function ostCacheKey(gameKey) { return `v2:${gameKey}`; }
+// v3 drops any entries written before the server-side name resolution fix (issue #77).
+function ostCacheKey(gameKey) { return `v3:${gameKey}`; }
 function ostExtractVideos(data) {
   const videos = [];
   const walk = (o) => {
@@ -4503,7 +4625,10 @@ async function ostQueryPool(gameName, variant) {
   if (!res.ok) return { ok: false, pool: [] };
   return { ok: true, pool: ostBuildPool(res.videos, clean) };
 }
-async function ostCacheWrite(env, gameKey, pool) {
+async function ostCacheWrite(env, game, pool) {
+  // Issue #77: only cache pools for games whose names were resolved server-side (never client text).
+  if (!game || !game.key || !OST_VERIFIED_GAMES.has(game)) return;
+  const gameKey = game.key;
   const now = Math.floor(Date.now() / 1000);
   try {
     await env.DB.prepare(
@@ -4531,6 +4656,8 @@ function ostMergeCuratedPool(game, pool) {
   }
   return out;
 }
+const OST_VERIFIED_GAMES = new WeakSet();
+function verifiedOstGame(game) { if (game && typeof game === 'object') OST_VERIFIED_GAMES.add(game); return game; }
 async function getOstPool(env, game) {
   const now = Math.floor(Date.now() / 1000);
   let row = null;
@@ -4547,7 +4674,7 @@ async function getOstPool(env, game) {
     if (r2.ok) { ok = true; pool = r2.pool; }
   }
   if (ok) {
-    if (pool.length || !cached) await ostCacheWrite(env, game.key, pool.length ? pool : (cached || []));
+    if (pool.length || !cached) await ostCacheWrite(env, game, pool.length ? pool : (cached || []));
     return { pool: ostMergeCuratedPool(game, pool.length ? pool : (cached || [])), fetches, error: false };
   }
   return { pool: ostMergeCuratedPool(game, cached || []), fetches, error: true };
@@ -4567,7 +4694,7 @@ async function enrichOstPool(env, game, existing) {
     if (pool.length >= OST_POOL_MAX) break;
   }
   pool = pool.slice(0, OST_POOL_MAX);
-  if (pool.length > existing.length) await ostCacheWrite(env, game.key, pool);
+  if (pool.length > existing.length) await ostCacheWrite(env, game, pool);
   return { pool, fetches, error: !okAny && !existing.length };
 }
 function ostParseEmbeddedPlayer(html) {
@@ -4648,7 +4775,7 @@ async function resolveOstSagaGames(env, sagaId) {
   const cacheKey = `ostsaga:v3:${sagaId}`;
   const cached = await igdbCacheGet(env, cacheKey);
   if (Array.isArray(cached) && cached.length) {
-    return cached.map((g) => playgroundCleanGame(g)).filter(Boolean).slice(0, OST_SAGA_GAME_LIMIT);
+    return cached.map((g) => verifiedOstGame(playgroundCleanGame(g))).filter(Boolean).slice(0, OST_SAGA_GAME_LIMIT);
   }
   const byId = new Map();
   const excludeIds = new Set((cfg.excludeIds || []).map(Number));
@@ -4696,10 +4823,169 @@ async function resolveOstSagaGames(env, sagaId) {
     });
     if (!g || seen.has(g.key)) continue;
     seen.add(g.key);
-    out.push(g);
+    out.push(verifiedOstGame(g));
   }
   if (out.length) await igdbCacheSet(env, cacheKey, out, OST_SAGA_CACHE_TTL);
   return out;
+}
+
+// Issue #77: resolve every draw game's name from trusted server data (library snapshot, synced
+// collection or Steam/IGDB) and never from body.games[].name. Unverified games are rejected in
+// manual mode and skipped in automatic modes; only verified objects reach the shared OST cache.
+async function loadOstOwnedMap(env, steamid) {
+  const out = new Map();
+  try {
+    const snap = await env.DB.prepare('SELECT data FROM library_snapshots WHERE steamid = ?').bind(steamid).first();
+    if (snap?.data) {
+      const lib = playgroundParseJson(snap.data, null);
+      for (const g of (Array.isArray(lib?.games) ? lib.games : [])) {
+        const appid = Number(g?.appid);
+        const name = String(g?.name || '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+        if (Number.isInteger(appid) && appid > 0 && appid < 900000000 && name) {
+          out.set(appid, { name, coverImage: g.coverImage || g.cover_image || null, headerImage: g.headerImage || g.header_image || null, iconUrl: g.iconUrl || g.icon_url || null });
+        }
+      }
+      if (out.size) return out;
+    }
+  } catch { /* fall through to Steam cache */ }
+  const cacheKey = `ownednames:v1:${steamid}`;
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    const row = await env.DB.prepare('SELECT v, expires_at FROM web_cache WHERE k = ?').bind(cacheKey).first();
+    if (row && Number(row.expires_at || 0) > now) {
+      const arr = playgroundParseJson(row.v, null);
+      if (Array.isArray(arr)) {
+        for (const item of arr) {
+          const appid = Number(item?.[0]); const info = item?.[1];
+          if (Number.isInteger(appid) && appid > 0 && info?.name) out.set(appid, { name: String(info.name), coverImage: info.coverImage || null, headerImage: info.headerImage || null, iconUrl: info.iconUrl || null });
+        }
+        if (out.size) return out;
+      }
+    }
+  } catch { /* cache miss */ }
+  try {
+    const key = await getSteamKey(env);
+    if (!key) return out;
+    const u = new URL('https://api.steampowered.com/IPlayerService/GetOwnedGames/v0001/');
+    u.searchParams.set('key', key); u.searchParams.set('steamid', steamid);
+    u.searchParams.set('include_appinfo', '1'); u.searchParams.set('include_played_free_games', '1'); u.searchParams.set('format', 'json');
+    const res = await fetch(u.toString(), { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(9000) });
+    if (!res.ok) return out;
+    const j = await res.json().catch(() => null);
+    const list = Array.isArray(j?.response?.games) ? j.response.games.slice(0, 5000) : [];
+    for (const g of list) {
+      const appid = Number(g?.appid);
+      const name = String(g?.name || '').replace(/\u0000/g, '').replace(/\s+/g, ' ').trim().slice(0, 200);
+      if (Number.isInteger(appid) && appid > 0 && appid < 900000000 && name) out.set(appid, { name, coverImage: null, headerImage: null, iconUrl: null });
+    }
+    if (out.size) {
+      try {
+        await env.DB.prepare(
+          'INSERT INTO web_cache (k, v, expires_at) VALUES (?, ?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v, expires_at = excluded.expires_at'
+        ).bind(cacheKey, JSON.stringify([...out.entries()]), now + 10 * 60).run();
+      } catch { /* cache best effort */ }
+    }
+  } catch { /* Steam unavailable: caller rejects manual / skips auto games */ }
+  return out;
+}
+async function resolveOstExternalGame(env, steamid, source, sourceId) {
+  try {
+    const row = await env.DB.prepare(
+      'SELECT source, source_id, steam_appid, igdb_id, name, cover_url, header_url, icon_url FROM collection_entries WHERE steamid = ? AND source = ? AND source_id = ? AND deleted = 0 ORDER BY external DESC LIMIT 1'
+    ).bind(steamid, source, String(sourceId)).first();
+    if (row?.name) {
+      return {
+        name: String(row.name), coverImage: row.cover_url || null, headerImage: row.header_url || null, iconUrl: row.icon_url || null,
+        steamAppid: row.steam_appid ? Number(row.steam_appid) : (source === 'steam' ? Number(sourceId) : null),
+        igdbId: row.igdb_id ? Number(row.igdb_id) : (source === 'igdb' ? Number(sourceId) : null),
+      };
+    }
+  } catch { /* collection lookup unavailable */ }
+  if (source !== 'igdb') return null;
+  const id = Number(sourceId);
+  if (!Number.isInteger(id) || id <= 0 || id >= 900000000) return null;
+  try {
+    const cached = await igdbCacheGet(env, `game:v4:${id}`);
+    let base = Array.isArray(cached) && cached[0]?.name ? cached[0] : null;
+    if (!base) {
+      const out = await igdbFetch(env, 'games', `fields ${IGDB_GAME_FIELDS}; where id = ${id}; limit 1;`);
+      const raw = Array.isArray(out?.data) ? out.data[0] : null;
+      if (!raw || !raw.id || !raw.name) return null;
+      base = normalizeIgdbGame(raw);
+      if (base) await igdbCacheSet(env, `game:v4:${id}`, [base], 7 * 86400);
+    }
+    if (!base?.name) return null;
+    return {
+      name: String(base.name), coverImage: base.coverImage || null, headerImage: base.headerImage || null, iconUrl: base.iconUrl || null,
+      steamAppid: base.steamAppid || null, igdbId: id,
+    };
+  } catch { return null; }
+}
+async function resolveOstDrawGames(env, me, rawGames, strict) {
+  const normalized = [];
+  for (const raw of (Array.isArray(rawGames) ? rawGames.slice(0, 40) : [])) {
+    if (!raw || typeof raw !== 'object') return { error: err('Invalid game', 400, 'invalid_input') };
+    const owned = raw.owned === true || raw.owned === 1 || raw.owned === 'true';
+    const source = raw.source === 'igdb' ? 'igdb' : (raw.source === 'steam' ? 'steam' : null);
+    const sourceId = String(raw.sourceId ?? raw.source_id ?? '').trim();
+    if (!source || !/^[A-Za-z0-9_-]{1,32}$/.test(sourceId) || (owned && source !== 'steam')) {
+      return { error: err('Invalid game', 400, 'invalid_input') };
+    }
+    const key = owned ? `owned:steam:${sourceId}` : `ext:${source}:${sourceId}`;
+    normalized.push({ key, owned, source, sourceId });
+  }
+  if (!normalized.length) return { error: err('Pick at least one game', 400, 'invalid_input') };
+  let ownedMap = null;
+  let topMap = null;
+  if (normalized.some((x) => !x.owned && x.source === 'igdb')) {
+    try {
+      const topCached = await igdbCacheGet(env, 'top:v4:40');
+      if (Array.isArray(topCached)) {
+        topMap = new Map();
+        for (const g of topCached) {
+          const id = Number(g?.igdbId || g?.sourceId || 0);
+          if (id > 0 && g?.name) topMap.set(id, g);
+        }
+      }
+    } catch { /* fall through to collection/IGDB lookup */ }
+  }
+  const games = [];
+  const seen = new Set();
+  for (const item of normalized) {
+    if (seen.has(item.key)) continue;
+    let canonical = null;
+    if (item.owned) {
+      if (!ownedMap) ownedMap = await loadOstOwnedMap(env, me);
+      const appid = Number(item.sourceId);
+      const info = Number.isInteger(appid) && appid > 0 ? ownedMap.get(appid) : null;
+      if (info?.name) canonical = {
+        key: item.key, owned: true, source: 'steam', sourceId: item.sourceId, name: info.name,
+        coverImage: sanitizeAssetUrl(info.coverImage, 500), headerImage: sanitizeAssetUrl(info.headerImage, 500), iconUrl: sanitizeAssetUrl(info.iconUrl, 500),
+        steamAppid: appid, igdbId: null,
+      };
+    } else {
+      let info = null;
+      if (item.source === 'igdb' && topMap && topMap.has(Number(item.sourceId))) {
+        const g = topMap.get(Number(item.sourceId));
+        info = { name: g.name, coverImage: g.coverImage, headerImage: g.headerImage, iconUrl: g.iconUrl, steamAppid: g.steamAppid || null, igdbId: Number(item.sourceId) };
+      }
+      if (!info) info = await resolveOstExternalGame(env, me, item.source, item.sourceId);
+      if (info?.name) canonical = {
+        key: item.key, owned: false, source: item.source, sourceId: item.sourceId, name: info.name,
+        coverImage: sanitizeAssetUrl(info.coverImage, 500), headerImage: sanitizeAssetUrl(info.headerImage, 500), iconUrl: sanitizeAssetUrl(info.iconUrl, 500),
+        steamAppid: info.steamAppid || null, igdbId: info.igdbId || null,
+      };
+    }
+    if (!canonical) {
+      if (strict) return { error: err('Game not found in your library or collection', 400, 'ost_game_unverified') };
+      continue;
+    }
+    const clean = playgroundCleanGame(canonical);
+    if (!clean || seen.has(clean.key)) continue;
+    seen.add(clean.key);
+    games.push(verifiedOstGame(clean));
+  }
+  return { games };
 }
 
 async function drawOstSongs(env, games, size, filter = 'manual', exclude = []) {
@@ -5258,16 +5544,23 @@ async function handleSocialPlaygroundTierList(request, env) {
     if (keys.has(k) && tierIds.has(String(v))) placements[k] = String(v);
   }
   const order = playgroundTierOrder(body.order, tiers, games, placements);
-  const prev = await env.DB.prepare('SELECT created_at, updated_at FROM playground_tierlists WHERE steamid = ? AND uid = ?').bind(me, uid).first().catch(() => null);
+  const dataJson = JSON.stringify({ name, tiers, games, placements, order });
+  const prev = await env.DB.prepare('SELECT created_at, updated_at, length(CAST(data AS BLOB)) AS bytes FROM playground_tierlists WHERE steamid = ? AND uid = ?').bind(me, uid).first().catch(() => null);
   if (!prev) {
     const cnt = await env.DB.prepare('SELECT COUNT(*) AS c FROM playground_tierlists WHERE steamid = ?').bind(me).first().catch(() => null);
     if (Number(cnt?.c || 0) >= PLAYGROUND_TIERLIST_LIMIT) return err('Tier list limit reached (max 40)', 400, 'invalid_input');
+  }
+  // Issue #76: per-account byte quota (replaces unbounded ~24 MB/account tier-list storage).
+  const usedRow = await env.DB.prepare('SELECT COALESCE(SUM(length(CAST(data AS BLOB))), 0) AS bytes FROM playground_tierlists WHERE steamid = ?').bind(me).first().catch(() => null);
+  const prevBytes = Number(prev?.bytes || 0);
+  const nextBytes = Number(usedRow?.bytes || 0) - prevBytes + dataJson.length;
+  if (nextBytes > PLAYGROUND_TIERLIST_ACCOUNT_BYTES) {
+    return err('Tier list storage quota reached (max 4 MB per account). Delete or shrink older tier lists.', 413, 'payload_too_large');
   }
   const now = Math.floor(Date.now() / 1000);
   const createdAt = Number(prev?.created_at || now);
   const tomb = await playgroundGetTombstone(env, me, 'tier', uid);
   const updatedAt = Math.max(now, Number(prev?.updated_at || 0) + 1, Number(tomb?.deleted_at || 0) + 1);
-  const dataJson = JSON.stringify({ name, tiers, games, placements, order });
   await env.DB.prepare(
     `INSERT INTO playground_tierlists (steamid, uid, data, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
      ON CONFLICT(steamid, uid) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`
@@ -5462,16 +5755,10 @@ async function handleSocialPlaygroundOstDraw(request, env) {
     }
     return json({ ok: true, songs: result.songs, games: result.games, saga: { id: sagaId, name: cfg.name } });
   }
-  const rawGames = Array.isArray(body.games) ? body.games.slice(0, 40) : [];
-  const games = [];
-  const keys = new Set();
-  for (const raw of rawGames) {
-    const g = playgroundCleanGame(raw);
-    if (!g) return err('Invalid game', 400, 'invalid_input');
-    if (keys.has(g.key)) continue;
-    keys.add(g.key);
-    games.push(g);
-  }
+  if (!Array.isArray(body.games) || !body.games.length) return err('Pick at least one game', 400, 'invalid_input');
+  const resolved = await resolveOstDrawGames(env, me, body.games, filter === 'manual');
+  if (resolved.error) return resolved.error;
+  const games = resolved.games;
   if (!games.length) return err('Pick at least one game', 400, 'invalid_input');
   if (filter === 'manual' && games.length > size) return json({ error: `Puedes elegir hasta ${size} juegos para ${size} canciones.`, code: 'ost_too_many_games' }, 400);
   const result = await drawOstSongs(env, filter === 'manual' ? games : games.slice(0, 32), size, filter, exclude);
@@ -6842,6 +7129,13 @@ async function runRetentionPurge(env, nowSec = Math.floor(Date.now() / 1000)) {
   await runDelete('recent_sessions', 'DELETE FROM recent_sessions WHERE updated_at < ?', daysAgo(RECENT_SESSION_RETENTION_DAYS));
   await runDelete('rate_limits', 'DELETE FROM rate_limits WHERE updated_at < ?', daysAgo(RATE_LIMIT_RETENTION_DAYS));
   await runDelete('error_events', 'DELETE FROM error_events WHERE created_at < ?', daysAgo(ERROR_EVENT_RETENTION_DAYS));
+  // Issue #76: bounded D1 retention for feedback, caches, legal claims and expired web auth rows.
+  await runDelete('feedback', 'DELETE FROM feedback WHERE created_at < ?', daysAgo(FEEDBACK_RETENTION_DAYS));
+  await runDelete('web_cache', 'DELETE FROM web_cache WHERE expires_at < ?', nowSec - 86400);
+  await runDelete('ost_song_cache', 'DELETE FROM ost_song_cache WHERE fetched_at < ?', daysAgo(OST_CACHE_RETENTION_DAYS));
+  await runDelete('legal_claims', 'DELETE FROM legal_claims WHERE created_at < ?', daysAgo(LEGAL_CLAIM_RETENTION_DAYS));
+  await runDelete('web_auth_states', 'DELETE FROM web_auth_states WHERE expires_at < ?', nowSec);
+  await runDelete('web_sessions', 'DELETE FROM web_sessions WHERE expires_at < ?', nowSec);
   await runDelete('admin_login_locks', 'DELETE FROM admin_login_locks WHERE updated_at < ? AND locked_until < ?', daysAgo(2), nowSec);
   const quotaCutoff = new Date((nowSec - SYNC_QUOTA_RETENTION_DAYS * 86400) * 1000).toISOString().slice(0, 10);
   await runDelete('sync_quota', 'DELETE FROM sync_quota WHERE day < ?', quotaCutoff);
@@ -6853,7 +7147,7 @@ async function handleWorkerRequest(request, env, ctx) {
       const url = new URL(request.url);
       const path = url.pathname;
       if (request.method === 'OPTIONS') return new Response(null, { status: 204 });
-      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.56' });
+      if (path === '/health') return json({ ok: true, name: 'Güire Cloud', version: '1.5.57' });
       if (path === '/updates/latest.json') return handleUpdateManifest(request, env, url, ctx);
       const mUpdate = path.match(/^\/updates\/download\/(\d+\.\d+\.\d+)$/);
       if (mUpdate) return handleUpdateDownload(request, mUpdate[1], env);
@@ -6863,6 +7157,9 @@ async function handleWorkerRequest(request, env, ctx) {
           headers: {
             'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY',
             'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer', 'x-robots-tag': 'noindex, nofollow',
+            'strict-transport-security': 'max-age=31536000; includeSubDomains; preload',
+            'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+            'cross-origin-opener-policy': 'same-origin',
             'content-security-policy': "default-src 'none'; style-src 'sha256-Nfltnf9O2MSmu4n61fE8ap3cMbp/eJu1AK7RFwjUjaE='; script-src 'sha256-M6s1+nmGUU+6Hg6m2TldSYpsnQozv7aC1obJrmXZWWc='; img-src 'self' data: https://*.steamstatic.com; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'",
           },
         });

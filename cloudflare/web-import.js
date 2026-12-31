@@ -8,7 +8,7 @@
  * long CSV reviews). Nothing is fetched from Backloggd or third parties: only the uploaded CSV.
  */
 import {
-  nowSec, cleanInt, sanitizeAssetUrl, cacheRead, cacheWrite, cloudJson, getLibrary, getAppDetails, resolveArt,
+  nowSec, cleanInt, sanitizeAssetUrl, cacheRead, cacheWrite, cloudJson, getLibrary, getAppDetails, resolveArt, readJsonLimited,
 } from './web-core.js';
 import {
   DataError, listCollectionEntries, getCollectionEntry, upsertCollectionEntry, mapCollectionRow,
@@ -641,7 +641,9 @@ async function applyReviewImport(env, request, steamid, payload, lang) {
 export async function handleReviewImport(env, request, steamid, url, path, lang) {
   if (request.method !== 'POST') return null;
   try {
-    const body = await request.json().catch(() => ({}));
+    const parsed = await readJsonLimited(request, 2100000);
+    if (parsed.error) return { __error: 'Invalid or too large request body', __status: parsed.error.status || 400 };
+    const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const useLang = ['es', 'en', 'pt', 'fr', 'de'].includes(String(body?.lang || '')) ? String(body.lang) : (lang || 'es');
     if (path === '/api/review-import/preview') return await previewReviewImport(env, request, steamid, body, useLang);
     if (path === '/api/review-import/search') return await searchReviewImportCatalog(env, request, steamid, body, useLang);
