@@ -1,12 +1,17 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.42** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.42+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.43** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.43+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.43 — encabezado de juego «Opción 1 · Doble fachada»
+
+- **Tarjeta de detalle (propio y externo):** `GameDetail`/`ExternalDetail` pasan a dos fachadas: columna izquierda de 236 px con arte hero + scrim, cover de **190×285 px** y sello circular de **90 px** (anillo de logros o valoración /10) abajo a la derecha; cuerpo derecho con tags pill de 22 px, título 40 px, descripción **15.5 px / 1.54 a 3 líneas** (máx. 790 px), créditos **sin etiquetas** (solo nombres con iconos y puntos medios), botón web pill de 32 px a la derecha de los créditos, regla hairline, meta 13 px y acciones pill de 38 px. `GameCredits.tsx` reescrito; claves `detail.developer`/`detail.publisher` eliminadas ×5 (paridad **2.039 claves × 5**, 0 duplicadas). CSS nuevo en `styles-100.css` (≤1120 px: fachada 206, cover 168×252, título 34; ≤860 px: apilada) y `styles-mobile.css` (fachada 206, cover 108×162, sello 72, título 26, descripción 13.5 a 3 líneas, créditos + web apilados, acciones 40 px flex-wrap).
+- **0.4.43 live state:** `guire-cloud` sigue **1.5.56** (version `3409c039-d07e-47f4-8c04-95a0f05c08de` / deployment `228347e1-ea31-45b8-88e2-bcfb0389283d`, cron `17 3 * * *`), `guire-web` **0.4.43** (version `f89bb39c-f841-480d-b9e5-3ae04ad7cb50` / deployment `66838e13-fdf3-457e-9684-f14fd9186adc`, commit `bf667a2`, build `357cfa0d90`, SW `0.4.43-89451615`). QA local **221/221** (hero 33, perfil/barra 30, partes 60/48/50), vivo **16/16**, escritorio next.43 CDP **10/10**. Instalador `Güire_1.2.13-next.43_x64-setup.exe` 28.765.323 bytes SHA-256 `C869753CD2A48FD67AD4625027AB790BAAE86CB0CBF84542D8026D91790684BF`; limpio `guire.exe` PID **32000** / sidecar **5328** (puerto **59649**), CDP cerrado; D1 `web_sessions` 6, `profile_about` 0, `legal_claims` 0.
 
 ## 0.4.42 — Sobre mí antes que Top 5 + barra lateral compacta sin scroll
 
