@@ -1,6 +1,6 @@
 // Auto-generated/curated subset of public UI strings (login + footer + login feedback).
 // Keeps the 100+ KB full locale tables out of the public entry bundle.
-export const PUBLIC_KEYS = ["app.loading","common.close","common.loading","common.retry","common.less","common.error","login.shelfHead","login.shelfPreview","login.shelfCount","login.legal","login.privateBadge","login.privateNotice","login.title","login.sub","login.steamError","login.privateError","login.localAccounts","login.online","login.seeAll","login.steamBtn","login.noPassword","login.report","login.installApp","login.hook","login.value1","login.value2","login.value3","settings.downloadWindows","legal.privacy","legal.terms","legal.claims","legal.support","legal.navAria","shell.steamAccount","offline.banner","offline.updating"];
+export const PUBLIC_KEYS = ["app.loading","common.close","common.loading","common.retry","common.less","common.error","login.shelfHead","login.shelfPreview","login.shelfCount","login.legal","login.privateBadge","login.privateNotice","login.title","login.sub","login.steamError","login.privateError","login.localAccounts","login.online","login.seeAll","login.steamBtn","login.noPassword","login.report","login.installApp","login.hook","login.value1","login.value2","login.value3","settings.downloadWindows","legal.privacy","legal.terms","legal.claims","legal.support","legal.navAria","shell.steamAccount","offline.banner","offline.updating","shell.jugando","shell.playingAria","widget.hideHint"];
 export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
   "es": {
     "app.loading": "Cargando Güire…",
@@ -10,6 +10,9 @@ export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
     "common.error": "Error",
     "common.less": "Ver menos",
     "shell.steamAccount": "Cuenta de Steam",
+    "shell.jugando": "Jugando",
+    "shell.playingAria": "Jugando ahora: {name}",
+    "widget.hideHint": "Alt+A para ocultar",
     "login.shelfHead": "Tu biblioteca de Steam",
     "login.shelfPreview": "Vista previa",
     "login.shelfCount": "214 juegos",
@@ -48,6 +51,9 @@ export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
     "common.error": "Error",
     "common.less": "Show less",
     "shell.steamAccount": "Steam account",
+    "shell.jugando": "Playing",
+    "shell.playingAria": "Now playing: {name}",
+    "widget.hideHint": "Alt+A to hide",
     "login.shelfHead": "Your Steam library",
     "login.shelfPreview": "Preview",
     "login.shelfCount": "214 games",
@@ -86,6 +92,9 @@ export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
     "common.error": "Erro",
     "common.less": "Ver menos",
     "shell.steamAccount": "Conta do Steam",
+    "shell.jugando": "Jogando",
+    "shell.playingAria": "Jogando agora: {name}",
+    "widget.hideHint": "Alt+A para ocultar",
     "login.shelfHead": "Sua biblioteca do Steam",
     "login.shelfPreview": "Prévia",
     "login.shelfCount": "214 jogos",
@@ -124,6 +133,9 @@ export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
     "common.error": "Erreur",
     "common.less": "Voir moins",
     "shell.steamAccount": "Compte Steam",
+    "shell.jugando": "En jeu",
+    "shell.playingAria": "En jeu : {name}",
+    "widget.hideHint": "Alt+A pour masquer",
     "login.shelfHead": "Votre bibliothèque Steam",
     "login.shelfPreview": "Aperçu",
     "login.shelfCount": "214 jeux",
@@ -162,6 +174,9 @@ export const PUBLIC_MESSAGES: Record<string, Record<string, string>> = {
     "common.error": "Fehler",
     "common.less": "Weniger anzeigen",
     "shell.steamAccount": "Steam-Konto",
+    "shell.jugando": "Spielt",
+    "shell.playingAria": "Spielt jetzt: {name}",
+    "widget.hideHint": "Alt+A zum Ausblenden",
     "login.shelfHead": "Deine Steam-Bibliothek",
     "login.shelfPreview": "Vorschau",
     "login.shelfCount": "214 Spiele",
