@@ -2070,8 +2070,5 @@ const es: Record<string, string> = {
   'legal.tocAria': 'Secciones del documento',
   'legal.backToTop': 'Volver arriba',
   'legal.openSection': 'Enlace a esta sección',
-  'map.slow': 'El mapa está tardando más de lo normal.',
-  'profile.playVideo': 'Ver fondo animado',
-  'profile.pauseVideo': 'Ocultar fondo animado',
-};
+  'map.slow': 'El mapa está tardando más de lo normal.',};
 export default es;

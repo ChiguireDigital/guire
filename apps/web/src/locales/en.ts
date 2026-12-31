@@ -2070,8 +2070,5 @@ const en: Record<string, string> = {
   'legal.tocAria': 'Document sections',
   'legal.backToTop': 'Back to top',
   'legal.openSection': 'Link to this section',
-  'map.slow': 'The map is taking longer than usual.',
-  'profile.playVideo': 'Play animated background',
-  'profile.pauseVideo': 'Hide animated background',
-};
+  'map.slow': 'The map is taking longer than usual.',};
 export default en;

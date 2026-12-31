@@ -2070,8 +2070,5 @@ const de: Record<string, string> = {
   'legal.tocAria': 'Abschnitte des Dokuments',
   'legal.backToTop': 'Nach oben',
   'legal.openSection': 'Link zu diesem Abschnitt',
-  'map.slow': 'Die Karte braucht länger als üblich.',
-  'profile.playVideo': 'Animierten Hintergrund abspielen',
-  'profile.pauseVideo': 'Animierten Hintergrund ausblenden',
-};
+  'map.slow': 'Die Karte braucht länger als üblich.',};
 export default de;

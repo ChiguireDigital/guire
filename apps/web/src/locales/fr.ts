@@ -2070,8 +2070,5 @@ const fr: Record<string, string> = {
   'legal.tocAria': 'Sections du document',
   'legal.backToTop': 'Retour en haut',
   'legal.openSection': 'Lien vers cette section',
-  'map.slow': 'La carte prend plus de temps que d’habitude.',
-  'profile.playVideo': 'Lire le fond animé',
-  'profile.pauseVideo': 'Masquer le fond animé',
-};
+  'map.slow': 'La carte prend plus de temps que d’habitude.',};
 export default fr;

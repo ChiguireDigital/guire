@@ -40,18 +40,6 @@ export default function ProfileHero({
   const [nat, setNat] = useState({ w: 0, h: 0 });
   const [imgErr, setImgErr] = useState(false);
   const [videoErr, setVideoErr] = useState(false);
-  // Read both preferences synchronously on first render so reduced-motion / Save-Data never mount or fetch the video.
-  const [reduceMotion, setReduceMotion] = useState(() => (typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)').matches : false));
-  const [dataSaver, setDataSaver] = useState(() => {
-    try {
-      const c = (navigator as any).connection;
-      return !!(c && (c.saveData || /^(slow-2g|2g|3g)$/.test(String(c.effectiveType || ''))));
-    } catch { return false; }
-  });
-  // null = follow the default (desktop autoplay, mobile/reduced/saveData poster); true/false = explicit user choice.
-  const [videoChoice, setVideoChoice] = useState<boolean | null>(null);
-  const [videoInView, setVideoInView] = useState(true);
-  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' ? true : document.visibilityState !== 'hidden');
   const videoRef = useRef<HTMLVideoElement | null>(null);
 
   const saved: CoverValue | null = cover?.url
@@ -59,34 +47,7 @@ export default function ProfileHero({
     : null;
   const view = editing && draft ? draft : saved;
 
-  useEffect(() => { setImgErr(false); setVideoErr(false); setNat({ w: 0, h: 0 }); setVideoChoice(null); }, [view?.url, view?.video]);
-  useEffect(() => {
-    const mq = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
-    if (!mq) return;
-    const apply = () => setReduceMotion(!!mq.matches);
-    apply();
-    try { mq.addEventListener('change', apply); return () => mq.removeEventListener('change', apply); }
-    catch { return; }
-  }, []);
-  useEffect(() => {
-    const read = () => {
-      try {
-        const c = (navigator as any).connection;
-        return !!(c && (c.saveData || /^(slow-2g|2g|3g)$/.test(String(c.effectiveType || ''))));
-      } catch { return false; }
-    };
-    setDataSaver(read());
-    const c = (navigator as any).connection;
-    if (!c || typeof c.addEventListener !== 'function') return;
-    const onChange = () => setDataSaver(read());
-    c.addEventListener('change', onChange);
-    return () => c.removeEventListener('change', onChange);
-  }, []);
-  useEffect(() => {
-    const onVis = () => setPageVisible(document.visibilityState !== 'hidden');
-    document.addEventListener('visibilitychange', onVis);
-    return () => document.removeEventListener('visibilitychange', onVis);
-  }, []);
+  useEffect(() => { setImgErr(false); setVideoErr(false); setNat({ w: 0, h: 0 }); }, [view?.url, view?.video]);
   useEffect(() => {
     const el = coverRef.current;
     if (!el || typeof ResizeObserver === 'undefined') return;
@@ -186,32 +147,26 @@ export default function ProfileHero({
   }
 
   const initial = String(profile.name || '?').trim().slice(0, 1).toUpperCase() || '?';
-  // Animated backgrounds never autoplay on phones, Save-Data/slow connections or reduced-motion;
-  // users can still request the video explicitly with the poster toggle.
-  const autoVideo = !isMobile && !reduceMotion && !dataSaver && !videoErr;
-  const videoAllowed = !!view?.video && !videoErr;
-  const showVideo = videoAllowed && (videoChoice === true || (videoChoice === null && autoVideo));
-  // Pause when the hero scrolls out of view or the tab is hidden; resume only when it is safe.
+  // The animated profile background always plays (desktop, web and mobile): no toggle, no motion/data-saver gate.
+  const videoUrl = view?.video && !videoErr ? view.video : null;
   useEffect(() => {
     const v = videoRef.current;
-    if (!v) return;
-    if (!showVideo || !videoInView || !pageVisible || editing || reduceMotion) {
-      try { v.pause(); } catch { /* noop */ }
-    } else {
-      try { const pr = v.play(); if (pr && typeof pr.catch === 'function') pr.catch(() => {}); } catch { /* noop */ }
-    }
-  }, [showVideo, videoInView, pageVisible, editing, reduceMotion]);
-  useEffect(() => {
-    if (!showVideo) { setVideoInView(true); return; }
-    const el = coverRef.current;
-    if (!el || typeof IntersectionObserver === 'undefined') return;
-    const io = new IntersectionObserver((entries) => {
-      const entry = entries[0];
-      setVideoInView(!!entry && entry.isIntersecting);
-    }, { threshold: 0.05 });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [showVideo]);
+    if (!v || !videoUrl) return;
+    v.muted = true;
+    const tryPlay = () => {
+      try {
+        const pr = v.play();
+        if (pr && typeof pr.catch === 'function') pr.catch(() => {});
+      } catch { /* noop */ }
+    };
+    tryPlay();
+    v.addEventListener('canplay', tryPlay);
+    v.addEventListener('loadeddata', tryPlay);
+    return () => {
+      v.removeEventListener('canplay', tryPlay);
+      v.removeEventListener('loadeddata', tryPlay);
+    };
+  }, [videoUrl]);
   return (
     <>
       <section className={`prof-hero${editing ? ' is-editing' : ''}`}>
@@ -225,21 +180,21 @@ export default function ProfileHero({
           onPointerCancel={onPointerUp}
         >
           {view?.url && !imgErr ? (
-            showVideo ? (
+            videoUrl ? (
               <video
-                key={view.video || 'video'}
+                key={videoUrl || 'video'}
                 ref={(el) => {
                   videoRef.current = el;
                   if (el) el.muted = true;
                 }}
                 className="prof-cover-img prof-cover-video"
-                src={view.video || undefined}
+                src={videoUrl || undefined}
                 poster={view.url}
                 autoPlay
                 muted
                 loop
                 playsInline
-                preload="metadata"
+                preload="auto"
                 disablePictureInPicture
                 disableRemotePlayback
                 aria-hidden="true"
@@ -264,16 +219,6 @@ export default function ProfileHero({
             )
           ) : (
             <div className="prof-cover-fallback" aria-hidden="true" />
-          )}
-          {videoAllowed && !editing && (
-            <button
-              type="button"
-              className="prof-video-toggle"
-              onClick={() => setVideoChoice((prev) => !(prev === true || (prev === null && autoVideo)))}
-              aria-pressed={showVideo}
-            >
-              {showVideo ? t('profile.pauseVideo') : t('profile.playVideo')}
-            </button>
           )}
           <div className="prof-cover-shade" aria-hidden="true" />
 
