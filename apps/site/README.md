@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.44** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.44+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.45** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.45+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.45 — tipografía Plus Jakarta Sans para etiquetas en caja natural (PR #67)
+
+- **PR #67 integrado (squash `2e3ae72`):** `--font-label` = **Plus Jakarta Sans Variable** (27,7 KiB latin) en caja natural y tracking `.01em` para todas las etiquetas (web pública/login/offline, app y escritorio); se mantienen Bricolage Grotesque (títulos) e Instrument Sans (cuerpo/navegación); se retira JetBrains Mono; 3 fuentes precargadas (96,7 KiB) y 0 woff2 en legales. Etiquetas de los 5 idiomas naturalizadas (~330 reglas CSS, `Friends.tsx`, `tierlistImage.ts`, `DESIGN.md`, `THIRD_PARTY_NOTICES.md`).
+- **Conflicto con #66 resuelto:** `.app-foot-links`/`.settings-legal-links` siguen en `styles-next.css` con `--font-label`/caja natural; `.m-tabbar.is-six .m-tab { flex: 1 1 auto }` intacto.
+- **0.4.45 live state:** `guire-cloud` sigue **1.5.56** (version `3409c039-d07e-47f4-8c04-95a0f05c08de` / deployment `228347e1-ea31-45b8-88e2-bcfb0389283d`, cron `17 3 * * *`), `guire-web` **0.4.45** (version `b8bfeb58-ae31-4349-93e5-a9edf0216d11` / deployment `2bae3388-5042-4c24-b4e2-e3713c31bdf3`, commit `2e3ae72`, build `b856f88234`, SW `0.4.45-1a3e362b`). QA local **230/230** (hero 33, fix66 9, perfil/barra 30, partes 60/48/50), vivo **15/15**, escritorio next.45 CDP **8/8**. Instalador `Güire_1.2.13-next.45_x64-setup.exe` 28.773.464 bytes SHA-256 `2796AA3937C926B220A7DD85B6C1BC449CF90CABF6FAA8243EDF6FADCD3F82DB`; limpio `guire.exe` PID **13344** / sidecar **36288** (puerto **55834**), CDP cerrado; D1 `web_sessions` 7, `profile_about` 0, `legal_claims` 0.
 
 ## 0.4.44 — fix CSS de Ender (PR #66): enlaces legales y «Lanzamientos» móvil
 
