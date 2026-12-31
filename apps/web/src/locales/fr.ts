@@ -290,8 +290,6 @@ const fr: Record<string, string> = {
   'games.emptyText': 'Essayez un autre nom ou retirez les filtres.',
 
   'detail.back': 'Retour',
-  'detail.developer': 'Développeur',
-  'detail.publisher': 'Éditeur',
   'detail.developerWebsite': 'Site du développeur',
   'detail.officialWebsite': 'Site officiel',
   'detail.errorTitle': "Impossible d'ouvrir ce jeu",

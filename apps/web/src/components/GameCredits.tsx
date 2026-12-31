@@ -1,4 +1,4 @@
-import { ExternalLink, Globe } from 'lucide-react';
+import { Building2, Code, ExternalLink, Globe } from 'lucide-react';
 import { useI18n } from '../i18n';
 import { openExternal } from '../external';
 
@@ -28,7 +28,17 @@ function safeUrl(value: unknown): string | null {
   } catch { return null; }
 }
 
-/** Developers, publishers and the developer/official website button for a game detail hero. */
+function Names({ list }: { list: string[] }) {
+  return (
+    <>
+      {list.map((name, i) => (
+        <span key={name}>{i > 0 && <span className="dc-dot">·</span>}{name}</span>
+      ))}
+    </>
+  );
+}
+
+/** Unlabeled developer/publisher lines and the developer/official website button for the game detail hero. */
 export default function GameCredits({
   developers, publishers, developerWebsite, website,
 }: {
@@ -43,17 +53,27 @@ export default function GameCredits({
   if (!devs.length && !pubs.length && !web) return null;
   return (
     <div className="dossier-credits">
-      {devs.length > 0 && (
-        <span className="dc-item"><b>{t('detail.developer')}</b> {devs.join(' · ')}</span>
-      )}
-      {pubs.length > 0 && (
-        <span className="dc-item"><b>{t('detail.publisher')}</b> {pubs.join(' · ')}</span>
+      {(devs.length > 0 || pubs.length > 0) && (
+        <div className="dc-lines">
+          {devs.length > 0 && (
+            <div className="dc-line dev">
+              <Code size={13} aria-hidden="true" />
+              <span><Names list={devs} /></span>
+            </div>
+          )}
+          {pubs.length > 0 && (
+            <div className="dc-line pub">
+              <Building2 size={13} aria-hidden="true" />
+              <span><Names list={pubs} /></span>
+            </div>
+          )}
+        </div>
       )}
       {web && (
         <button type="button" className="dossier-web-btn" onClick={(e) => openExternal(web, e)} title={web}>
-          <Globe size={12} aria-hidden="true" />
-          {devUrl ? t('detail.developerWebsite') : t('detail.officialWebsite')}
-          <ExternalLink size={10} aria-hidden="true" />
+          <Globe size={13} aria-hidden="true" className="dc-web-globe" />
+          <span>{devUrl ? t('detail.developerWebsite') : t('detail.officialWebsite')}</span>
+          <ExternalLink size={11} aria-hidden="true" className="dc-web-out" />
         </button>
       )}
     </div>

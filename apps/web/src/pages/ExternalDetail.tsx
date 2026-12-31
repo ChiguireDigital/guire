@@ -201,9 +201,9 @@ export default function ExternalDetail() {
       </div>
 
       <section className="dossier-hero">
-        <BackdropArt className="hero-art" sources={[entry.headerImage, entry.coverImage]} eager />
-        <div className="hero-scrim" />
-        <div className="dossier-content">
+        <div className="dossier-facade">
+          <BackdropArt className="hero-art" sources={[entry.headerImage, entry.coverImage]} eager />
+          <div className="hero-scrim" />
           <Cover
             appid={entry.steamAppid || 0}
             name={entry.name}
@@ -213,76 +213,77 @@ export default function ExternalDetail() {
             className="dossier-cover"
             eager
           />
-          <div className="dossier-main">
-            <div className="dossier-tags">
-              <span className="tag">{sourceLabel}</span>
-              {steamOwned && <span className="tag gold"><Library size={10} /> {t('catalog.inLibrary')}</span>}
-              {!inCollection && entry.communityRating != null && (
-                <span className="tag">IGDB {entry.communityRating}</span>
-              )}
-              {(entry.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
-            </div>
-            <h1 className="dossier-title">{entry.name}</h1>
-            {entry.summary && <p className="dossier-desc">{entry.summary}</p>}
-            <GameCredits
-              developers={(d.game?.developers?.length ? d.game.developers : entry.developers)}
-              publishers={(d.game?.publishers?.length ? d.game.publishers : entry.publishers)}
-              developerWebsite={d.game?.developerWebsite || entry.developerWebsite}
-              website={d.game?.website || entry.website}
-            />
-            <div className="dossier-meta">
-              {hasHours && (
-                <span><b>{entry.hours != null ? fmtPlaytime(entry.hours) : '—'}</b> {t('detail.hoursPlayedSuffix')}</span>
-              )}
-              {!inCollection && hasPlatforms && (
-                <span>{(entry.platforms || []).slice(0, 2).join(' · ')}</span>
-              )}
-              {inCollection && entry.platform && (<><i /><span>{entry.platform}</span></>)}
-              {entry.releaseYear && (
-                <>
-                  {(hasHours || inCollection || hasPlatforms) && <i />}
-                  <span>{t('detail.release', { date: String(entry.releaseYear) })}</span>
-                </>
-              )}
-            </div>
-            <div className="dossier-actions">
-              <button type="button" className="btn btn-accent btn-sm" onClick={() => setCollectionOpen(true)}>
-                {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
-                {inCollection ? t('detail.personalEdit') : (steamOwned ? t('catalog.addExternalCopy') : t('catalog.add'))}
-              </button>
-              <TopFiveButton
-                item={{
-                  owned: false,
-                  source: entry.source === 'igdb' ? 'igdb' : 'steam',
-                  sourceId: String(entry.sourceId ?? sourceId),
-                  name: entry.name,
-                  coverImage: entry.coverImage ?? null, headerImage: entry.headerImage ?? null, iconUrl: entry.iconUrl ?? null,
-                  steamAppid: steamAppid ? Number(steamAppid) : null,
-                  igdbId: entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null),
-                }}
-              />
-              {steamOwned && steamAppid && (
-                <Link to={`/juegos/${steamAppid}`} className="btn btn-ghost btn-sm">
-                  <Library size={13} /> {t('catalog.openSteamDetail')}
-                </Link>
-              )}
-              {entry.sourceUrl && (
-                <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(entry.sourceUrl, e)}>
-                  <ExternalLink size={13} /> {t('collection.openSource', { source: sourceLabel })}
-                </button>
-              )}
-            </div>
-          </div>
-          <div className="dossier-comp" title={t('reviews.title')}>
+          <div className="dossier-seal" title={t('reviews.title')}>
             {!revResolved ? (
-              <div className="no-comp"><Loader2 size={18} className="spin" /><small>{t('common.loading')}</small></div>
+              <div className="no-comp"><Loader2 size={18} className="spin" aria-hidden="true" /><small>{t('common.loading')}</small></div>
             ) : reviewAvg != null ? (
-              <Ring pct={reviewPct} size={104} stroke={7}>
+              <Ring pct={reviewPct} size={82} stroke={5}>
                 <b>{fmtRating(reviewAvg)}</b>
                 <span>/ 10</span>
               </Ring>
             ) : (
               <div className="no-comp"><span>★</span><small>{t('reviews.emptyShort')}</small></div>
+            )}
+          </div>
+        </div>
+        <div className="dossier-body">
+          <div className="dossier-tags">
+            <span className="tag">{sourceLabel}</span>
+            {steamOwned && <span className="tag gold"><Library size={10} /> {t('catalog.inLibrary')}</span>}
+            {!inCollection && entry.communityRating != null && (
+              <span className="tag">IGDB {entry.communityRating}</span>
+            )}
+            {(entry.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
+          </div>
+          <h1 className="dossier-title">{entry.name}</h1>
+          {entry.summary && <p className="dossier-desc">{entry.summary}</p>}
+          <GameCredits
+            developers={(d.game?.developers?.length ? d.game.developers : entry.developers)}
+            publishers={(d.game?.publishers?.length ? d.game.publishers : entry.publishers)}
+            developerWebsite={d.game?.developerWebsite || entry.developerWebsite}
+            website={d.game?.website || entry.website}
+          />
+          <div className="dossier-rule" />
+          <div className="dossier-meta">
+            {hasHours && (
+              <span><b>{entry.hours != null ? fmtPlaytime(entry.hours) : '—'}</b> {t('detail.hoursPlayedSuffix')}</span>
+            )}
+            {!inCollection && hasPlatforms && (
+              <span>{(entry.platforms || []).slice(0, 2).join(' · ')}</span>
+            )}
+            {inCollection && entry.platform && (<><i /><span>{entry.platform}</span></>)}
+            {entry.releaseYear && (
+              <>
+                {(hasHours || inCollection || hasPlatforms) && <i />}
+                <span>{t('detail.release', { date: String(entry.releaseYear) })}</span>
+              </>
+            )}
+          </div>
+          <div className="dossier-actions">
+            <button type="button" className="btn btn-accent btn-sm" onClick={() => setCollectionOpen(true)}>
+              {inCollection ? <NotebookPen size={13} /> : <Plus size={13} />}
+              {inCollection ? t('detail.personalEdit') : (steamOwned ? t('catalog.addExternalCopy') : t('catalog.add'))}
+            </button>
+            <TopFiveButton
+              item={{
+                owned: false,
+                source: entry.source === 'igdb' ? 'igdb' : 'steam',
+                sourceId: String(entry.sourceId ?? sourceId),
+                name: entry.name,
+                coverImage: entry.coverImage ?? null, headerImage: entry.headerImage ?? null, iconUrl: entry.iconUrl ?? null,
+                steamAppid: steamAppid ? Number(steamAppid) : null,
+                igdbId: entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null),
+              }}
+            />
+            {steamOwned && steamAppid && (
+              <Link to={`/juegos/${steamAppid}`} className="btn btn-ghost btn-sm">
+                <Library size={13} /> {t('catalog.openSteamDetail')}
+              </Link>
+            )}
+            {entry.sourceUrl && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={(e) => openExternal(entry.sourceUrl, e)}>
+                <ExternalLink size={13} /> {t('collection.openSource', { source: sourceLabel })}
+              </button>
             )}
           </div>
         </div>

@@ -290,8 +290,6 @@ const en: Record<string, string> = {
   'games.emptyText': 'Try another name or clear the filters.',
 
   'detail.back': 'Back',
-  'detail.developer': 'Developer',
-  'detail.publisher': 'Publisher',
   'detail.developerWebsite': 'Developer website',
   'detail.officialWebsite': 'Official website',
   'detail.errorTitle': 'Could not open this game',

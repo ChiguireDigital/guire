@@ -302,62 +302,63 @@ export default function GameDetail() {
       </div>
 
       <section className="dossier-hero">
-        <BackdropArt className="hero-art" sources={heroSources} eager />
-        <div className="hero-scrim" />
-        <div className="dossier-content">
+        <div className="dossier-facade">
+          <BackdropArt className="hero-art" sources={heroSources} eager />
+          <div className="hero-scrim" />
           <Cover appid={g.appid} name={g.name} iconUrl={g.iconUrl} coverUrl={g.coverImage} headerImage={g.headerImage} className="dossier-cover" eager />
-          <div className="dossier-main">
-            <div className="dossier-tags">
-              {ug.isFamily && <span className="tag family" title={t('detail.familyHint')}>{t('common.family')}</span>}
-              {d.reviewSummary?.score > 0 && (
-                <span className="tag rating-tag" title={t('detail.steamRatingTitle', { pct: d.reviewSummary.pct, n: fmtInt(d.reviewSummary.total) })}>
-                  ★ {t(`rating.${d.reviewSummary.score}`)} · {d.reviewSummary.pct}%
-                </span>
-              )}
-              {(g.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
-              {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
-              {(g.hasTradingCards || tcards) && (
-                <a className="tag gold trading-tag" href={`https://steamcommunity.com/app/${g.appid}/tradingcards/`} target="_blank" rel="noreferrer" onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/tradingcards/`, e)}>
-                  {t('detail.tradingCards')} <ExternalLink size={10} />
-                </a>
-              )}
-            </div>
-            <h1 className="dossier-title">{g.name}</h1>
-            {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
-            <GameCredits developers={g.developers} publishers={g.publishers} developerWebsite={g.developerWebsite} website={g.website} />
-            <div className="dossier-meta">
-              <span title={customHours != null ? t('collection.hoursModeCustom') : undefined}><b>{fmtPlaytime(customHours != null ? customHours : ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
-              <i />
-              <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
-              {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}
-            </div>
-            <div className="dossier-actions">
-              <TopFiveButton
-                item={{
-                  owned: true, source: 'steam', sourceId: String(g.appid), name: g.name,
-                  coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
-                  steamAppid: Number(g.appid), igdbId: null,
-                }}
-              />
-              <button type="button" className="btn btn-accent btn-sm dossier-challenge-btn" onClick={() => setChallengeOpen(true)}>
-                <Swords size={13} /> {t('challenges.challengeFriend')}
-              </button>
-            </div>
-          </div>
-          <div className="dossier-comp">
+          <div className="dossier-seal">
             {achPrivate ? (
               <div className="no-comp is-private" title={t('detail.achievementsPrivateTitle')}>
                 <Lock size={16} aria-hidden="true" />
                 <small>{t('detail.achievementsPrivateShort')}</small>
               </div>
             ) : comp ? (
-              <Ring pct={comp.pct} size={104} stroke={7}>
+              <Ring pct={comp.pct} size={82} stroke={5}>
                 <b>{pctLabel(comp.pct)}</b>
                 <span>{comp.earned}/{comp.total}</span>
               </Ring>
             ) : (
               <div className="no-comp"><span>—</span><small>{t('detail.noAchievementsShort')}</small></div>
             )}
+          </div>
+        </div>
+        <div className="dossier-body">
+          <div className="dossier-tags">
+            {ug.isFamily && <span className="tag family" title={t('detail.familyHint')}>{t('common.family')}</span>}
+            {d.reviewSummary?.score > 0 && (
+              <span className="tag rating-tag" title={t('detail.steamRatingTitle', { pct: d.reviewSummary.pct, n: fmtInt(d.reviewSummary.total) })}>
+                ★ {t(`rating.${d.reviewSummary.score}`)} · {d.reviewSummary.pct}%
+              </span>
+            )}
+            {(g.genres || []).map((x: string) => <span key={x} className="tag">{localizeGenre(x)}</span>)}
+            {g.priceCents != null && <span className="tag gold">{g.priceCents === 0 ? t('detail.free') : fmtMoney(g.priceCents, g.priceCurrency)}</span>}
+            {(g.hasTradingCards || tcards) && (
+              <a className="tag gold trading-tag" href={`https://steamcommunity.com/app/${g.appid}/tradingcards/`} target="_blank" rel="noreferrer" onClick={(e) => openExternal(`https://steamcommunity.com/app/${g.appid}/tradingcards/`, e)}>
+                {t('detail.tradingCards')} <ExternalLink size={10} />
+              </a>
+            )}
+          </div>
+          <h1 className="dossier-title">{g.name}</h1>
+          {g.shortDescription && <p className="dossier-desc">{g.shortDescription}</p>}
+          <GameCredits developers={g.developers} publishers={g.publishers} developerWebsite={g.developerWebsite} website={g.website} />
+          <div className="dossier-rule" />
+          <div className="dossier-meta">
+            <span title={customHours != null ? t('collection.hoursModeCustom') : undefined}><b>{fmtPlaytime(customHours != null ? customHours : ug.playtimeHours)}</b> {t('detail.hoursPlayedSuffix')}</span>
+            <i />
+            <span>{ug.lastPlayed ? t('detail.lastPlayed', { ago: timeAgo(ug.lastPlayed, t) }) : t('detail.neverPlayed')}</span>
+            {g.releaseDate && (<><i /><span>{t('detail.release', { date: g.releaseDate })}</span></>)}
+          </div>
+          <div className="dossier-actions">
+            <TopFiveButton
+              item={{
+                owned: true, source: 'steam', sourceId: String(g.appid), name: g.name,
+                coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
+                steamAppid: Number(g.appid), igdbId: null,
+              }}
+            />
+            <button type="button" className="btn btn-accent btn-sm dossier-challenge-btn" onClick={() => setChallengeOpen(true)}>
+              <Swords size={13} /> {t('challenges.challengeFriend')}
+            </button>
           </div>
         </div>
       </section>

@@ -460,61 +460,52 @@
   .crumbs { margin-bottom: -4px; gap: 6px; }
   .crumb-link { min-height: 34px; padding: 4px 2px; font-size: 12.5px; }
   .crumb-here { font-size: 11.5px; max-width: 46vw; }
-  /* Hero "Cartel" (web 0.4.3 / desktop 1.2.13-next.5): square poster card with a 3-column
-     body grid (cover | facts | ring). Only this first card is restyled; tabs and the
-     sections below keep their styles, and desktop (> 720 px) is untouched. */
-  .dossier-hero { border-radius: 0; min-height: 0; border: 1px solid rgba(243, 234, 226, .2); background: #0F0809; overflow: hidden; box-shadow: none; }
-  .dossier-hero .hero-art { inset: 0 0 auto 0; width: 100%; height: 152px; object-position: center 28%; }
+  /* Hero «Doble fachada» (web 0.4.43): facade with hero art + large cover + progress seal,
+     then the solid body with readable description, unlabeled credits, rule, meta and actions. */
+  .dossier-hero { display: block; border-radius: 10px; min-height: 0; border: 1px solid rgba(243, 234, 226, .2); background: #100709; overflow: hidden; box-shadow: none; }
+  .dossier-hero .dossier-facade { position: relative; width: 100%; height: 206px; border-right: 0; border-bottom: 1px solid rgba(239, 230, 218, .12); background: #130A0D; overflow: hidden; }
+  .dossier-hero .hero-art { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 28%; z-index: 0; }
   .dossier-hero .hero-scrim {
-    inset: 0 0 auto 0; height: 152px;
+    position: absolute; inset: 0; z-index: 1;
     background:
-      linear-gradient(180deg, rgba(9, 4, 5, .30) 0, rgba(9, 4, 5, .42) 46px, rgba(9, 4, 5, .94) 134px, #0F0809 152px),
-      linear-gradient(90deg, rgba(9, 4, 5, .62) 0%, rgba(9, 4, 5, .18) 55%, rgba(9, 4, 5, .46) 100%);
+      linear-gradient(180deg, rgba(16, 7, 9, .24) 0%, rgba(16, 7, 9, .6) 55%, rgba(16, 7, 9, .96) 100%),
+      linear-gradient(90deg, rgba(9, 4, 5, .35), rgba(9, 4, 5, .06));
   }
-  .dossier-hero .dossier-content {
-    display: grid; align-items: stretch; padding: 14px; gap: 10px; min-width: 0;
-    grid-template-columns: 62px minmax(0, 1fr) 58px;
-    grid-template-areas:
-      "tags tags tags"
-      "title title title"
-      "cover meta comp"
-      "desc desc desc"
-      "credits credits credits"
-      "actions actions actions";
-  }
-  .dossier-hero .dossier-main { display: contents; }
-  .dossier-hero .dossier-tags { grid-area: tags; display: flex; flex-wrap: wrap; gap: 4px; margin: 0; align-self: start; }
-  .dossier-hero .dossier-tags .tag { height: 20px; font-size: 11px; padding: 0 6px; border-radius: 0; background: rgba(9, 4, 5, .62); border-color: rgba(243, 234, 226, .2); color: var(--text-2); }
-  .dossier-hero .dossier-tags .tag.gold { background: rgba(9, 4, 5, .62); border-color: rgba(217, 179, 108, .42); color: var(--gold-2); }
-  .dossier-hero .dossier-tags .tag.family { background: rgba(9, 4, 5, .62); border-color: rgba(217, 179, 108, .42); color: #F0D49A; }
-  .dossier-hero .dossier-tags .tag.rating-tag { color: var(--text); border-color: rgba(217, 179, 108, .48); }
+  .dossier-hero .dossier-cover { position: absolute; top: 16px; left: 16px; z-index: 2; width: 108px; height: 162px; margin: 0; border-radius: 4px; border: 1px solid rgba(243, 234, 226, .24); background: #1A0D12; box-shadow: 0 14px 28px rgba(0, 0, 0, .6), 0 0 0 1px rgba(9, 4, 5, .5); overflow: hidden; }
+  .dossier-hero .dossier-seal { position: absolute; right: 16px; bottom: 14px; z-index: 3; width: 72px; height: 72px; border-radius: 50%; background: rgba(9, 4, 5, .93); border: 1px solid rgba(239, 230, 218, .2); box-shadow: 0 10px 22px rgba(0, 0, 0, .55), inset 0 0 0 3px rgba(16, 7, 9, .9); }
+  .dossier-hero .dossier-seal .ring { width: 66px !important; height: 66px !important; }
+  .dossier-hero .dossier-seal .ring svg { width: 66px; height: 66px; }
+  .dossier-hero .dossier-seal .ring-c b { font-size: 15px; letter-spacing: -.3px; }
+  .dossier-hero .dossier-seal .ring-c span { font-size: 10.5px; margin-top: 0; letter-spacing: 0; }
+  .dossier-hero .dossier-seal .no-comp { width: 60px; height: 60px; gap: 1px; }
+  .dossier-hero .dossier-seal .no-comp span { font-size: 14px; }
+  .dossier-hero .dossier-seal .no-comp small { font-size: 10.5px; letter-spacing: .02em; line-height: 1.12; }
+  .dossier-hero .dossier-body { padding: 14px; background: #100709; }
+  .dossier-hero .dossier-tags { display: flex; flex-wrap: wrap; gap: 5px; margin: 0; }
+  .dossier-hero .dossier-tags .tag { height: 22px; font-size: 10.5px; padding: 0 8px; border-radius: 999px; background: rgba(9, 4, 5, .55); border-color: rgba(239, 230, 218, .2); color: #D5C5BC; }
+  .dossier-hero .dossier-tags .tag.rating-tag { background: rgba(138, 38, 51, .4); border-color: rgba(239, 230, 218, .18); color: #F7E9DE; }
+  .dossier-hero .dossier-tags .tag.gold { background: rgba(9, 4, 5, .55); border-color: rgba(217, 179, 108, .44); color: #F4DCA4; }
+  .dossier-hero .dossier-tags .tag.family { background: rgba(138, 38, 51, .32); border-color: rgba(217, 179, 108, .36); color: #F4DCA4; }
   .dossier-hero .dossier-title {
-    grid-area: title; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
-    font-size: 24px; line-height: 1.04; letter-spacing: -.65px; color: #FBF4EE; text-shadow: 0 2px 16px rgba(0, 0, 0, .7);
+    display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden;
+    margin-top: 10px; font-size: 26px; line-height: 1.02; letter-spacing: -.75px; color: #FBF4EE; text-shadow: none;
   }
-  .dossier-hero .dossier-cover { grid-area: cover; width: 62px; height: 93px; align-self: start; margin-top: 2px; border-radius: 0; border: 1px solid rgba(243, 234, 226, .26); background: #1A0D12; box-shadow: none; overflow: hidden; }
-  .dossier-hero .dossier-comp { grid-area: comp; align-self: center; justify-self: end; margin: 0; padding: 0; }
-  .dossier-hero .dossier-comp .ring { width: 58px !important; height: 58px !important; }
-  .dossier-hero .dossier-comp .ring svg { width: 58px; height: 58px; }
-  .dossier-hero .dossier-comp .ring-c b { font-size: 14px; letter-spacing: -.3px; }
-  .dossier-hero .dossier-comp .ring-c span { font-size: 11px; margin-top: 1px; letter-spacing: .06em; }
-  .dossier-hero .no-comp { width: 58px; height: 58px; border-radius: 0; padding: 3px 2px; gap: 1px; }
-  .dossier-hero .no-comp span { font-size: 13px; line-height: 1; color: var(--text-2); }
-  .dossier-hero .no-comp small { font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; line-height: 1.15; text-align: center; }
-  .dossier-hero .dossier-meta { grid-area: meta; align-self: center; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; margin: 0; font-size: 11.5px; line-height: 1.35; color: var(--text-2); min-width: 0; }
-  .dossier-hero .dossier-meta i { display: none; }
-  .dossier-hero .dossier-meta span { max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .dossier-hero .dossier-meta span:first-child { color: var(--text); }
-  .dossier-hero .dossier-meta b { font-size: 12.5px; color: #FFF5EB; }
-  .dossier-hero .dossier-desc { grid-area: desc; margin: 0; max-width: none; font-size: 12px; line-height: 1.5; color: #CDBAB6; -webkit-line-clamp: 2; }
-  .dossier-hero .dossier-credits { grid-area: credits; margin: 0; gap: 4px 10px; font-size: 11.5px; line-height: 1.4; }
-  .dossier-hero .dossier-web-btn { height: 32px; }
-  .dossier-hero .dossier-actions { grid-area: actions; display: grid; grid-template-columns: minmax(0, 1.28fr) minmax(0, 1fr); gap: 8px; margin: 0; width: auto; }
-  .dossier-hero .dossier-actions > *, .dossier-hero .btn, .dossier-hero .top5-full-link { border-radius: 0; }
-  .dossier-hero .dossier-actions > * { width: 100%; min-width: 0; height: 38px; justify-content: center; padding: 0 6px; font-size: 12px; white-space: nowrap; }
+  .dossier-hero .dossier-desc { margin-top: 9px; max-width: none; font-size: 13.5px; line-height: 1.52; color: #D9CCC4; -webkit-line-clamp: 3; }
+  .dossier-hero .dossier-credits { margin-top: 12px; flex-direction: column; align-items: flex-start; justify-content: flex-start; flex-wrap: nowrap; gap: 8px; }
+  .dossier-hero .dc-lines { flex: 0 0 auto; width: 100%; gap: 4px; }
+  .dossier-hero .dc-line { font-size: 12.5px; gap: 7px; }
+  .dossier-hero .dossier-web-btn { margin-left: 0; height: 34px; padding: 0 13px; font-size: 12px; }
+  .dossier-hero .dossier-rule { margin-top: 13px; }
+  .dossier-hero .dossier-meta { margin-top: 11px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 9px; font-size: 12px; line-height: 1.35; color: #CCBAB1; min-width: 0; }
+  .dossier-hero .dossier-meta i { display: inline-block; width: 1px; height: 11px; background: rgba(239, 230, 218, .18); }
+  .dossier-hero .dossier-meta span { max-width: 100%; }
+  .dossier-hero .dossier-meta b { font-size: 12px; color: #FFF3E4; }
+  .dossier-hero .dossier-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 13px; }
+  .dossier-hero .dossier-actions > * { flex: 1 1 auto; min-width: 0; width: auto; height: 40px; justify-content: center; padding: 0 12px; font-size: 12px; gap: 6px; white-space: nowrap; }
+  .dossier-hero .dossier-actions > .btn,
+  .dossier-hero .dossier-actions > .top5-full-link,
+  .dossier-hero .dossier-actions > .top5-btn { height: 40px; padding: 0 12px; font-size: 12px; }
   /* External pages can have 3–4 actions: two per row, Top 5 on its own full-width row. */
-  .dossier-hero .dossier-actions:has(> :nth-child(3)) { display: flex; flex-wrap: wrap; }
-  .dossier-hero .dossier-actions:has(> :nth-child(3)) > * { flex: 1 1 auto; width: auto; }
   .dossier-hero .dossier-actions:has(> :nth-child(3)) .top5-full-link,
   .dossier-hero .dossier-actions:has(> :nth-child(3)) .top5-btn { flex: 1 1 100%; order: 2; }
   .gd-tabs {
