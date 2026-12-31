@@ -1516,7 +1516,7 @@
               var ver = document.createElement('b'); ver.textContent = a.desktopVersion; chip.appendChild(ver);
               chip.title = 'App de escritorio · versión ' + a.desktopVersion + (a.desktopPlatform ? ' (' + a.desktopPlatform + ')' : '');
             } else {
-              var nover = document.createElement('span'); nover.className = 'acc-plat-nover'; nover.textContent = 'v?'; chip.appendChild(nover);
+              var nover = document.createElement('span'); nover.className = 'acc-plat-nover'; nover.textContent = '≤2.0.0'; chip.appendChild(nover);
               chip.title = 'App de escritorio conectada; aún no reporta versión (2.0.0 o anterior)';
             }
           } else if (p === 'mobile') {

@@ -2,6 +2,7 @@
 // The Worker is deployed as a single file. Usage: node cloudflare/build.mjs
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 const dir = path.dirname(fileURLToPath(import.meta.url));
@@ -47,10 +48,14 @@ html = html.replace(/src:url\(__FONT_[A-Z]+__\) format\('woff2'\);/g, 'src:local
 
 const eol = worker.includes('\r\n') ? '\r\n' : '\n';
 const block = `/* ADMIN_HTML_START */${eol}const ADMIN_HTML = ${JSON.stringify(html)};${eol}/* ADMIN_HTML_END */`;
-const next = worker.slice(0, start) + block + worker.slice(end + '/* ADMIN_HTML_END */'.length);
+// Keep the /admin CSP hashes in sync with the embedded inline <style>/<script> (otherwise the browser blocks them).
+const styleHash = 'sha256-' + crypto.createHash('sha256').update((html.match(/<style>([\s\S]*?)<\/style>/) || ['', ''])[1], 'utf8').digest('base64');
+const scriptHash = 'sha256-' + crypto.createHash('sha256').update((html.match(/<script>([\s\S]*?)<\/script>/) || ['', ''])[1], 'utf8').digest('base64');
+let next = worker.slice(0, start) + block + worker.slice(end + '/* ADMIN_HTML_END */'.length);
+next = next.replace(/style-src 'sha256-[^']+'; script-src 'sha256-[^']+'/, `style-src '${styleHash}'; script-src '${scriptHash}'`);
 if (next !== worker) {
   fs.writeFileSync(workerPath, next, 'utf8');
-  console.log(`worker.js updated from admin.html (v${version}, html ${html.length} characters)`);
+  console.log(`worker.js updated from admin.html (v${version}, html ${html.length} characters, csp ${styleHash.slice(0, 18)}… / ${scriptHash.slice(0, 18)}…)`);
 } else {
   console.log('worker.js is already up to date');
 }
