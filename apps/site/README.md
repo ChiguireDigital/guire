@@ -1,12 +1,17 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.51** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.51+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 2.0.0** (with `guire-cloud` 1.5.57+ and desktop 2.0.0+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 2.0.0 - lanzamiento público (web + PWA móvil + escritorio)
+
+- **Güire 2.0.0:** web pública en `https://guire.app` + app móvil instalable (PWA) + escritorio 2.0.0, con Playground (Personal GOTYS, GOTYs, Favorito de cada año, Versus de juegos, Versus de OSTs / OST Battle, Tier Lists), Próximos lanzamientos con Mi agenda sincronizada, Reseñas globales y rediseños de Amigos, widget y detalle de juego. Incluye todo el hardening de seguridad #68–#79 y la auditoría web #42–#64.
+- **Live state:** `guire-web` **2.0.0** (version `fd3bc0db-2f45-463a-817f-3c525ff5c74a` / deployment `fd3bc0db2f45463a817f3c525ff5c74a`, commit `6a1e80d`, build `c4c4a2f155`, SW `2.0.0-184c469f`, bindings CLOUD+DB+EMAIL); `guire-cloud` **1.5.57** (`a1b07bdb-a516-4f73-be99-62e7bd57fa11` / `388b3394-0ba9-4a35-ae56-731d9c4ffae2`, cron `17 3 * * *` intacto). `config.web_access` = **`{"mode":"public","allowed":[]}`**; `/api/health` → `{version:"2.0.0", web:"2.0.0", commit:"6a1e80d", build:"c4c4a2f155", access:{mode:"public", privateBeta:false}}`. GitHub Release **v2.0.0** con `Guire_2.0.0_x64-setup.exe` (28.791.330 bytes, SHA-256 `38E21B1F98EBD7A4E5C06E76F9EDF1DD2E0648FE64377B82F1D87B7F3E68CD9D`), `.sig` (SHA-256 `3FA31EBA5F32E13FC9E664716CF3EA6E0241C203112CC08E666EE3F0BC37597C`), alias `Guire_x64-setup.exe` y `latest.json` (SHA-256 `7A30132AEA1366676D25A7DE22DF39DC56E86BE1BBAC335B8303AB608140BB42`). Escritorio instalado limpio: `guire.exe` PID **25856** / sidecar **10408** (puerto **49346**), backup `backup-preinstall-2.0.0`, CDP cerrado. `main` = `next` = `v2.0.0` conservando la historia de EnderArrieta88.
 
 ## 0.4.51 - fondo animado de perfil siempre activo y sin botón
 
