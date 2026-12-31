@@ -1,12 +1,17 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.43** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.43+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.44** (with `guire-cloud` 1.5.56+ and desktop 1.2.13-next.44+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.44 — fix CSS de Ender (PR #66): enlaces legales y «Lanzamientos» móvil
+
+- **PR #66 fusionado (squash `5f7253a`):** reglas base de `.app-foot-links`, `.app-foot-mail` y `.settings-legal-links` movidas de `styles-legal.css` a `styles-next.css` (cargada con `Shell`) para que pie y Ajustes muestren los enlaces separados con flex/gap en web y escritorio; `.m-tabbar.is-six .m-tab` usa `flex: 1 1 auto` para que «Lanzamientos» quepa completo a 390/360 px sin desbordar.
+- **0.4.44 live state:** `guire-cloud` sigue **1.5.56** (version `3409c039-d07e-47f4-8c04-95a0f05c08de` / deployment `228347e1-ea31-45b8-88e2-bcfb0389283d`, cron `17 3 * * *`), `guire-web` **0.4.44** (version `9d9c9445-bc10-4e01-b895-32fea909b54b` / deployment `ea25be0a-3ef5-40ce-9eb4-796dc57d0585`, commit `b443441`, build `5361f3271c`, SW `0.4.44-1a2c34d6`). QA local enfocado **9/9**, vivo **10/10**, escritorio next.44 CDP **6/6**. Instalador `Güire_1.2.13-next.44_x64-setup.exe` 28.753.402 bytes SHA-256 `64DDB918DEF6056BA192B634369B1D89772DF01570528A514859FAF8D10BBE6F`; limpio `guire.exe` PID **18080** / sidecar **36756** (puerto **56121**), CDP cerrado; D1 `web_sessions` 7 (6 previas + 1 real nueva), `profile_about` 0, `legal_claims` 0.
 
 ## 0.4.43 — encabezado de juego «Opción 1 · Doble fachada»
 
