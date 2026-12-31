@@ -342,6 +342,32 @@
 }
 .app-foot .igdb-attribution { color: var(--muted); }
 .app-foot .igdb-attribution:hover { color: var(--gold-2); }
+/* In-app footer and Settings legal links (loaded with Shell, not with the legal entry only). */
+.app-foot-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 14px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+}
+.app-foot-links a { color: var(--muted); text-decoration: none; }
+.app-foot-links a:hover { color: var(--gold-2); }
+.app-foot-mail { text-transform: none; letter-spacing: .02em; }
+.settings-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 10px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.settings-legal-links a { color: var(--muted); text-decoration: none; }
+.settings-legal-links a:hover { color: var(--gold-2); }
 /* Game detail: achievements hidden by Steam privacy (Game details = Private / Friends Only). */
 .no-comp.is-private { border-style: solid; border-color: var(--line-gold); color: var(--gold-2); }
 .no-comp.is-private small { letter-spacing: .08em; text-transform: uppercase; }

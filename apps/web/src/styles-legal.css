@@ -477,21 +477,7 @@
 .support-card-main p { margin: 0; max-width: 560px; font-size: 13px; line-height: 1.5; color: var(--text-2); }
 .support-card-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
-/* ---------- In-app footer, login notice and settings links ---------- */
-
-.app-foot-links {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 5px 14px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: .06em;
-  text-transform: uppercase;
-}
-.app-foot-links a { color: var(--muted); text-decoration: none; }
-.app-foot-links a:hover { color: var(--gold-2); }
-.app-foot-mail { text-transform: none; letter-spacing: .02em; }
+/* ---------- Login notice and legal links ---------- */
 
 .login-private {
   margin: 0 0 16px;
@@ -530,19 +516,6 @@
 .login-legal-links a { color: var(--muted); text-decoration: none; }
 .login-legal-links a:hover { color: var(--gold-2); }
 .login-legal-links .sep { opacity: .5; }
-
-.settings-legal-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 10px;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  letter-spacing: .05em;
-  text-transform: uppercase;
-}
-.settings-legal-links a { color: var(--muted); text-decoration: none; }
-.settings-legal-links a:hover { color: var(--gold-2); }
 
 /* ---------- Responsive ---------- */
 
