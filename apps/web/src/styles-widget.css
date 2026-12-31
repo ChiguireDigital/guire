@@ -2,28 +2,46 @@
 html.widget-body, body.widget-body { background: transparent !important; overflow: hidden; }
 body.widget-body #root { min-height: 0; }
 .gw-root { width: 100vw; height: 100vh; padding: 4px; display: flex; align-items: stretch; justify-content: stretch; }
+/* 272×88 px card inside the 280×96 px transparent window (4 px margin for the corner shadow). */
 .gw-card {
-  display: flex; align-items: center; gap: 7px; width: 100%; height: 100%; padding: 4px 9px 4px 4px;
-  background: rgba(14, 7, 9, .97); border: 1px solid rgba(217, 179, 108, .42); border-radius: 10px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .55); overflow: hidden;
+  position: relative; width: 100%; height: 100%; border-radius: 12px; overflow: hidden; isolation: isolate;
+  background: #12080B; border: 1px solid rgba(217, 179, 108, .58);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 245, 235, .14) inset, 0 0 0 1px rgba(9, 4, 5, .7);
 }
-.gw-cover {
-  display: block; width: 32px; height: 47px; flex: 0 0 32px; aspect-ratio: 2 / 3; border-radius: 4px;
-  border: 1px solid rgba(243, 234, 226, .14); background: #1A0D12; overflow: hidden;
+/* Full-bleed horizontal Steam header, zoomed 2× anchored right so the art (not the baked-in logo) fills the card. */
+.gw-bg {
+  position: absolute; top: 0; right: 0; height: 100%; width: 200%; max-width: none;
+  object-fit: cover; object-position: 100% 42%; display: block; z-index: 0;
+  user-select: none; pointer-events: none;
 }
-.gw-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.gw-info { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 0; }
-.gw-kicker {
-  display: block; font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
-  font-size: 11px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: #F0D49A;
-  line-height: 1.15; white-space: nowrap;
+.gw-scrim {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none; background:
+    linear-gradient(180deg, rgba(9, 4, 5, .86) 0%, rgba(9, 4, 5, .44) 24%, rgba(9, 4, 5, .3) 48%, rgba(9, 4, 5, .54) 70%, rgba(9, 4, 5, .9) 100%),
+    radial-gradient(115% 125% at 50% 44%, rgba(9, 4, 5, 0) 30%, rgba(9, 4, 5, .46) 100%),
+    linear-gradient(180deg, rgba(110, 20, 40, .24), rgba(9, 4, 5, .06) 55%, rgba(74, 13, 27, .28));
 }
-.gw-name {
-  font-family: var(--font-display, inherit); font-size: 11px; font-weight: 650; letter-spacing: -.1px;
-  color: #F3EAE2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15;
+.gw-inner {
+  position: relative; z-index: 2; height: 100%; padding: 9px 10px 8px;
+  display: flex; flex-direction: column; align-items: center;
 }
-.gw-time { font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif); font-size: 15px; font-weight: 600; color: #FFF5EB; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
-.gw-hint {
-  font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif); font-size: 11px; font-weight: 500;
-  color: #B7A7A0; letter-spacing: .01em; line-height: 1.15; white-space: nowrap; margin-top: 1px;
+.gw-title {
+  width: 100%; text-align: center; font-family: var(--font-display, 'Bricolage Grotesque Variable', system-ui, sans-serif);
+  font-size: 12px; font-weight: 700; letter-spacing: .015em; line-height: 1.12; color: #FFF5EB;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 2px 10px rgba(0, 0, 0, .8);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
+.gw-time {
+  margin: auto 0; font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
+  font-size: 28px; font-weight: 600; letter-spacing: .015em; line-height: 1; color: #FFF5EB;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 3px 14px rgba(0, 0, 0, .85);
+}
+.gw-alt {
+  position: absolute; right: 7px; bottom: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 3px;
+  font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
+  font-size: 8px; font-weight: 600; letter-spacing: .025em; line-height: 1;
+  color: rgba(255, 245, 235, .84); text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
+  background: rgba(9, 4, 5, .5); border: 1px solid rgba(255, 245, 235, .18); border-radius: 4px;
+  padding: 2.5px 4.5px; white-space: nowrap;
+}
+.gw-alt b { font-weight: 600; color: #F0D49A; }

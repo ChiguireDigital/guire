@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import '../styles-widget.css';
 import { useI18n } from '../i18n';
-import { Cover } from '../components/Bits';
+import { steamHeaderUrl } from '../format';
 
 function fmtElapsed(totalSeconds: number): string {
   const s = Math.max(0, Math.floor(totalSeconds));
@@ -17,6 +17,7 @@ export default function GameWidget() {
   const { t } = useI18n();
   const [game, setGame] = useState<any>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
+  const [bgIdx, setBgIdx] = useState(0);
 
   useEffect(() => {
     document.documentElement.classList.add('widget-body');
@@ -58,28 +59,40 @@ export default function GameWidget() {
     return () => window.clearInterval(id);
   }, [game?.appid, game?.startedAt]);
 
+  // Horizontal art for the full-bleed background: cached store header first, then other cached art.
+  const rawSources = game
+    ? [game.headerImage, game.cardImage, steamHeaderUrl(game.appid), game.coverImage]
+    : [];
+  const bgSources = Array.from(new Set(rawSources.map((u) => String(u || '').trim()).filter(Boolean)));
+  const bgKey = bgSources.join('|');
+  useEffect(() => { setBgIdx(0); }, [bgKey]);
+  const bg = bgSources[Math.min(bgIdx, bgSources.length - 1)] || null;
+
   const elapsed = game ? Math.max(0, now - Number(game.startedAt || now)) : 0;
-  const playing = t('shell.jugando');
 
   return (
     <div className="gw-root">
       {game && (
         <div className="gw-card" role="status" aria-label={t('shell.playingAria', { name: game.name })}>
-          <Cover
-            appid={game.appid}
-            name={game.name}
-            iconUrl={game.iconUrl}
-            coverUrl={game.coverImage}
-            headerImage={game.headerImage || game.cardImage}
-            className="gw-cover"
-            eager
-          />
-          <div className="gw-info">
-            <div className="gw-kicker">{playing}</div>
-            <div className="gw-name" title={game.name}>{game.name}</div>
+          {bg && (
+            <img
+              key={bg}
+              className="gw-bg"
+              src={bg}
+              alt=""
+              loading="eager"
+              decoding="async"
+              fetchPriority="high"
+              draggable={false}
+              onError={() => setBgIdx((i) => i + 1)}
+            />
+          )}
+          <div className="gw-scrim" aria-hidden="true" />
+          <div className="gw-inner">
+            <div className="gw-title" title={game.name}>{game.name}</div>
             <div className="gw-time">{fmtElapsed(elapsed)}</div>
-            <div className="gw-hint">{t('widget.hideHint')}</div>
           </div>
+          <div className="gw-alt" title={t('widget.hideHint')} aria-hidden="true"><b>Alt</b>+A</div>
         </div>
       )}
     </div>
