@@ -140,13 +140,13 @@ for (const [doc, urlPath] of Object.entries(PAGES)) {
     <meta property="og:title" content="${escapeAttr(title)}" />
     <meta property="og:description" content="${escapeAttr(DESCRIPTIONS[doc])}" />
     <meta property="og:url" content="${canonical}" />
-    <meta property="og:image" content="${SITE}/og-image.png" />
+    <meta property="og:image" content="${SITE}/og-image.png?v=2" />
     <meta property="og:image:width" content="1200" />
     <meta property="og:image:height" content="630" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="${escapeAttr(title)}" />
     <meta name="twitter:description" content="${escapeAttr(DESCRIPTIONS[doc])}" />
-    <meta name="twitter:image" content="${SITE}/og-image.png" />
+    <meta name="twitter:image" content="${SITE}/og-image.png?v=2" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />

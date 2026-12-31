@@ -50,7 +50,7 @@ for (const [slug, needles] of Object.entries(legalPages)) {
   ok(!/<script[^>]+src="\/assets\/index-/.test(html), `/${slug} must not load the app bundle`);
   ok(Buffer.byteLength(html) < 40 * 1024, `/${slug} HTML is too large (${Buffer.byteLength(html)} bytes)`);
   ok(/rel="canonical" href="https:\/\/guire\.app\//.test(html), `/${slug} missing canonical`);
-  ok(/property="og:image" content="https:\/\/guire\.app\/og-image\.png"/.test(html), `/${slug} missing og:image`);
+  ok(/property="og:image" content="https:\/\/guire\.app\/og-image\.png(?:\?[^"]*)?"/.test(html), `/${slug} missing og:image`);
 }
 {
   const privacy = read('privacidad/index.html');
