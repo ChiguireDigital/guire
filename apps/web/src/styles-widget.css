@@ -1,12 +1,13 @@
 /* Taskbar widget window (independent from the authenticated app shell). */
 html.widget-body, body.widget-body { background: transparent !important; overflow: hidden; }
 body.widget-body #root { min-height: 0; }
-.gw-root { width: 100vw; height: 100vh; padding: 4px; display: flex; align-items: stretch; justify-content: stretch; }
-/* 272×88 px card inside the 280×96 px transparent window (4 px margin for the corner shadow). */
+/* The card fills the 240×78 transparent window edge to edge: no outer margin, no outer shadow
+   (an outer box-shadow gets clipped into a visible dark rectangle by the transparent window). */
+.gw-root { width: 100vw; height: 100vh; padding: 0; display: flex; align-items: stretch; justify-content: stretch; }
 .gw-card {
-  position: relative; width: 100%; height: 100%; border-radius: 12px; overflow: hidden; isolation: isolate;
+  position: relative; width: 100%; height: 100%; border-radius: 11px; overflow: hidden; isolation: isolate;
   background: #12080B; border: 1px solid rgba(217, 179, 108, .58);
-  box-shadow: 0 14px 30px rgba(0, 0, 0, .6), 0 1px 0 rgba(255, 245, 235, .14) inset, 0 0 0 1px rgba(9, 4, 5, .7);
+  box-shadow: inset 0 1px 0 rgba(255, 245, 235, .14);
 }
 /* Full-bleed horizontal Steam header, zoomed 2× anchored right so the art (not the baked-in logo) fills the card. */
 .gw-bg {
@@ -21,27 +22,27 @@ body.widget-body #root { min-height: 0; }
     linear-gradient(180deg, rgba(110, 20, 40, .24), rgba(9, 4, 5, .06) 55%, rgba(74, 13, 27, .28));
 }
 .gw-inner {
-  position: relative; z-index: 2; height: 100%; padding: 9px 10px 8px;
+  position: relative; z-index: 2; height: 100%; padding: 8px 9px 7px;
   display: flex; flex-direction: column; align-items: center;
 }
 .gw-title {
   width: 100%; text-align: center; font-family: var(--font-display, 'Bricolage Grotesque Variable', system-ui, sans-serif);
-  font-size: 12px; font-weight: 700; letter-spacing: .015em; line-height: 1.12; color: #FFF5EB;
+  font-size: 13.5px; font-weight: 700; letter-spacing: .012em; line-height: 1.1; color: #FFF5EB;
   text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 2px 10px rgba(0, 0, 0, .8);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .gw-time {
   margin: auto 0; font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
-  font-size: 28px; font-weight: 600; letter-spacing: .015em; line-height: 1; color: #FFF5EB;
+  font-size: 25px; font-weight: 600; letter-spacing: .015em; line-height: 1; color: #FFF5EB;
   font-variant-numeric: tabular-nums;
   text-shadow: 0 1px 2px rgba(0, 0, 0, .95), 0 3px 14px rgba(0, 0, 0, .85);
 }
 .gw-alt {
-  position: absolute; right: 7px; bottom: 6px; z-index: 3; display: inline-flex; align-items: center; gap: 3px;
+  position: absolute; right: 6px; bottom: 5px; z-index: 3; display: inline-flex; align-items: center; gap: 3px;
   font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
-  font-size: 8px; font-weight: 600; letter-spacing: .025em; line-height: 1;
+  font-size: 7.5px; font-weight: 600; letter-spacing: .025em; line-height: 1;
   color: rgba(255, 245, 235, .84); text-shadow: 0 1px 2px rgba(0, 0, 0, .8);
   background: rgba(9, 4, 5, .5); border: 1px solid rgba(255, 245, 235, .18); border-radius: 4px;
-  padding: 2.5px 4.5px; white-space: nowrap;
+  padding: 2px 4px; white-space: nowrap;
 }
 .gw-alt b { font-weight: 600; color: #F0D49A; }
