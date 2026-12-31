@@ -10,6 +10,7 @@ Companion web app for Güire, **1:1 with the desktop app**: it compiles the same
 
 ## 2.0.1-next.1 - sesiones web/móvil con plataforma para el panel admin
 
+- **Tarjeta social (og-image):** `apps/web/public/og-image.png` regenerada sin el kicker «TU BIBLIOTECA DE STEAM», el titular «Tu Steam, ordenado.» ni la píldora «guire.app · Entra solo con Steam» (se conservan logo, descripción y portadas); `og:image`/`twitter:image` usan `?v=2` en index, login y páginas legales para saltar la caché de X/Twitter. Live: `guire-web` 2.0.1-next.1, deployment `f4614fd52744404aaf8bf5d24fd4ede0`, commit `95cb2bf`, build `b9970e4ffb`.
 - **Sesiones web/móvil:** `createSession` en `web-core.js` guarda `platform` (`mobile` si UA de teléfono o `sec-ch-ua-mobile ?1`; si no, `web`), `user_agent`, `app_version` y `last_seen_at` (migración D1 `0024_client_info.sql`). El panel admin (`guire-cloud` 1.5.58) muestra plataformas conectadas y versión de escritorio.
 - **Live state:** `guire-web` **2.0.1-next.1** (version `9904a0c0-cae4-47e1-9554-b5e7ba360299` / deployment `9904a0c0cae447e19554b5e7ba360299`, commit `6b48890`, build `a339cce52a`, SW `2.0.1-next.1-83d6d081`) sobre `guire-cloud` **1.5.58**; `config.web_access` sigue público y `main` se mantiene en **2.0.0**.
 
