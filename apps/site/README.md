@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 0.4.46** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.46+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 0.4.47** (with `guire-cloud` 1.5.57+ and desktop 1.2.13-next.47+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 0.4.47 - fix i18n del widget de juego (claves públicas)
+
+- **Bug:** la ventana `/widget` del escritorio usa el subconjunto público de i18n (`PUBLIC_KEYS`, `apps/web/src/locales/public.ts`) y nunca carga el locale completo; faltaban `shell.jugando`, `shell.playingAria` y `widget.hideHint` y se veían como texto crudo. Se añaden las 3 claves en los 5 idiomas (es/en/pt/fr/de). Sin cambios de diseño del widget.
+- **QA:** local widget **5/5**, escritorio next.47 CDP **7/7** (widget real del sidecar a 195×69 con sesión simulada: `Jugando`, `00:34`, `Alt+A para ocultar`, aria y portada; sin claves crudas). `tsc` + `web:build` + `web:worker` + `web:check` OK (2.042 claves × 5).
+- **0.4.47 live state:** `guire-cloud` sigue **1.5.57** (`a1b07bdb-a516-4f73-be99-62e7bd57fa11` / `388b3394-0ba9-4a35-ae56-731d9c4ffae2`, cron `17 3 * * *`), `guire-web` **0.4.47** (version `fc9a77b4-3efd-4b62-9261-863837544815` / deployment `fc9a77b43efd4b629261863837544815`, commit `0057eba`, build `3596ad6791`, SW `0.4.47-d8dc1479`). Instalador `Güire_1.2.13-next.47_x64-setup.exe` 28.771.132 bytes SHA-256 `6E6DAAA16179C6E807467E747876B5E197899AB11535E75D508A21063441D256`; `.sig` SHA-256 `389316352096E25C4CDDA52E3D529B5AA7D5E8A5930F111C51205977ABFC8F97`; limpio `guire.exe` PID **11672** / sidecar **30652** (puerto **61852**), CDP cerrado. Las 5 propuestas de rediseño del widget están en Kombai (`cnv_39b45fb6b9f8`) a la espera de elección.
 
 ## 0.4.46 — hardening de seguridad #68-#79 (web/cloud/escritorio)
 
