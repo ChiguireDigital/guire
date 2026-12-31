@@ -109,6 +109,10 @@ Free code signing provided by [SignPath.io](https://about.signpath.io), certific
 - Approvers: [ChiguireDigital](https://github.com/ChiguireDigital)
 - Privacy policy: [`PRIVACY.md`](PRIVACY.md)
 
+## Contributors
+
+- [EnderArrieta88](https://github.com/EnderArrieta88): accepted PRs [#66](https://github.com/ChiguireDigital/guire/pull/66) (legal footer/Settings links and untruncated mobile "Lanzamientos") and [#67](https://github.com/ChiguireDigital/guire/pull/67) (Plus Jakarta Sans natural-case labels typography), plus the security audit that produced issues [#68–#79](https://github.com/ChiguireDigital/guire/issues?q=is%3Aissue+68..79), all fixed in next.46. Thank you!
+
 ## License
 
 Güire is free software under **GNU General Public License v3.0-only**. You can use, study, share, and improve the code; modified versions must remain under the same license. See [`LICENSE`](LICENSE) and [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md).
