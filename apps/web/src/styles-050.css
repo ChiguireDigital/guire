@@ -19,7 +19,7 @@
 .rb-progress .ps-days{font-size:11px; color:var(--muted); font-weight:600; white-space:nowrap;}
 .rb-since{font-size:11px; color:var(--dim); margin-top:4px; position:relative; z-index:1;}
 .range-top5{min-width:0; display:flex; flex-direction:column; padding:11px 12px 8px; border-radius:15px; background:rgba(148,163,184,.035); border:1px solid var(--border);}
-.rt5-title{display:flex; align-items:center; gap:6px; font-size:11px; font-weight:800; letter-spacing:.7px; text-transform:uppercase; color:#c7d2ea; padding:1px 2px 6px;}
+.rt5-title{display:flex; align-items:center; gap:6px; font-size:11px; font-weight:800; letter-spacing: .01em; text-transform: none; color:#c7d2ea; padding:1px 2px 6px;}
 .rt5-title svg{color:#67e8f9;}
 .rt5-list{display:flex; flex-direction:column; gap:1px;}
 .rt5-row{display:flex; align-items:center; gap:8px; padding:5px 4px; border-radius:9px; text-decoration:none; color:inherit; min-width:0; transition:background .15s;}
@@ -209,7 +209,7 @@ button.bar-plat::after{content:""; position:absolute; left:50%; bottom:-8px; wid
   .cmp-item .cmp-game{grid-column:1 / -1; margin-bottom:2px;}
   .cmp-item .cmp-num, .cmp-item .cmp-tro{justify-content:space-between; align-items:center; display:flex; gap:6px; padding:5px 8px; border-radius:9px; background:rgba(148,163,184,.06); min-width:0;}
   .cmp-item .cmp-num{text-align:left;}
-  .cmp-item .cmp-num::before, .cmp-item .cmp-tro::before{content:attr(data-label); font-size:11px; font-weight:800; letter-spacing:.4px; text-transform:uppercase; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
+  .cmp-item .cmp-num::before, .cmp-item .cmp-tro::before{content:attr(data-label); font-size:11px; font-weight:800; letter-spacing: .01em; text-transform: none; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0;}
   .cmp-item .cmp-tro{flex-direction:column; align-items:flex-start; justify-content:center; gap:3px;}
   .cmp-item .cmp-tro::before{white-space:normal; overflow:visible; line-height:1.2;}
   .cmp-item .cmp-tro > *{flex-shrink:0;}

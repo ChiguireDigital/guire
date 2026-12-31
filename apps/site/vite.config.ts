@@ -105,12 +105,12 @@ function sitePublicPlugin() {
         source: JSON.stringify({ version: swVersion, entry: [...new Set([...entryAssets, ...entryCss])], langs, fonts, assets: allAssets }),
       });
 
-      // Preload the two critical fonts (latin) in index.html; hashed names exist once the bundle is written.
+      // Preload the three critical fonts (latin) in index.html; hashed names exist once the bundle is written.
       const indexHtml = bundle['index.html'];
       if (indexHtml && indexHtml.type === 'asset') {
         const fontLinks: string[] = [];
         for (const key of Object.keys(bundle)) {
-          if (!/^assets\/(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal)-.*\.woff2$/.test(key)) continue;
+          if (!/^assets\/(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal|plus-jakarta-sans-latin-wght-normal)-.*\.woff2$/.test(key)) continue;
           fontLinks.push(`    <link rel="preload" as="font" type="font/woff2" crossorigin href="/${key}" />`);
         }
         if (fontLinks.length) {
@@ -127,7 +127,7 @@ function sitePublicPlugin() {
         const htmlPath = path.join(dist, 'index.html');
         if (!fs.existsSync(htmlPath)) return;
         const assets = fs.readdirSync(path.join(dist, 'assets'));
-        const fonts = assets.filter((f) => /^(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal)-.*\.woff2$/.test(f));
+        const fonts = assets.filter((f) => /^(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal|plus-jakarta-sans-latin-wght-normal)-.*\.woff2$/.test(f));
         if (!fonts.length) return;
         let html = fs.readFileSync(htmlPath, 'utf8');
         if (!html.includes('rel="preload" as="font"')) {

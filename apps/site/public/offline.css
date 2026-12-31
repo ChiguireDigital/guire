@@ -12,7 +12,7 @@ body {
   display: flex; flex-direction: column; align-items: flex-start; gap: 16px;
 }
 .offline-card img { width: 56px; height: 56px; display: block; }
-.offline-kicker { font-family: ui-monospace, Consolas, monospace; font-size: 11px; font-weight: 600; letter-spacing: .13em; color: #F0D49A; }
+.offline-kicker { font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif; font-size: 11px; font-weight: 600; letter-spacing: .01em; color: #F0D49A; }
 .offline-copy h1 { font-size: 27px; line-height: 1.1; letter-spacing: -.5px; margin: 4px 0 8px; }
 .offline-copy p { font-size: 13.5px; line-height: 1.55; color: #CDBAB6; }
 .offline-btn {

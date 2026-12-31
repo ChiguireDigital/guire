@@ -40,7 +40,7 @@
 .cmp-count{font-size:11px; color:var(--muted); white-space:nowrap; font-weight:600;}
 .cmp-table{margin-top:10px; border:1px solid var(--border); border-radius:14px; overflow:hidden; display:flex; flex-direction:column; min-height:0; flex:1;}
 .cmp-row{display:grid; grid-template-columns:minmax(170px,2.1fr) minmax(58px,.7fr) minmax(68px,.8fr) minmax(90px,1fr) minmax(90px,1fr); gap:8px; align-items:center; padding:8px 12px;}
-.cmp-header{background:rgba(148,163,184,.07); border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing:.7px; text-transform:uppercase; color:var(--dim); flex-shrink:0; padding:9px 12px;}
+.cmp-header{background:rgba(148,163,184,.07); border-bottom:1px solid var(--border); font-size:11px; font-weight:800; letter-spacing: .01em; text-transform: none; color:var(--dim); flex-shrink:0; padding:9px 12px;}
 .cmp-header .cmp-num, .cmp-header .cmp-tro{text-align:right;}
 .cmp-body{overflow-y:auto; min-height:0;}
 .cmp-item{border-bottom:1px solid rgba(148,163,184,.07); transition:background .12s;}

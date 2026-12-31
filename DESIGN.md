@@ -55,7 +55,7 @@ Core rule: **if an element does not communicate hierarchy, state, or data, it is
 
 - **Display and logo:** `Bricolage Grotesque Variable` (600–690) — headlines, large figures, featured game names, and the "Güire" wordmark.
 - **UI / body:** `Instrument Sans Variable` (400–650) — navigation, paragraphs, tables, and buttons.
-- **Mono:** `JetBrains Mono Variable` (500/600) — uppercase section labels, indices (`01`, `02`), dates, times, SteamID, percentages, table columns.
+- **Label:** `Plus Jakarta Sans Variable` (500/600) - section labels, indices (`01`, `02`), dates, times, SteamID, percentages, table columns, in natural sentence case and minimal tracking.
 
 | Level | Size / weight | Use |
 |---|---|---|
@@ -66,7 +66,7 @@ Core rule: **if an element does not communicate hierarchy, state, or data, it is
 | Row title | 13–14 px · Instrument Sans 600 | Games, friends, achievements |
 | Body | 13.5 px · Instrument Sans 450–500 · 1.5 | General text |
 | Metadata | 11.5–12.5 px · Instrument Sans 500 · `--muted` | Short descriptions |
-| Mono label | 10–11 px · JetBrains Mono 600 · uppercase · tracking .12em | Kickers, table headers, figures |
+| Label | 10–11 px · Plus Jakarta Sans 600 · natural case · tracking .01em | Kickers, table headers, figures |
 
 Rules: one big idea per screen; numbers always tabular; never more than 3 sizes competing in the same band.
 

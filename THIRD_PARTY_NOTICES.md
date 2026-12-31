@@ -67,7 +67,7 @@ SOFTWARE.
 - **React Router** — MIT, Copyright Remix Software Inc.
 - **Lucide** (`lucide-react`) — ISC, Copyright Lucide Contributors.
 - **html-to-image** — MIT, Copyright bubkoo.
-- **Fonts** (via `@fontsource`): **Inter** (SIL Open Font License 1.1), **Sora** (SIL Open Font License 1.1) and **JetBrains Mono** (SIL Open Font License 1.1).
+- **Fonts** (via `@fontsource`): **Bricolage Grotesque** (SIL Open Font License 1.1), **Instrument Sans** (SIL Open Font License 1.1) and **Plus Jakarta Sans** (SIL Open Font License 1.1).
 - **Tauri 2** and official plugins (`autostart`, `single-instance`, `shell`, `process`, `updater`) — MIT / Apache-2.0, Copyright Tauri Programme within The Commons Conservancy.
 - **Rust crates** used by the shell: see `apps/desktop/src-tauri/Cargo.lock`; their licenses are compatible with GPL-3.0 (MIT, Apache-2.0, BSD, ISC, MPL-2.0, among others).
 - **Wry / Tao / WebView2** — MIT / Apache-2.0; WebView2 is distributed by Microsoft as part of Windows.

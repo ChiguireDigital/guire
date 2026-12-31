@@ -8,7 +8,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const sitePkg = JSON.parse(fs.readFileSync(path.resolve(here, '../site/package.json'), 'utf8'));
 const WEB_VERSION = String(sitePkg.version || '0.0.0');
 
-/** Preloads the two critical latin fonts into the desktop entry HTML as well. */
+/** Preloads the three critical latin fonts into the desktop entry HTML as well. */
 function fontPreloadPlugin() {
   return {
     name: 'guire-font-preload',
@@ -17,7 +17,7 @@ function fontPreloadPlugin() {
       if (!indexHtml || indexHtml.type !== 'asset') return;
       const links: string[] = [];
       for (const key of Object.keys(bundle)) {
-        if (!/^assets\/(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal)-.*\.woff2$/.test(key)) continue;
+        if (!/^assets\/(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal|plus-jakarta-sans-latin-wght-normal)-.*\.woff2$/.test(key)) continue;
         links.push(`    <link rel="preload" as="font" type="font/woff2" crossorigin href="/${key}" />`);
       }
       if (links.length) indexHtml.source = String(indexHtml.source).replace('</head>', `${links.join('\n')}\n  </head>`);
@@ -28,7 +28,7 @@ function fontPreloadPlugin() {
         const htmlPath = path.join(out, 'index.html');
         if (!fs.existsSync(htmlPath)) return;
         const assets = fs.readdirSync(path.join(out, 'assets'));
-        const fonts = assets.filter((f) => /^(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal)-.*\.woff2$/.test(f));
+        const fonts = assets.filter((f) => /^(bricolage-grotesque-latin-wght-normal|instrument-sans-latin-wght-normal|plus-jakarta-sans-latin-wght-normal)-.*\.woff2$/.test(f));
         if (!fonts.length) return;
         let html = fs.readFileSync(htmlPath, 'utf8');
         if (!html.includes('rel="preload" as="font"')) {
