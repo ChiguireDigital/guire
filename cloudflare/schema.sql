@@ -9,7 +9,10 @@ CREATE TABLE IF NOT EXISTS tokens (
   token TEXT PRIMARY KEY,
   steamid TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  expires_at INTEGER
+  expires_at INTEGER,
+  app_version TEXT,
+  platform TEXT,
+  last_seen_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_tokens_steamid ON tokens(steamid);
 
@@ -354,7 +357,11 @@ CREATE TABLE IF NOT EXISTS web_sessions (
   token_hash TEXT PRIMARY KEY,
   steamid TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL
+  expires_at INTEGER NOT NULL,
+  platform TEXT,
+  user_agent TEXT,
+  app_version TEXT,
+  last_seen_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_web_sessions_steamid ON web_sessions(steamid);
 CREATE INDEX IF NOT EXISTS idx_web_sessions_expires ON web_sessions(expires_at);

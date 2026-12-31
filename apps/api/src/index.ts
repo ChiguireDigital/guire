@@ -6,6 +6,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { serve } from '@hono/node-server';
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie';
 import { APP_VERSION, BASE_URL, CLOUD_URL, DATA_DIR, HOST, HOST_FORCED_LOOPBACK, PORT, WEB_DIST, TZ } from './env.ts';
+import { desktopCloudHeaders } from './clientInfo.ts';
 import {
   all, get, run, tx, nowSec, todayLima, todayInTz, dateInTz, effectiveTz, yearInTz, systemTimeZone,
   timezonePreference, setTimezonePreference, clearTimezonePreference,
@@ -1435,7 +1436,7 @@ app.post('/api/feedback', async (c) => {
   try {
     // The Worker ignores payload.steamid and only attributes a report when a valid Bearer token is
     // present; send this device's cloud token so signed-in reports keep their attribution.
-    const headers: Record<string, string> = { 'content-type': 'application/json' };
+    const headers: Record<string, string> = desktopCloudHeaders({ 'content-type': 'application/json' });
     const cloudSync = user && !user.is_demo ? getCloudSync(Number(user.id)) : null;
     if (cloudSync?.token) headers.authorization = `Bearer ${cloudSync.token}`;
     const res = await fetch(CLOUD_URL + '/feedback', {

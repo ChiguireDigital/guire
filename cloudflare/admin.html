@@ -352,7 +352,7 @@
   .acc-search input::-webkit-search-cancel-button { display:none; }
   .acc-clear { border:0; background:transparent; color:var(--muted); cursor:pointer; font-size:16px; line-height:1; padding:0 2px; }
   .acc-clear:hover { color:var(--text); }
-  .acc-row { display:grid; grid-template-columns:minmax(260px,1.9fr) 168px 140px 116px; gap:10px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
+  .acc-row { display:grid; grid-template-columns:minmax(220px,1.75fr) 102px 124px minmax(190px,1.35fr) 96px; gap:10px; align-items:center; padding:10px 13px; border-bottom:1px solid var(--line); font-size:12px; color:var(--muted); }
   .acc-row:last-child { border-bottom:0; }
   .acc-head { background:rgba(243,234,226,.025); font-family:var(--font-mono); font-size:9px; font-weight:600; letter-spacing:.11em; text-transform:uppercase; color:var(--faint); padding-top:8px; padding-bottom:8px; }
   .acc-item:hover { background:rgba(243,234,226,.022); }
@@ -368,6 +368,14 @@
   .acc-cell { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .acc-mk { display:none; font-family:var(--font-mono); font-size:9px; color:var(--faint); text-transform:uppercase; margin-right:5px; }
   .acc-item .tag { height:20px; padding:0 7px; font-size:9px; }
+  .acc-plats { display:flex; flex-wrap:wrap; align-items:center; gap:4px; overflow:visible; white-space:normal; }
+  .acc-plat { display:inline-flex; align-items:center; gap:4px; height:20px; padding:0 7px; border:1px solid var(--line-2); border-radius:5px; background:rgba(243,234,226,.03); font-family:var(--font-mono); font-size:9px; font-weight:600; letter-spacing:.05em; color:var(--muted); white-space:nowrap; }
+  .acc-plat b { font-weight:600; letter-spacing:.01em; color:var(--text); }
+  .acc-plat.is-desktop { border-color:var(--line-gold); background:rgba(110,20,40,.36); color:var(--gold-2); }
+  .acc-plat.is-desktop b { color:var(--gold-2); }
+  .acc-plat.is-web { border-color:rgba(243,234,226,.22); color:var(--text); }
+  .acc-plat.is-mobile { border-color:rgba(123,201,160,.34); background:rgba(123,201,160,.07); color:var(--green); }
+  .acc-plat-nover { opacity:.65; font-weight:500; }
   @media (max-width:700px) {
     .acc-head { display:none; }
     .acc-row { grid-template-columns:1fr 1fr; row-gap:7px; padding:11px 12px; }
@@ -748,7 +756,7 @@
             <div>
               <div class="kicker">COMUNIDAD · STEAM</div>
               <h2 class="panel-title" id="accountsTitle">Cuentas de Steam vinculadas</h2>
-              <p class="panel-sub">Cuentas que iniciaron sesión en Güire y quedaron vinculadas a Güire Cloud. Pulsa un nombre o SteamID para abrir su perfil en Steam. Se actualiza solo con el panel.</p>
+              <p class="panel-sub">Cuentas que iniciaron sesión en Güire y quedaron vinculadas a Güire Cloud. Pulsa un nombre o SteamID para abrir su perfil en Steam. Muestra las plataformas conectadas (Escritorio, Web, Móvil) y la versión de escritorio reportada por la app. Se actualiza solo con el panel.</p>
             </div>
             <span class="tag gold" id="accountsCount">—</span>
           </div>
@@ -762,7 +770,7 @@
           </div>
           <div class="acc-table">
             <div class="acc-row acc-head">
-              <span>Cuenta de Steam</span><span>Vinculada</span><span>Última actividad</span><span>Sesión</span>
+              <span>Cuenta de Steam</span><span>Vinculada</span><span>Última actividad</span><span>Plataformas</span><span>Sesión</span>
             </div>
             <div id="accList" class="acc-list"><div class="loading"><span class="mini-spinner"></span> Cargando cuentas…</div></div>
           </div>
@@ -1492,6 +1500,34 @@
       act.appendChild(document.createTextNode(a.lastActivityAt ? timeAgo(a.lastActivityAt) : '—'));
       if (a.lastActivityAt) act.title = fmtDate(a.lastActivityAt);
       row.appendChild(act);
+
+      var plats = document.createElement('div'); plats.className = 'acc-cell acc-plats';
+      var mkP = document.createElement('span'); mkP.className = 'acc-mk'; mkP.textContent = 'Plataformas'; plats.appendChild(mkP);
+      var listP = Array.isArray(a.platforms) ? a.platforms : [];
+      var platLabels = { desktop: 'Escritorio', web: 'Web', mobile: 'Móvil' };
+      if (!listP.length) {
+        var noPlat = document.createElement('span'); noPlat.className = 'mono-dim'; noPlat.textContent = 'Sin conexión'; plats.appendChild(noPlat);
+      } else {
+        listP.forEach(function (p) {
+          var chip = document.createElement('span'); chip.className = 'acc-plat is-' + p;
+          var label = document.createElement('span'); label.textContent = platLabels[p] || p; chip.appendChild(label);
+          if (p === 'desktop') {
+            if (a.desktopVersion) {
+              var ver = document.createElement('b'); ver.textContent = a.desktopVersion; chip.appendChild(ver);
+              chip.title = 'App de escritorio · versión ' + a.desktopVersion + (a.desktopPlatform ? ' (' + a.desktopPlatform + ')' : '');
+            } else {
+              var nover = document.createElement('span'); nover.className = 'acc-plat-nover'; nover.textContent = 'v?'; chip.appendChild(nover);
+              chip.title = 'App de escritorio conectada; aún no reporta versión (2.0.0 o anterior)';
+            }
+          } else if (p === 'mobile') {
+            chip.title = 'Conectado desde el móvil (app PWA o navegador del teléfono)';
+          } else {
+            chip.title = 'Conectado desde el navegador web';
+          }
+          plats.appendChild(chip);
+        });
+      }
+      row.appendChild(plats);
 
       var ses = document.createElement('span'); ses.className = 'acc-cell';
       var mk3 = document.createElement('span'); mk3.className = 'acc-mk'; mk3.textContent = 'Sesión'; ses.appendChild(mk3);

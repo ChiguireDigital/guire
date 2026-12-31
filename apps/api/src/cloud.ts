@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { CLOUD_URL, DATA_DIR } from './env.ts';
+import { desktopCloudHeaders } from './clientInfo.ts';
 import { get, all, run, tx, nowSec, todayInTz, effectiveTz, cacheGet, cacheSet } from './db.ts';
 import { LIST_UID_RE, cleanListName, normalizeListItems, parseListData } from './listModel.ts';
 import { isLauncherHelperApp } from './localsteam.ts';
@@ -125,7 +126,7 @@ export async function linkCloudFromOpenId(query: Record<string, any>): Promise<C
   try {
     const res = await fetch(CLOUD_URL + '/auth/link', {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json' }),
       body: JSON.stringify({ fields: openIdFields(query) }),
       signal: AbortSignal.timeout(15000),
     });
@@ -190,7 +191,7 @@ export async function syncCloudPlaytime(userId: number, expectedSteamId?: string
       .filter((e: any) => !sinceDate || e.date >= sinceDate);
     const res = await fetch(CLOUD_URL + '/sync/playtime', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
       // skipDeltas: the first upload after recovering hidden hours sets the baseline without counting history as today's hours.
       body: JSON.stringify({ date: todayInTz(effectiveTz()), timezone: effectiveTz(), games, events: localEvents, skipDeltas: opts.skipDeltas === true ? true : undefined, since: sinceDate || undefined }),
       signal: AbortSignal.timeout(8000),
@@ -376,7 +377,7 @@ async function doSyncCloudCollection(userId: number): Promise<boolean> {
     const since = typeof cursorRaw === 'number' && cursorRaw > 0 ? Math.max(0, Math.floor(cursorRaw) - 5) : null;
     const res = await fetch(CLOUD_URL + '/sync/collection', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
       body: JSON.stringify({ entries: changedEntries, tombstones: changedTombs, ...(since != null ? { since } : {}) }),
       // Large imports can carry hundreds of entries; give the Worker enough time to persist and merge them.
       signal: AbortSignal.timeout(25000),
@@ -663,7 +664,7 @@ async function doSyncCloudGoals(userId: number): Promise<boolean> {
     })).filter((t) => GOAL_SYNC_UID_RE.test(t.uid) && t.deletedAt > 0);
     const res = await fetch(CLOUD_URL + '/sync/goals', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
       body: JSON.stringify({ goals, tombstones }),
       signal: AbortSignal.timeout(15000),
     });
@@ -771,7 +772,7 @@ async function doSyncCloudLists(userId: number): Promise<boolean> {
     })).filter((t: any) => LIST_UID_RE.test(t.uid) && t.deletedAt > 0);
     const res = await fetch(CLOUD_URL + '/sync/lists', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
       body: JSON.stringify({ lists, tombstones }),
       signal: AbortSignal.timeout(15000),
     });
@@ -886,7 +887,7 @@ async function doSyncCloudSessions(userId: number): Promise<boolean> {
     const sessions = [...byKey.values()];
     const res = await fetch(CLOUD_URL + '/sync/sessions', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
       body: JSON.stringify({ sessions }),
       signal: AbortSignal.timeout(15000),
     });
@@ -983,7 +984,7 @@ export async function revokeCloudToken(userId: number): Promise<boolean> {
   try {
     const res = await fetch(CLOUD_URL + '/auth/revoke', {
       method: 'POST',
-      headers: { authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ authorization: `Bearer ${sync.token}` }),
       signal: AbortSignal.timeout(6000),
     });
     if (res.ok || res.status === 401) revoked = true;
@@ -1012,7 +1013,7 @@ export async function deleteCloudAccount(userId: number): Promise<CloudDeleteRes
   try {
     const res = await fetch(CLOUD_URL + '/sync/delete', {
       method: 'POST',
-      headers: { authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ authorization: `Bearer ${sync.token}` }),
       signal: AbortSignal.timeout(12000),
     });
     if (res.status === 401) {
@@ -1036,7 +1037,7 @@ async function socialRequest(userId: number, path: string, opts: { method?: stri
   if (!CLOUD_URL || !sync) return { ok: false, status: 0, error: 'cloud_unlinked', unlinked: true };
   try {
     const method = (opts.method || 'GET').toUpperCase();
-    const headers: Record<string, string> = { authorization: `Bearer ${sync.token}` };
+    const headers: Record<string, string> = desktopCloudHeaders({ authorization: `Bearer ${sync.token}` });
     let body: string | undefined;
     if (opts.body !== undefined) {
       headers['content-type'] = 'application/json';
@@ -1345,7 +1346,7 @@ export function toggleCloudReleasesAgenda(userId: number, payload: { id: string;
 export async function getCloudIgdbStatus(): Promise<{ ok: boolean; configured: boolean }> {
   if (!CLOUD_URL) return { ok: false, configured: false };
   try {
-    const res = await fetch(CLOUD_URL + '/igdb/status', { signal: AbortSignal.timeout(5000) });
+    const res = await fetch(CLOUD_URL + '/igdb/status', { headers: desktopCloudHeaders(), signal: AbortSignal.timeout(5000) });
     let data: any = null;
     try { data = await res.json(); } catch { /* noop */ }
     return { ok: res.ok, configured: !!data?.configured };
@@ -1359,7 +1360,7 @@ export async function fetchCloudChallengeScreenshot(userId: number, challengeId:
   if (!CLOUD_URL || !sync) return null;
   try {
     const res = await fetch(CLOUD_URL + `/social/challenges/${Number(challengeId)}/replies/${Number(replyId)}/screenshot`, {
-      headers: { authorization: `Bearer ${sync.token}` },
+      headers: desktopCloudHeaders({ authorization: `Bearer ${sync.token}` }),
       signal: AbortSignal.timeout(12000),
     });
     if (!res.ok) return null;

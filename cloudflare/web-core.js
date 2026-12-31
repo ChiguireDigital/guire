@@ -345,13 +345,24 @@ export function accessAllows(access, steamid) {
 }
 
 // ---------- sessions ----------
-export async function createSession(env, steamid) {
+export function webClientInfo(request) {
+  const ua = String(request?.headers?.get('user-agent') || '').slice(0, 220);
+  const chMobile = String(request?.headers?.get('sec-ch-ua-mobile') || '').trim();
+  const chPlatform = String(request?.headers?.get('sec-ch-ua-platform') || '').replace(/"/g, '').slice(0, 40);
+  const mobile = chMobile === '?1' || /Android|iPhone|iPad|iPod|Mobile|IEMobile|Opera Mini|Windows Phone/i.test(ua);
+  return { platform: mobile ? 'mobile' : 'web', userAgent: ua, os: chPlatform, appVersion: String(WEB_VERSION || '').slice(0, 40) };
+}
+
+export async function createSession(env, steamid, client = null) {
   const token = randomToken('gws_');
   const hash = await sha256Hex(token);
   const now = nowSec();
   const expires = now + SESSION_TTL;
+  const platform = client?.platform === 'mobile' ? 'mobile' : 'web';
+  const userAgent = String(client?.userAgent || '').slice(0, 220) || null;
+  const appVersion = String(client?.appVersion || '').slice(0, 40) || null;
   await env.DB.batch([
-    env.DB.prepare('INSERT INTO web_sessions (token_hash, steamid, created_at, expires_at) VALUES (?, ?, ?, ?)').bind(hash, steamid, now, expires),
+    env.DB.prepare('INSERT INTO web_sessions (token_hash, steamid, created_at, expires_at, platform, user_agent, app_version, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(hash, steamid, now, expires, platform, userAgent, appVersion, now),
     env.DB.prepare('DELETE FROM web_sessions WHERE expires_at < ?').bind(now),
     env.DB.prepare('DELETE FROM web_auth_states WHERE expires_at < ?').bind(now),
     env.DB.prepare('INSERT INTO users (steamid, created_at) VALUES (?, ?) ON CONFLICT(steamid) DO NOTHING').bind(steamid, now),
@@ -1507,7 +1518,7 @@ export async function handleAuthCallback(request, env, url) {
   const steamid = m[1];
   const access = await getAccess(env);
   if (!accessAllows(access, steamid)) return fail('private');
-  const session = await createSession(env, steamid);
+  const session = await createSession(env, steamid, webClientInfo(request));
   const setSession = cookie(SESSION_COOKIE, session.token, { path: '/', maxAge: SESSION_TTL, sameSite: 'Lax', secure: isSecure(url) });
   // Separate Set-Cookie headers (never folded with commas): clear state on /api/auth, clear any
   // legacy duplicate on /, and store the 30-day session cookie.

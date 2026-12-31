@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import { CLOUD_URL } from './env.ts';
 import { all, get, run, cacheGet, cacheSet } from './db.ts';
 import { getCloudSync } from './cloud.ts';
+import { desktopCloudHeaders } from './clientInfo.ts';
 import { pricingOfUser } from './prices.ts';
 import { isSuspiciousLastPlayed } from './localsteam.ts';
 
@@ -246,7 +247,7 @@ export async function syncCloudSnapshots(userId: number): Promise<boolean> {
 
       const res = await fetch(CLOUD_URL + '/sync/snapshot', {
         method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${sync.token}` },
+        headers: desktopCloudHeaders({ 'content-type': 'application/json', authorization: `Bearer ${sync.token}` }),
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(25000),
       });
