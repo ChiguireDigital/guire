@@ -1,12 +1,17 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 2.0.0** (with `guire-cloud` 1.5.57+ and desktop 2.0.0+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 2.0.1-next.1** (with `guire-cloud` 1.5.58+ and desktop 2.0.1-next.1+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 2.0.1-next.1 - sesiones web/móvil con plataforma para el panel admin
+
+- **Sesiones web/móvil:** `createSession` en `web-core.js` guarda `platform` (`mobile` si UA de teléfono o `sec-ch-ua-mobile ?1`; si no, `web`), `user_agent`, `app_version` y `last_seen_at` (migración D1 `0024_client_info.sql`). El panel admin (`guire-cloud` 1.5.58) muestra plataformas conectadas y versión de escritorio.
+- **Live state:** `guire-web` **2.0.1-next.1** (version `9904a0c0-cae4-47e1-9554-b5e7ba360299` / deployment `9904a0c0cae447e19554b5e7ba360299`, commit `6b48890`, build `a339cce52a`, SW `2.0.1-next.1-83d6d081`) sobre `guire-cloud` **1.5.58**; `config.web_access` sigue público y `main` se mantiene en **2.0.0**.
 
 ## 2.0.0 - lanzamiento público (web + PWA móvil + escritorio)
 
