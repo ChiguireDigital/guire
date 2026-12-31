@@ -1725,10 +1725,7 @@ const pt: Record<string, string> = {
 
   // Playground Guerra de OSTs
   'playground.ost.title': 'Guerra de OSTs',
-  'playground.ost.kicker': 'Guerra de OSTs',
-  'playground.ost.heroTitle': 'Que vença a melhor música',
-  'playground.ost.heroLead': 'Escolha os jogos —ou deixe que saiam do seu repertório— e deixe o resto com o acaso: as músicas são buscadas automaticamente no YouTube e sorteadas até formar um torneio de 16 ou 32.',
-  'playground.ost.new': 'Nova guerra',
+  'playground.ost.kicker': 'Guerra de OSTs',  'playground.ost.new': 'Nova guerra',
   'playground.ost.newTitle': 'Nova guerra de OSTs',
   'playground.ost.backToList': 'Voltar para Guerra de OSTs',
   'playground.ost.emptyTitle': 'Ainda não há guerras de OSTs',

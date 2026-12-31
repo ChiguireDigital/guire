@@ -486,7 +486,7 @@
 .pg-tier-pool-done { width: 24px; height: 24px; flex: 0 0 24px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; color: #1B0B0F; background: linear-gradient(160deg, #F0D49A, #D9B36C); }
 
 /* Reto 5: Guerra de OSTs (full-auto YouTube song battles) */
-.pg-ost-hero { background: radial-gradient(480px 220px at 92% 0%, rgba(126, 34, 130, .22), transparent 64%), radial-gradient(420px 200px at 0% 100%, rgba(217, 179, 108, .09), transparent 65%), var(--surface); }
+.pg-ost-hero { justify-content: flex-end; background: radial-gradient(480px 220px at 92% 0%, rgba(126, 34, 130, .22), transparent 64%), radial-gradient(420px 200px at 0% 100%, rgba(217, 179, 108, .09), transparent 65%), var(--surface); }
 /* Sagas — The Collector's Vault: dense 6×5 catalogue of numbered cover lots. */
 .pg-ost-sagas { position: relative; display: flex; flex-direction: column; gap: 0; padding: 22px 24px 24px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: radial-gradient(620px 220px at 88% -10%, rgba(110, 20, 40, .2), transparent 62%), var(--surface); }
 .pg-ost-sagas-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--line-gold); border-bottom: 1px solid var(--line-gold); padding: 7px 0; margin-bottom: 16px; font-family: var(--font-label); font-size: 11px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: var(--gold); }

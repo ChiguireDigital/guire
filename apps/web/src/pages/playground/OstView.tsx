@@ -348,11 +348,6 @@ export default function OstView({ ost, onOstSaved, onOstDeleted, onBack, lang, t
         </div>
 
         <section className="panel pg-tier-hero pg-ost-hero">
-          <div className="pg-tier-hero-copy">
-            <span className="kicker gold"><Disc3 size={11} aria-hidden="true" /> {t('playground.ost.kicker')}</span>
-            <h3 className="panel-title">{t('playground.ost.heroTitle')}</h3>
-            <p className="panel-sub">{t('playground.ost.heroLead')}</p>
-          </div>
           <div className="pg-tier-hero-actions">
             <button type="button" className="btn btn-accent pg-tier-new" onClick={() => openNew()}>
               <Plus size={14} aria-hidden="true" /> {t('playground.ost.new')}
