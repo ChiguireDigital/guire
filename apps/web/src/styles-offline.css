@@ -6,10 +6,10 @@
   align-items: center;
   gap: 7px;
   padding: 6px 30px;
-  font-family: var(--font-mono);
+  font-family: var(--font-label);
   font-size: 11px;
   font-weight: 550;
-  letter-spacing: .04em;
+  letter-spacing: .01em;
   color: var(--gold-2);
   background: rgba(60, 18, 28, .92);
   border-bottom: 1px solid var(--line-gold);

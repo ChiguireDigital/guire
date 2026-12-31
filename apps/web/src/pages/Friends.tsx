@@ -1048,14 +1048,14 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
         ctx.strokeStyle = 'rgba(243,234,226,.22)'; ctx.lineWidth = 1.5;
         ctx.beginPath(); ctx.arc(avX + avS / 2, avY + avS / 2, avS / 2, 0, Math.PI * 2); ctx.stroke();
 
-        ctx.fillStyle = p.accent; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillStyle = p.accent; ctx.font = '600 11px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif';
         ctx.fillText(`${t('friends.shareCardPlayer').toUpperCase()} ${p.label}`, p.x + 84, cardY + 54);
         ctx.fillStyle = '#F3EAE2'; ctx.font = '700 25px "Instrument Sans Variable", "Segoe UI", sans-serif';
         let nm = String(p.name); if (ctx.measureText(nm).width > 250) nm = nm.slice(0, 18) + '…';
         ctx.fillText(nm, p.x + 84, cardY + 80);
 
         // Hours
-        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif';
         ctx.fillText(t('friends.shareCardHours').toUpperCase(), p.x + 22, cardY + 128);
         ctx.fillStyle = '#FFFFFF'; ctx.font = '700 39px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
         ctx.fillText(fmtPlaytime(p.hours), p.x + 22, cardY + 168);
@@ -1064,12 +1064,12 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
         ctx.fillStyle = 'rgba(243,234,226,.12)'; ctx.fillRect(p.x + 22, cardY + 205, cardW - 44, 1);
 
         // Trophies
-        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px Consolas, monospace';
+        ctx.fillStyle = 'rgba(243,234,226,.55)'; ctx.font = '600 11px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif';
         ctx.fillText(t('friends.shareCardTrophies').toUpperCase(), p.x + 22, cardY + 226);
         if (p.tro) {
           ctx.fillStyle = '#FFFFFF'; ctx.font = '700 33px "Bricolage Grotesque Variable", "Segoe UI", sans-serif';
           ctx.fillText(`${p.tro.earned}/${p.tro.total}`, p.x + 22, cardY + 262);
-          ctx.fillStyle = p.accent; ctx.font = '700 19px Consolas, monospace'; ctx.textAlign = 'right';
+          ctx.fillStyle = p.accent; ctx.font = '700 19px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif'; ctx.textAlign = 'right';
           ctx.fillText(pctLabel(p.tro.pct), p.x + cardW - 22, cardY + 262); ctx.textAlign = 'left';
           const bx = p.x + 22, by = cardY + 286, bw = cardW - 44;
           ctx.fillStyle = 'rgba(243,234,226,.14)';
@@ -1086,7 +1086,7 @@ function ShareCardModal({ game, friendName, friendAvatar, onClose }: { game: any
       const vx = 758, vy = cardY + 156;
       ctx.fillStyle = 'rgba(14,7,9,.94)'; ctx.fillRect(vx - 22, vy - 22, 44, 44);
       ctx.strokeStyle = 'rgba(217,179,108,.75)'; ctx.lineWidth = 2; ctx.strokeRect(vx - 22, vy - 22, 44, 44);
-      ctx.fillStyle = '#F0D49A'; ctx.font = '700 14px Consolas, monospace'; ctx.textAlign = 'center';
+      ctx.fillStyle = '#F0D49A'; ctx.font = '700 14px "Plus Jakarta Sans Variable", "Plus Jakarta Sans", sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('VS', vx, vy + 1); ctx.textAlign = 'left';
 
       // Brand stays only at the top — no footer (logo, GitHub link or extra text).

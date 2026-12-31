@@ -13,7 +13,7 @@ export type TierListImageInput = { name: string; tiers: TierListImageTier[] };
 
 const DISPLAY = '"Bricolage Grotesque Variable", "Bricolage Grotesque", "Instrument Sans Variable", "Segoe UI", sans-serif';
 const BODY = '"Instrument Sans Variable", "Instrument Sans", "Segoe UI", sans-serif';
-const MONO = '"JetBrains Mono Variable", "JetBrains Mono", Consolas, monospace';
+const LABEL = '"Plus Jakarta Sans Variable", "Plus Jakarta Sans", "Instrument Sans Variable", sans-serif';
 
 // Logical layout (rendered at 2x so covers, names and tiers stay crisp when zoomed or shared).
 const M = 20;
@@ -217,7 +217,7 @@ export async function renderTierListImage(input: TierListImageInput): Promise<HT
     document.fonts?.load(`800 24px ${DISPLAY}`),
     document.fonts?.load(`700 19px ${DISPLAY}`),
     document.fonts?.load(`600 11px ${BODY}`),
-    document.fonts?.load(`600 11px ${MONO}`),
+    document.fonts?.load(`600 11px ${LABEL}`),
   ]);
 
   const allGames: TierListImageGame[] = [];
@@ -296,7 +296,7 @@ export async function renderTierListImage(input: TierListImageInput): Promise<HT
     for (const ln of fit.lines) { ctx.fillText(ln, x + LABEL_W / 2, cy + lineH / 2); cy += lineH; }
     cy += countGap;
     ctx.globalAlpha = 0.72;
-    ctx.font = `600 ${countSize}px ${MONO}`;
+    ctx.font = `600 ${countSize}px ${LABEL}`;
     ctx.fillText(String(row.tier.games.length), x + LABEL_W / 2, cy + countSize / 2 + 0.5);
     ctx.globalAlpha = 1;
 

@@ -83,10 +83,10 @@ const fontInfo = await page.evaluate(() => ({
   display: getComputedStyle(document.querySelector('.mast-title')).fontFamily,
   body: getComputedStyle(document.body).fontFamily,
   logo: getComputedStyle(document.querySelector('.logo-word')).fontFamily,
-  mono: getComputedStyle(document.querySelector('.tb-crumb')).fontFamily,
+  label: getComputedStyle(document.querySelector('.tb-crumb')).fontFamily,
   loaded: [...document.fonts].filter((f) => f.status === 'loaded').map((f) => f.family),
 }));
-ok('Typography 1.2.9: Bricolage Grotesque in titles/logo, Instrument Sans in text and JetBrains Mono in labels', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /JetBrains Mono/.test(fontInfo.mono) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], mono: fontInfo.mono.split(',')[0] }));
+ok('Typography: Bricolage Grotesque in titles/logo, Instrument Sans in text and Plus Jakarta Sans in labels', /Bricolage Grotesque/.test(fontInfo.display) && /Bricolage Grotesque/.test(fontInfo.logo) && /Instrument Sans/.test(fontInfo.body) && /Plus Jakarta Sans/.test(fontInfo.label) && fontInfo.loaded.some((f) => /Bricolage/.test(f)) && fontInfo.loaded.some((f) => /Instrument Sans/.test(f)) && fontInfo.loaded.some((f) => /Plus Jakarta Sans/.test(f)), JSON.stringify({ display: fontInfo.display.split(',')[0], body: fontInfo.body.split(',')[0], logo: fontInfo.logo.split(',')[0], label: fontInfo.label.split(',')[0] }));
 const nowInfo = await page.evaluate(() => {
   const top = document.querySelector('.tb-now');
   const card = document.querySelector('.last-played-card');

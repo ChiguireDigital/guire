@@ -14,16 +14,16 @@ body.widget-body #root { min-height: 0; }
 .gw-cover img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .gw-info { min-width: 0; flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 0; }
 .gw-kicker {
-  display: block; font-family: var(--font-mono, ui-monospace, monospace);
-  font-size: 11px; font-weight: 600; letter-spacing: .1em; text-transform: uppercase; color: #F0D49A;
+  display: block; font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif);
+  font-size: 11px; font-weight: 600; letter-spacing: .01em; text-transform: none; color: #F0D49A;
   line-height: 1.15; white-space: nowrap;
 }
 .gw-name {
   font-family: var(--font-display, inherit); font-size: 11px; font-weight: 650; letter-spacing: -.1px;
   color: #F3EAE2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 1.15;
 }
-.gw-time { font-family: var(--font-mono, ui-monospace, monospace); font-size: 15px; font-weight: 600; color: #FFF5EB; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
+.gw-time { font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif); font-size: 15px; font-weight: 600; color: #FFF5EB; line-height: 1.05; font-variant-numeric: tabular-nums; letter-spacing: .01em; }
 .gw-hint {
-  font-family: var(--font-mono, ui-monospace, monospace); font-size: 11px; font-weight: 500;
+  font-family: var(--font-label, 'Plus Jakarta Sans Variable', system-ui, sans-serif); font-size: 11px; font-weight: 500;
   color: #B7A7A0; letter-spacing: .01em; line-height: 1.15; white-space: nowrap; margin-top: 1px;
 }
