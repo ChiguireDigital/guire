@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { AlertCircle, ArrowRight, Flag, Loader2, Send } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, Flag, Loader2, Send } from 'lucide-react';
 import { api } from '../api';
 import { useI18n } from '../i18n';
 import { useApp } from '../store';
@@ -50,15 +50,17 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
   const [hoursMode, setHoursMode] = useState<'steam' | 'custom'>('steam');
   const [completedMonth, setCompletedMonth] = useState('');
   const [completedDay, setCompletedDay] = useState('');
-  const [savedCount, setSavedCount] = useState(0);
+  const [savedReviews, setSavedReviews] = useState<Record<string, { rating: number; text: string }>>({});
+  const savedCount = Object.keys(savedReviews).length;
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const current = idx < queue.length ? queue[idx] : null;
 
   useEffect(() => {
     const e = current?.entry || null;
-    setRating('8.5');
-    setReviewText('');
+    const prior = current ? savedReviews[String(current.reviewKey)] : null;
+    setRating(prior ? String(prior.rating) : '8.5');
+    setReviewText(prior?.text || '');
     setPlatform(e?.platform || '');
     const externalGame = !!current?.isExternal;
     const custom = !externalGame && (current?.customHours != null || (e && (e.hours != null || e.hoursOffset != null)));
@@ -71,6 +73,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
     const dayNum = cd.length >= 10 ? Number(cd.slice(8, 10)) : NaN;
     setCompletedDay(cd && !e?.completedMonthOnly && Number.isFinite(dayNum) && dayNum > 0 ? String(dayNum) : '');
     setError(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current]);
 
   useEffect(() => {
@@ -86,6 +89,12 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
 
   function advance() {
     setIdx((i) => i + 1);
+    setError(null);
+  }
+
+  function goPrev() {
+    if (saving || idx <= 0) return;
+    setIdx((i) => Math.max(0, i - 1));
     setError(null);
   }
 
@@ -173,7 +182,7 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
         : `/api/games/${Number(current.appid)}/reviews`;
       await api(reviewPath, { method: 'POST', body: { rating: rounded, text } });
       onReviewSaved(current.reviewKey, { rating: rounded, text });
-      setSavedCount((n) => n + 1);
+      setSavedReviews((prev) => ({ ...prev, [String(current.reviewKey)]: { rating: rounded, text } }));
       toast(t('rush.savedToast'), 'ok');
       advance();
     } catch (err: any) {
@@ -192,7 +201,16 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
           icon={<Flag size={22} />}
           title={allSaved ? t('rush.doneTitle') : t('rush.finishedTitle')}
           text={allSaved ? t('rush.doneText') : t('rush.finishedText', { n: remaining })}
-          action={<button type="button" className="btn btn-accent btn-sm" onClick={onLeave}>{t('rush.leave')}</button>}
+          action={(
+            <>
+              {idx > 0 && (
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setIdx((i) => Math.max(0, i - 1)); setError(null); }}>
+                  <ArrowLeft size={13} /> {t('rush.prev')}
+                </button>
+              )}
+              <button type="button" className="btn btn-accent btn-sm" onClick={onLeave}>{t('rush.leave')}</button>
+            </>
+          )}
         />
       </div>
     );
@@ -391,6 +409,9 @@ export default function NotesRush({ initialQueue, onEntries, onReviewSaved, onLe
             <div className="rush-actions">
               <span className="rush-hint">{t('rush.hint')}</span>
               <div className="rush-actions-right">
+                <button type="button" className="btn btn-ghost btn-sm" onClick={goPrev} disabled={saving || idx === 0}>
+                  <ArrowLeft size={13} /> {t('rush.prev')}
+                </button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={advance} disabled={saving}>
                   <ArrowRight size={13} /> {t('rush.next')}
                 </button>

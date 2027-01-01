@@ -14,6 +14,7 @@ import { AchMedal, BackdropArt, Cover, Empty, Ring, PageLoader } from '../compon
 import ChallengeModal from '../components/ChallengeModal';
 import ReviewScopeList from '../components/ReviewScopeList';
 import { TopFiveButton } from '../components/TopFive';
+import { AddToListButton } from '../components/AddToListButton';
 import GameMapPanel from '../components/GameMapPanel';
 import GameCredits from '../components/GameCredits';
 const GameOstPanel = lazy(() => import('../components/GameOstPanel'));
@@ -354,6 +355,13 @@ export default function GameDetail() {
                 owned: true, source: 'steam', sourceId: String(g.appid), name: g.name,
                 coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
                 steamAppid: Number(g.appid), igdbId: null,
+              }}
+            />
+            <AddToListButton
+              item={{
+                source: 'steam', sourceId: String(g.appid), external: false,
+                steamAppid: Number(g.appid), igdbId: null, name: g.name,
+                coverImage: g.coverImage ?? null, headerImage: g.headerImage ?? null, iconUrl: g.iconUrl ?? null,
               }}
             />
             <button type="button" className="btn btn-accent btn-sm dossier-challenge-btn" onClick={() => setChallengeOpen(true)}>

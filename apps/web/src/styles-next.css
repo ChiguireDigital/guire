@@ -385,3 +385,26 @@
   .ach-private-actions { width: 100%; }
   .ach-private-actions .btn { flex: 1 1 auto; }
 }
+
+/* Add to list from game detail pages */
+.add-to-list-modal { max-width: 460px; }
+.add-to-list-list { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; max-height: min(44vh, 340px); overflow-y: auto; }
+.add-to-list-option { display: flex; align-items: center; gap: 10px; width: 100%; padding: 9px 11px; border: 1px solid var(--line); background: rgba(243, 234, 226, .018); border-radius: 6px; color: var(--text); text-align: left; cursor: pointer; font: inherit; transition: border-color .15s ease, background .15s ease; }
+.add-to-list-option:hover:not(:disabled), .add-to-list-option:focus-visible { border-color: rgba(217, 179, 108, .45); background: rgba(217, 179, 108, .06); outline: none; }
+.add-to-list-option:disabled { opacity: .55; cursor: default; }
+.add-to-list-option.is-in { border-color: rgba(217, 179, 108, .42); background: rgba(217, 179, 108, .10); }
+.add-to-list-check { flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; border: 1px solid var(--line-2); color: var(--muted); background: rgba(9, 4, 5, .35); }
+.add-to-list-option:hover:not(:disabled) .add-to-list-check { color: var(--gold-2); border-color: rgba(217, 179, 108, .45); }
+.add-to-list-option.is-in .add-to-list-check { color: #1b1109; background: var(--gold-2, #F0D49A); border-color: transparent; }
+.add-to-list-name { flex: 1; min-width: 0; font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.add-to-list-count { flex-shrink: 0; font-family: var(--font-label); font-size: 11px; color: var(--muted); }
+.add-to-list-state { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 14px; border: 1px dashed var(--line-2); border-radius: 6px; color: var(--muted); font-size: 12px; flex-wrap: wrap; }
+.add-to-list-state.is-error { color: #F0A3A3; border-color: rgba(240, 163, 163, .32); }
+.add-to-list-state .btn { margin-left: auto; }
+.add-to-list-empty { margin-top: 14px; }
+.add-to-list-create { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; gap: 7px; }
+.add-to-list-create-label { font-family: var(--font-label); font-size: 11px; color: var(--muted); letter-spacing: .01em; }
+.add-to-list-create-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; }
+.add-to-list-create-row .entry-input { flex: 1 1 180px; min-width: 0; }
+.add-to-list-create-row .btn { flex-shrink: 0; }
+.dossier-hero .dossier-actions .add-to-list-btn svg { color: #D9B36C; }

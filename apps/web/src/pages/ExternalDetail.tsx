@@ -14,6 +14,7 @@ import ReviewScopeList from '../components/ReviewScopeList';
 import { BackdropArt, Cover, Empty, Ring, PageLoader } from '../components/Bits';
 import EntryEditor from '../components/EntryEditor';
 import { TopFiveButton } from '../components/TopFive';
+import { AddToListButton } from '../components/AddToListButton';
 import GameMapPanel from '../components/GameMapPanel';
 import GameOstPanel from '../components/GameOstPanel';
 import ConfirmDialog from '../components/ConfirmDialog';
@@ -189,6 +190,20 @@ export default function ExternalDetail() {
   const hasMap = !!resolveMapGenieGame({ steamAppid: mapAppid, igdbId, title: entry.name });
   // Same "Mapa y OST" tab as the Steam detail: soundtrack links no longer show under Reviews.
   const hasOst = !!resolveSoundtrackName({ steamAppid: mapAppid, igdbId, title: entry.name });
+  const listTarget = steamOwned && steamAppid
+    ? {
+        source: 'steam' as const, sourceId: String(steamAppid), external: false,
+        steamAppid: Number(steamAppid), igdbId: null, name: entry.name,
+        coverImage: entry.coverImage ?? null, headerImage: entry.headerImage ?? null, iconUrl: entry.iconUrl ?? null,
+      }
+    : {
+        source: entry.source === 'igdb' ? 'igdb' as const : 'steam' as const,
+        sourceId: String(entry.sourceId ?? sourceId), external: true,
+        steamAppid: steamAppid ? Number(steamAppid) : (entry.steamAppid ? Number(entry.steamAppid) : null),
+        igdbId: entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null),
+        name: entry.name,
+        coverImage: entry.coverImage ?? null, headerImage: entry.headerImage ?? null, iconUrl: entry.iconUrl ?? null,
+      };
   const tabClass = (id: 'resenas' | 'mapa') => (isMobile && mtab !== id ? 'm-tab-hidden' : '');
 
   return (
@@ -275,6 +290,7 @@ export default function ExternalDetail() {
                 igdbId: entry.igdbId != null ? Number(entry.igdbId) : (entry.source === 'igdb' ? Number(entry.sourceId ?? sourceId) : null),
               }}
             />
+            <AddToListButton item={listTarget} />
             {steamOwned && steamAppid && (
               <Link to={`/juegos/${steamAppid}`} className="btn btn-ghost btn-sm">
                 <Library size={13} /> {t('catalog.openSteamDetail')}
