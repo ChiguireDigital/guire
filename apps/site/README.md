@@ -1,12 +1,18 @@
 # Güire Web (`apps/site` + `cloudflare/web-worker.js`)
 
-Current Worker version: **`guire-web` 2.0.1-next.1** (with `guire-cloud` 1.5.58+ and desktop 2.0.1-next.1+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
+Current Worker version: **`guire-web` 2.0.1-next.2** (with `guire-cloud` 1.5.58+ and desktop 2.0.1-next.2+ syncing snapshots; built from `apps/site/package.json` and injected at build time).
 
 Companion web app for Güire, **1:1 with the desktop app**: it compiles the same renderer (`apps/web/src`, alias `@app`) so Login, Inicio, Mis juegos, Juego, Logros, Amigos, Reseñas, Retos, Metas, Listas, Playground, Mi Perfil and Ajustes share the exact CSS, tokens, fonts, logo, components and i18n with the Windows app. `apps/site` only adds the entry point (`src/main.tsx`), the static lightweight login/legal prerender (`src/login-page.html`, `scripts/prerender-legal.mjs`), the PWA files, a tiny `web.css` and the web onboarding (`src/WebOnboarding.tsx`). Web-only pages are not imported by the shared/desktop renderer.
 
 - **Production preview (private):** https://guire-web.chiguiredigital.workers.dev
 - **Public domain (live, private beta):** `https://guire.app` (registered at Cloudflare Registrar; OpenID `return_to`/`realm` derive from the request origin, so any host works).
 - **Access:** `config.web_access` in D1 (`{"mode":"private","allowed":["76561199500439954"]}` or `{"mode":"public","allowed":[]}`). Missing key = private with nobody allowed. Flip to `public` at launch.
+
+## 2.0.1-next.2 - agregar a lista desde el juego + Anterior en el Rush de notas
+
+- **Agregar a lista:** botón `Agregar a lista` en los detalles de juego de Steam (`GameDetail.tsx`) y externos (`ExternalDetail.tsx`), con modal (`AddToListButton.tsx`) para añadir/quitar de cualquier lista creada, ver su estado y recuento, y crear una lista nueva añadiendo el juego automáticamente.
+- **Rush de notas:** botón `Anterior` en `NotesRush.tsx` para volver al juego previo (también en la pantalla final); restaura nota y reseña si ya se publicó en la sesión.
+- **Live state:** `guire-web` **2.0.1-next.2** (version `07f39107-9525-4c60-8e15-864203e0349a` / deployment `07f3910795254c608e15864203e0349a`, commit `acc78a0`, build `50b87119e7`, SW `2.0.1-next.2-0c4217e5`) sobre `guire-cloud` **1.5.58**; escritorio **2.0.1-next.2** instalado limpio (PID 11340 / sidecar 18984, puerto 54455). `main` sigue en **2.0.0**.
 
 ## 2.0.1-next.1 - sesiones web/móvil con plataforma para el panel admin
 
