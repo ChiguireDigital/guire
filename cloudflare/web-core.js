@@ -21,6 +21,9 @@ export const STEAM_PROXY_DEFAULT = 'https://guire-cloud.chiguiredigital.workers.
 export const CLOUD_DEFAULT = 'https://guire-cloud.chiguiredigital.workers.dev';
 export const ART_TTL = 14 * 86400;
 export const OWNED_TTL = 10 * 60;
+// Private libraries get a short negative cache so a user who flips Steam's "Game details" to
+// public sees the fix quickly (the proxy cache for the empty Steam response lasts 60 s).
+export const PRIVATE_LIBRARY_TTL = 90;
 export const PROFILE_TTL = 10 * 60;
 export const FRIENDS_TTL = 10 * 60;
 export const FRIENDS_ROSTER_TTL = 10 * 60;
@@ -623,8 +626,15 @@ export async function getOwned(env, steamid) {
       return { games: out, gameCount: Number(j.response.game_count) || out.length };
     }
     if (j.response.game_count !== undefined) return { games: [], gameCount: Number(j.response.game_count) || 0 };
-    return null;
+    // Steam answers HTTP 200 with {"response":{}} when "Game details" is private (even if the
+    // profile itself is public). Keep that distinct from a transient Steam failure (null) so the
+    // API can return a clear private-profile error instead of a 502 server error.
+    return { games: [], gameCount: 0, private: true };
   });
+  if (res.data && res.data.private) {
+    hotMemSet('c:' + key, res.data, PRIVATE_LIBRARY_TTL);
+    await cacheWrite(env, key, res.data, PRIVATE_LIBRARY_TTL);
+  }
   return res.data;
 }
 
@@ -1216,6 +1226,7 @@ export async function getLibrary(env, steamid) {
   }
   const owned = await getOwned(env, steamid);
   if (!owned) return null;
+  if (owned.private) return { games: [], gameCount: 0, private: true };
   const art = await resolveArt(env, owned.games.map((g) => g.appid));
   const games = owned.games.map((g) => libGameFromOwned(g, art.get(g.appid)));
   games.sort((a, b) => b.playtimeMinutes - a.playtimeMinutes || a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));

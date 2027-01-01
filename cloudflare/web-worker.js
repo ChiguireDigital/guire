@@ -37,9 +37,13 @@ async function handleMe(request, env) {
     appid: item.appid, name: item.name, iconUrl: item.iconUrl, coverImage: item.coverImage, headerImage: item.headerImage,
   }));
   const createdAt = Number(createdRow?.created_at || nowSec());
+  const user = serializeUser(profile, createdAt);
+  // Steam exposes the profile publicly but returns an empty GetOwnedGames response when
+  // "Game details" is private; surface that so the UI can show the privacy guidance.
+  if (lib?.private) user.isPrivate = true;
   return json({
     authenticated: true,
-    user: serializeUser(profile, createdAt),
+    user,
     steamAgeYears: ageYears(profile.accountCreated),
     friendsCount: (friends.friends || []).length,
     badgesCount: 0,

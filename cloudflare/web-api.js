@@ -35,6 +35,18 @@ function libMapOf(lib) {
   return new Map((lib?.games || []).map((g) => [Number(g.appid), g]));
 }
 
+/**
+ * Error response for a missing library. A library that Steam returns empty because the account's
+ * "Game details" privacy is not public is a client-side configuration issue (403 private_profile,
+ * localized guidance in the UI); only a real Steam/proxy failure is a 502 server error.
+ */
+function libraryUnavailable(lib) {
+  if (lib && lib.private) {
+    return apiError('Tu perfil o los detalles de juego están en privado. Cámbialos a público en Steam y vuelve a intentarlo.', 403, 'private_profile');
+  }
+  return apiError('No pudimos leer tu biblioteca de Steam. Revisa que tu perfil y los detalles de juego sean públicos.', 502, 'steam_library_unavailable');
+}
+
 function serializeUser(profile, createdAt) {
   return {
     id: 1,
@@ -575,7 +587,7 @@ async function handleDashboard(env, request, steamid) {
     getPrefs(env, request, steamid),
     env.DB.prepare('SELECT created_at FROM users WHERE steamid = ?').bind(steamid).first().catch(() => null),
   ]);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam. Revisa que tu perfil y los detalles de juego sean públicos.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const tz = effectiveTz(prefs);
   const createdTs = Number(createdRow?.created_at || nowSec());
   const [summary, events, recentSessions, live, extraRow] = await Promise.all([
@@ -695,7 +707,7 @@ async function handleWebLive(env, request, steamid) {
 
 async function handleAchievements(env, request, steamid) {
   const [lib, summary, prefs] = await Promise.all([getLibrary(env, steamid), getAchSummaryCached(env, steamid), getPrefs(env, request, steamid).catch(() => null)]);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const lmap = libMapOf(lib);
   let unlocked = 0;
   let perfect = 0;
@@ -738,14 +750,14 @@ async function handleAchievementsYear(env, request, steamid, year) {
   const y = Number(year);
   if (!Number.isInteger(y) || y < 1970 || y > 2100) return apiError('Invalid year', 400);
   const [lib, summary, prefs] = await Promise.all([getLibrary(env, steamid), getAchSummaryCached(env, steamid), getPrefs(env, request, steamid)]);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const detail = await buildAchYearDetail(env, steamid, lib, summary, y, effectiveTz(prefs));
   return json({ ...detail, language: prefs.language });
 }
 
 async function handleGamesList(env, steamid) {
   const [lib, summary] = await Promise.all([getLibrary(env, steamid), getAchSummaryCached(env, steamid)]);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam. Revisa que tu perfil y los detalles de juego sean públicos.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const rows = await listCollectionRows(env, steamid).catch(() => []);
   const entryByAppid = new Map();
   for (const row of rows) {
@@ -775,7 +787,7 @@ async function handleGamesList(env, steamid) {
 async function handleGamesReviewsSummary(env, steamid) {
   // Steam review summaries for the whole library, read from the StoreBrowse art cache.
   const lib = await getLibrary(env, steamid);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const reviews = {};
   let found = 0;
   for (const g of lib.games) {
@@ -1376,7 +1388,7 @@ async function getIgdbSteamCompanies(env, request, appid) {
 
 async function handleGameDetail(env, request, steamid, appid, url) {
   const lib = await getLibrary(env, steamid);
-  if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+  if (!lib || lib.private) return libraryUnavailable(lib);
   const g = lib.games.find((x) => x.appid === appid);
   if (!g) return apiError('Game not found in your library', 404, 'not_found');
   const lazy = url.searchParams.get('lazy') === '1';
@@ -1702,7 +1714,8 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (m) {
       const appid = Number(m[1]);
       const lib = await getLibrary(env, steamid).catch(() => null);
-      if (!lib || !lib.games.some((g) => g.appid === appid)) return apiError('Game not found in your library', 404, 'not_found');
+      if (!lib || lib.private) return libraryUnavailable(lib);
+      if (!lib.games.some((g) => g.appid === appid)) return apiError('Game not found in your library', 404, 'not_found');
       if (method === 'GET') {
         const general = url.searchParams.get('scope') === 'general';
         const reviews = general ? await loadGameReviews(env, request, steamid, appid, true) : await loadGameReviews(env, request, steamid, appid, false);
@@ -1788,7 +1801,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       const hit = await cacheRead(env, cacheKey);
       if (hit && hit.games) return json(hit);
       const [lib, fOwned] = await Promise.all([getLibrary(env, steamid), getOwned(env, friendId).catch(() => null)]);
-      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      if (!lib || lib.private) return libraryUnavailable(lib);
       if (!fOwned || !fOwned.games.length) return apiError("Your friend's profile is private or their game details are not public.", 422, 'private_profile');
       const lmap = libMapOf(lib);
       const fmap = new Map(fOwned.games.map((g) => [Number(g.appid), g]));
@@ -1990,7 +2003,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     const filterParam = url.searchParams.get('filter');
     const filter = filterParam === 'hours' ? 'hours' : (filterParam === 'rating' ? 'rating' : 'random');
     const lib = await loadLibOr502();
-    if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+    if (!lib || lib.private) return libraryUnavailable(lib);
     const entries = await listCollectionEntries(env, steamid).catch(() => []);
     let ratings = null;
     if (filter === 'rating') {
@@ -2112,7 +2125,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       // Issue #77: ignore client names and resolve every selected game from the user's own
       // library/collection before asking the Cloud Worker to search YouTube/cache OST results.
       const lib = await loadLibOr502();
-      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      if (!lib || lib.private) return libraryUnavailable(lib);
       const entries = await listCollectionEntries(env, steamid).catch(() => []);
       const canonical = canonicalOstGames(lib, entries);
       const rawGames = Array.isArray(body?.games) ? body.games.slice(0, 40) : [];
@@ -2153,7 +2166,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       drawBody = { games, size: body?.size, filter, ...drawBase };
     } else {
       const lib = await loadLibOr502();
-      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      if (!lib || lib.private) return libraryUnavailable(lib);
       const entries = await listCollectionEntries(env, steamid).catch(() => []);
       let ratings = null;
       if (filter === 'rating') {
@@ -2328,7 +2341,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
   }
   if (path === '/api/lists/picker' && method === 'GET') {
     const lib = await loadLibOr502();
-    if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+    if (!lib || lib.private) return libraryUnavailable(lib);
     const entries = await listCollectionEntries(env, steamid);
     const out = await pickerLibrary(lib, entries, url.searchParams.get('q'), url.searchParams.get('year'));
     return json({ ok: true, ...out });
@@ -2369,7 +2382,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
       if (parsed.error) return parsed.error;
       const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
       const lib = await loadLibOr502();
-      if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+      if (!lib || lib.private) return libraryUnavailable(lib);
       try {
         const result = await addListItem(env, steamid, decodeURIComponent(mItems[1]), body?.item || body, lib);
         return json({ ok: true, list: result.list, item: result.item, added: result.added });
@@ -2404,7 +2417,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
     if (parsed.error) return parsed.error;
     const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
     const lib = await loadLibOr502();
-    if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+    if (!lib || lib.private) return libraryUnavailable(lib);
     try {
       const out = await upsertCollectionEntry(env, steamid, lib, body || {});
       return json({ ok: true, ...out });
@@ -2464,7 +2477,7 @@ export async function handleAppApi(request, env, url, steamid, ctxUnused) {
         if (parsed.error) return parsed.error;
         const body = parsed.data && typeof parsed.data === 'object' && !Array.isArray(parsed.data) ? parsed.data : {};
         const lib = await loadLibOr502();
-        if (!lib) return apiError('No pudimos leer tu biblioteca de Steam.', 502, 'steam_library_unavailable');
+        if (!lib || lib.private) return libraryUnavailable(lib);
         try {
           const out = await upsertCollectionEntry(env, steamid, lib, { ...body, source, sourceId });
           return json({ ok: true, ...out });
